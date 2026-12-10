@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Scans the staged changes for secrets with gitleaks before every commit.
+# Install with `make hooks`. The gitleaks version is pinned in scripts/tool-versions.
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed; the secret scan cannot run." >&2
+  echo "            Install the pinned version (make install-tools), then commit again." >&2
+  exit 1
+fi
+
+# --redact: a finding never prints the secret itself.
+exec gitleaks git --staged --redact --no-banner --log-level warn .

@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: >-
+  Bu yazılımı kullanırsanız lütfen aşağıdaki bilgilerle atıf yapın.
+  If you use this software, please cite it using the metadata below.
+title: "zk-pqc-voting: Blok Zincir Tabanlı Kuantum Sonrası Sıfır Bilgi İspatlı Elektronik Oylama Sistemi"
+abstract: >-
+  A research and graduation project: a blockchain-backed, post-quantum, anonymous and end-to-end
+  verifiable e-voting proof of concept built only on hash-based cryptography (Poseidon2), Plonky3
+  zk-STARKs with hiding FRI and ML-DSA-65 (FIPS 204) signatures, without elliptic curves or
+  STARK-to-SNARK wrapping. Unaudited research code; not for real elections.
+type: software
+authors:
+  - family-names: Tokdemir
+    given-names: Doğan Orhun
+    orcid: "https://orcid.org/0009-0003-2541-0794"
+repository-code: "https://github.com/OrhunTokdemir/zk-pqc-voting"
+license:
+  - MIT
+  - Apache-2.0
+keywords:
+  - e-voting
+  - post-quantum cryptography
+  - zero-knowledge proofs
+  - zk-STARK
+  - Plonky3
+  - ML-DSA
+  - blockchain
+  - end-to-end verifiability

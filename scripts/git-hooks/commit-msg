@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Rejects commit messages that credit an AI assistant as author or co-author
+# (Co-Authored-By lines naming Claude/Anthropic, "Generated with Claude" footers).
+# Install with `make hooks` (sets core.hooksPath to scripts/git-hooks).
+set -euo pipefail
+
+msg_file="${1:?usage: commit-msg <message-file>}"
+
+# Ignore comment lines; git strips them from the final message anyway.
+body="$(grep -v '^#' -- "$msg_file" || true)"
+
+if grep -Eiq '^[[:space:]]*co-authored-by:.*(claude|anthropic)' <<<"$body" \
+  || grep -Eiq 'generated (with|by)[^[:alnum:]]*\[?claude' <<<"$body" \
+  || grep -Eiq 'noreply@anthropic\.com' <<<"$body"; then
+  echo "commit-msg: rejected. AI assistants are never listed as author or co-author in this project" >&2
+  echo "            (remove the Co-Authored-By / 'Generated with Claude' line; see CLAUDE.md §3)." >&2
+  exit 1
+fi

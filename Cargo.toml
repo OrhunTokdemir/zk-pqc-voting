@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Rust workspace. Package names carry the `zk-pqc-voting-` prefix (a crate named plain `core` would clash
+# with Rust's built-in `core`); internal crates are depended on through the short `zkv-*` aliases below,
+# so code imports them as `zkv_core::…`. Third-party versions (Plonky3, crypto) are pinned here, in one
+# place, as the phases add them.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/pq-crypto",
+    "crates/circuits",
+    "crates/api",
+    "crates/db",
+    "crates/chain",
+    "crates/metrics",
+    "crates/wasm",
+    "services/voting-server",
+    "services/verifier-worker",
+    "services/aggregator",
+    "services/edevlet-mock",
+    "services/relay-mock",
+    "services/admin-api",
+    "apps/verifier-cli",
+    "apps/devtool",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/OrhunTokdemir/zk-pqc-voting"
+publish = false
+
+[workspace.dependencies]
+# Entries are added when first used (cargo warns about unused ones). Internal crates follow this pattern:
+#   zkv-core = { package = "zk-pqc-voting-core", path = "crates/core" }
+# (likewise zkv-pq-crypto, zkv-circuits, zkv-api, zkv-db, zkv-chain, zkv-metrics).
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

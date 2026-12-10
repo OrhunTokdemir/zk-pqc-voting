@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Installs the pinned gitleaks, actionlint, zizmor and cargo-deny binaries (scripts/tool-versions) after checking
+# their SHA-256. Linux x86_64 only. No sudo: installs into $INSTALL_DIR (default ~/.local/bin).
+#
+#   scripts/install-tools                 # all four
+#   scripts/install-tools gitleaks        # just one
+#   INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools   # CI
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/tool-versions
+source "$root/scripts/tool-versions"
+
+if [[ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]]; then
+  echo "install-tools: only Linux x86_64 is supported; install the versions in scripts/tool-versions by hand." >&2
+  exit 1
+fi
+
+dest="${INSTALL_DIR:-$HOME/.local/bin}"
+mkdir -p "$dest"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# install <name> <url> <sha256> <archive member> <expected version string>
+install_one() {
+  local name="$1" url="$2" sha="$3" member="$4" want="$5"
+  if [[ -x "$dest/$name" ]] && "$dest/$name" --version 2>/dev/null | grep -qF "$want"; then
+    echo "install-tools: $name $want already installed in $dest"
+    return
+  fi
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$work/$name.tar.gz" "$url"
+  echo "$sha  $work/$name.tar.gz" | sha256sum --check --quiet -
+  mkdir -p "$work/$name"
+  tar -xzf "$work/$name.tar.gz" -C "$work/$name" "$member"
+  install -m 0755 "$work/$name/$member" "$dest/$name"
+  echo "install-tools: installed $name $want into $dest (sha256 verified)"
+}
+
+want=("$@")
+[[ ${#want[@]} -eq 0 ]] && want=(gitleaks actionlint zizmor cargo-deny)
+
+for tool in "${want[@]}"; do
+  case "$tool" in
+    gitleaks)
+      install_one gitleaks \
+        "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+        "$GITLEAKS_SHA256" gitleaks "$GITLEAKS_VERSION" ;;
+    actionlint)
+      install_one actionlint \
+        "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+        "$ACTIONLINT_SHA256" actionlint "$ACTIONLINT_VERSION" ;;
+    zizmor)
+      install_one zizmor \
+        "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+        "$ZIZMOR_SHA256" zizmor "$ZIZMOR_VERSION" ;;
+    cargo-deny)
+      install_one cargo-deny \
+        "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+        "$CARGO_DENY_SHA256" "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny" "$CARGO_DENY_VERSION" ;;
+    *)
+      echo "install-tools: unknown tool '$tool' (gitleaks | actionlint | zizmor | cargo-deny)" >&2
+      exit 1 ;;
+  esac
+done

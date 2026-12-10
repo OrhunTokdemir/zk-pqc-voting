@@ -1,0 +1,8 @@
+{
+  "name": "@zk-pqc-voting/admin-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Admin panel (Next.js). Phase 10.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module"
+}

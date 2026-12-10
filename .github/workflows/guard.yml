@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Repository guard: the workflow rules (scripts/check-workflows.mjs), actionlint, zizmor, and a gitleaks
+# scan of the full history. Tools are pinned and SHA-256 checked (scripts/tool-versions).
+name: guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  workflows:
+    name: Workflow rules, actionlint, zizmor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install (lockfile, no install scripts)
+        run: npm ci
+      - name: Install pinned actionlint and zizmor (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools actionlint zizmor
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Workflow rules
+        run: node scripts/check-workflows.mjs
+      - name: actionlint
+        run: actionlint
+      - name: zizmor
+        run: zizmor --offline --min-severity low .github
+
+  gitleaks:
+    name: gitleaks (full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install pinned gitleaks (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools gitleaks
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Scan every commit
+        run: gitleaks git --redact --no-banner --log-level warn .

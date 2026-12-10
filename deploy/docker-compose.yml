@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Only PostgreSQL runs in Docker (docs/decisions.md). Rust services, arweave-writer, the web apps, Anvil and
+# ArLocal run directly on the machine (make dev).
+#
+# Run it through `make db-up` / `make dev`: they export the public settings and the ABSOLUTE paths of the
+# password files (scripts/config-shell.mjs). The whole .env is never handed to the container, and the
+# passwords never appear in the container's configuration or environment: they are mounted as files.
+
+name: zk-pqc-voting
+
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    restart: "no"
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      VOTING_DB_NAME: ${VOTING_DB_NAME:-voting}
+      EDEVLET_DB_NAME: ${EDEVLET_DB_NAME:-edevlet}
+    secrets:
+      - postgres_password
+      - voting_db_password
+      - edevlet_db_password
+    # Root-run wrapper: copies the two role passwords to a tmpfs readable by the postgres user, only on the
+    # first start (deploy/postgres/entrypoint.sh); the init script deletes the copies after use.
+    entrypoint: ["/zkv/entrypoint.sh"]
+    command: ["postgres"]
+    tmpfs:
+      - /run/zkv-init:size=64k,mode=0700
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/entrypoint.sh:/zkv/entrypoint.sh:ro
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d postgres -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+secrets:
+  postgres_password:
+    file: ${POSTGRES_PASSWORD_FILE:?run through make db-up / make dev}
+  voting_db_password:
+    file: ${VOTING_DB_PASSWORD_FILE:?run through make db-up / make dev}
+  edevlet_db_password:
+    file: ${EDEVLET_DB_PASSWORD_FILE:?run through make db-up / make dev}
+
+volumes:
+  pgdata:
+    name: zk-pqc-voting-pgdata

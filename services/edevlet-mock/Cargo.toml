@@ -1,0 +1,16 @@
+[package]
+name = "zk-pqc-voting-edevlet-mock"
+description = "Mock e-Devlet: registration, eligibility tree and permission signatures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "edevlet-mock"
+path = "src/main.rs"
+
+[lints]
+workspace = true
