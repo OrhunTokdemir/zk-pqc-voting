@@ -44,6 +44,6 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `keys-dev`, `docker-compose.yml`, `make dev`, Makefile
 - [x] `doctor`, `check-workflows`, `.gitignore` ve ortam dosyası testleri
 - [x] `ci.yml`, `guard.yml`, `dependabot.yml`
-- [ ] `make ci-local` yeşil; `make dev` kabul denemesi (Postgres, Anvil, ArLocal, Ctrl+C)
+- [x] `make ci-local` yeşil; `make dev` kabul denemesi (Postgres, Anvil, ArLocal, Ctrl+C, rol yalıtımı)
 - [ ] GitHub'da `ci.yml` ve `guard.yml` yeşil
 - [ ] [ekip] issue'ları

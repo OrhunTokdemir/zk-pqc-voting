@@ -127,7 +127,9 @@ Her soru cevabı ve önemli teknik seçim buraya yazılır: tarih, soru, seçene
     `--allow-git=all` yalnızca burada: `npm --prefix tools/arlocal ci --allow-git=all`; git bağımlılığı kilit
     dosyasında commit ile sabit. Kurulum betiklerinden yalnızca `sqlite3@5.1.7` onaylı (`allowScripts`),
     diğerleri açıkça reddedildi. ArLocal `data/arlocal/` içinden çalıştırılır (çalışma dizinine `logs` yazar;
-    veritabanı `data/arlocal/db`, durunca silinir).
+    veritabanı `data/arlocal/db`, durunca silinir). ArLocal'ın bağlanma adresi seçeneği yok ve bütün
+    arayüzleri dinliyor; `tools/arlocal/bind-localhost.cjs` (`node --require`) adres verilmeyen `listen()`
+    çağrılarını `127.0.0.1`'e bağlar. CI duman testi de bunu denetler.
 - **ArLocal lisansları — soru:** ArLocal'ın 555 paketlik zinciri izin listesi dışında lisanslar içerebilir.
   - **Karar:** **Dağıtılmayan araç kuralı.** `tools/arlocal` yalnızca yerel ve CI'da test aracı; hiçbir
     çıktıya, imaja ya da pakete girmez. `scripts/licenses.mjs` onu yalnızca envanter olarak raporlar, ana
