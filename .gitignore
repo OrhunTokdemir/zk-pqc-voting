@@ -1,0 +1,88 @@
+# .gitignore — zk-pqc-voting
+#
+# Kural: sır içerebilecek hiçbir dosya git'e girmez. Bir desen eklerken ya da çıkarırken
+# scripts/test/gitignore.test.mjs içindeki "yok sayılmalı / izlenmeli" listelerini de güncelleyin.
+
+# -----------------------------------------------------------------------------
+# Yerel plan dosyası (yayımlanmaz)
+# -----------------------------------------------------------------------------
+/task.md
+
+# -----------------------------------------------------------------------------
+# Sırlar
+# -----------------------------------------------------------------------------
+# Ortam dosyaları: .env ve bütün türevleri. Yalnızca .env.example ve .env.ci izlenir
+# (ikisi de sır içermez; .env.ci yalnızca CI'ın açık, geçici değerlerini tutar).
+.env
+.env.*
+*.env
+!.env.example
+!.env.ci
+.envrc
+
+# Anahtar, seed ve parola dosyaları (make keys-dev bunları secrets/ altına üretir)
+secrets/
+*.seed
+*.secret
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Cüzdanlar: Arweave JWK, Ethereum keystore, Solana/Arweave araçlarının varsayılan dosya adları.
+# Not: *keystore* deseni adında "keystore" geçen KAYNAK dosyaları da yok sayar; kaynak dosyalara
+# bu adı vermeyin (ör. signer.rs).
+*.jwk.json
+*keystore*
+*keypair*.json
+key.json
+wallet.json
+id.json
+
+# Kimlik bilgisi taşıyabilen araç ayarları
+local.config.json
+.npmrc
+.pgpass
+.netrc
+
+# Claude Code: kişisel ayarlar (paylaşılan .claude/settings.json izlenir)
+.claude/settings.local.json
+CLAUDE.local.md
+
+# -----------------------------------------------------------------------------
+# Çalışma verisi (sahte seçmen sırları, veritabanı dökümleri, ispat çıktıları)
+# -----------------------------------------------------------------------------
+data/
+*.dump
+post-processing*/
+
+# -----------------------------------------------------------------------------
+# Derleme çıktıları
+# -----------------------------------------------------------------------------
+# Rust
+target/
+# Node / Next.js
+node_modules/
+.next/
+*.tsbuildinfo
+coverage/
+dist/
+# wasm-pack
+pkg/
+# Statik dışa aktarım, Foundry derlemesi ve deneme çıktıları (out/, out-*/)
+out/
+out-*/
+# Foundry
+contracts/cache/
+contracts/broadcast/
+
+# -----------------------------------------------------------------------------
+# Loglar, editör ve işletim sistemi
+# -----------------------------------------------------------------------------
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
