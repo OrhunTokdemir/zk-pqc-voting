@@ -1,0 +1,17 @@
+# Fixture for scripts/test/check-workflows.test.mjs (not a real workflow).
+name: fixture
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v9.9.9
+        with:
+          persist-credentials: false
+      - run: docker compose -f deploy/docker-compose.yml config

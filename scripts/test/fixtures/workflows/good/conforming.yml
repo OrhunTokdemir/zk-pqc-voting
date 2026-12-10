@@ -1,0 +1,36 @@
+# Fixture for scripts/test/check-workflows.test.mjs (not a real workflow).
+name: fixture
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  ETH_PROFILE: anvil
+  ARWEAVE_PROFILE: arlocal
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v9.9.9
+        with:
+          persist-credentials: false
+      - name: Test
+        run: |
+          set -euo pipefail
+          env VAR=1 node --version
+          ETH_PROFILE=anvil ARWEAVE_PROFILE=arlocal npm test
+      - uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v9.9.9
+        with:
+          name: reports
+          path: |
+            reports/**
+            test-results/
+      - uses: actions/cache@0123456789abcdef0123456789abcdef01234567 # v9.9.9
+        with:
+          path: |
+            ~/.cargo/registry
+            target/
+          key: cargo
