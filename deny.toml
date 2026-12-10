@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# cargo-deny: licenses, security advisories, crate sources and bans for the Rust workspace.
+# The npm side is checked by scripts/licenses.mjs with the same allowlist.
+
+[graph]
+all-features = true
+
+[advisories]
+# RustSec advisories are errors; an exception needs a reason and an entry in docs/decisions.md.
+yanked = "deny"
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# The project allowlist (docs/decisions.md). Rust crates never get the GPL/LGPL exception.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Unlicense",
+    "CC0-1.0",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "BlueOak-1.0.0",
+]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+# Our own crates are not published (publish = false); their license is set in the workspace manifest.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # RustCrypto ml-dsa: no independent audit, 2026 verification bugs (CVE-2026-24850). Use aws-lc-rs / libcrux.
+    { crate = "ml-dsa", reason = "not allowed by the crypto policy (docs/decisions.md)" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Plonky3-recursion is pinned by git rev; it is added here when phase 2 brings it in.
+allow-git = []

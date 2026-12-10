@@ -1,0 +1,16 @@
+[package]
+name = "zk-pqc-voting-relay-mock"
+description = "OHTTP relay and gateway mock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "relay-mock"
+path = "src/main.rs"
+
+[lints]
+workspace = true

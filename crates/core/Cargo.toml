@@ -1,0 +1,12 @@
+[package]
+name = "zk-pqc-voting-core"
+description = "Shared types, domain-separation tags, Poseidon2 parameters, Merkle tree and canonical serialization"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

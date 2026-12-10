@@ -1,0 +1,12 @@
+[package]
+name = "zk-pqc-voting-pq-crypto"
+description = "ML-DSA-65 (aws-lc-rs and libcrux backends), Argon2id, AES-256-GCM and SHA-2/3 wrappers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

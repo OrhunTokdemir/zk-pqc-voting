@@ -1,0 +1,39 @@
+{
+  "name": "zk-pqc-voting",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Blok Zincir Tabanlı Kuantum Sonrası Sıfır Bilgi İspatlı Elektronik Oylama Sistemi — araştırma ve bitirme projesi (denetlenmemiş araştırma kodu)",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OrhunTokdemir/zk-pqc-voting.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/voter-web",
+    "apps/admin-web",
+    "apps/verifier-web",
+    "apps/setup-ui",
+    "services/arweave-writer"
+  ],
+  "scripts": {
+    "test": "node --test \"scripts/test/**/*.test.mjs\" && npm test --workspaces --if-present",
+    "lint": "eslint .",
+    "licenses": "node scripts/licenses.mjs",
+    "check-workflows": "node scripts/check-workflows.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "keys-dev": "node scripts/keys-dev.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@scure/base": "2.5.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "zk-pqc-voting-verifier-worker"
+description = "Proof and signature verification worker with ordered decisions and receipts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "verifier-worker"
+path = "src/main.rs"
+
+[lints]
+workspace = true
