@@ -45,5 +45,5 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `doctor`, `check-workflows`, `.gitignore` ve ortam dosyası testleri
 - [x] `ci.yml`, `guard.yml`, `dependabot.yml`
 - [x] `make ci-local` yeşil; `make dev` kabul denemesi (Postgres, Anvil, ArLocal, Ctrl+C, rol yalıtımı)
-- [ ] GitHub'da `ci.yml` ve `guard.yml` yeşil
+- [x] GitHub'da `ci.yml` ve `guard.yml` yeşil (PR #1, 6/6 iş)
 - [ ] [ekip] issue'ları
