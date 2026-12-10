@@ -40,9 +40,10 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `.gitignore`, lisanslar, ilk yayın
 - [x] `CLAUDE.md`, `.claude/settings.json`, git kancaları
 - [x] `.env.example`, `.env.ci`, README, CITATION, CONTRIBUTING, karar kaydı
-- [ ] Cargo ve npm workspace iskeleti
-- [ ] `keys-dev`, `docker-compose.yml`, `make dev`, Makefile
-- [ ] `doctor`, `check-workflows`, `.gitignore` ve ortam dosyası testleri
-- [ ] `ci.yml`, `guard.yml`, `dependabot.yml`; `make ci-local` yeşil
+- [x] Cargo ve npm workspace iskeleti
+- [x] `keys-dev`, `docker-compose.yml`, `make dev`, Makefile
+- [x] `doctor`, `check-workflows`, `.gitignore` ve ortam dosyası testleri
+- [x] `ci.yml`, `guard.yml`, `dependabot.yml`
+- [ ] `make ci-local` yeşil; `make dev` kabul denemesi (Postgres, Anvil, ArLocal, Ctrl+C)
 - [ ] GitHub'da `ci.yml` ve `guard.yml` yeşil
 - [ ] [ekip] issue'ları

@@ -88,7 +88,8 @@ Her soru cevabı ve önemli teknik seçim buraya yazılır: tarih, soru, seçene
 - **Karar:** GitHub issue olarak, kişiye atanmadan açılır (admin CLI, anket, Raporlar sayfası). Açmadan önce sorulur.
 
 ### Araç kurulumu — soru
-- **Karar:** gitleaks 8.30.1, actionlint 1.7.12, zizmor 1.33.1; GitHub sürüm ikilileri, SHA-256 doğrulamalı,
+- **Karar:** gitleaks 8.30.1, actionlint 1.7.12, zizmor 1.33.1 (sonradan cargo-deny 0.22.3 de eklendi, aşağıda);
+  GitHub sürüm ikilileri, SHA-256 doğrulamalı,
   `~/.local/bin` (sudo yok). Sürümler ve özetler tek yerde: `scripts/tool-versions`; kurulum `make install-tools`.
   CI aynı betik ve sürümleri kullanır.
 - **process-compose kullanılmaz:** `make dev` için `trap`'li bash betiği yeterli, ek araç gerektirmiyor.
@@ -100,9 +101,10 @@ Her soru cevabı ve önemli teknik seçim buraya yazılır: tarih, soru, seçene
 - **İzin kuralları:** Deny kuralları her zaman allow'dan önce gelir. `Read(./.env.*)` yazılsaydı `.env.example`
   da kilitlenirdi; desenler tek tek yazıldı.
 - **Crate adları:** `crates/core` paketi Rust'ın yerleşik `core` crate'iyle çakışırdı. Bütün paketler
-  `zk-pqc-voting-<dizin>` adını taşır; dizinler plandaki gibi kalır. İç bağımlılıklar `workspace.dependencies`'te
-  kısa takma adlarla (`zkv-core`, `zkv-pq-crypto`, …) tanımlıdır; kodda `zkv_core::…` olarak kullanılır.
-  Servislerin ikili adları sade kalır (`voting-server`, `aggregator`, …).
+  `zk-pqc-voting-<dizin>` adını taşır; dizinler plandaki gibi kalır. İç bağımlılıklar `workspace.dependencies`'e
+  kısa takma adlarla (`zkv-core = { package = "zk-pqc-voting-core", path = "crates/core" }`) **ilk
+  kullanıldıkları fazda** eklenir; Cargo 1.100 kullanılmayan girdiler için uyarı verdiğinden iskelette boş.
+  Kodda `zkv_core::…` olarak kullanılır. Servislerin ikili adları sade kalır (`voting-server`, `aggregator`, …).
 - **`.gitignore` sapması:** Plandaki `out*/` deseni `out/` ve `out-*/` olarak daraltıldı; `out*/`,
   `outputs/` gibi kaynak dizinlerini sessizce yok sayardı. `*keystore*` deseni zorunlu olduğu için kaldı:
   kaynak dosyalara adında "keystore" geçen ad verilmez (ör. `signer.rs`). Desenler
@@ -112,10 +114,52 @@ Her soru cevabı ve önemli teknik seçim buraya yazılır: tarih, soru, seçene
   `.foundry-version` dosyası yok.
 - **PostgreSQL:** `postgres:18.7-alpine3.25`, özet (digest) ile sabit. 19.0 henüz ilk sürüm; 18 olgun ve
   yamalı. Parolalar Compose `secrets:` ile dosyadan; başlatma betiği parolaları psql'in `\set … \`cat …\``
-  özelliğiyle okur (komut satırına girmez).
-- **ArLocal:** npm `arlocal` paketi, `services/arweave-writer`'ın geliştirme bağımlılığı olarak sabit sürüm.
-  Paket 2024'ten beri güncellenmiyor; bağımlılık zincirinde GPL paket varsa izin verilen tek yer orası.
+  özelliğiyle okur (komut satırına girmez), oturumda `log_statement` kapalıdır. Compose, sır dosyalarını
+  sahibi ve 600 izniyle bağladığı için `postgres` kullanıcısı onları okuyamaz: root olarak çalışan küçük bir
+  giriş betiği (`deploy/postgres/entrypoint.sh`) yalnızca ilk başlatmada iki rol parolasını tmpfs'e
+  `postgres`'e ait 400 izinle kopyalar; başlatma betiği kullandıktan sonra siler. Süper kullanıcı parolasını
+  imajın kendi giriş betiği root iken okur. Port yalnızca `127.0.0.1`; hacim `zk-pqc-voting-pgdata`.
+  `voting` ve `edevlet` rolleri birbirinin veritabanına bağlanamaz (`REVOKE ALL … FROM PUBLIC`).
+- **ArLocal — soru:** `arlocal@1.1.66` bir git bağımlılığı (`avsc`, Irys çatalı) içeriyor; npm 12 git
+  bağımlılıklarını varsayılan olarak reddediyor (`allow-git=none`).
+  - **Seçenekler:** yalıtılmış npm klasörü (önerilen) · arweave-writer workspace'inde `allow-git` · Docker.
+  - **Karar:** **Yalıtılmış klasör `tools/arlocal/`**, npm workspace'inin dışında, kendi kilit dosyasıyla.
+    `--allow-git=all` yalnızca burada: `npm --prefix tools/arlocal ci --allow-git=all`; git bağımlılığı kilit
+    dosyasında commit ile sabit. Kurulum betiklerinden yalnızca `sqlite3@5.1.7` onaylı (`allowScripts`),
+    diğerleri açıkça reddedildi. ArLocal `data/arlocal/` içinden çalıştırılır (çalışma dizinine `logs` yazar;
+    veritabanı `data/arlocal/db`, durunca silinir).
+- **ArLocal lisansları — soru:** ArLocal'ın 555 paketlik zinciri izin listesi dışında lisanslar içerebilir.
+  - **Karar:** **Dağıtılmayan araç kuralı.** `tools/arlocal` yalnızca yerel ve CI'da test aracı; hiçbir
+    çıktıya, imaja ya da pakete girmez. `scripts/licenses.mjs` onu yalnızca envanter olarak raporlar, ana
+    workspace'i ise izin listesine göre denetler.
+- **BlueOak-1.0.0 — soru:** ESLint zinciri (ör. `minimatch` ailesi) BlueOak-1.0.0 lisanslı paketler getiriyor.
+  - **Karar:** **İzin listesine eklendi.** OSI onaylı, MIT'ye benzer izin veren bir lisans. Hem
+    `scripts/licenses.mjs` hem `deny.toml` listesinde.
 - **`keys-dev`:** ML-DSA seed'leri ve OHTTP anahtarı 32 bayt rastgele değer (ML-DSA ξ ve X25519/X-Wing
   seed'i 32 bayt). Admin açık anahtarının (`admin-mldsa.pub`) türetimi ML-DSA kütüphanesi geldiğinde, Faz 1'de.
 - **Betik dili:** Depo betikleri Node (`.mjs`, `node:test`); kabuk betikleri yalnızca süreç yönetimi ve git
   kancaları için. Ek test çerçevesi yok.
+- **Geliştirme admin seed'i:** `.env.example`'a `DEV_ADMIN_MLDSA_SEED_FILE` (`[SIR]`, yalnızca geliştirme)
+  eklendi: devtool ve testler admin adına imzalayabilsin diye `make keys-dev` üretir. Gerçek admin anahtarı
+  admin'in bilgisayarında, parolayla şifreli kalır.
+- **Geliştirici araçlarının çıktısı İngilizce:** `doctor`, `keys-dev`, `check-workflows`, `scripts/dev`
+  çıktıları ve hata iletileri İngilizce (kod dili); yalnızca `doctor`'ın AYARLI/BOŞ durum sözcükleri plandaki
+  gibi Türkçe. Arayüz metinleri (Faz 9+) Türkçe + İngilizce.
+- **Kabuğa ayar aktarımı:** `scripts/dev` ayarları `scripts/config-shell.mjs` ile alır: yalnızca izin
+  listesindeki açık anahtarlar (portlar, profiller, veritabanı adları, sır dosyalarının mutlak **yolları**),
+  her değer sıkı bir desene göre doğrulanır ve tek tırnakla kaçışlanır. `.env` hiçbir zaman `source` edilmez.
+- **`make dev`:** Anvil `--hardfork prague --enable-tx-gas-limit` (EIP-7825 işlem başı gas sınırı,
+  `eth-data-storage-cost` ile aynı), yalnızca `127.0.0.1`. Anvil ve ArLocal `setsid` ile kendi süreç
+  gruplarında; Ctrl+C ya da biri beklenmedik biterse hepsi kapatılır, Postgres konteyneri durdurulur (hacim
+  kalır). Günlükler `data/dev/*.log`.
+- **cargo-deny:** 0.22.3, diğer araçlar gibi `scripts/install-tools` ile SHA-256 doğrulamalı kurulur; CI'da
+  `cargo-deny-action` yerine aynı betik kullanılır (bir eylem ve bir Docker imajı daha az). `deny.toml`:
+  lisans izin listesi, RustSec tavsiyeleri hata, `wildcards = deny`, yalnızca crates.io (git kaynakları Faz
+  2'de Plonky3-recursion için rev ile eklenir) ve RustCrypto `ml-dsa` crate'i yasaklı (`bans.deny`).
+- **CI:** `ci.yml` (Rust: fmt, clippy `-D warnings`, test, wasm32; cargo-deny; Node: eslint, testler, lisans;
+  ArLocal kurulum + duman testi) ve `guard.yml` (iş akışı kuralları, actionlint, zizmor `--offline`, bütün
+  geçmişte gitleaks). Kullanılan eylemler: `actions/checkout@v7.0.1`, `actions/setup-node@v7.2.0`,
+  `Swatinem/rust-cache@v2.9.3`, hepsi commit SHA'sıyla. Dependabot haftalık, yeni sürümler için 7 gün
+  bekleme (`cooldown`), hiçbir PR kendiliğinden birleşmez.
+- **ESLint:** yalnızca repo betikleri (`scripts/`, kök yapılandırmalar); web uygulamaları kendi
+  yapılandırmalarını kendi fazlarında ekler.
