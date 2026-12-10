@@ -7,7 +7,7 @@ import globals from 'globals';
 
 export default [
   {
-    ignores: ['**/node_modules/**', 'target/**', 'data/**', 'secrets/**', 'apps/**', 'services/**', 'tools/**'],
+    ignores: ['**/node_modules/**', 'target/**', 'data/**', 'secrets/**', 'apps/**', 'services/**'],
   },
   js.configs.recommended,
   {
@@ -22,5 +22,9 @@ export default [
       eqeqeq: ['error', 'always'],
       'no-console': 'off',
     },
+  },
+  {
+    files: ['**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
   },
 ];

@@ -140,9 +140,10 @@ run_all() {
   # Prague rules with the EIP-7825 per-transaction gas cap, as in eth-data-storage-cost.
   start anvil data/dev/anvil.log anvil --host 127.0.0.1 --port "$ANVIL_PORT" --hardfork prague --enable-tx-gas-limit
   # ArLocal writes a `logs` file into its working directory and keeps its database in data/arlocal/db,
-  # which it removes again when it stops.
-  start arlocal data/dev/arlocal.log bash -c 'cd data/arlocal && exec node "$1" "$2" --dbpath db --hidelogs' \
-    arlocal "$root/$arlocal_js" "$ARLOCAL_PORT"
+  # which it removes again when it stops. bind-localhost.cjs keeps it on 127.0.0.1 (it has no host option).
+  start arlocal data/dev/arlocal.log \
+    bash -c 'cd data/arlocal && exec node --require "$1" "$2" "$3" --dbpath db --hidelogs' \
+    arlocal "$root/tools/arlocal/bind-localhost.cjs" "$root/$arlocal_js" "$ARLOCAL_PORT"
 
   wait_until Anvil 150 anvil_ready
   wait_until ArLocal 150 arlocal_ready

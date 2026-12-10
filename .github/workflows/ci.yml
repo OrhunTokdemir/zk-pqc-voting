@@ -104,7 +104,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/arlocal"
           cd "$RUNNER_TEMP/arlocal"
-          node "$GITHUB_WORKSPACE/tools/arlocal/node_modules/arlocal/bin/index.js" 1984 --dbpath db --hidelogs &
+          node --require "$GITHUB_WORKSPACE/tools/arlocal/bind-localhost.cjs" \
+            "$GITHUB_WORKSPACE/tools/arlocal/node_modules/arlocal/bin/index.js" 1984 --dbpath db --hidelogs &
           pid=$!
           for _ in $(seq 1 100); do
             curl --silent --fail --max-time 1 http://127.0.0.1:1984/info && break
@@ -112,5 +113,7 @@ jobs:
           done
           curl --silent --fail http://127.0.0.1:1984/info
           curl --silent --fail http://127.0.0.1:1984/mine
+          # Listening on 127.0.0.1 only, not on every interface.
+          ss -ltnH 'sport = :1984' | awk '{print $4}' | grep -qx '127.0.0.1:1984'
           kill -TERM "$pid"
           wait "$pid" || true
