@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
 #
-# Installs the pinned gitleaks, actionlint and zizmor binaries (scripts/tool-versions) after checking
+# Installs the pinned gitleaks, actionlint, zizmor and cargo-deny binaries (scripts/tool-versions) after checking
 # their SHA-256. Linux x86_64 only. No sudo: installs into $INSTALL_DIR (default ~/.local/bin).
 #
-#   scripts/install-tools                 # all three
+#   scripts/install-tools                 # all four
 #   scripts/install-tools gitleaks        # just one
 #   INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools   # CI
 set -euo pipefail
@@ -39,7 +39,7 @@ install_one() {
 }
 
 want=("$@")
-[[ ${#want[@]} -eq 0 ]] && want=(gitleaks actionlint zizmor)
+[[ ${#want[@]} -eq 0 ]] && want=(gitleaks actionlint zizmor cargo-deny)
 
 for tool in "${want[@]}"; do
   case "$tool" in
@@ -55,8 +55,12 @@ for tool in "${want[@]}"; do
       install_one zizmor \
         "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
         "$ZIZMOR_SHA256" zizmor "$ZIZMOR_VERSION" ;;
+    cargo-deny)
+      install_one cargo-deny \
+        "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+        "$CARGO_DENY_SHA256" "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny" "$CARGO_DENY_VERSION" ;;
     *)
-      echo "install-tools: unknown tool '$tool' (gitleaks | actionlint | zizmor)" >&2
+      echo "install-tools: unknown tool '$tool' (gitleaks | actionlint | zizmor | cargo-deny)" >&2
       exit 1 ;;
   esac
 done
