@@ -46,4 +46,4 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `ci.yml`, `guard.yml`, `dependabot.yml`
 - [x] `make ci-local` yeşil; `make dev` kabul denemesi (Postgres, Anvil, ArLocal, Ctrl+C, rol yalıtımı)
 - [x] GitHub'da `ci.yml` ve `guard.yml` yeşil (PR #1, 6/6 iş)
-- [ ] [ekip] issue'ları
+- [x] [ekip] issue'ları: #2 (admin CLI), #3 (anket), #4 (Raporlar sayfası)
