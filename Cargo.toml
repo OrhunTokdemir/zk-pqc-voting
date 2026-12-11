@@ -9,6 +9,7 @@
 resolver = "3"
 members = [
     "crates/core",
+    "crates/config",
     "crates/pq-crypto",
     "crates/circuits",
     "crates/api",
@@ -35,9 +36,41 @@ repository = "https://github.com/OrhunTokdemir/zk-pqc-voting"
 publish = false
 
 [workspace.dependencies]
-# Entries are added when first used (cargo warns about unused ones). Internal crates follow this pattern:
-#   zkv-core = { package = "zk-pqc-voting-core", path = "crates/core" }
-# (likewise zkv-pq-crypto, zkv-circuits, zkv-api, zkv-db, zkv-chain, zkv-metrics).
+# Entries are added when first used (cargo warns about unused ones). Version upgrades of Plonky3 and
+# libcrux-ml-dsa need the project owner's approval (docs/decisions.md).
+
+# Internal crates.
+zkv-core = { package = "zk-pqc-voting-core", path = "crates/core", default-features = false }
+zkv-config = { package = "zk-pqc-voting-config", path = "crates/config" }
+zkv-pq-crypto = { package = "zk-pqc-voting-pq-crypto", path = "crates/pq-crypto", default-features = false }
+zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
+
+# Plonky3 (pinned; the recursion crates join in phase 2 by git rev).
+p3-air = "=0.9.0-rc.2"
+p3-baby-bear = "=0.9.0-rc.2"
+p3-field = "=0.9.0-rc.2"
+p3-fri = "=0.9.0-rc.2"
+p3-security = "=0.9.0-rc.2"
+p3-symmetric = "=0.9.0-rc.2"
+p3-uni-stark = "=0.9.0-rc.2"
+
+# Cryptography (docs/decisions.md lists the approved libraries).
+aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
+libcrux-ml-dsa = { version = "=0.0.13", default-features = false, features = ["mldsa65"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.11.3", default-features = false }
+sha3 = { version = "0.12.0", default-features = false }
+shake = { version = "0.1.0", default-features = false }
+
+# Support.
+base64 = "0.23.1"
+getrandom = "0.4.4"
+hex = "0.4.3"
+postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive", "alloc"] }
+serde_json = "1.0"
+thiserror = "2.0.21"
+zeroize = { version = "1.9.2", features = ["derive"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

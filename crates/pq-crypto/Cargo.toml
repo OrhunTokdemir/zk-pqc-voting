@@ -1,6 +1,6 @@
 [package]
 name = "zk-pqc-voting-pq-crypto"
-description = "ML-DSA-65 (aws-lc-rs and libcrux backends), Argon2id, AES-256-GCM and SHA-2/3 wrappers"
+description = "ML-DSA-65 (aws-lc-rs signs and verifies, libcrux verifies in the browser), Argon2id, AES-256-GCM and SHA-2/3"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,3 +10,27 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+default = ["aws-lc"]
+# Native backend: ML-DSA-65 signing and verification, AES-256-GCM, OS randomness.
+aws-lc = ["dep:aws-lc-rs"]
+# Browser/WASM backend: ML-DSA-65 verification only (docs/decisions.md).
+libcrux = ["dep:libcrux-ml-dsa"]
+
+[dependencies]
+argon2.workspace = true
+aws-lc-rs = { workspace = true, optional = true }
+base64.workspace = true
+libcrux-ml-dsa = { workspace = true, optional = true }
+serde.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+getrandom.workspace = true
+hex.workspace = true
+postcard.workspace = true
+serde_json.workspace = true
