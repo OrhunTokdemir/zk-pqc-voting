@@ -284,3 +284,40 @@ Faz 2'nin "önce sor" soruları (S2.1–S2.4) ve Faz 10 imza çatışması Faz 1
 - İmzalı protokol iletileri (`core::statement`): kayıt onayı, uygunluk kökü, izin, oylama kökü, fiş, sonuç.
 - `crates/config`: `envfile.mjs` kurallarının Rust eşi; ortak fikstür `scripts/test/fixtures/envfile/cases.json`.
 - gitleaks: `Cargo.lock`'taki açık crate adı `libcrux-sha3` tam değer olarak izin listesinde.
+
+## Faz 2 — 2026-12-11
+
+### BabyBear⁵ birleştirme denemesi — sonuç (2026-12-12)
+"Varsayılan profil" kararının (1) zaman kutulu denemesi. Yalnızca kütüphane bileşenleri kullanıldı:
+`FriRecursionBackend::new_d5`, `Poseidon2Config::BABY_BEAR_D1_W16`, recursion'ın hiding MMCS hedefleri
+(`RecValHidingMmcs`, `HidingFriProofTargets`); yazılan kod yalnızca yapılandırma yapıştırıcısı ve upstream'deki
+`LiftPermToQuintic`'in ikiterimli eşi. Test: `crates/circuits/tests/bb5_trial.rs` (`make test-heavy`).
+- **Tanık düzeyinde çalışıyor:** dürüst BabyBear⁵ hiding oy ispatı devre içi doğrulayıcıyı sağlıyor; yanlış
+  açık girdi (FRI sorgu yolları geri kurulamıyor) ve başka seçmenin ispatı reddediliyor. B6'daki
+  `InvalidDimension` hatası bu kurulumda çıkmadı.
+- **Dış ispat kurulamıyor, iki kütüphane sınırı:** (a) hiding yolda bir özel girdi hiçbir ALU işlemine
+  girmiyor; batch ispatçı bunu reddediyor (`UnclaimedPrivateInput`). (b) Hiding olmayan BabyBear⁵ ispatında
+  bile 5. derece için denetlenmiş Statement tablosu kurulmuyor; durum geçişli birleştirme bu tabloya dayanıyor.
+  İkisini aşmak kütüphaneyi değiştirmeyi ya da devreye yeni işlem eklemeyi gerektiriyor → kararın durma koşulu.
+  Olumsuz testlerden "tekrar N_e" dış ispat olmadan sınanamadı.
+- **Sonuç: mevcut profil (BabyBear⁴) kalır.** Oy ve izin ispatının tahmini sağlamlığı **101,5 bit** (bağlayan
+  terim batch-combination) bilinen sınır olarak README'ye ve rapora yazıldı. Bir kanarya testi iki sınırı
+  doğruluyor: Plonky3-recursion yükseltilince (proje sahibinin onayıyla) test kırılırsa standart-128 yeniden
+  denenir.
+
+### Teknik kararlar
+- **Satır programı:** her satır bir Poseidon2 permütasyonu (Plonky3 `Poseidon2Air`, BabyBear genişlik 16);
+  satır seçimi tek-sıcak kaydırma yazmacı, gizli s sabit sütun, Merkle seçici derece 3. İz yüksekliği 256
+  (kaynakla aynı; hiding PCS için `2·(sorgu + 4·2) ≤ iz`). Oy devresi derinlik 10'da kaynağın `VoterAir`'i
+  ile aynı biçimde (genişlik 327, 380 kısıt); izin devresi derinlik 16'da 334 / 409.
+- **Açık değer sırası:** izin `[kök 8, oylama_id 7, C_e 8]`; oy `[kök 8, oylama_id 7, N_e 8, oy 1]`.
+  Seçenek sayısı (2–256; boş oy dahil) AIR parametresidir: `Π_{c<seçenek}(oy − c) = 0`, açık değer olduğu
+  için derece 1. Doğrulayıcı ayrıca `oy < seçenek` denetler (alan indirgemesine karşı).
+- **Rastgelelik:** hiding tuzları `rand 0.10` `StdRng` (ChaCha12), tohum `getrandom` (WASM'da `wasm_js`);
+  iz, FRI ve rastgele kod sözcükleri ayrı tohumlar. Doğrulayıcı yapılandırması sabit tohumlu (hiç çekilmez).
+- **Birleştirme durumu:** `[anahtar 2, oylama kökü 8, oylama_id 7, sayım (seçenek), fiş birikimi 8]`, açık
+  ifade `[başlangıç, son, adet]`; `COUNT_BITS = 11`. Sayım, Lagrange göstergeleriyle
+  (`1[v=c] = w_c·Π_{j≠c}(v−j)`); fiş yaprağı `core`'daki düzen (`N_e ‖ oy ‖ 0⁵ ‖ FİŞ`). Grup en çok 32 oy.
+- **Ağır testler** (`#[ignore]`): birleştirme ve deneme testleri `make test-heavy` ile release derlemede;
+  CI'da ayrı `e2e.yml` işinde. `[profile.dev.package."*"] opt-level = 3` (bağımlılıklar debug'da da hızlı).
+- **Kaynaktaki `registry.rs`** taşınmadı: kayıt ve imzalı kökler `core::statement`'ta.
