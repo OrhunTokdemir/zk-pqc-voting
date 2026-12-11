@@ -338,7 +338,10 @@ Tek tablolu toplu hesap da oy ispatının tek tablo hesabını birebir veriyor (
   - **Tam yeniden sayım:** Arweave'deki her oy ispatını doğrulamak, `N_e` tekliğini ve sayımı kendisi
     hesaplamak, birleşik ifadeyle karşılaştırmak. Birleştirme ispatına güvenmez; sınır oy ispatının
     **101,5 biti**.
-  - Açık: doğrulayıcının (Faz 11) tam yeniden sayım yolunu ne zaman sunacağı.
+  - **Ne zaman (kullanıcı, 2026-12-12: plandaki 1.024 oyluk deneme adımında):** tam yeniden sayım
+    `verifier-cli`'a Faz 12'deki `make bench-heavy` (1.024 oy) adımında eklenir ve orada ölçülür
+    (süre, indirme boyutu). Faz 11'de `verifier-cli`'ın ağdan okuması oy ispatlarını da Arweave'den
+    okuyabilecek biçimde kurulur. Faz 14'teki 1.024 oylu Sepolia + turbo-dev senaryosunda da çalıştırılır.
 - Recursion güncellenince (kanarya testi) yeniden değerlendirilir.
 - Ölçülmeyen: 1. düzeyden yukarıdaki birleştirme devreleri (birleştirme ispatlarını doğrulayanlar).
 

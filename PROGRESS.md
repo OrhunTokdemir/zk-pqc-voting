@@ -85,4 +85,8 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Birleştirme ispatının tam güvenlik hesabı: 32'lik grup 90,2 bit tahmini, 74,0 kanıtlanabilir (yalnızca
       birleşik ispatı doğrulayan için); Arweave'deki oy ispatlarından tam yeniden sayım 101,5 bite dayanır.
 - [x] CI: `wasm` işi, ağır testler için `e2e.yml`; `cargo-deny` git kaynağı izni.
-- Gerçek tarayıcıda Worker denemesi Faz 9'a (seçmen uygulaması) kaldı.
+- Sonraki fazlara devredilenler:
+  - Gerçek tarayıcıda Worker denemesi → Faz 9 (seçmen uygulaması).
+  - `verifier-cli` ağdan okuma, oy ispatlarını da Arweave'den okuyabilecek biçimde → Faz 11.
+  - Tam yeniden sayım (`verifier-cli`: her oy ispatı, `N_e` tekliği, sayım, fiş kökleri) → Faz 12
+    `make bench-heavy` (1.024 oy) adımında eklenir ve ölçülür; Faz 14'te gerçek ağ verisiyle.
