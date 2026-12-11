@@ -209,8 +209,8 @@ Kural: hiçbir parametre doğrulanmadan değişmez; bulgular buraya ve kullanıc
 - **ML-DSA rolleri:** imza yalnızca `aws-lc-rs`; WASM/libcrux yalnızca doğrular (wasm32 ağacında aws-lc yok).
   libcrux imzası yalnızca testte (ret örneklemesinde taze rastgelelikle yeniden deneme; rnd = 0 yalnızca
   ACVP/Wycheproof testinde). Alan ayrımı `u8 uzunluk ‖ "zk-pqc-voting/v1/<amaç>" ‖ mesaj`, bağlam boş.
-  **Faz 10 çatışması:** task.md 3.6 admin imzasını tarayıcıda ister; bu kuralla admin imzası tarayıcı dışında
-  (ör. admin CLI) olmalı → Faz 10'da karar.
+  **Faz 10 çatışması:** task.md 3.6 admin imzasını tarayıcıda ister; bu kuralla çelişir → karar aşağıda
+  ("Kapanış soruları": admin CLI imzalar).
 - **Kararlılık:** yalnızca stable Rust; Plonky3 `=0.9.0-rc.2`, `libcrux-ml-dsa 0.0.13` sabit, yükseltme
   yalnızca proje sahibinin onayıyla. Repodaki `.cargo/config.toml`'a `target-cpu` yazılmaz.
 - **Tarayıcıda ispat:** tek iş parçacıklı WASM, Web Worker'da; rayon/SharedArrayBuffer/COOP-COEP yok;
@@ -220,12 +220,30 @@ Kural: hiçbir parametre doğrulanmadan değişmez; bulgular buraya ve kullanıc
 - **Push (yalnızca bu oturum):** önemli olmayan faz dalı push'ları sorulmadan yapılabilir; main'e merge,
   PR ve diğer önemli işlemler sorulur.
 
+### Kapanış soruları — soru (2026-12-11)
+Faz 2'nin "önce sor" soruları (S2.1–S2.4) ve Faz 10 imza çatışması Faz 1 kapanışında soruldu; hepsinde
+önerilen seçenek seçildi.
+- **S2.1 Fiş imzası** (evet · hayır) → **evet**: sunucu fişi ML-DSA ile imzalar; fiş itiraz kanıtıdır.
+  Bildirgede `keys.server` zorunlu ve öteki anahtarlardan ayrı; API yanıtında fiş her zaman imzalı.
+- **S2.2 Oy değiştirme** (ilk geçerli oy · son geçerli oy) → **ilk geçerli oy**: Bölüm 3.5'teki sıralı karar
+  kuralı aynen kalır; devre ve birleştirici değişmez.
+- **S2.3 Boş oy** (evet · hayır) → **evet**: bildirgedeki `blank_vote` alanı oylama başına seçilir (sihirbazda
+  varsayılan açık, Faz 10); açıksa `Vote(aday sayısı)` boş oydur.
+- **S2.4 Derinlik üst sınırı** (10 · 12 · 16) → **10** (1.024 seçmen): oy ispatı derinlikten neredeyse
+  bağımsız, asıl sınır birleştirme (1.024 oy ≈ 19 GB, 25–30 dk AVX2, kaynağın ölçümü). Bildirge en çok 10
+  kabul eder (`MAX_ELECTION_DEPTH`); ağaç türü 16'ya kadar yalnızca deney için.
+- **Faz 10 admin imzası** (admin CLI · tarayıcıda libcrux · yerel imza yardımcısı) → **admin CLI**: imza
+  yerel CLI'da `aws-lc-rs` ile; şifreli anahtar dosyası tarayıcıya girmez. CLI imzalanacak içeriği API'den
+  alır, gösterir, imzalar ve gönderir; giriş için tek kullanımlık panel bağlantısı verir. Panel durumu
+  gösterir, sunucu doğrular. task.md'deki "imzalar tarayıcıda" maddesi bu kararla değişir. Gerekçe: WASM
+  tarafı yalnızca doğrular kuralı (libcrux 0.1 altı ön sürüm) korunur.
+
 ### Teknik kararlar
 - `postcard 1.2.0`; kanonik çözme = çöz + yeniden kodla + bayt eşitliği, artık bayt yok. Özet ağda 32 B,
   JSON'da hex; anahtar, imza, ispat base64.
 - Bildirge: zamanlar Unix saniyesi (UTC); yaş kayıt kesim tarihinde değerlendirilir; il kodları 1–81;
   sözleşmeler ada göre sıralı liste (adlar Faz 7'de); Ethereum adresi EIP-55 denetimli (Keccak, `sha3`);
-  Solana adresi base58 (`bs58 0.5.1`, MIT/Apache-2.0); `blank_vote` (S2.3) ve `keys.server` (S2.1) açık.
+  Solana adresi base58 (`bs58 0.5.1`, MIT/Apache-2.0); `blank_vote` (S2.3) ve zorunlu `keys.server` (S2.1).
 - İmzalı protokol iletileri (`core::statement`): kayıt onayı, uygunluk kökü, izin, oylama kökü, fiş, sonuç.
 - `crates/config`: `envfile.mjs` kurallarının Rust eşi; ortak fikstür `scripts/test/fixtures/envfile/cases.json`.
 - gitleaks: `Cargo.lock`'taki açık crate adı `libcrux-sha3` tam değer olarak izin listesinde.
