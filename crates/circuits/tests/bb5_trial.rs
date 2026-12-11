@@ -165,7 +165,7 @@ struct Lift;
 
 impl Permutation<[C5; 16]> for Lift {
     fn permute(&self, input: [C5; 16]) -> [C5; 16] {
-        let base = core::array::from_fn(|i| input[i].as_basis_coefficients_slice()[0]);
+        let base: [F; 16] = core::array::from_fn(|i| input[i].as_basis_coefficients_slice()[0]);
         perm().permute(base).map(C5::from)
     }
 
