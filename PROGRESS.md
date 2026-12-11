@@ -17,8 +17,8 @@ verilebilecek, kolay ayrılan işlerdir.
 
 | Faz | Konu | Durum |
 |---|---|---|
-| 0 | Sorular, repo iskeleti, güvenlik | sürüyor (`faz-0-iskelet`) |
-| 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | — |
+| 0 | Sorular, repo iskeleti, güvenlik | bitti (PR #1) |
+| 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | inceleme (`faz-1-cekirdek`) |
 | 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | — |
 | 3 | Veritabanı ve iş kuyruğu | — |
 | 4 | e-Devlet mock | — |
@@ -60,4 +60,6 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] B6 ölçümleri ve rapor (dal `faz-1-stark-profilleri`, ayrı PR): `reports/2026-12-11-stark-profilleri.md`.
       Bulgu: birleştirme yalnızca BabyBear⁴ ile çalışıyor (recursion 5./8. derece hiding desteklemiyor).
 - [ ] Varsayılan profil seçimi (proje sahibi).
+- [x] Faz 2 "önce sor" soruları (S2.1–S2.4) ve Faz 10 admin imzası cevaplandı (karar kaydı, "Kapanış soruları");
+      imzalı fiş ve oylama derinliği sınırı (10) `core`/`api`'de.
 - Faz 2 kabulüne ek: `security.rs` `StarkSecurityParams::from_air` kullanır.
