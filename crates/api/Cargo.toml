@@ -10,3 +10,15 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+zeroize.workspace = true
+zkv-core.workspace = true
+zkv-pq-crypto.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }

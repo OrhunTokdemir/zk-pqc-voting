@@ -21,6 +21,10 @@ pub enum Error {
     Manifest(String),
     #[error("manifest signature is invalid")]
     ManifestSignature,
+    #[error("signature is invalid")]
+    BadSignature,
+    #[error("signing failed")]
+    Signing,
     #[error("hash_to_field: {0}")]
     HashToField(&'static str),
     #[error("the random number generator failed")]

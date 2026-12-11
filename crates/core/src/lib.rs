@@ -28,6 +28,7 @@ pub mod manifest;
 pub mod merkle;
 pub mod poseidon2;
 pub mod profile;
+pub mod statement;
 
 pub use derive::{Commitment, EligibilityLeaf, Nullifier, RegistrationKey, Secret, receipt_leaf};
 pub use election::{ElectionId, Vote};

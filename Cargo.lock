@@ -1359,6 +1359,14 @@ version = "0.1.0"
 [[package]]
 name = "zk-pqc-voting-api"
 version = "0.1.0"
+dependencies = [
+ "base64",
+ "serde",
+ "serde_json",
+ "zeroize",
+ "zk-pqc-voting-core",
+ "zk-pqc-voting-pq-crypto",
+]
 
 [[package]]
 name = "zk-pqc-voting-chain"

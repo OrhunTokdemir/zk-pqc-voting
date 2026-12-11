@@ -228,7 +228,7 @@ impl Manifest {
         }
         let signature = admin
             .sign(crate::domains::MANIFEST, &self.to_canonical_bytes()?)
-            .map_err(|_| Error::Manifest("signing failed".into()))?;
+            .map_err(|_| Error::Signing)?;
         Ok(SignedManifest {
             manifest: self,
             signature,
