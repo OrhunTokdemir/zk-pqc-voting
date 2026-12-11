@@ -1,0 +1,218 @@
+{
+  "_comment": "Shared by scripts/test/envfile.test.mjs and crates/config: both loaders must give these results. 'error' is the exact message; 'sentinel' must never appear in it.",
+  "sentinel": "SENTINEL-must-not-leak",
+  "parse": [
+    {
+      "name": "plain, quoted, export and empty values",
+      "text": "A=1\nexport B=two words\nC=\"quoted # not a comment\"\nD='single'\nE=\n# comment\n\n",
+      "values": {
+        "A": "1",
+        "B": "two words",
+        "C": "quoted # not a comment",
+        "D": "single",
+        "E": ""
+      }
+    },
+    {
+      "name": "CRLF line endings and surrounding spaces",
+      "text": "A = 1 \r\n  B=2\r\n",
+      "values": {
+        "A": "1",
+        "B": "2"
+      }
+    },
+    {
+      "name": "equals sign inside the value",
+      "text": "URL=http://x/?a=b",
+      "values": {
+        "URL": "http://x/?a=b"
+      }
+    },
+    {
+      "name": "a line without a key",
+      "text": "SENTINEL-must-not-leak",
+      "error": ".env:1: not a KEY=value line"
+    },
+    {
+      "name": "lowercase key",
+      "text": "ok=1\nkey=SENTINEL-must-not-leak",
+      "error": ".env:1: not a KEY=value line"
+    },
+    {
+      "name": "empty key",
+      "text": "A=1\n=SENTINEL-must-not-leak",
+      "error": ".env:2: not a KEY=value line"
+    },
+    {
+      "name": "unterminated double quote",
+      "text": "KEY=\"SENTINEL-must-not-leak",
+      "error": ".env:1: KEY: unterminated quote"
+    },
+    {
+      "name": "lone single quote",
+      "text": "KEY='",
+      "error": ".env:1: KEY: unterminated quote"
+    },
+    {
+      "name": "key defined twice",
+      "text": "KEY=SENTINEL-must-not-leak\nKEY=SENTINEL-must-not-leak",
+      "error": ".env:2: KEY is defined more than once"
+    }
+  ],
+  "schema": {
+    "text": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+    "keys": {
+      "ETH_PROFILE": {
+        "marked": false,
+        "secret": false,
+        "file": false,
+        "secretFile": false
+      },
+      "SECRET_A": {
+        "marked": true,
+        "secret": true,
+        "file": false,
+        "secretFile": false
+      },
+      "SECRET_B": {
+        "marked": true,
+        "secret": true,
+        "file": false,
+        "secretFile": false
+      },
+      "AFTER": {
+        "marked": false,
+        "secret": false,
+        "file": false,
+        "secretFile": false
+      },
+      "SEED_FILE": {
+        "marked": true,
+        "secret": false,
+        "file": true,
+        "secretFile": true
+      },
+      "PUB_FILE": {
+        "marked": true,
+        "secret": false,
+        "file": true,
+        "secretFile": false
+      },
+      "KEYSTORE_PATH": {
+        "marked": true,
+        "secret": true,
+        "file": true,
+        "secretFile": false
+      }
+    }
+  },
+  "load": [
+    {
+      "name": "defaults only",
+      "ci": false,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n"
+      },
+      "source": ".env.example",
+      "values": {
+        "ANVIL_PORT": "8545",
+        "SECRET_A": ""
+      }
+    },
+    {
+      "name": ".env overlays the defaults outside CI",
+      "ci": false,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ANVIL_PORT=9545\nSECRET_A=SENTINEL-must-not-leak\nEXTRA=1\n",
+        ".env.ci": "ANVIL_PORT=1\n"
+      },
+      "source": ".env",
+      "values": {
+        "ANVIL_PORT": "9545",
+        "POSTGRES_PORT": "5432",
+        "SECRET_A": "SENTINEL-must-not-leak",
+        "EXTRA": "1"
+      }
+    },
+    {
+      "name": "real profiles are allowed outside CI",
+      "ci": false,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ETH_PROFILE=sepolia\nARWEAVE_PROFILE=turbo-dev\n"
+      },
+      "source": ".env",
+      "values": {
+        "ETH_PROFILE": "sepolia"
+      }
+    },
+    {
+      "name": "in CI the .env file is never opened",
+      "ci": true,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "this is not an env file SENTINEL-must-not-leak\n",
+        ".env.ci": "ANVIL_PORT=7545\n"
+      },
+      "source": ".env.ci",
+      "values": {
+        "ANVIL_PORT": "7545"
+      }
+    },
+    {
+      "name": "outside CI a broken .env is an error",
+      "ci": false,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "this is not an env file SENTINEL-must-not-leak\n"
+      },
+      "error": ".env:1: not a KEY=value line"
+    },
+    {
+      "name": "CI without .env.ci",
+      "ci": true,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ANVIL_PORT=1\n"
+      },
+      "error": "CI: .env.ci is missing"
+    },
+    {
+      "name": "CI refuses sepolia",
+      "ci": true,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env.ci": "ETH_PROFILE=sepolia\n"
+      },
+      "error": "CI: ETH_PROFILE may only be 'anvil'"
+    },
+    {
+      "name": "CI refuses mainnet",
+      "ci": true,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env.ci": "ETH_PROFILE=mainnet\n"
+      },
+      "error": "CI: ETH_PROFILE may only be 'anvil'"
+    },
+    {
+      "name": "CI refuses turbo-dev",
+      "ci": true,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env.ci": "ARWEAVE_PROFILE=turbo-dev\n"
+      },
+      "error": "CI: ARWEAVE_PROFILE may only be 'arlocal'"
+    },
+    {
+      "name": "CI refuses arweave-mainnet",
+      "ci": true,
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env.ci": "ARWEAVE_PROFILE=arweave-mainnet\n"
+      },
+      "error": "CI: ARWEAVE_PROFILE may only be 'arlocal'"
+    }
+  ]
+}

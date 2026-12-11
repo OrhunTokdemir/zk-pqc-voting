@@ -1384,6 +1384,12 @@ dependencies = [
 [[package]]
 name = "zk-pqc-voting-config"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+ "zeroize",
+ "zk-pqc-voting-core",
+]
 
 [[package]]
 name = "zk-pqc-voting-core"
