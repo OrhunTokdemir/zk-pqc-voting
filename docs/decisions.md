@@ -325,17 +325,21 @@ Tek tablolu toplu hesap da oy ispatının tek tablo hesabını birebir veriyor (
 | Grup, 32 oy | **90,2** | batch-combination | 74,0 | 45,1 |
 | Birleştirme (iki 32'lik grup) | 93,2 | batch-combination | 74,8 | 46,6 |
 
-- **Uçtan uca en zayıf halka 32'lik grup ispatı.** Tahmini modelde oy ispatından ~11 bit (~2.500 kat)
-  düşük. Kanıtlanabilir modelde fark yok (~73–75). Grubu yarıya indirmek yalnızca ~1 bit kazandırıyor.
-  Sahtecilik yalnızca toplayıcının (sunucu) işine yarar: dışarıdan grup ispatı gönderilemez.
+- **Birleştirme zincirinin en zayıf halkası 32'lik grup ispatı.** Tahmini modelde oy ispatından ~11 bit
+  (~2.500 kat) düşük. Kanıtlanabilir modelde fark yok (~73–75). Grubu yarıya indirmek yalnızca ~1 bit
+  kazandırıyor. Sahtecilik yalnızca toplayıcının (sunucu) işine yarar: dışarıdan grup ispatı gönderilemez.
 - **Parametre kaldıracı yok.** Sabitlenmiş recursion, özyinelemeli doğrulamada bağlayan terimin
   grinding'ini (`batch_proof_of_work_bits`, `UnsupportedBatchPow`) ve lookup/OOD grinding'ini reddediyor.
   Daha yüksek uzantı derecesi Faz 2 denemesinde kurulamadı.
-- **Seçenekler:**
-  - (A) Bilinen sınır olarak kabul etmek; README'ye yazıldı.
-  - (B) Faz 8'de oy ispatlarını tek tek yayımlamak. Sayım birleştirme ispatına güvenmeden yeniden
-    doğrulanabilir ve uçtan uca sınır oy ispatına (101,5) çıkar. Bedeli oy başına ~121 KB.
-  - (C) Recursion güncellenince yeniden değerlendirmek.
+- **Etki doğrulama yoluna bağlı (kullanıcı, 2026-12-12).** Tasarımda birleşik ispat Ethereum'a kalıcı veri
+  olarak yazılıyor. Oy ispatları ise uçtan uca doğrulama için Arweave'e tek tek yazılıyor (Faz 8: `Kind`
+  "oy ispatı", `Proof-Id` = `N_e`; ayrıca bütün (`N_e`, oy) listesi). Bu yüzden ayrı bir önlem gerekmiyor.
+  - **Hafif yol:** yalnızca birleşik ispatı doğrulamak; sınır **90,2 bit**.
+  - **Tam yeniden sayım:** Arweave'deki her oy ispatını doğrulamak, `N_e` tekliğini ve sayımı kendisi
+    hesaplamak, birleşik ifadeyle karşılaştırmak. Birleştirme ispatına güvenmez; sınır oy ispatının
+    **101,5 biti**.
+  - Açık: doğrulayıcının (Faz 11) tam yeniden sayım yolunu ne zaman sunacağı.
+- Recursion güncellenince (kanarya testi) yeniden değerlendirilir.
 - Ölçülmeyen: 1. düzeyden yukarıdaki birleştirme devreleri (birleştirme ispatlarını doğrulayanlar).
 
 ### Teknik kararlar

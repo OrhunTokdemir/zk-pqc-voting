@@ -10,7 +10,8 @@ ispat devre içinde tanık düzeyinde doğrulanıyor, ama dış ispat iki kütü
 (`docs/decisions.md`, Faz 2; `crates/circuits/tests/bb5_trial.rs`).
 
 **Birleştirme ispatı (2026-12-12):** tablo biçimleriyle tam hesap yapıldı. 32'lik grup ispatı **90,2 bit**
-tahmini, 74,0 kanıtlanabilir; birleştirme ispatı 93,2 / 74,8. Uçtan uca en zayıf halka budur
+tahmini, 74,0 kanıtlanabilir; birleştirme ispatı 93,2 / 74,8. Yalnızca birleşik ispatı doğrulayan için
+en zayıf halka budur; Arweave'deki oy ispatlarından tam yeniden sayım 101,5 bite dayanır
 (`docs/decisions.md`, "Birleştirme ispatının güvenliği"; `cargo run --release -p zk-pqc-voting-circuits
 --example aggregation_security`).
 

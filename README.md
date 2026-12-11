@@ -44,7 +44,7 @@ kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
 | Oturum belirteci (256 bit) | 256 | 128 | |
 | Argon2id | parolaya bağlı | parolaya bağlı | OWASP alt sınırı m=19 MiB, t=2, p=1 |
 | Oy ve izin ispatı (STARK) | **101,5 tahmini** | 50,7 (sezgisel) | **Bilinen sınır.** Mevcut profil (BabyBear⁴); 72,9 kanıtlanabilir. 128 bitlik BabyBear⁵ ispatları sabitlenmiş Plonky3-recursion ile birleştirilemedi (Faz 2 denemesi) |
-| Birleştirme ispatı (STARK) | **90,2 tahmini** | 45,1 (sezgisel) | **Bilinen sınır, en zayıf halka.** 32'lik grup ispatı; birleştirme 93,2; 74,0 kanıtlanabilir. Bağlayan terim batch-combination (uzun tablolar, tek birleşimde ~1.800 açılış). Sabitlenmiş Plonky3-recursion bu terim için grinding'i desteklemiyor |
+| Birleştirme ispatı (STARK) | **90,2 tahmini** | 45,1 (sezgisel) | **Bilinen sınır**, yalnızca birleşik ispatı doğrulayan için. 32'lik grup ispatı; birleştirme 93,2; 74,0 kanıtlanabilir. Arweave'deki oy ispatlarından tam yeniden sayım birleştirme ispatına güvenmez, oy ispatının sınırına (101,5) dayanır |
 
 İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
 
@@ -113,8 +113,9 @@ digests give ~247-bit preimage and ~123.6-bit collision resistance (birthday bou
 ML-DSA-65 is category 3. STARK soundness depends on the parameter profile and is computed with Plonky3's
 own calculator: the voter proofs use the current parameters (BabyBear⁴): **101.5 conjectured bits, a known limit**
 (72.9 provable). BabyBear⁵ proofs would reach 128.4 bits, but the pinned Plonky3-recursion cannot aggregate
-them (phase 2 trial). The aggregation proof is the weakest link: **90.2 conjectured bits** for a group of 32
-(74.0 provable). Quantum figures for proofs are a heuristic. See `docs/decisions.md`.
+them (phase 2 trial). A verifier that checks only the aggregated proof relies on **90.2 conjectured bits** (a
+group of 32; 74.0 provable); a full recount from the ballot proofs on Arweave relies on the ballot proofs'
+101.5. Quantum figures for proofs are a heuristic. See `docs/decisions.md`.
 
 > ⚠️ **Unaudited research code. Do not use it in a real election.**
 
