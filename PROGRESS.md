@@ -56,6 +56,6 @@ verilebilecek, kolay ayrılan işlerdir.
       imzalı iletiler; wasm32'ye derleniyor.
 - [x] `crates/circuits/src/security.rs`: profil güvenlik hesabı (test). Bulgu: mevcut oy ispatı 101,5 bit tahmini.
 - [x] `crates/api`, `crates/config` (Node ile ortak fikstürler), `crates/wasm` bağlantısı.
-- [ ] README güvenlik düzeyleri bölümü; `make deny`, `make licenses`, `make ci-local`.
+- [x] README güvenlik düzeyleri bölümü; `make deny`, `make licenses`, `make ci-local` yeşil.
 - [ ] B6 ölçümleri ve rapor (dal `faz-1-stark-profilleri`, ayrı PR); varsayılan profil seçimi.
 - Faz 2 kabulüne ek: `security.rs` `StarkSecurityParams::from_air` kullanır.
