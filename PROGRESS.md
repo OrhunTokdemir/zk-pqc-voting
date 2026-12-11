@@ -47,3 +47,15 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `make ci-local` yeşil; `make dev` kabul denemesi (Postgres, Anvil, ArLocal, Ctrl+C, rol yalıtımı)
 - [x] GitHub'da `ci.yml` ve `guard.yml` yeşil (PR #1, 6/6 iş)
 - [x] [ekip] issue'ları: #2 (admin CLI), #3 (anket), #4 (Raporlar sayfası)
+
+## Faz 1 — Ortak çekirdek (dal `faz-1-cekirdek`, sürüyor)
+
+- [x] `crates/pq-crypto`: ML-DSA-65 (aws-lc-rs imza, libcrux doğrulama), çapraz testler, ACVP + Wycheproof
+      vektörleri; Argon2id (OWASP alt sınırı), AES-256-GCM, SHA-256/SHA3-256.
+- [x] `crates/core`: değerler ve türetmeler, Poseidon2 düzenleri, Merkle ağacı, kanonik postcard, bildirge,
+      imzalı iletiler; wasm32'ye derleniyor.
+- [x] `crates/circuits/src/security.rs`: profil güvenlik hesabı (test). Bulgu: mevcut oy ispatı 101,5 bit tahmini.
+- [x] `crates/api`, `crates/config` (Node ile ortak fikstürler), `crates/wasm` bağlantısı.
+- [ ] README güvenlik düzeyleri bölümü; `make deny`, `make licenses`, `make ci-local`.
+- [ ] B6 ölçümleri ve rapor (dal `faz-1-stark-profilleri`, ayrı PR); varsayılan profil seçimi.
+- Faz 2 kabulüne ek: `security.rs` `StarkSecurityParams::from_air` kullanır.
