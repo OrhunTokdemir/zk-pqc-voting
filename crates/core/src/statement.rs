@@ -50,7 +50,7 @@ pub struct VotingRoot {
     pub tree_depth: u8,
 }
 
-/// Ballot receipt from the voting server (signed if question S2.1 is answered yes).
+/// Ballot receipt, signed by the voting server (question S2.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
     pub election_id: ElectionId,

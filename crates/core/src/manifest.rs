@@ -5,7 +5,9 @@
 //!
 //! The verifier accepts chain and Arweave records only from the addresses written here.
 //!
-//! Open questions keep their fields: `blank_vote` (S2.3) and `keys.server` (S2.1).
+//! Answers to the phase 2 questions: receipts are signed, so `keys.server` is required (S2.1); the
+//! blank vote is chosen per election with `blank_vote` (S2.3); elections use trees of depth at most
+//! [`MAX_ELECTION_DEPTH`] (S2.4).
 
 use core::fmt;
 use core::str::FromStr;
@@ -16,7 +18,7 @@ use zkv_pq_crypto::mldsa::{PublicKey, Signature};
 use crate::Error;
 use crate::codec::{from_canonical_bytes, to_canonical_bytes};
 use crate::election::{ElectionId, Vote};
-use crate::merkle::depth_supported;
+use crate::merkle::{MAX_ELECTION_DEPTH, MIN_DEPTH};
 use crate::profile::{ArweaveProfile, EthProfile};
 
 /// Current manifest format.
@@ -38,7 +40,7 @@ pub struct Manifest {
     pub name: String,
     /// Ballot order. `Vote(i)` for `i < candidates.len()` is `candidates[i]`.
     pub candidates: Vec<Candidate>,
-    /// If true, `Vote(candidates.len())` is the blank vote (S2.3).
+    /// Whether this election offers a blank vote; if so, `Vote(candidates.len())` is the blank vote (S2.3).
     pub blank_vote: bool,
     pub voter_criteria: VoterCriteria,
     pub schedule: Schedule,
@@ -107,8 +109,8 @@ pub struct ArweaveSettings {
 pub struct ManifestKeys {
     pub e_devlet: PublicKey,
     pub admin: PublicKey,
-    /// Voting server key, if receipts are signed (S2.1).
-    pub server: Option<PublicKey>,
+    /// Voting server key; it signs the ballot receipts (S2.1).
+    pub server: PublicKey,
 }
 
 impl Manifest {
@@ -174,8 +176,8 @@ impl Manifest {
             return bad("schedule is out of order");
         }
 
-        if !depth_supported(self.tree_depth as usize) {
-            return bad("tree_depth is not supported");
+        if !(MIN_DEPTH..=MAX_ELECTION_DEPTH).contains(&(self.tree_depth as usize)) {
+            return bad("tree_depth must be between 1 and 10");
         }
         if !self.group_size.is_power_of_two() || self.group_size > MAX_GROUP_SIZE {
             return bad("group_size must be a power of two, at most 32");
@@ -200,8 +202,7 @@ impl Manifest {
         }
 
         let k = &self.keys;
-        let mut all = vec![&k.e_devlet, &k.admin];
-        all.extend(k.server.as_ref());
+        let all = [&k.e_devlet, &k.admin, &k.server];
         for (i, a) in all.iter().enumerate() {
             if all[i + 1..].contains(a) {
                 return bad("each role needs its own key");
@@ -483,7 +484,7 @@ mod tests {
             keys: ManifestKeys {
                 e_devlet: key(1).public_key().clone(),
                 admin: admin.public_key().clone(),
-                server: Some(key(3).public_key().clone()),
+                server: key(3).public_key().clone(),
             },
         }
     }
@@ -577,14 +578,15 @@ mod tests {
             check(&|m| m.schedule.registration_cutoff = m.schedule.preparation_start + 1).is_err()
         );
         assert!(check(&|m| m.tree_depth = 0).is_err());
-        assert!(check(&|m| m.tree_depth = 17).is_err());
+        assert!(check(&|m| m.tree_depth = 1).is_ok());
+        assert!(check(&|m| m.tree_depth = 11).is_err());
         assert!(check(&|m| m.group_size = 24).is_err());
         assert!(check(&|m| m.group_size = 64).is_err());
         assert!(check(&|m| m.ethereum.chain_id = 1).is_err());
         assert!(check(&|m| m.ethereum.contracts.reverse()).is_err());
         assert!(check(&|m| m.ethereum.contracts[0].name = "Proof Registry".into()).is_err());
-        assert!(check(&|m| m.keys.server = Some(m.keys.admin.clone())).is_err());
-        assert!(check(&|m| m.keys.server = None).is_ok());
+        assert!(check(&|m| m.keys.server = m.keys.admin.clone()).is_err());
+        assert!(check(&|m| m.keys.server = m.keys.e_devlet.clone()).is_err());
     }
 
     #[test]

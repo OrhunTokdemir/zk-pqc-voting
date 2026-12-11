@@ -14,7 +14,7 @@ pub const ELIGIBILITY_ROOT: &str = "zk-pqc-voting/v1/eligibility-root";
 pub const PERMIT: &str = "zk-pqc-voting/v1/permit";
 /// Frozen voting-tree root, signed by the administration.
 pub const VOTING_ROOT: &str = "zk-pqc-voting/v1/voting-root";
-/// Ballot receipt, signed by the voting server (if receipts are signed: question S2.1).
+/// Ballot receipt, signed by the voting server (question S2.1).
 pub const RECEIPT: &str = "zk-pqc-voting/v1/receipt";
 /// Election result, signed by the administration.
 pub const RESULT: &str = "zk-pqc-voting/v1/result";

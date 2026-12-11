@@ -120,35 +120,19 @@ pub enum BallotRejection {
     WrongRoot,
     WrongElection,
     InvalidVote,
-    /// Another valid ballot with the same N_e came first (question S2.2).
+    /// Another valid ballot with the same N_e came first; the first valid ballot counts (S2.2).
     Duplicate,
     ElectionClosed,
     Malformed,
 }
 
 /// Answer to a ballot, and to `GET /v1/elections/{election_id}/ballots/{nullifier}`. The receipt
-/// is present once the ballot is verified (signed if question S2.1 is answered yes).
+/// is present once the ballot is verified, signed by the voting server (S2.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BallotResponse {
     pub v: u16,
     pub state: BallotState,
-    pub receipt: Option<SignedOrPlainReceipt>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SignedOrPlainReceipt {
-    Signed(Signed<Receipt>),
-    Plain(Receipt),
-}
-
-impl SignedOrPlainReceipt {
-    pub fn receipt(&self) -> &Receipt {
-        match self {
-            Self::Signed(s) => &s.statement,
-            Self::Plain(r) => r,
-        }
-    }
+    pub receipt: Option<Signed<Receipt>>,
 }
 
 /// `POST /v1/survey` (relay): only (election id, N_e, answer); no IP or time is kept.
@@ -172,6 +156,7 @@ mod tests {
     use super::*;
     use crate::API_VERSION;
     use zkv_core::Secret;
+    use zkv_pq_crypto::mldsa::{Seed, SigningKey};
 
     #[test]
     fn states_serialize_and_move_forward_only() {
@@ -194,6 +179,7 @@ mod tests {
 
     #[test]
     fn ballot_round_trip() {
+        let server = SigningKey::from_seed(&Seed::from_bytes([5; 32])).unwrap();
         let e = ElectionId::random().unwrap();
         let n = Secret::from_bytes([3; 32]).nullifier(&e);
         let req = BallotRequest {
@@ -210,10 +196,14 @@ mod tests {
         let resp = BallotResponse {
             v: API_VERSION,
             state: BallotState::Verified,
-            receipt: Some(SignedOrPlainReceipt::Plain(Receipt::new(e, n, Vote(1)))),
+            receipt: Some(Signed::sign(Receipt::new(e, n, Vote(1)), &server).unwrap()),
         };
         let back: BallotResponse =
             serde_json::from_str(&serde_json::to_string(&resp).unwrap()).unwrap();
-        assert!(back.receipt.unwrap().receipt().is_consistent());
+        assert_eq!(back, resp);
+        let receipt = back.receipt.unwrap();
+        assert!(receipt.verify(server.public_key()).unwrap().is_consistent());
+        let other = SigningKey::from_seed(&Seed::from_bytes([6; 32])).unwrap();
+        assert!(receipt.verify(other.public_key()).is_err());
     }
 }

@@ -13,10 +13,10 @@ use crate::poseidon2::compress;
 
 /// Smallest supported depth (2 leaves).
 pub const MIN_DEPTH: usize = 1;
-/// Largest supported depth (65,536 leaves). The upper bound for elections is question S2.4 (phase 2).
+/// Largest depth the tree supports (65,536 leaves); beyond [`MAX_ELECTION_DEPTH`] for experiments only.
 pub const MAX_DEPTH: usize = 16;
-/// Largest depth offered without an "experimental" warning (1,024 voters).
-pub const RECOMMENDED_MAX_DEPTH: usize = 10;
+/// Largest depth an election may use (1,024 voters, question S2.4).
+pub const MAX_ELECTION_DEPTH: usize = 10;
 
 pub fn depth_supported(depth: usize) -> bool {
     (MIN_DEPTH..=MAX_DEPTH).contains(&depth)
