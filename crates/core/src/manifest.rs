@@ -13,12 +13,11 @@ use core::str::FromStr;
 use serde::{Deserialize, Serialize};
 use zkv_pq_crypto::mldsa::{PublicKey, Signature};
 
+use crate::Error;
 use crate::codec::{from_canonical_bytes, to_canonical_bytes};
-use crate::domains;
 use crate::election::{ElectionId, Vote};
 use crate::merkle::depth_supported;
 use crate::profile::{ArweaveProfile, EthProfile};
-use crate::Error;
 
 /// Current manifest format.
 pub const FORMAT_VERSION: u16 = 1;
@@ -123,7 +122,8 @@ impl Manifest {
     }
 
     pub fn blank_vote_index(&self) -> Option<Vote> {
-        self.blank_vote.then_some(Vote(self.candidates.len() as u32))
+        self.blank_vote
+            .then_some(Vote(self.candidates.len() as u32))
     }
 
     /// Checks every rule a published manifest must meet.
@@ -144,7 +144,12 @@ impl Manifest {
                 return bad("candidate numbers must be 1, 2, … in ballot order");
             }
             check_text("candidate name", &c.name, MAX_NAME_CHARS, false)?;
-            check_text("candidate description", &c.description, MAX_DESCRIPTION_CHARS, true)?;
+            check_text(
+                "candidate description",
+                &c.description,
+                MAX_DESCRIPTION_CHARS,
+                true,
+            )?;
         }
         for (i, a) in self.candidates.iter().enumerate() {
             if self.candidates[i + 1..].iter().any(|b| b.name == a.name) {
@@ -183,7 +188,9 @@ impl Manifest {
         for c in &e.contracts {
             let ok = !c.name.is_empty()
                 && c.name.len() <= 64
-                && c.name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+                && c.name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
             if !ok {
                 return bad("contract names use a-z, 0-9 and '-', at most 64 characters");
             }
@@ -220,9 +227,12 @@ impl Manifest {
             return Err(Error::Manifest("the signing key is not keys.admin".into()));
         }
         let signature = admin
-            .sign(domains::MANIFEST, &self.to_canonical_bytes()?)
+            .sign(crate::domains::MANIFEST, &self.to_canonical_bytes()?)
             .map_err(|_| Error::Manifest("signing failed".into()))?;
-        Ok(SignedManifest { manifest: self, signature })
+        Ok(SignedManifest {
+            manifest: self,
+            signature,
+        })
     }
 }
 
@@ -242,8 +252,13 @@ impl SignedManifest {
             return Err(Error::ManifestSignature);
         }
         let bytes = self.manifest.to_canonical_bytes()?;
-        zkv_pq_crypto::mldsa::verify(trusted_admin, domains::MANIFEST, &bytes, &self.signature)
-            .map_err(|_| Error::ManifestSignature)?;
+        zkv_pq_crypto::mldsa::verify(
+            trusted_admin,
+            crate::domains::MANIFEST,
+            &bytes,
+            &self.signature,
+        )
+        .map_err(|_| Error::ManifestSignature)?;
         self.manifest.validate()?;
         Ok(&self.manifest)
     }
@@ -266,7 +281,9 @@ fn check_text(what: &str, s: &str, max_chars: usize, may_be_empty: bool) -> Resu
         return Err(Error::Manifest(format!("{what} is empty")));
     }
     if s.chars().count() > max_chars {
-        return Err(Error::Manifest(format!("{what} is longer than {max_chars} characters")));
+        return Err(Error::Manifest(format!(
+            "{what} is longer than {max_chars} characters"
+        )));
     }
     if s.chars().any(|c| c.is_control() && c != '\n') || s != s.trim() {
         return Err(Error::Manifest(format!(
@@ -294,7 +311,11 @@ impl EthAddress {
         out.push_str("0x");
         for (i, c) in lower.chars().enumerate() {
             let nibble = (h[i / 2] >> (4 * (1 - i % 2))) & 0x0f;
-            out.push(if c.is_ascii_alphabetic() && nibble >= 8 { c.to_ascii_uppercase() } else { c });
+            out.push(if c.is_ascii_alphabetic() && nibble >= 8 {
+                c.to_ascii_uppercase()
+            } else {
+                c
+            });
         }
         out
     }
@@ -313,11 +334,18 @@ impl FromStr for EthAddress {
         let bytes: [u8; 20] = hex::decode(body)
             .map_err(|_| Error::Hex { what })?
             .try_into()
-            .map_err(|v: Vec<u8>| Error::Length { what, expected: 20, got: v.len() })?;
+            .map_err(|v: Vec<u8>| Error::Length {
+                what,
+                expected: 20,
+                got: v.len(),
+            })?;
         let a = Self(bytes);
-        let mixed = body.bytes().any(|b| b.is_ascii_lowercase()) && body.bytes().any(|b| b.is_ascii_uppercase());
+        let mixed = body.bytes().any(|b| b.is_ascii_lowercase())
+            && body.bytes().any(|b| b.is_ascii_uppercase());
         if mixed && a.to_checksummed() != s {
-            return Err(Error::Manifest("Ethereum address has an invalid EIP-55 checksum".into()));
+            return Err(Error::Manifest(
+                "Ethereum address has an invalid EIP-55 checksum".into(),
+            ));
         }
         Ok(a)
     }
@@ -337,10 +365,14 @@ impl FromStr for SolanaAddress {
     type Err = Error;
     fn from_str(s: &str) -> Result<Self, Error> {
         let what = "Solana address";
-        let v = bs58::decode(s).into_vec().map_err(|_| Error::Hex { what })?;
-        let bytes: [u8; 32] = v
-            .try_into()
-            .map_err(|v: Vec<u8>| Error::Length { what, expected: 32, got: v.len() })?;
+        let v = bs58::decode(s)
+            .into_vec()
+            .map_err(|_| Error::Hex { what })?;
+        let bytes: [u8; 32] = v.try_into().map_err(|v: Vec<u8>| Error::Length {
+            what,
+            expected: 32,
+            got: v.len(),
+        })?;
         Ok(Self(bytes))
     }
 }
@@ -400,11 +432,23 @@ mod tests {
             election_id: ElectionId::random().unwrap(),
             name: "Öğrenci temsilcisi seçimi".into(),
             candidates: vec![
-                Candidate { number: 1, name: "Aday A".into(), description: "".into() },
-                Candidate { number: 2, name: "Aday B".into(), description: "Bölüm temsilcisi".into() },
+                Candidate {
+                    number: 1,
+                    name: "Aday A".into(),
+                    description: "".into(),
+                },
+                Candidate {
+                    number: 2,
+                    name: "Aday B".into(),
+                    description: "Bölüm temsilcisi".into(),
+                },
             ],
             blank_vote: true,
-            voter_criteria: VoterCriteria { min_age: 18, max_age: None, provinces: vec![6, 34] },
+            voter_criteria: VoterCriteria {
+                min_age: 18,
+                max_age: None,
+                provinces: vec![6, 34],
+            },
             schedule: Schedule {
                 registration_cutoff: 1_800_000_000,
                 preparation_start: 1_800_000_000,
@@ -418,11 +462,19 @@ mod tests {
                 profile: EthProfile::Anvil,
                 chain_id: 31_337,
                 contracts: vec![
-                    NamedAddress { name: "nullifier-registry".into(), address: EthAddress([1; 20]) },
-                    NamedAddress { name: "proof-registry".into(), address: EthAddress([2; 20]) },
+                    NamedAddress {
+                        name: "nullifier-registry".into(),
+                        address: EthAddress([1; 20]),
+                    },
+                    NamedAddress {
+                        name: "proof-registry".into(),
+                        address: EthAddress([2; 20]),
+                    },
                 ],
                 // Anvil's public test account #0.
-                institution_address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266".parse().unwrap(),
+                institution_address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+                    .parse()
+                    .unwrap(),
             },
             arweave: ArweaveSettings {
                 profile: ArweaveProfile::Arlocal,
@@ -450,7 +502,9 @@ mod tests {
         let json = serde_json::to_string(&signed).unwrap();
         let back: SignedManifest = serde_json::from_str(&json).unwrap();
         back.verify(admin.public_key()).unwrap();
-        assert!(json.contains("\"institution_address\":\"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266\""));
+        assert!(
+            json.contains("\"institution_address\":\"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266\"")
+        );
     }
 
     #[test]
@@ -459,15 +513,24 @@ mod tests {
         let signed = sample(&admin).sign(&admin).unwrap();
 
         // A manifest that names a different admin key than the one the verifier trusts.
-        assert_eq!(signed.verify(key(9).public_key()), Err(Error::ManifestSignature));
+        assert_eq!(
+            signed.verify(key(9).public_key()),
+            Err(Error::ManifestSignature)
+        );
 
         let mut changed = signed.clone();
         changed.manifest.candidates[1].name = "Aday C".into();
-        assert_eq!(changed.verify(admin.public_key()), Err(Error::ManifestSignature));
+        assert_eq!(
+            changed.verify(admin.public_key()),
+            Err(Error::ManifestSignature)
+        );
 
         let mut changed = signed.clone();
         changed.manifest.blank_vote = false;
-        assert_eq!(changed.verify(admin.public_key()), Err(Error::ManifestSignature));
+        assert_eq!(
+            changed.verify(admin.public_key()),
+            Err(Error::ManifestSignature)
+        );
 
         // Signed by someone else but naming that key as admin is fine for the signature, and is
         // caught by the trusted-key check.
@@ -475,7 +538,10 @@ mod tests {
         let mut m = sample(&admin);
         m.keys.admin = mallory.public_key().clone();
         let forged = m.sign(&mallory).unwrap();
-        assert_eq!(forged.verify(admin.public_key()), Err(Error::ManifestSignature));
+        assert_eq!(
+            forged.verify(admin.public_key()),
+            Err(Error::ManifestSignature)
+        );
 
         assert!(sample(&admin).sign(&key(5)).is_err());
     }
@@ -495,17 +561,21 @@ mod tests {
         assert!(check(&|m| m.name = "a\u{0}b".into()).is_err());
         assert!(check(&|m| m.candidates[1].number = 3).is_err());
         assert!(check(&|m| m.candidates[1].name = "Aday A".into()).is_err());
-        assert!(check(&|m| {
-            m.candidates.truncate(1);
-            m.blank_vote = false;
-        })
-        .is_err());
+        assert!(
+            check(&|m| {
+                m.candidates.truncate(1);
+                m.blank_vote = false;
+            })
+            .is_err()
+        );
         assert!(check(&|m| m.candidates.truncate(1)).is_ok()); // one candidate plus blank
         assert!(check(&|m| m.voter_criteria.max_age = Some(17)).is_err());
         assert!(check(&|m| m.voter_criteria.provinces = vec![34, 6]).is_err());
         assert!(check(&|m| m.voter_criteria.provinces = vec![82]).is_err());
         assert!(check(&|m| m.schedule.voting_end = m.schedule.voting_start).is_err());
-        assert!(check(&|m| m.schedule.registration_cutoff = m.schedule.preparation_start + 1).is_err());
+        assert!(
+            check(&|m| m.schedule.registration_cutoff = m.schedule.preparation_start + 1).is_err()
+        );
         assert!(check(&|m| m.tree_depth = 0).is_err());
         assert!(check(&|m| m.tree_depth = 17).is_err());
         assert!(check(&|m| m.group_size = 24).is_err());
@@ -539,14 +609,25 @@ mod tests {
             assert_eq!(a.to_hex(), s.to_lowercase());
             assert_eq!(s.to_lowercase().parse::<EthAddress>().unwrap(), a);
         }
-        assert!("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD".parse::<EthAddress>().is_err());
-        assert!("5aaeb6053f3e94c9b9a09f33669435e7ef1beaed".parse::<EthAddress>().is_err());
+        assert!(
+            "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"
+                .parse::<EthAddress>()
+                .is_err()
+        );
+        assert!(
+            "5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"
+                .parse::<EthAddress>()
+                .is_err()
+        );
         assert!("0x5aaeb6".parse::<EthAddress>().is_err());
 
         let sol = SolanaAddress([0xab; 32]);
         assert_eq!(sol.to_base58().parse::<SolanaAddress>().unwrap(), sol);
         // The system program: 32 zero bytes.
-        assert_eq!(SolanaAddress([0; 32]).to_base58(), "11111111111111111111111111111111");
+        assert_eq!(
+            SolanaAddress([0; 32]).to_base58(),
+            "11111111111111111111111111111111"
+        );
         assert!("111".parse::<SolanaAddress>().is_err());
         assert!("0OIl".parse::<SolanaAddress>().is_err());
     }

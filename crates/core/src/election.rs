@@ -17,7 +17,10 @@ felt_array!(
     ///
     /// The id is public; what matters is that elections never share one. Random generation makes a
     /// repeat negligible, and the encoding is one-to-one, so no two encodings map to one id.
-    ElectionId, 7, 28, "election id"
+    ElectionId,
+    7,
+    28,
+    "election id"
 );
 
 const _: () = assert!(ElectionId::LEN == EXT_LEN);
@@ -72,9 +75,15 @@ mod tests {
         bytes[24..28].copy_from_slice(&P.to_le_bytes());
         assert_eq!(
             ElectionId::from_bytes(&bytes),
-            Err(Error::NonCanonical { what: "election id", index: 6 })
+            Err(Error::NonCanonical {
+                what: "election id",
+                index: 6
+            })
         );
-        assert!(matches!(ElectionId::from_bytes(&[0u8; 32]), Err(Error::Length { expected: 28, .. })));
+        assert!(matches!(
+            ElectionId::from_bytes(&[0u8; 32]),
+            Err(Error::Length { expected: 28, .. })
+        ));
         assert!(serde_json::from_str::<ElectionId>(&format!("\"{}\"", "00".repeat(32))).is_err());
     }
 

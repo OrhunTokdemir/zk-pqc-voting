@@ -31,7 +31,7 @@ pub(crate) mod test_signer {
     //! Test-only libcrux key generation and signing.
 
     use libcrux_ml_dsa::ml_dsa_65::{self, MLDSA65SigningKey};
-    use libcrux_ml_dsa::{SigningError, MLDSASigningKey};
+    use libcrux_ml_dsa::{MLDSASigningKey, SigningError};
 
     use super::super::{PublicKey, Signature};
 

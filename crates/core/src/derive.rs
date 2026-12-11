@@ -50,7 +50,9 @@ impl Secret {
 
     /// The 8 field elements of s: RFC 9380 hash_to_field (SHAKE256, L = 20).
     pub fn field(&self) -> SecretField {
-        SecretField(hash_to_field::<DIGEST_LEN>(&self.0, SECRET_DST).expect("fixed, valid parameters"))
+        SecretField(
+            hash_to_field::<DIGEST_LEN>(&self.0, SECRET_DST).expect("fixed, valid parameters"),
+        )
     }
 
     /// K = H(s ‖ 0⁷ ‖ REGISTRATION).
@@ -60,12 +62,18 @@ impl Secret {
 
     /// C_e = H(s ‖ election_id ‖ COMMITMENT).
     pub fn commitment(&self, election: &ElectionId) -> Commitment {
-        Commitment(hash(commitment_input(self.field().elements(), election.elements())))
+        Commitment(hash(commitment_input(
+            self.field().elements(),
+            election.elements(),
+        )))
     }
 
     /// N_e = H(s ‖ election_id ‖ NULLIFIER).
     pub fn nullifier(&self, election: &ElectionId) -> Nullifier {
-        Nullifier(hash(nullifier_input(self.field().elements(), election.elements())))
+        Nullifier(hash(nullifier_input(
+            self.field().elements(),
+            election.elements(),
+        )))
     }
 }
 
@@ -133,19 +141,23 @@ macro_rules! digest_newtype {
 
 digest_newtype!(
     /// K: registration key, the only value the device sends to e-Devlet at registration.
-    RegistrationKey, redacted = true
+    RegistrationKey,
+    redacted = true
 );
 digest_newtype!(
     /// Eligibility-tree leaf H(K ‖ election_id ‖ ELIGIBILITY); published.
-    EligibilityLeaf, redacted = false
+    EligibilityLeaf,
+    redacted = false
 );
 digest_newtype!(
     /// C_e: the voter's commitment for one election (voting-tree leaf).
-    Commitment, redacted = true
+    Commitment,
+    redacted = true
 );
 digest_newtype!(
     /// N_e: the nullifier, one per voter and election.
-    Nullifier, redacted = true
+    Nullifier,
+    redacted = true
 );
 
 impl RegistrationKey {
@@ -170,7 +182,7 @@ pub fn receipt_leaf(nullifier: &Nullifier, vote: Vote) -> Digest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::poseidon2::{EXT_LEN, tagged_input, Domain};
+    use crate::poseidon2::{Domain, EXT_LEN, tagged_input};
 
     fn fixed_secret() -> Secret {
         Secret::from_bytes(core::array::from_fn(|i| i as u8))
@@ -210,10 +222,16 @@ mod tests {
     #[test]
     fn secret_field_matches_independent_reference() {
         use p3_field::PrimeField32;
-        let got = fixed_secret().field().elements().map(|x| x.as_canonical_u32());
+        let got = fixed_secret()
+            .field()
+            .elements()
+            .map(|x| x.as_canonical_u32());
         assert_eq!(
             got,
-            [60579933, 1215697746, 1050425154, 1821243680, 544893604, 1598947907, 132089507, 1782963131]
+            [
+                60579933, 1215697746, 1050425154, 1821243680, 544893604, 1598947907, 132089507,
+                1782963131
+            ]
         );
     }
 
@@ -223,7 +241,7 @@ mod tests {
         let e = fixed_election();
         let k = s.registration_key();
         // What e-Devlet could compute from K alone, with the nullifier's layout and tag:
-        let from_k = hash(tagged_input(&k.0 .0, e.elements(), Domain::Nullifier));
+        let from_k = hash(tagged_input(&k.0.0, e.elements(), Domain::Nullifier));
         assert_ne!(s.nullifier(&e).0, from_k);
     }
 
@@ -239,7 +257,10 @@ mod tests {
         assert_ne!(s.nullifier(&e1), t.nullifier(&e1));
         assert_ne!(s.commitment(&e1).0, s.nullifier(&e1).0);
         assert_eq!(s.registration_key(), s.clone().registration_key());
-        assert_ne!(receipt_leaf(&s.nullifier(&e1), Vote(0)), receipt_leaf(&s.nullifier(&e1), Vote(1)));
+        assert_ne!(
+            receipt_leaf(&s.nullifier(&e1), Vote(0)),
+            receipt_leaf(&s.nullifier(&e1), Vote(1))
+        );
     }
 
     #[test]
@@ -254,8 +275,15 @@ mod tests {
             s.commitment(&e),
             s.nullifier(&e)
         );
-        assert_eq!(printed, "Secret(..) SecretField(..) RegistrationKey(..) Commitment(..) Nullifier(..)");
-        for v in [s.registration_key().to_hex(), s.commitment(&e).to_hex(), s.nullifier(&e).to_hex()] {
+        assert_eq!(
+            printed,
+            "Secret(..) SecretField(..) RegistrationKey(..) Commitment(..) Nullifier(..)"
+        );
+        for v in [
+            s.registration_key().to_hex(),
+            s.commitment(&e).to_hex(),
+            s.nullifier(&e).to_hex(),
+        ] {
             assert!(!printed.contains(&v[..16]));
         }
     }

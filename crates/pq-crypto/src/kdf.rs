@@ -100,9 +100,18 @@ mod tests {
 
     #[test]
     fn rejects_parameters_below_the_owasp_minimum() {
-        assert_eq!(Argon2Params::new(19_455, 2, 1), Err(Error::WeakArgon2Params));
-        assert_eq!(Argon2Params::new(19_456, 1, 1), Err(Error::WeakArgon2Params));
-        assert_eq!(Argon2Params::new(19_456, 2, 0), Err(Error::WeakArgon2Params));
+        assert_eq!(
+            Argon2Params::new(19_455, 2, 1),
+            Err(Error::WeakArgon2Params)
+        );
+        assert_eq!(
+            Argon2Params::new(19_456, 1, 1),
+            Err(Error::WeakArgon2Params)
+        );
+        assert_eq!(
+            Argon2Params::new(19_456, 2, 0),
+            Err(Error::WeakArgon2Params)
+        );
         assert_eq!(Argon2Params::new(19_456, 2, 1), Ok(Argon2Params::OWASP_MIN));
         assert!(Argon2Params::new(65_536, 3, 4).is_ok());
     }

@@ -56,12 +56,19 @@ impl MerkleTree {
     pub fn new(leaves: Vec<Digest>) -> Result<Self, Error> {
         let n = leaves.len();
         if !n.is_power_of_two() || !depth_supported(n.trailing_zeros() as usize) {
-            return Err(Error::Merkle("leaf count must be 2^depth for a supported depth"));
+            return Err(Error::Merkle(
+                "leaf count must be 2^depth for a supported depth",
+            ));
         }
         let mut levels = vec![leaves];
         while levels.last().expect("non-empty").len() > 1 {
             let prev = levels.last().expect("non-empty");
-            let next = prev.as_chunks::<2>().0.iter().map(|[l, r]| compress(l, r)).collect();
+            let next = prev
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|[l, r]| compress(l, r))
+                .collect();
             levels.push(next);
         }
         Ok(Self { levels })
@@ -130,7 +137,11 @@ pub fn root_from_path(leaf: &Digest, path: &MerklePath) -> Option<Digest> {
     }
     let mut node = *leaf;
     for (sib, &right) in path.siblings.iter().zip(&path.bits) {
-        node = if right { compress(sib, &node) } else { compress(&node, sib) };
+        node = if right {
+            compress(sib, &node)
+        } else {
+            compress(&node, sib)
+        };
     }
     Some(node)
 }
@@ -186,8 +197,12 @@ mod tests {
         assert_eq!(t.leaves(), &[leaf(1), leaf(3), leaf(5), Digest::ZERO]);
         assert_eq!(t.position(&leaf(3)), Some(1));
         assert_eq!(
-            MerkleTree::build_sorted(vec![leaf(5), leaf(1)], 2).unwrap().root(),
-            MerkleTree::build_sorted(vec![leaf(1), leaf(5)], 2).unwrap().root()
+            MerkleTree::build_sorted(vec![leaf(5), leaf(1)], 2)
+                .unwrap()
+                .root(),
+            MerkleTree::build_sorted(vec![leaf(1), leaf(5)], 2)
+                .unwrap()
+                .root()
         );
         assert!(MerkleTree::build_sorted(vec![leaf(1), leaf(1)], 2).is_err());
         assert!(MerkleTree::build_sorted((0..5).map(leaf).collect(), 2).is_err());

@@ -4,7 +4,9 @@
 
 use core::fmt;
 
-use aws_lc_rs::signature::{KeyPair, ML_DSA_65, ML_DSA_65_SIGNING, PqdsaKeyPair, UnparsedPublicKey};
+use aws_lc_rs::signature::{
+    KeyPair, ML_DSA_65, ML_DSA_65_SIGNING, PqdsaKeyPair, UnparsedPublicKey,
+};
 
 use super::{PublicKey, SIGNATURE_LEN, Seed, Signature, domain_message};
 use crate::Error;

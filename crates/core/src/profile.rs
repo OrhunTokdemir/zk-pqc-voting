@@ -81,20 +81,26 @@ pub struct UnknownProfile {
 impl FromStr for EthProfile {
     type Err = UnknownProfile;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::ALL.into_iter().find(|p| p.as_str() == s).ok_or(UnknownProfile {
-            kind: "Ethereum",
-            expected: "anvil, anvil-fork, sepolia, mainnet",
-        })
+        Self::ALL
+            .into_iter()
+            .find(|p| p.as_str() == s)
+            .ok_or(UnknownProfile {
+                kind: "Ethereum",
+                expected: "anvil, anvil-fork, sepolia, mainnet",
+            })
     }
 }
 
 impl FromStr for ArweaveProfile {
     type Err = UnknownProfile;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::ALL.into_iter().find(|p| p.as_str() == s).ok_or(UnknownProfile {
-            kind: "Arweave",
-            expected: "arlocal, turbo-dev, arweave-mainnet",
-        })
+        Self::ALL
+            .into_iter()
+            .find(|p| p.as_str() == s)
+            .ok_or(UnknownProfile {
+                kind: "Arweave",
+                expected: "arlocal, turbo-dev, arweave-mainnet",
+            })
     }
 }
 
@@ -118,11 +124,17 @@ mod tests {
     fn names_round_trip() {
         for p in EthProfile::ALL {
             assert_eq!(p.as_str().parse::<EthProfile>().unwrap(), p);
-            assert_eq!(serde_json::to_string(&p).unwrap(), format!("\"{}\"", p.as_str()));
+            assert_eq!(
+                serde_json::to_string(&p).unwrap(),
+                format!("\"{}\"", p.as_str())
+            );
         }
         for p in ArweaveProfile::ALL {
             assert_eq!(p.as_str().parse::<ArweaveProfile>().unwrap(), p);
-            assert_eq!(serde_json::to_string(&p).unwrap(), format!("\"{}\"", p.as_str()));
+            assert_eq!(
+                serde_json::to_string(&p).unwrap(),
+                format!("\"{}\"", p.as_str())
+            );
         }
         assert!("Anvil".parse::<EthProfile>().is_err());
         assert!("arweave".parse::<ArweaveProfile>().is_err());

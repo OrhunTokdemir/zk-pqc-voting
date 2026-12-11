@@ -109,7 +109,11 @@ pub fn compress_input(left: &Digest, right: &Digest) -> State {
 /// One permutation, truncated to a digest.
 pub fn hash(input: State) -> Digest {
     let out = perm().permute(input);
-    Digest(out[..DIGEST_LEN].try_into().expect("width >= digest length"))
+    Digest(
+        out[..DIGEST_LEN]
+            .try_into()
+            .expect("width >= digest length"),
+    )
 }
 
 /// Merkle node.
@@ -148,7 +152,10 @@ mod tests {
     fn same_inputs_different_domains_differ() {
         let x = [F::from_u32(42); DIGEST_LEN];
         let eid = [F::from_u32(9); EXT_LEN];
-        assert_ne!(hash(commitment_input(&x, &eid)), hash(nullifier_input(&x, &eid)));
+        assert_ne!(
+            hash(commitment_input(&x, &eid)),
+            hash(nullifier_input(&x, &eid))
+        );
     }
 
     // Pins the permutation to Plonky3's own known answer (p3-baby-bear 0.9.0-rc.2,

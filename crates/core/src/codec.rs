@@ -40,14 +40,20 @@ mod tests {
 
     #[test]
     fn round_trip_and_rejections() {
-        let v = T { a: 300, b: "oy".into() };
+        let v = T {
+            a: 300,
+            b: "oy".into(),
+        };
         let bytes = to_canonical_bytes(&v).unwrap();
         assert_eq!(bytes, [0xac, 0x02, 2, b'o', b'y']);
         assert_eq!(from_canonical_bytes::<T>(&bytes).unwrap(), v);
 
         let mut trailing = bytes.clone();
         trailing.push(0);
-        assert_eq!(from_canonical_bytes::<T>(&trailing), Err(Error::Codec("trailing bytes")));
+        assert_eq!(
+            from_canonical_bytes::<T>(&trailing),
+            Err(Error::Codec("trailing bytes"))
+        );
 
         // 300 as an overlong varint (0xac 0x82 0x00) decodes to the same value but is not canonical.
         let overlong = [0xac, 0x82, 0x00, 2, b'o', b'y'];

@@ -92,13 +92,20 @@ mod tests {
         let k = [7u8; 32];
         let sealed = seal(&k, b"admin-key-v1", b"secret seed").unwrap();
         assert_eq!(sealed.len(), NONCE_LEN + 11 + TAG_LEN);
-        assert_eq!(&*open(&k, b"admin-key-v1", &sealed).unwrap(), b"secret seed");
+        assert_eq!(
+            &*open(&k, b"admin-key-v1", &sealed).unwrap(),
+            b"secret seed"
+        );
         assert_eq!(open(&k, b"other", &sealed), Err(Error::Open));
         assert_eq!(open(&[8u8; 32], b"admin-key-v1", &sealed), Err(Error::Open));
         for i in 0..sealed.len() {
             let mut bad = sealed.clone();
             bad[i] ^= 1;
-            assert_eq!(open(&k, b"admin-key-v1", &bad), Err(Error::Open), "byte {i}");
+            assert_eq!(
+                open(&k, b"admin-key-v1", &bad),
+                Err(Error::Open),
+                "byte {i}"
+            );
         }
         assert_eq!(open(&k, b"", &sealed[..27]), Err(Error::Open));
         // Fresh nonce every time.

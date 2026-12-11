@@ -36,14 +36,18 @@ pub fn expand_message_xof(msg: &[u8], dst: &[u8], len_in_bytes: usize) -> Result
 /// OS2IP(bytes) mod p.
 fn reduce_be(bytes: &[u8]) -> F {
     let p = u64::from(P);
-    let r = bytes.iter().fold(0u64, |acc, &b| ((acc << 8) | u64::from(b)) % p);
+    let r = bytes
+        .iter()
+        .fold(0u64, |acc, &b| ((acc << 8) | u64::from(b)) % p);
     F::from_u32(r as u32)
 }
 
 /// RFC 9380 §5.2 `hash_to_field` with m = 1: `N` elements from `msg` under `dst`.
 pub fn hash_to_field<const N: usize>(msg: &[u8], dst: &[u8]) -> Result<[F; N], Error> {
     let uniform = expand_message_xof(msg, dst, N * L)?;
-    Ok(core::array::from_fn(|i| reduce_be(&uniform[i * L..(i + 1) * L])))
+    Ok(core::array::from_fn(|i| {
+        reduce_be(&uniform[i * L..(i + 1) * L])
+    }))
 }
 
 #[cfg(test)]
@@ -57,8 +61,16 @@ mod tests {
     #[test]
     fn rfc9380_k6_vectors() {
         let cases: [(&[u8], usize, &str); 4] = [
-            (b"", 0x20, "2ffc05c48ed32b95d72e807f6eab9f7530dd1c2f013914c8fed38c5ccc15ad76"),
-            (b"abc", 0x20, "b39e493867e2767216792abce1f2676c197c0692aed061560ead251821808e07"),
+            (
+                b"",
+                0x20,
+                "2ffc05c48ed32b95d72e807f6eab9f7530dd1c2f013914c8fed38c5ccc15ad76",
+            ),
+            (
+                b"abc",
+                0x20,
+                "b39e493867e2767216792abce1f2676c197c0692aed061560ead251821808e07",
+            ),
             (
                 b"abcdef0123456789",
                 0x20,
@@ -74,7 +86,10 @@ mod tests {
             ),
         ];
         for (msg, len, want) in cases {
-            assert_eq!(hex::encode(expand_message_xof(msg, DST, len).unwrap()), want);
+            assert_eq!(
+                hex::encode(expand_message_xof(msg, DST, len).unwrap()),
+                want
+            );
         }
         let q128 = [b"q128_".as_slice(), &[b'q'; 128]].concat();
         assert_eq!(

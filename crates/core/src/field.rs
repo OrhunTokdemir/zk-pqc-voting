@@ -45,7 +45,11 @@ pub(crate) fn felts_to_bytes(felts: &[F], out: &mut [u8]) {
     }
 }
 
-pub(crate) fn felts_from_bytes(bytes: &[u8], out: &mut [F], what: &'static str) -> Result<(), Error> {
+pub(crate) fn felts_from_bytes(
+    bytes: &[u8],
+    out: &mut [F],
+    what: &'static str,
+) -> Result<(), Error> {
     if bytes.len() != 4 * out.len() {
         return Err(Error::Length {
             what,
@@ -53,7 +57,13 @@ pub(crate) fn felts_from_bytes(bytes: &[u8], out: &mut [F], what: &'static str) 
             got: bytes.len(),
         });
     }
-    for (i, (chunk, x)) in bytes.as_chunks::<4>().0.iter().zip(out.iter_mut()).enumerate() {
+    for (i, (chunk, x)) in bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(out.iter_mut())
+        .enumerate()
+    {
         let u = u32::from_le_bytes(*chunk);
         *x = felt_from_canonical(u).ok_or(Error::NonCanonical { what, index: i })?;
     }
@@ -151,7 +161,10 @@ pub(crate) use felt_array;
 
 felt_array!(
     /// Poseidon2 output: 8 BabyBear elements (~248 bits; collision ~124 bits classical).
-    Digest, 8, 32, "digest"
+    Digest,
+    8,
+    32,
+    "digest"
 );
 
 impl Digest {
@@ -180,9 +193,15 @@ mod tests {
         bad[4..8].copy_from_slice(&P.to_le_bytes()); // p itself is not canonical
         assert_eq!(
             Digest::from_bytes(&bad),
-            Err(Error::NonCanonical { what: "digest", index: 1 })
+            Err(Error::NonCanonical {
+                what: "digest",
+                index: 1
+            })
         );
-        assert!(matches!(Digest::from_bytes(&bytes[..31]), Err(Error::Length { .. })));
+        assert!(matches!(
+            Digest::from_bytes(&bytes[..31]),
+            Err(Error::Length { .. })
+        ));
         assert!(Digest::from_hex("zz").is_err());
     }
 

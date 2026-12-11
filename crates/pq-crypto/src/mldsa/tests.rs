@@ -29,14 +29,21 @@ fn domain_message_layout_and_validation() {
     assert_eq!(domain_message(&"a".repeat(256), b"x"), Err(Error::Domain));
     assert!(domain_message(&"a".repeat(255), b"x").is_ok());
     // Length prefix: ("ab", "cd…") and ("abc", "d…") give different messages.
-    assert_ne!(domain_message("ab", b"cd").unwrap(), domain_message("abc", b"d").unwrap());
+    assert_ne!(
+        domain_message("ab", b"cd").unwrap(),
+        domain_message("abc", b"d").unwrap()
+    );
 }
 
 #[test]
 fn byte_types_check_lengths_and_round_trip_through_serde() {
     assert!(matches!(
         PublicKey::from_slice(&[0u8; 1951]),
-        Err(Error::Length { expected: 1952, got: 1951, .. })
+        Err(Error::Length {
+            expected: 1952,
+            got: 1951,
+            ..
+        })
     ));
     assert!(Signature::from_slice(&[0u8; 3310]).is_err());
     assert!(Seed::from_slice(&[0u8; 31]).is_err());
@@ -103,25 +110,53 @@ mod cross {
 
         let both = |pk: &PublicKey, domain: &str, msg: &[u8], sig: &Signature| {
             let m = domain_message(domain, msg).unwrap();
-            (aws::verify_raw(pk, &m, sig).is_ok(), libcrux::verify_raw(pk, &m, sig).is_ok())
+            (
+                aws::verify_raw(pk, &m, sig).is_ok(),
+                libcrux::verify_raw(pk, &m, sig).is_ok(),
+            )
         };
-        assert_eq!(both(&pk, "zk-pqc-voting/v1/test", b"message", &sig), (true, true));
-        assert_eq!(both(&pk, "zk-pqc-voting/v1/test", b"messagf", &sig), (false, false));
-        assert_eq!(both(&pk, "zk-pqc-voting/v1/other", b"message", &sig), (false, false));
+        assert_eq!(
+            both(&pk, "zk-pqc-voting/v1/test", b"message", &sig),
+            (true, true)
+        );
+        assert_eq!(
+            both(&pk, "zk-pqc-voting/v1/test", b"messagf", &sig),
+            (false, false)
+        );
+        assert_eq!(
+            both(&pk, "zk-pqc-voting/v1/other", b"message", &sig),
+            (false, false)
+        );
         for i in [0, 100, 1000, 3308] {
             let mut b = sig.as_bytes().to_vec();
             b[i] ^= 0x01;
             let bad = Signature::from_slice(&b).unwrap();
-            assert_eq!(both(&pk, "zk-pqc-voting/v1/test", b"message", &bad), (false, false), "sig byte {i}");
+            assert_eq!(
+                both(&pk, "zk-pqc-voting/v1/test", b"message", &bad),
+                (false, false),
+                "sig byte {i}"
+            );
         }
         for i in [0, 40, 1951] {
             let mut b = pk.as_bytes().to_vec();
             b[i] ^= 0x01;
             let bad = PublicKey::from_slice(&b).unwrap();
-            assert_eq!(both(&bad, "zk-pqc-voting/v1/test", b"message", &sig), (false, false), "pk byte {i}");
+            assert_eq!(
+                both(&bad, "zk-pqc-voting/v1/test", b"message", &sig),
+                (false, false),
+                "pk byte {i}"
+            );
         }
         let other = SigningKey::from_seed(&Seed::from_bytes(random_seed())).unwrap();
-        assert_eq!(both(other.public_key(), "zk-pqc-voting/v1/test", b"message", &sig), (false, false));
+        assert_eq!(
+            both(
+                other.public_key(),
+                "zk-pqc-voting/v1/test",
+                b"message",
+                &sig
+            ),
+            (false, false)
+        );
     }
 
     #[test]
@@ -131,8 +166,18 @@ mod cross {
             let seed: [u8; 32] = unhex(t["seed"].as_str().unwrap()).try_into().unwrap();
             let pk = unhex(t["pk"].as_str().unwrap());
             let aws = SigningKey::from_seed(&Seed::from_bytes(seed)).unwrap();
-            assert_eq!(aws.public_key().as_bytes().as_slice(), pk, "aws tcId {}", t["tcId"]);
-            assert_eq!(test_signer::keygen(seed).0.as_bytes().as_slice(), pk, "libcrux tcId {}", t["tcId"]);
+            assert_eq!(
+                aws.public_key().as_bytes().as_slice(),
+                pk,
+                "aws tcId {}",
+                t["tcId"]
+            );
+            assert_eq!(
+                test_signer::keygen(seed).0.as_bytes().as_slice(),
+                pk,
+                "libcrux tcId {}",
+                t["tcId"]
+            );
         }
     }
 
@@ -153,9 +198,17 @@ mod cross {
                     continue;
                 }
             };
-            assert_eq!(libcrux::verify_with_context(&pk, &msg, &ctx, &sig).is_ok(), want, "libcrux tcId {id}");
+            assert_eq!(
+                libcrux::verify_with_context(&pk, &msg, &ctx, &sig).is_ok(),
+                want,
+                "libcrux tcId {id}"
+            );
             if ctx.is_empty() {
-                assert_eq!(aws::verify_raw(&pk, &msg, &sig).is_ok(), want, "aws tcId {id}");
+                assert_eq!(
+                    aws::verify_raw(&pk, &msg, &sig).is_ok(),
+                    want,
+                    "aws tcId {id}"
+                );
                 aws_checked += 1;
             }
         }
@@ -173,7 +226,11 @@ mod cross {
             let ctx = unhex(t["context"].as_str().unwrap());
             let rnd: [u8; 32] = unhex(t["rnd"].as_str().unwrap()).try_into().unwrap();
             let sig = test_signer::sign_with_rnd(&sk, &msg, &ctx, rnd).expect("signing");
-            assert_eq!(hex::encode(sig.as_bytes()), t["signature"].as_str().unwrap().to_lowercase(), "tcId {id}");
+            assert_eq!(
+                hex::encode(sig.as_bytes()),
+                t["signature"].as_str().unwrap().to_lowercase(),
+                "tcId {id}"
+            );
         }
     }
 
@@ -195,13 +252,24 @@ mod cross {
                 ) {
                     (Ok(pk), Ok(sig)) => (pk, sig),
                     _ => {
-                        assert!(!want, "wrong-length key or signature marked valid: tcId {id}");
+                        assert!(
+                            !want,
+                            "wrong-length key or signature marked valid: tcId {id}"
+                        );
                         continue;
                     }
                 };
-                assert_eq!(libcrux::verify_with_context(&pk, &msg, &ctx, &sig).is_ok(), want, "libcrux tcId {id}");
+                assert_eq!(
+                    libcrux::verify_with_context(&pk, &msg, &ctx, &sig).is_ok(),
+                    want,
+                    "libcrux tcId {id}"
+                );
                 if ctx.is_empty() {
-                    assert_eq!(aws::verify_raw(&pk, &msg, &sig).is_ok(), want, "aws tcId {id}");
+                    assert_eq!(
+                        aws::verify_raw(&pk, &msg, &sig).is_ok(),
+                        want,
+                        "aws tcId {id}"
+                    );
                     aws_n += 1;
                 }
             }
@@ -214,7 +282,9 @@ mod cross {
     fn wycheproof_sign_seed() {
         let v = vectors("wycheproof_sign_seed_mldsa65.json");
         for g in v["groups"].as_array().unwrap() {
-            let seed: [u8; 32] = unhex(g["privateSeed"].as_str().unwrap()).try_into().unwrap();
+            let seed: [u8; 32] = unhex(g["privateSeed"].as_str().unwrap())
+                .try_into()
+                .unwrap();
             let pk_want = unhex(g["publicKey"].as_str().unwrap());
             let aws = SigningKey::from_seed(&Seed::from_bytes(seed)).unwrap();
             let (pk, sk) = test_signer::keygen(seed);
@@ -222,7 +292,12 @@ mod cross {
             assert_eq!(pk.as_bytes().as_slice(), pk_want);
             for t in g["tests"].as_array().unwrap() {
                 let id = &t["tcId"];
-                let flags: Vec<&str> = t["flags"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+                let flags: Vec<&str> = t["flags"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|f| f.as_str().unwrap())
+                    .collect();
                 if flags.contains(&"Internal") {
                     continue; // signs μ directly (internal interface), not a message
                 }
@@ -232,7 +307,10 @@ mod cross {
                 if !valid {
                     // Only invalid case kept: a context longer than 255 bytes.
                     assert!(flags.contains(&"InvalidContext"), "tcId {id}");
-                    assert!(test_signer::sign_with_rnd(&sk, &msg, &ctx, [0; 32]).is_err(), "tcId {id}");
+                    assert!(
+                        test_signer::sign_with_rnd(&sk, &msg, &ctx, [0; 32]).is_err(),
+                        "tcId {id}"
+                    );
                     continue;
                 }
                 let sig = Signature::from_slice(&unhex(t["sig"].as_str().unwrap())).unwrap();

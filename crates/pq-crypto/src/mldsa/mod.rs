@@ -55,12 +55,7 @@ pub fn domain_message(domain: &str, message: &[u8]) -> Result<Vec<u8>, Error> {
 
 /// Verify `sig` over `domain_message(domain, message)`.
 #[cfg(any(feature = "aws-lc", feature = "libcrux"))]
-pub fn verify(
-    pk: &PublicKey,
-    domain: &str,
-    message: &[u8],
-    sig: &Signature,
-) -> Result<(), Error> {
+pub fn verify(pk: &PublicKey, domain: &str, message: &[u8], sig: &Signature) -> Result<(), Error> {
     let m = domain_message(domain, message)?;
     #[cfg(feature = "aws-lc")]
     {
