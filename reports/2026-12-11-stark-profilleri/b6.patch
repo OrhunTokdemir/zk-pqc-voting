@@ -1,0 +1,145 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 7bc3c24..ce38554 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -6,6 +6,9 @@ default-run = "voter_stark"
+ license = "MIT"
+ 
+ [features]
++ext5 = []
++ext8 = []
++high = []
+ default = ["aggregation"]
+ # Recursive aggregation (native only: far too heavy to compile and run as wasm).
+ aggregation = [
+@@ -68,3 +71,7 @@ opt-level = 3
+ 
+ [profile.dev.package."*"]
+ opt-level = 3
++
++[[example]]
++name = "b6_aggregate"
++required-features = ["aggregation"]
+diff --git a/examples/b6_aggregate.rs b/examples/b6_aggregate.rs
+new file mode 100644
+index 0000000..55e8a4a
+--- /dev/null
++++ b/examples/b6_aggregate.rs
+@@ -0,0 +1,28 @@
++// Scratchpad only (B6): aggregation of 8 ballots (depth 3, one group).
++use std::time::Instant;
++use voter_stark::aggregate::{AggregateVerifier, aggregate, serialize_agg};
++use voter_stark::ballot::cast_ballot;
++use voter_stark::registry::Registrar;
++use voter_stark::stark::EXT_D;
++
++fn main() {
++    let reg = Registrar::new();
++    let (voters, tree, signed) = reg.register_with_depth(2026, 3);
++    let t = Instant::now();
++    let ballots: Vec<_> = voters.iter().map(|v| cast_ballot(v, &tree, &signed, v.index as u32 % 3).unwrap()).collect();
++    let cast_s = t.elapsed().as_secs_f64();
++    let t = Instant::now();
++    let bundle = aggregate(&ballots, &signed).expect("aggregate");
++    let agg_s = t.elapsed().as_secs_f64();
++    let size = serialize_agg(&bundle.proof).len();
++    let t = Instant::now();
++    let verifier = AggregateVerifier::derive_for(3).expect("derive");
++    let derive_s = t.elapsed().as_secs_f64();
++    let t = Instant::now();
++    verifier.verify(&bundle.proof, &bundle.statement).expect("verify");
++    let verify_s = t.elapsed().as_secs_f64();
++    println!(
++        "{{\"kind\":\"aggregate\",\"ext\":{EXT_D},\"ballots\":{},\"cast_s\":{cast_s:.2},\"aggregate_s\":{agg_s:.2},\"size_bytes\":{size},\"verifier_derive_s\":{derive_s:.2},\"verify_s\":{verify_s:.3}}}",
++        ballots.len()
++    );
++}
+diff --git a/examples/b6_ballot.rs b/examples/b6_ballot.rs
+new file mode 100644
+index 0000000..f8cbd0b
+--- /dev/null
++++ b/examples/b6_ballot.rs
+@@ -0,0 +1,27 @@
++// Scratchpad only (B6): ballot proof timing. Usage: b6_ballot <depth> [runs]
++use std::time::Instant;
++use voter_stark::ballot::{BallotBox, cast_ballot};
++use voter_stark::registry::Registrar;
++use voter_stark::stark::{BALLOT_QUERIES, EXT_D};
++
++fn main() {
++    let depth: usize = std::env::args().nth(1).expect("depth").parse().unwrap();
++    let runs: usize = std::env::args().nth(2).map(|a| a.parse().unwrap()).unwrap_or(5);
++    let reg = Registrar::new();
++    let (voters, tree, signed) = reg.register_with_depth(2026, depth);
++    let mut bb = BallotBox::new(signed.clone(), &reg.verifying_key()).unwrap();
++    let step = (voters.len() / runs).max(1);
++    let (mut prove, mut verify, mut size) = (vec![], vec![], vec![]);
++    for v in voters.iter().step_by(step).take(runs) {
++        let t = Instant::now();
++        let b = cast_ballot(v, &tree, &signed, v.index as u32 % 3).unwrap();
++        prove.push(t.elapsed().as_secs_f64() * 1e3);
++        let t = Instant::now();
++        bb.submit(&b).unwrap();
++        verify.push(t.elapsed().as_secs_f64() * 1e3);
++        size.push(b.proof.len());
++    }
++    println!(
++        "{{\"kind\":\"ballot\",\"ext\":{EXT_D},\"queries\":{BALLOT_QUERIES},\"depth\":{depth},\"prove_ms\":{prove:?},\"verify_ms\":{verify:?},\"size_bytes\":{size:?}}}"
++    );
++}
+diff --git a/src/aggregate.rs b/src/aggregate.rs
+index fc59538..6491ec0 100644
+--- a/src/aggregate.rs
++++ b/src/aggregate.rs
+@@ -76,7 +76,7 @@ use crate::stark::{
+ use crate::tree::{DEFAULT_DEPTH, MAX_GROUP_DEPTH, depth_supported};
+ 
+ /// Extension degree of the recursion circuit (same as the STARK challenge field).
+-const D: usize = 4;
++const D: usize = crate::stark::EXT_D;
+ const CANDIDATES: usize = NUM_CANDIDATES as usize;
+ 
+ /// Public statement layout of a group (and merged) proof: `[initial, final, count]`, where each
+@@ -474,7 +474,7 @@ fn agg_fri_params() -> FriParameters<AggChallengeMmcs> {
+         log_blowup: 3,
+         log_final_poly_len: 0,
+         max_log_arity: 1,
+-        num_queries: 40,
++        num_queries: if cfg!(feature = "high") { 62 } else { 40 },
+         batch_proof_of_work_bits: 0,
+         commit_proof_of_work_bits: 0,
+         query_proof_of_work_bits: 16,
+diff --git a/src/stark.rs b/src/stark.rs
+index 198e3f6..5067585 100644
+--- a/src/stark.rs
++++ b/src/stark.rs
+@@ -41,7 +41,10 @@ pub(crate) type ValMmcs = MerkleTreeHidingMmcs<
+ #[cfg(feature = "aggregation")]
+ pub(crate) type PlainMmcs = p3_merkle_tree::MerkleTreeMmcs<<F as Field>::Packing, <F as Field>::Packing, Hash, Compress, 2, 8>;
+ /// Degree-4 extension: ~124-bit challenge space.
+-pub type Challenge = BinomialExtensionField<F, 4>;
++/// B6 measurement profiles (scratchpad patch): extension degree and query counts by cargo feature.
++pub const EXT_D: usize = if cfg!(feature = "ext8") { 8 } else if cfg!(feature = "ext5") { 5 } else { 4 };
++pub const BALLOT_QUERIES: usize = if cfg!(feature = "high") { 62 } else { 38 };
++pub type Challenge = BinomialExtensionField<F, EXT_D>;
+ pub(crate) type ChallengeMmcs = ExtensionMmcs<F, Challenge, ValMmcs>;
+ pub(crate) type Challenger = DuplexChallenger<F, Perm, 16, 8>;
+ type Dft = Radix2DitParallel<F>;
+@@ -50,7 +53,7 @@ type Inner = StarkConfig<Pcs, Challenge, Challenger>;
+ pub type Proof = p3_uni_stark::Proof<Config>;
+ 
+ /// Random codewords mixed into the committed traces (must be >= extension degree).
+-const NUM_RANDOM_CODEWORDS: usize = 4;
++const NUM_RANDOM_CODEWORDS: usize = EXT_D;
+ /// Merkle cap height of every commitment (0 = a single root).
+ const CAP_HEIGHT: usize = 0;
+ 
+@@ -62,7 +65,7 @@ pub fn fri_params<M>(mmcs: M) -> FriParameters<M> {
+         log_blowup: 3,
+         log_final_poly_len: 0,
+         max_log_arity: 3,
+-        num_queries: 38,
++        num_queries: BALLOT_QUERIES,
+         batch_proof_of_work_bits: 0,
+         commit_proof_of_work_bits: 0,
+         query_proof_of_work_bits: 16,

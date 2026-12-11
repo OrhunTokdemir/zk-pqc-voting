@@ -1,0 +1,77 @@
+diff --git a/src/aggregate.rs b/src/aggregate.rs
+index 6491ec0..db991bc 100644
+--- a/src/aggregate.rs
++++ b/src/aggregate.rs
+@@ -331,7 +331,11 @@ fn circuit_err(e: impl core::fmt::Debug) -> AggregateError {
+ // A BabyBear port of the upstream `koala_bear_d4_poseidon2_salted` built-in.
+ 
+ /// Poseidon2 permutation the recursive verifier uses for the challenger and Merkle hashing.
++#[cfg(not(feature = "ext5"))]
+ pub const POSEIDON2_CIRCUIT: Poseidon2Config = Poseidon2Config::BABY_BEAR_D4_W16;
++/// B6 experiment: the quintic backend needs a base-field (D1) challenger config.
++#[cfg(feature = "ext5")]
++pub const POSEIDON2_CIRCUIT: Poseidon2Config = Poseidon2Config::BABY_BEAR_D1_W16;
+ 
+ /// FRI parameters of a ballot proof, in the two forms the recursion crate checks.
+ #[derive(Clone)]
+@@ -610,6 +614,7 @@ impl FriRecursionConfig for AggConfig {
+     }
+ }
+ 
++#[cfg(not(feature = "ext5"))]
+ fn enable_circuit_ops(circuit: &mut CircuitBuilder<Challenge>) {
+     circuit.enable_poseidon2_perm::<BabyBearD4Width16, _>(
+         generate_poseidon2_trace::<Challenge, BabyBearD4Width16>,
+@@ -619,19 +624,52 @@ fn enable_circuit_ops(circuit: &mut CircuitBuilder<Challenge>) {
+     circuit.set_recompose_coeff_ctl_for_decompose_links(true);
+ }
+ 
++/// B6 experiment: base-field lanes carried in the constant coefficient (as upstream does for D5).
++#[cfg(feature = "ext5")]
++#[derive(Clone)]
++struct LiftPermToQuintic;
++
++#[cfg(feature = "ext5")]
++impl p3_symmetric::Permutation<[Challenge; 16]> for LiftPermToQuintic {
++    fn permute(&self, input: [Challenge; 16]) -> [Challenge; 16] {
++        use p3_field::BasedVectorSpace;
++        let bases: [F; 16] = core::array::from_fn(|i| input[i].as_basis_coefficients_slice()[0]);
++        let out = p3_symmetric::Permutation::permute(perm(), bases);
++        core::array::from_fn(|i| Challenge::from_basis_coefficients_fn(|j| if j == 0 { out[i] } else { F::ZERO }))
++    }
++}
++
++#[cfg(feature = "ext5")]
++fn enable_circuit_ops(circuit: &mut CircuitBuilder<Challenge>) {
++    circuit.enable_poseidon2_perm_base::<p3_poseidon2_circuit_air::BabyBearD1Width16, _>(
++        generate_poseidon2_trace::<Challenge, p3_poseidon2_circuit_air::BabyBearD1Width16>,
++        LiftPermToQuintic,
++    );
++    circuit.enable_recompose::<BabyBear>(generate_recompose_trace::<BabyBear, Challenge>);
++    circuit.set_recompose_coeff_ctl_for_decompose_links(true);
++}
++
+ // ---------------------------------------------------------------------------------------------
+ // Circuit.
+ 
++#[cfg(not(feature = "ext5"))]
+ type Backend = FriRecursionBackendForExt<D, 16, 8, p3_recursion::Poseidon2Config>;
++#[cfg(feature = "ext5")]
++type Backend = p3_recursion::FriRecursionBackendD5<16, 8, p3_recursion::Poseidon2Config>;
+ type ChildInputs = StarkVerifierInputsBuilder<
+     Config,
+     <Config as FriRecursionConfig>::Commitment,
+     <Config as FriRecursionConfig>::OpeningProof,
+ >;
+ 
++#[cfg(not(feature = "ext5"))]
+ fn backend() -> Backend {
+     FriRecursionBackend::<16, 8, _>::new(POSEIDON2_CIRCUIT).for_extension_degree::<D>()
+ }
++#[cfg(feature = "ext5")]
++fn backend() -> Backend {
++    FriRecursionBackend::<16, 8, _>::new_d5(POSEIDON2_CIRCUIT)
++}
+ 
+ /// Allocated verifier inputs of one child proof.
+ struct ChildSlot {

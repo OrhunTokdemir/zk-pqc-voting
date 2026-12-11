@@ -1,0 +1,1006 @@
+{
+ "date": "2026-12-11",
+ "machine": {
+  "model": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+  "logical_cpus": 8,
+  "flags_simd": [
+   "avx",
+   "avx2",
+   "avx512_bitalg",
+   "avx512_vbmi2",
+   "avx512_vnni",
+   "avx512_vp2intersect",
+   "avx512_vpopcntdq",
+   "avx512bw",
+   "avx512cd",
+   "avx512dq",
+   "avx512f",
+   "avx512ifma",
+   "avx512vbmi",
+   "avx512vl",
+   "bmi1",
+   "bmi2",
+   "fma",
+   "sse4_1",
+   "sse4_2"
+  ],
+  "mem_total_kb": 32049056
+ },
+ "kernel": "7.0.0-48-generic",
+ "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+ "node": "v24.21.0",
+ "source": {
+  "repo": "OrhunTokdemir/plonky3-test-with-wasm",
+  "commit": "90ee868",
+  "patches": [
+   "b6.patch",
+   "b6-d5.patch"
+  ],
+  "plonky3": "=0.9.0-rc.2",
+  "plonky3_recursion": "3a69ba6 (upstream HEAD on 2026-12-11)"
+ },
+ "notes": [
+  "median of the listed runs is used in the report",
+  "wasm: single thread, Node v24.21.0, no wasm-bindgen; first proof is cold (V8 tier-up)",
+  "process_max_rss_kb from /usr/bin/time -v"
+ ],
+ "results": [
+  {
+   "kind": "ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 3,
+   "prove_ms": [
+    51.008,
+    43.159,
+    40.195,
+    38.529,
+    40.054
+   ],
+   "verify_ms": [
+    3.417,
+    3.565,
+    3.577,
+    3.535,
+    3.638
+   ],
+   "size_bytes": [
+    119661,
+    119373,
+    121709,
+    120109,
+    120557
+   ],
+   "tag": "ballot-native-mevcut-d3",
+   "process_max_rss_kb": 12972,
+   "process_wall_s": 0.23,
+   "cpu_target": "native",
+   "rustflags": "-C target-cpu=native",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 10,
+   "prove_ms": [
+    39.864,
+    40.612,
+    46.477,
+    50.118,
+    40.442
+   ],
+   "verify_ms": [
+    3.501,
+    3.546,
+    3.778,
+    3.73,
+    3.625
+   ],
+   "size_bytes": [
+    121973,
+    120501,
+    121493,
+    121813,
+    120437
+   ],
+   "tag": "ballot-native-mevcut-d10",
+   "process_max_rss_kb": 13028,
+   "process_wall_s": 0.24,
+   "cpu_target": "native",
+   "rustflags": "-C target-cpu=native",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "ballot",
+   "ext": 5,
+   "queries": 38,
+   "depth": 3,
+   "prove_ms": [
+    54.107,
+    44.9,
+    41.693,
+    46.185,
+    40.865
+   ],
+   "verify_ms": [
+    3.694,
+    3.813,
+    3.86,
+    3.732,
+    3.852
+   ],
+   "size_bytes": [
+    126913,
+    129121,
+    129953,
+    127329,
+    129569
+   ],
+   "tag": "ballot-native-standart-128-d3",
+   "process_max_rss_kb": 13372,
+   "process_wall_s": 0.25,
+   "cpu_target": "native",
+   "rustflags": "-C target-cpu=native",
+   "profile": "standart-128"
+  },
+  {
+   "kind": "ballot",
+   "ext": 5,
+   "queries": 38,
+   "depth": 10,
+   "prove_ms": [
+    45.968,
+    46.509,
+    49.052,
+    58.039,
+    40.367
+   ],
+   "verify_ms": [
+    3.666,
+    3.595,
+    3.761,
+    3.823,
+    3.665
+   ],
+   "size_bytes": [
+    130977,
+    129793,
+    129505,
+    130849,
+    130977
+   ],
+   "tag": "ballot-native-standart-128-d10",
+   "process_max_rss_kb": 13556,
+   "process_wall_s": 0.26,
+   "cpu_target": "native",
+   "rustflags": "-C target-cpu=native",
+   "profile": "standart-128"
+  },
+  {
+   "kind": "ballot",
+   "ext": 8,
+   "queries": 62,
+   "depth": 3,
+   "prove_ms": [
+    64.763,
+    54.359,
+    46.783,
+    58.027,
+    55.114
+   ],
+   "verify_ms": [
+    6.288,
+    6.752,
+    6.332,
+    6.413,
+    6.413
+   ],
+   "size_bytes": [
+    235710,
+    237534,
+    235870,
+    234942,
+    234654
+   ],
+   "tag": "ballot-native-yuksek-d3",
+   "process_max_rss_kb": 15132,
+   "process_wall_s": 0.31,
+   "cpu_target": "native",
+   "rustflags": "-C target-cpu=native",
+   "profile": "yuksek"
+  },
+  {
+   "kind": "ballot",
+   "ext": 8,
+   "queries": 62,
+   "depth": 10,
+   "prove_ms": [
+    51.544,
+    50.714,
+    53.568,
+    47.101,
+    52.799
+   ],
+   "verify_ms": [
+    6.282,
+    6.481,
+    6.537,
+    6.41,
+    6.434
+   ],
+   "size_bytes": [
+    237126,
+    238246,
+    238630,
+    237446,
+    236614
+   ],
+   "tag": "ballot-native-yuksek-d10",
+   "process_max_rss_kb": 15244,
+   "process_wall_s": 0.29,
+   "cpu_target": "native",
+   "rustflags": "-C target-cpu=native",
+   "profile": "yuksek"
+  },
+  {
+   "kind": "ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 3,
+   "prove_ms": [
+    55.304,
+    64.952,
+    53.722,
+    56.854,
+    56.08
+   ],
+   "verify_ms": [
+    3.156,
+    3.237,
+    3.197,
+    3.338,
+    3.202
+   ],
+   "size_bytes": [
+    120429,
+    120333,
+    120269,
+    121165,
+    119821
+   ],
+   "tag": "ballot-avx2-mevcut-d3",
+   "process_max_rss_kb": 12988,
+   "process_wall_s": 0.31,
+   "cpu_target": "avx2",
+   "rustflags": "-C target-cpu=x86-64-v3",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 10,
+   "prove_ms": [
+    56.657,
+    57.872,
+    71.721,
+    59.524,
+    69.189
+   ],
+   "verify_ms": [
+    3.206,
+    3.255,
+    3.39,
+    3.301,
+    3.179
+   ],
+   "size_bytes": [
+    123029,
+    121845,
+    123638,
+    121365,
+    120181
+   ],
+   "tag": "ballot-avx2-mevcut-d10",
+   "process_max_rss_kb": 12980,
+   "process_wall_s": 0.34,
+   "cpu_target": "avx2",
+   "rustflags": "-C target-cpu=x86-64-v3",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 35.6,
+   "prove_ms": [
+    749.9,
+    740.1,
+    773.6,
+    686.6,
+    615.5
+   ],
+   "verify_ms": [
+    14.2,
+    10.3,
+    9.9,
+    10,
+    10.2
+   ],
+   "size_bytes": [
+    121141,
+    119765,
+    121141,
+    122421,
+    122453
+   ],
+   "linear_memory_bytes": 10354688,
+   "peak_rss_bytes": 84512768,
+   "node": "v24.21.0",
+   "tag": "wasm-simd-mevcut-d10",
+   "process_max_rss_kb": 83652,
+   "process_wall_s": 3.69,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\" -C target-feature=+simd128",
+   "profile": "mevcut",
+   "simd128": true
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 5,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 28.5,
+   "prove_ms": [
+    749.1,
+    1101.7,
+    1057.2,
+    768.5,
+    650.9
+   ],
+   "verify_ms": [
+    16.1,
+    11.2,
+    11.1,
+    10.9,
+    10.8
+   ],
+   "size_bytes": [
+    129313,
+    132353,
+    131105,
+    130465,
+    131841
+   ],
+   "linear_memory_bytes": 10747904,
+   "peak_rss_bytes": 86863872,
+   "node": "v24.21.0",
+   "tag": "wasm-simd-standart-128-d10",
+   "process_max_rss_kb": 89244,
+   "process_wall_s": 4.45,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\" -C target-feature=+simd128",
+   "profile": "standart-128",
+   "simd128": true
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 8,
+   "queries": 62,
+   "depth": 10,
+   "setup_ms": 27.3,
+   "prove_ms": [
+    976,
+    1205.5,
+    762.5,
+    995.8,
+    765.4
+   ],
+   "verify_ms": [
+    23,
+    23.9,
+    19,
+    19.7,
+    18.5
+   ],
+   "size_bytes": [
+    236102,
+    237446,
+    238630,
+    238566,
+    237318
+   ],
+   "linear_memory_bytes": 12451840,
+   "peak_rss_bytes": 88576000,
+   "node": "v24.21.0",
+   "tag": "wasm-simd-yuksek-d10",
+   "process_max_rss_kb": 87572,
+   "process_wall_s": 4.87,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\" -C target-feature=+simd128",
+   "profile": "yuksek",
+   "simd128": true
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 29.2,
+   "prove_ms": [
+    503.1,
+    438,
+    396.8,
+    378.3,
+    389.9
+   ],
+   "verify_ms": [
+    9.8,
+    6.5,
+    6.1,
+    6.1,
+    6.2
+   ],
+   "size_bytes": [
+    120021,
+    120565,
+    120853,
+    121205,
+    123285
+   ],
+   "linear_memory_bytes": 10354688,
+   "peak_rss_bytes": 88809472,
+   "node": "v24.21.0",
+   "tag": "wasm-nosimd-mevcut-d10",
+   "process_max_rss_kb": 87784,
+   "process_wall_s": 2.2,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\"",
+   "profile": "mevcut",
+   "simd128": false
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 5,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 25.8,
+   "prove_ms": [
+    442.5,
+    397.2,
+    387.4,
+    389.8,
+    428.9
+   ],
+   "verify_ms": [
+    11.4,
+    7.7,
+    7.2,
+    6.6,
+    6.2
+   ],
+   "size_bytes": [
+    130369,
+    130401,
+    130337,
+    132257,
+    128513
+   ],
+   "linear_memory_bytes": 10747904,
+   "peak_rss_bytes": 87109632,
+   "node": "v24.21.0",
+   "tag": "wasm-nosimd-standart-128-d10",
+   "process_max_rss_kb": 88052,
+   "process_wall_s": 2.14,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\"",
+   "profile": "standart-128",
+   "simd128": false
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 8,
+   "queries": 62,
+   "depth": 10,
+   "setup_ms": 32,
+   "prove_ms": [
+    604.5,
+    444.5,
+    442.2,
+    546.6,
+    440
+   ],
+   "verify_ms": [
+    15.2,
+    11.8,
+    11,
+    11.2,
+    11.2
+   ],
+   "size_bytes": [
+    237894,
+    238726,
+    236998,
+    237030,
+    237862
+   ],
+   "linear_memory_bytes": 12451840,
+   "peak_rss_bytes": 85872640,
+   "node": "v24.21.0",
+   "tag": "wasm-nosimd-yuksek-d10",
+   "process_max_rss_kb": 86796,
+   "process_wall_s": 2.6,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\"",
+   "profile": "yuksek",
+   "simd128": false
+  },
+  {
+   "kind": "aggregate",
+   "ext": 4,
+   "ballots": 8,
+   "cast_s": 0.35,
+   "aggregate_s": 10.94,
+   "size_bytes": 371366,
+   "verifier_derive_s": 2.2,
+   "verify_s": 0.011,
+   "tag": "aggregate-native-mevcut",
+   "process_max_rss_kb": 2354220,
+   "process_wall_s": 13.51,
+   "cpu_target": "native",
+   "rustflags": "-C target-cpu=native",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "aggregate",
+   "ext": 4,
+   "ballots": 8,
+   "cast_s": 0.54,
+   "aggregate_s": 15.43,
+   "size_bytes": 372550,
+   "verifier_derive_s": 3.1,
+   "verify_s": 0.01,
+   "tag": "aggregate-avx2-mevcut",
+   "process_max_rss_kb": 2353568,
+   "process_wall_s": 19.1,
+   "cpu_target": "avx2",
+   "rustflags": "-C target-cpu=x86-64-v3",
+   "profile": "mevcut"
+  },
+  {
+   "tag": "aggregate-native-standart-128",
+   "profile": "standart-128",
+   "cpu_target": "native",
+   "status": "failed",
+   "note": "BabyBear^5 hiding ballot proofs cannot be verified in-circuit by plonky3-recursion 3a69ba6 (D5 backend exists only for non-hiding KoalaBear quintic trinomial configs); b6-d5.patch attempt stops at an MMCS dimension check",
+   "error": "aggregate: Circuit(\"InvalidDimension { expected: 5, actual: 3 }\")"
+  },
+  {
+   "tag": "aggregate-native-yuksek",
+   "profile": "yuksek",
+   "cpu_target": "native",
+   "status": "not built",
+   "note": "no FRI recursion backend for extension degree 8 in plonky3-recursion 3a69ba6 (PcsRecursionBackend exists for D=2, 4, 5)"
+  },
+  {
+   "kind": "ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 3,
+   "prove_ms": [
+    426.049,
+    400.753,
+    502.606,
+    343.892,
+    468.299
+   ],
+   "verify_ms": [
+    5.677,
+    5.331,
+    5.243,
+    5.234,
+    5.257
+   ],
+   "size_bytes": [
+    120397,
+    120685,
+    120429,
+    118989,
+    120525
+   ],
+   "tag": "ballot-generic-mevcut-d3",
+   "process_max_rss_kb": 12748,
+   "process_wall_s": 2.17,
+   "cpu_target": "generic",
+   "rustflags": "-C target-cpu=x86-64",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 10,
+   "prove_ms": [
+    417.413,
+    415.326,
+    331.58,
+    319.134,
+    342.485
+   ],
+   "verify_ms": [
+    5.433,
+    5.28,
+    5.148,
+    5.47,
+    5.425
+   ],
+   "size_bytes": [
+    121845,
+    120853,
+    119797,
+    120789,
+    120373
+   ],
+   "tag": "ballot-generic-mevcut-d10",
+   "process_max_rss_kb": 12852,
+   "process_wall_s": 1.86,
+   "cpu_target": "generic",
+   "rustflags": "-C target-cpu=x86-64",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "aggregate",
+   "ext": 4,
+   "ballots": 8,
+   "cast_s": 2.97,
+   "aggregate_s": 83.69,
+   "size_bytes": 375686,
+   "verifier_derive_s": 16.78,
+   "verify_s": 0.017,
+   "tag": "aggregate-generic-mevcut",
+   "process_max_rss_kb": 2349016,
+   "process_wall_s": 103.48,
+   "cpu_target": "generic",
+   "rustflags": "-C target-cpu=x86-64",
+   "profile": "mevcut"
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 31.1,
+   "prove_ms": [
+    987.2,
+    678.5,
+    678.7,
+    702.6,
+    905.6,
+    818.5,
+    752.8,
+    669.6,
+    814.2,
+    855.1
+   ],
+   "verify_ms": [
+    14.1,
+    10.6,
+    10.4,
+    10.3,
+    10.3,
+    10.4,
+    10,
+    10,
+    10,
+    10.2
+   ],
+   "first_prove_ms": 987.2,
+   "warm_prove_median_ms": 814.2,
+   "warm_verify_median_ms": 10,
+   "size_bytes": [
+    121269,
+    122101,
+    121429,
+    122997,
+    122229,
+    121429,
+    121589,
+    120501,
+    120821,
+    121077
+   ],
+   "linear_memory_bytes": 10944512,
+   "peak_rss_bytes": 85843968,
+   "node": "v24.21.0",
+   "tag": "wasm10-simd-mevcut-d10",
+   "process_max_rss_kb": 84720,
+   "process_wall_s": 8.03,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\" -C target-feature=+simd128",
+   "profile": "mevcut",
+   "simd128": true
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 5,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 29.4,
+   "prove_ms": [
+    985.3,
+    726.8,
+    784.2,
+    807.4,
+    843.6,
+    680.5,
+    917.6,
+    737.1,
+    825.9,
+    934.8
+   ],
+   "verify_ms": [
+    15.8,
+    10.9,
+    11,
+    11,
+    10.8,
+    11.2,
+    10.8,
+    10.8,
+    10.7,
+    10.8
+   ],
+   "first_prove_ms": 985.3,
+   "warm_prove_median_ms": 825.9,
+   "warm_verify_median_ms": 10.8,
+   "size_bytes": [
+    130497,
+    130369,
+    130369,
+    130881,
+    131457,
+    131137,
+    131297,
+    130145,
+    130465,
+    131681
+   ],
+   "linear_memory_bytes": 11403264,
+   "peak_rss_bytes": 96829440,
+   "node": "v24.21.0",
+   "tag": "wasm10-simd-standart-128-d10",
+   "process_max_rss_kb": 94976,
+   "process_wall_s": 8.42,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\" -C target-feature=+simd128",
+   "profile": "standart-128",
+   "simd128": true
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 8,
+   "queries": 62,
+   "depth": 10,
+   "setup_ms": 29.1,
+   "prove_ms": [
+    987.2,
+    910,
+    916.1,
+    762.3,
+    844.7,
+    1019,
+    1150.4,
+    1007.9,
+    816.4,
+    774.3
+   ],
+   "verify_ms": [
+    24,
+    20.3,
+    19.5,
+    19.7,
+    19.6,
+    20.1,
+    19.1,
+    19.7,
+    18.8,
+    22.1
+   ],
+   "first_prove_ms": 987.2,
+   "warm_prove_median_ms": 1007.9,
+   "warm_verify_median_ms": 19.7,
+   "size_bytes": [
+    237830,
+    238726,
+    236806,
+    238950,
+    238054,
+    235718,
+    238086,
+    237958,
+    237766,
+    238438
+   ],
+   "linear_memory_bytes": 13631488,
+   "peak_rss_bytes": 98123776,
+   "node": "v24.21.0",
+   "tag": "wasm10-simd-yuksek-d10",
+   "process_max_rss_kb": 96720,
+   "process_wall_s": 9.46,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\" -C target-feature=+simd128",
+   "profile": "yuksek",
+   "simd128": true
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 4,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 34.6,
+   "prove_ms": [
+    552.8,
+    466.4,
+    387,
+    403.6,
+    457,
+    1483.4,
+    372.4,
+    398.9,
+    434.7,
+    478.6
+   ],
+   "verify_ms": [
+    10.4,
+    6.6,
+    6.2,
+    6.1,
+    6.3,
+    6.1,
+    6.3,
+    6.1,
+    6,
+    6.1
+   ],
+   "first_prove_ms": 552.8,
+   "warm_prove_median_ms": 434.7,
+   "warm_verify_median_ms": 6.1,
+   "size_bytes": [
+    121749,
+    121429,
+    122453,
+    120917,
+    122677,
+    120181,
+    121909,
+    119765,
+    121557,
+    120693
+   ],
+   "linear_memory_bytes": 10944512,
+   "peak_rss_bytes": 91463680,
+   "node": "v24.21.0",
+   "tag": "wasm10-nosimd-mevcut-d10",
+   "process_max_rss_kb": 90660,
+   "process_wall_s": 5.57,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\"",
+   "profile": "mevcut",
+   "simd128": false
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 5,
+   "queries": 38,
+   "depth": 10,
+   "setup_ms": 25.9,
+   "prove_ms": [
+    469.1,
+    519.4,
+    409.5,
+    461.6,
+    414,
+    392.2,
+    412.6,
+    413.8,
+    397,
+    393.9
+   ],
+   "verify_ms": [
+    11,
+    7,
+    6.6,
+    6.7,
+    6.4,
+    6.7,
+    6.6,
+    6.8,
+    6.9,
+    6.5
+   ],
+   "first_prove_ms": 469.1,
+   "warm_prove_median_ms": 397,
+   "warm_verify_median_ms": 6.7,
+   "size_bytes": [
+    128289,
+    130561,
+    129249,
+    130977,
+    130881,
+    130977,
+    131457,
+    131265,
+    131553,
+    130497
+   ],
+   "linear_memory_bytes": 11403264,
+   "peak_rss_bytes": 84905984,
+   "node": "v24.21.0",
+   "tag": "wasm10-nosimd-standart-128-d10",
+   "process_max_rss_kb": 86064,
+   "process_wall_s": 4.42,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\"",
+   "profile": "standart-128",
+   "simd128": false
+  },
+  {
+   "kind": "wasm-ballot",
+   "ext": 8,
+   "queries": 62,
+   "depth": 10,
+   "setup_ms": 25.6,
+   "prove_ms": [
+    602.8,
+    581.1,
+    491.1,
+    516.2,
+    685.4,
+    727.7,
+    490,
+    553.7,
+    494.9,
+    540.4
+   ],
+   "verify_ms": [
+    16.2,
+    12.3,
+    11.7,
+    11.5,
+    12,
+    11.6,
+    12.4,
+    11.5,
+    11.8,
+    11.3
+   ],
+   "first_prove_ms": 602.8,
+   "warm_prove_median_ms": 540.4,
+   "warm_verify_median_ms": 11.6,
+   "size_bytes": [
+    236678,
+    237350,
+    238534,
+    239046,
+    239046,
+    234918,
+    239270,
+    237990,
+    240582,
+    239174
+   ],
+   "linear_memory_bytes": 13697024,
+   "peak_rss_bytes": 85499904,
+   "node": "v24.21.0",
+   "tag": "wasm10-nosimd-yuksek-d10",
+   "process_max_rss_kb": 87652,
+   "process_wall_s": 5.86,
+   "cpu_target": "wasm32",
+   "rustflags": "--cfg getrandom_backend=\"custom\"",
+   "profile": "yuksek",
+   "simd128": false
+  }
+ ]
+}
