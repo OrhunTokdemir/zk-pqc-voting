@@ -1129,6 +1129,128 @@ fn prepare(
         .map_err(|e| AggregateError::Prove(format!("{e:?}")))
 }
 
+/// The tables of an aggregation (group or merge) proof, read off the AIRs its verifier fixes
+/// (`security::batch_estimate`). The AIRs are rebuilt from the committed relation as the library's
+/// own verifier does: primitive tables from the row counts, the others through the backend's
+/// table provers and the built-in Statement table. Constraints and degrees include the LogUp
+/// argument (`p3_batch_stark::symbolic`), with the lookups the verifier committed to.
+pub fn table_shapes(
+    verifier: &CircuitVerifier<AggConfig>,
+) -> Result<Vec<crate::security::TableShape>, AggregateError> {
+    use p3_air::{AirLayout, BaseAir};
+    use p3_batch_stark::symbolic::{get_log_num_quotient_chunks, get_symbolic_constraints};
+    use p3_circuit::ops::NpoTypeId;
+    use p3_circuit_prover::{NonPrimitiveTableEntry, reconstruct_circuit_table_airs};
+
+    let err = |e: String| AggregateError::Circuit(format!("table shapes: {e}"));
+    let relation = verifier.relation();
+    let schema = relation.statement_layout().schema();
+    let backend = backend();
+    let mut provers =
+        PcsRecursionBackend::<AggConfig, BallotAir, D>::non_primitive_provers(&backend, D);
+    provers.push(Box::new(StatementProver::<D>::new(schema.clone())));
+    let npo_airs = relation
+        .non_primitives()
+        .iter()
+        .map(|npo| {
+            let prover = provers
+                .iter()
+                .find(|p| p.op_type() == *npo.op_type())
+                .ok_or_else(|| format!("no table prover for {:?}", npo.op_type()))?;
+            let public_values = if *npo.op_type() == NpoTypeId::statement() {
+                vec![F::ZERO; schema.base_len()]
+            } else {
+                npo.public_values().to_vec()
+            };
+            let entry = NonPrimitiveTableEntry {
+                op_type: npo.op_type().clone(),
+                rows: npo.rows(),
+                lanes: npo.lanes(),
+                public_values,
+                air_variant: npo.air_variant(),
+            };
+            prover.batch_air_from_table_entry(verifier.config(), D, D as u32, &entry)
+        })
+        .collect::<Result<Vec<_>, String>>()
+        .map_err(err)?;
+    let airs = reconstruct_circuit_table_airs::<AggConfig, D>(relation, &npo_airs)
+        .map_err(|e| err(format!("{e:?}")))?;
+    let lookups = &verifier.common_data().lookups;
+    let degree_bits = relation.trace_degree_bits();
+    if lookups.len() != airs.len() || degree_bits.len() != airs.len() {
+        return Err(err("tables, lookups and degrees disagree".into()));
+    }
+    let gadget = LogUpGadget::new();
+    Ok(airs
+        .iter()
+        .zip(lookups)
+        .zip(degree_bits)
+        .map(|((air, lookups), &log_rows)| {
+            let layout = AirLayout::from_air(air);
+            let (base, ext) =
+                get_symbolic_constraints::<F, Challenge, _, _>(air, layout, lookups, &gadget);
+            let max_constraint_degree = base
+                .iter()
+                .map(|c| c.degree_multiple())
+                .chain(ext.iter().map(|c| c.degree_multiple()))
+                .max()
+                .unwrap_or(0)
+                .max(1);
+            let log_chunks = get_log_num_quotient_chunks::<F, Challenge, _, _>(
+                air,
+                layout,
+                1 << log_rows,
+                lookups,
+                0,
+                &gadget,
+            );
+            crate::security::TableShape {
+                log_rows,
+                main_width: BaseAir::<F>::width(air),
+                main_next: !air.main_next_row_columns().is_empty(),
+                preprocessed_width: air.preprocessed_width(),
+                preprocessed_next: !air.preprocessed_next_row_columns().is_empty(),
+                num_constraints: base.len() + ext.len(),
+                max_constraint_degree,
+                num_quotient_chunks: 1 << log_chunks,
+                num_lookups: lookups.len(),
+                lookup_messages: lookups.iter().map(|l| l.elements.len()).sum(),
+                max_message_width: lookups
+                    .iter()
+                    .flat_map(|l| l.elements.iter().map(Vec::len))
+                    .max()
+                    .unwrap_or(0),
+            }
+        })
+        .collect())
+}
+
+/// Openings of a proof, per table: `(log rows, main width, main next, preprocessed width,
+/// preprocessed next, quotient chunks, permutation columns)`. Checks [`table_shapes`] against a
+/// real proof.
+#[doc(hidden)]
+pub fn opened_shapes(proof: &AggProof) -> Vec<(usize, usize, bool, usize, bool, usize, usize)> {
+    proof
+        .proof
+        .opened_values
+        .instances
+        .iter()
+        .zip(&proof.proof.degree_bits)
+        .map(|(o, &bits)| {
+            let b = &o.base_opened_values;
+            (
+                bits,
+                b.trace_local.len(),
+                b.trace_next.is_some(),
+                b.preprocessed.as_ref().map_or(0, |p| p.local.len()),
+                b.preprocessed.as_ref().is_some_and(|p| p.next.is_some()),
+                b.quotient_chunks.len(),
+                o.permutation_local.len(),
+            )
+        })
+        .collect()
+}
+
 // -------------------------------------------------------------------------------------------------
 // Public API.
 

@@ -71,3 +71,7 @@ required-features = ["aggregation"]
 [[example]]
 name = "aggregation_metrics"
 required-features = ["aggregation"]
+
+[[example]]
+name = "aggregation_security"
+required-features = ["aggregation"]

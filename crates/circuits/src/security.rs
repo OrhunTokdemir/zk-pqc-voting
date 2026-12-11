@@ -26,8 +26,9 @@
 //! ([`AirShape::of`]); [`stark_params`] then counts the batched openings exactly as
 //! `StarkSecurityParams::from_air` does (a test checks both agree for every extension degree). The
 //! worst case is reported: the deepest trees, since every Merkle level adds a selector column and its
-//! constraints ([`ballot_shape`], [`permit_shape`]). The aggregation proof's tables are measured with
-//! the profiles (report `2026-12-11-stark-profilleri`); here only its low-degree test is computed.
+//! constraints ([`ballot_shape`], [`permit_shape`]). The aggregation proof is a batch-STARK over
+//! several tables: [`batch_estimate`] composes the same terms over every table (feature
+//! `aggregation`; the shapes come from `aggregate::table_shapes`, example `aggregation_security`).
 
 use p3_air::{Air, AirLayout, BaseAir, SymbolicAirBuilder};
 use p3_field::PrimeCharacteristicRing;
@@ -306,16 +307,27 @@ pub struct RegimeEstimate {
 
 impl RegimeEstimate {
     fn from_report(r: &RegimeReport) -> Self {
-        let terms: Vec<_> = r.terms().iter().map(|t| (t.label, t.bits.bits())).collect();
-        let (binding, soundness) = terms.iter().filter(|(l, _)| *l != COLLISION_LABEL).fold(
-            ("", f64::INFINITY),
-            |acc, &(l, b)| if b < acc.1 { (l, b) } else { acc },
-        );
-        Self {
-            soundness,
-            binding,
-            terms,
-        }
+        let mut e = Self {
+            soundness: f64::INFINITY,
+            binding: "",
+            terms: r.terms().iter().map(|t| (t.label, t.bits.bits())).collect(),
+        };
+        e.rebind();
+        e
+    }
+
+    /// Recompute the binding term and soundness from `terms`.
+    fn rebind(&mut self) {
+        (self.binding, self.soundness) = self
+            .terms
+            .iter()
+            .filter(|(l, _)| *l != COLLISION_LABEL)
+            .fold(
+                ("", f64::INFINITY),
+                |acc, &(l, b)| {
+                    if b < acc.1 { (l, b) } else { acc }
+                },
+            );
     }
 
     /// Overall level: soundness capped by the hash collision bound.
@@ -393,6 +405,147 @@ pub fn min_ballot_queries(p: &ProofParams, air: &AirShape, target: f64) -> Optio
         p.fri.num_queries = q;
         estimate(&p, air).conjectured.soundness >= target
     })
+}
+
+/// One table of a batch-STARK proof (the aggregation proof), as its verifier fixes it: read off
+/// the table AIRs the verifier rebuilds (`aggregate::table_shapes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableShape {
+    pub log_rows: usize,
+    pub main_width: usize,
+    pub main_next: bool,
+    pub preprocessed_width: usize,
+    pub preprocessed_next: bool,
+    /// AIR and LogUp constraints together.
+    pub num_constraints: usize,
+    pub max_constraint_degree: usize,
+    pub num_quotient_chunks: usize,
+    pub num_lookups: usize,
+    /// LogUp messages (one denominator each) per row, over all the table's lookups.
+    pub lookup_messages: usize,
+    pub max_message_width: usize,
+}
+
+/// Soundness of a batch-STARK proof: all tables share one opening batch and one low-degree test.
+///
+/// Plonky3 0.9.0-rc.2 has no calculator for `p3-batch-stark`, so this composes its single-instance
+/// terms with a union bound over the tables, conservatively:
+/// - **AIR composition:** every table's constraints (`Σ num_constraints`), as one challenge combines
+///   them; worst degree and chunk count.
+/// - **DEEP-ALI:** the bound of the tallest table, lowered by `log2(Σ_t ε_t / ε_max)`: each table's
+///   out-of-domain error added up (list size cancels in the ratio).
+/// - **Batched openings and low-degree test:** the tallest table's domain, the openings of every
+///   table (`p3_batch_stark::num_batched_openings`, which counts the LogUp columns too).
+/// - **LogUp** (ePrint 2022/1530, `p3_security::logup`): `N·(W+2)/|EF|` with `N` every message of
+///   every table over its rows and `W` the widest message (one union over all buses).
+#[cfg(feature = "aggregation")]
+pub fn batch_estimate(p: &ProofParams, tables: &[TableShape]) -> Estimate {
+    use p3_security::deep::deep_ali_error;
+    use p3_security::error::ErrorBits;
+    use p3_security::logup::{LOGUP_LABEL, LogUpAir, fingerprint_error};
+    use p3_security::report::{DEEP_LABEL, SecurityTerm};
+
+    assert!(!tables.is_empty(), "a batch proof has tables");
+    let openings = p.openings();
+    let zk = usize::from(openings.is_zk());
+    let batched = tables
+        .iter()
+        .map(|t| {
+            p3_batch_stark::num_batched_openings(
+                t.main_width,
+                t.main_next,
+                t.preprocessed_width,
+                t.preprocessed_next,
+                t.num_quotient_chunks,
+                t.num_lookups,
+                p.extension_degree,
+                openings,
+            )
+        })
+        .sum();
+    let air_params = StarkAirParams {
+        num_constraints: tables.iter().map(|t| t.num_constraints).sum(),
+        max_constraint_degree: tables
+            .iter()
+            .map(|t| t.max_constraint_degree)
+            .max()
+            .unwrap_or(1),
+        num_quotient_chunks: tables
+            .iter()
+            .map(|t| t.num_quotient_chunks)
+            .max()
+            .unwrap_or(1),
+        max_combo: 2,
+    };
+    let shape_of = |log_rows: usize| InstanceShape {
+        log_trace_length: log_rows + zk,
+        modulus_bits: p.modulus_bits(),
+        collision_resistance: digest_collision_bits().floor() as usize,
+        num_batched_functions: batched,
+    };
+    let tallest = tables.iter().map(|t| t.log_rows).max().unwrap_or(0);
+    let shape = shape_of(tallest);
+
+    // DEEP-ALI over every table, relative to the tallest one alone.
+    let deep = |log_rows| deep_ali_error(&air_params, &shape_of(log_rows), 1.0);
+    let union = ErrorBits::sum(&tables.iter().map(|t| deep(t.log_rows)).collect::<Vec<_>>());
+    let deep_loss = (deep(tallest).bits() - union.bits()).max(0.0);
+
+    // LogUp over every message of every table.
+    let messages: f64 = tables
+        .iter()
+        .map(|t| t.lookup_messages as f64 * (1u64 << (t.log_rows + zk)) as f64)
+        .sum();
+    let width = tables
+        .iter()
+        .map(|t| t.max_message_width)
+        .max()
+        .unwrap_or(1);
+    let extras: Vec<SecurityTerm> = (messages >= 1.0)
+        .then(|| {
+            let bits = fingerprint_error(
+                &LogUpAir {
+                    num_interactions: messages.ceil() as usize,
+                    max_message_width: width,
+                },
+                &InstanceShape {
+                    log_trace_length: 0,
+                    ..shape
+                },
+            );
+            SecurityTerm::new(LOGUP_LABEL, bits)
+        })
+        .into_iter()
+        .collect();
+
+    let grinding = GrindingSites {
+        batch_combination: p.fri.batch_pow_bits,
+        ..GrindingSites::NONE
+    };
+    let fri = p.fri.regime();
+    let adjust = |r: &RegimeReport| {
+        let mut e = RegimeEstimate::from_report(r);
+        for t in &mut e.terms {
+            if t.0 == DEEP_LABEL {
+                t.1 -= deep_loss;
+            }
+        }
+        e.rebind();
+        e
+    };
+    let legacy = legacy_security_report(&fri, &air_params, &shape, &extras, &grinding)
+        .expect("FRI has a legacy regime");
+    let conjectured = conjectured_security_report(&fri, &air_params, &shape, &extras, &grinding);
+    let proven = proven_security_report(&fri, &air_params, &shape, &extras, &grinding);
+    let proven = match &proven.ldr {
+        Some(l) if l.security_bits() > proven.udr.security_bits() => adjust(l),
+        _ => adjust(&proven.udr),
+    };
+    Estimate {
+        legacy: adjust(&legacy),
+        conjectured: adjust(&conjectured),
+        proven,
+    }
 }
 
 /// Smallest query count whose conjectured query phase reaches `target`.
@@ -626,5 +779,61 @@ mod tests {
             // Source trace: height >= 2 · (queries + 4 · opening points) for the hiding PCS.
             assert!(2 * (p.ballot.fri.num_queries + 4 * 2) <= 1 << ballot_shape().log_trace_rows);
         }
+    }
+
+    /// One table without lookups: the batch composition is exactly the single-instance estimate.
+    /// Two equal tables: the openings double and the DEEP term loses one bit.
+    #[cfg(feature = "aggregation")]
+    #[test]
+    fn batch_of_one_table_is_the_single_estimate() {
+        for p in PROFILES {
+            for air in [ballot_shape(), permit_shape()] {
+                let t = TableShape {
+                    log_rows: air.log_trace_rows,
+                    main_width: air.main_width,
+                    main_next: air.main_next,
+                    preprocessed_width: 0,
+                    preprocessed_next: false,
+                    num_constraints: air.num_constraints,
+                    max_constraint_degree: air.max_constraint_degree,
+                    num_quotient_chunks: num_quotient_chunks(&air, p.ballot.openings().is_zk()),
+                    num_lookups: 0,
+                    lookup_messages: 0,
+                    max_message_width: 0,
+                };
+                let (single, batch) = (estimate(&p.ballot, &air), batch_estimate(&p.ballot, &[t]));
+                assert_eq!(single, batch, "{}", p.name);
+
+                let two = batch_estimate(&p.ballot, &[t, t]);
+                let deep = |e: &Estimate| term(&e.conjectured, "deep-ali");
+                assert!(close(deep(&single) - deep(&two), 1.0));
+                assert!(two.conjectured.soundness <= single.conjectured.soundness);
+            }
+        }
+    }
+
+    /// The LogUp term follows `N·(W+2)/|EF|` over every table's rows.
+    #[cfg(feature = "aggregation")]
+    #[test]
+    fn batch_logup_term() {
+        let t = TableShape {
+            log_rows: 16,
+            main_width: 10,
+            main_next: true,
+            preprocessed_width: 0,
+            preprocessed_next: false,
+            num_constraints: 10,
+            max_constraint_degree: 3,
+            num_quotient_chunks: 2,
+            num_lookups: 2,
+            lookup_messages: 4,
+            max_message_width: 6,
+        };
+        let e = batch_estimate(&MEVCUT.aggregation, &[t, t]);
+        // N = 2 tables · 4 messages · 2^16 rows = 2^19; W + 2 = 8.
+        assert!(close(
+            term(&e.conjectured, "logup-fingerprint"),
+            123.0 - 19.0 - 3.0
+        ));
     }
 }
