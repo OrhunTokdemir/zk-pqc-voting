@@ -9,6 +9,11 @@ için zaman kutulu bir deneme yapılır, tutmazsa mevcut profil kalır (`docs/de
 ispat devre içinde tanık düzeyinde doğrulanıyor, ama dış ispat iki kütüphane sınırında duruyor
 (`docs/decisions.md`, Faz 2; `crates/circuits/tests/bb5_trial.rs`).
 
+**Birleştirme ispatı (2026-12-12):** tablo biçimleriyle tam hesap yapıldı. 32'lik grup ispatı **90,2 bit**
+tahmini, 74,0 kanıtlanabilir; birleştirme ispatı 93,2 / 74,8. Uçtan uca en zayıf halka budur
+(`docs/decisions.md`, "Birleştirme ispatının güvenliği"; `cargo run --release -p zk-pqc-voting-circuits
+--example aggregation_security`).
+
 | Profil | Oy ispatı | Tahmini güvenlik | Kanıtlanabilir |
 |---|---|---|---|
 | mevcut | BabyBear⁴, blowup 8, 38 sorgu, 16 bit grinding, arity 8 | 101,5 bit | 72,9 bit |

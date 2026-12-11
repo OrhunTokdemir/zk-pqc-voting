@@ -82,5 +82,7 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] BabyBear⁵ denemesi: tanık düzeyinde çalışıyor, dış ispat sabitlenmiş recursion'da kurulamıyor →
       mevcut profil, 101,5 bit bilinen sınır README ve rapora yazıldı (karar kaydı).
 - [x] `docs/METRICS.md`: ispat süresi ve boyutu, WASM paket boyutu, birleştirme ölçümleri.
+- [x] Birleştirme ispatının tam güvenlik hesabı: 32'lik grup 90,2 bit tahmini (uçtan uca en zayıf halka),
+      74,0 kanıtlanabilir; karar kaydında seçenekler (karar kullanıcıda).
 - [x] CI: `wasm` işi, ağır testler için `e2e.yml`; `cargo-deny` git kaynağı izni.
 - Gerçek tarayıcıda Worker denemesi Faz 9'a (seçmen uygulaması) kaldı.

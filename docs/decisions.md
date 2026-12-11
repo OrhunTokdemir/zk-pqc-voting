@@ -305,6 +305,39 @@ Faz 2'nin "önce sor" soruları (S2.1–S2.4) ve Faz 10 imza çatışması Faz 1
   doğruluyor: Plonky3-recursion yükseltilince (proje sahibinin onayıyla) test kırılırsa standart-128 yeniden
   denenir.
 
+### Birleştirme ispatının güvenliği — bulgu (2026-12-12, karar kullanıcıda)
+Plonky3 `0.9.0-rc.2`'de batch-stark (çok tablolu ispat) için hesaplayıcı yok. `security::batch_estimate`
+aynı terimleri tablolar üzerinde birleşim sınırıyla (union bound) topluyor:
+- AIR bileşimi bütün tabloların kısıtlarıyla hesaplanıyor.
+- DEEP-ALI'de her tablonun hatası toplanıyor.
+- Toplu açılış ve düşük derece testi en uzun tablonun alanı ve bütün açılışlarla
+  (`p3_batch_stark::num_batched_openings`) hesaplanıyor.
+- LogUp terimi `N·(W+2)/|EF|` ile hesaplanıyor.
+
+Tablo biçimleri doğrulayıcının sabitlediği AIR'lerden okunuyor (`aggregate::table_shapes`). Bu biçimler
+gerçek grup ve birleştirme ispatlarının açılışlarıyla birebir uyuşuyor (`aggregation_security` örneği).
+Tek tablolu toplu hesap da oy ispatının tek tablo hesabını birebir veriyor (test).
+
+| İspat (ağaç derinliği 10) | Tahmini | Bağlayan terim | Kanıtlanabilir | Kuantum (sezgisel) |
+|---|---|---|---|---|
+| Oy ispatı (karşılaştırma) | 101,5 | batch-combination | 72,9 | 50,7 |
+| Grup, 2 oy | 94,2 | batch-combination | 75,0 | 47,1 |
+| Grup, 32 oy | **90,2** | batch-combination | 74,0 | 45,1 |
+| Birleştirme (iki 32'lik grup) | 93,2 | batch-combination | 74,8 | 46,6 |
+
+- **Uçtan uca en zayıf halka 32'lik grup ispatı.** Tahmini modelde oy ispatından ~11 bit (~2.500 kat)
+  düşük. Kanıtlanabilir modelde fark yok (~73–75). Grubu yarıya indirmek yalnızca ~1 bit kazandırıyor.
+  Sahtecilik yalnızca toplayıcının (sunucu) işine yarar: dışarıdan grup ispatı gönderilemez.
+- **Parametre kaldıracı yok.** Sabitlenmiş recursion, özyinelemeli doğrulamada bağlayan terimin
+  grinding'ini (`batch_proof_of_work_bits`, `UnsupportedBatchPow`) ve lookup/OOD grinding'ini reddediyor.
+  Daha yüksek uzantı derecesi Faz 2 denemesinde kurulamadı.
+- **Seçenekler:**
+  - (A) Bilinen sınır olarak kabul etmek; README'ye yazıldı.
+  - (B) Faz 8'de oy ispatlarını tek tek yayımlamak. Sayım birleştirme ispatına güvenmeden yeniden
+    doğrulanabilir ve uçtan uca sınır oy ispatına (101,5) çıkar. Bedeli oy başına ~121 KB.
+  - (C) Recursion güncellenince yeniden değerlendirmek.
+- Ölçülmeyen: 1. düzeyden yukarıdaki birleştirme devreleri (birleştirme ispatlarını doğrulayanlar).
+
 ### Teknik kararlar
 - **Satır programı:** her satır bir Poseidon2 permütasyonu (Plonky3 `Poseidon2Air`, BabyBear genişlik 16);
   satır seçimi tek-sıcak kaydırma yazmacı, gizli s sabit sütun, Merkle seçici derece 3. İz yüksekliği 256
