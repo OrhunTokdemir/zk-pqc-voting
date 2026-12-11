@@ -11,7 +11,8 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor \
-        test test-rust test-node lint fmt-check clippy wasm deny licenses check-workflows ci-local
+        test test-rust test-node test-heavy lint fmt-check clippy wasm wasm-pkg wasm-test deny licenses \
+        check-workflows ci-local
 
 help: ## List the targets
 	@grep -E '^[a-z][a-z0-9-]*:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-17s %s\n", $$1, $$2 }'
@@ -22,7 +23,7 @@ hooks: ## Use the repo's git hooks (commit-msg, pre-commit with gitleaks)
 	git config core.hooksPath scripts/git-hooks
 	@echo "git hooks: scripts/git-hooks"
 
-install-tools: ## Install pinned gitleaks, actionlint, zizmor, cargo-deny (SHA-256 checked, ~/.local/bin)
+install-tools: ## Install pinned gitleaks, actionlint, zizmor, cargo-deny, wasm-bindgen (SHA-256 checked, ~/.local/bin)
 	scripts/install-tools
 
 keys-dev: ## Development secrets under secrets/dev/ (mode 600; asks before replacing)
@@ -55,6 +56,9 @@ test-rust:
 test-node:
 	npm test
 
+test-heavy: ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
+	cargo test --locked --release -p zk-pqc-voting-circuits -- --ignored --test-threads 1
+
 lint: fmt-check clippy ## rustfmt, clippy, eslint
 	npx --no eslint .
 
@@ -66,6 +70,20 @@ clippy:
 
 wasm: ## Build the browser crate for wasm32
 	cargo build --locked -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
+
+WASM_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
+
+wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests) and target/wasm-pkg/web (with the worker)
+	@command -v wasm-bindgen >/dev/null || { echo "wasm-bindgen is not installed: make install-tools" >&2; exit 1; }
+	cargo build --locked --release -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
+	wasm-bindgen --target nodejs --out-dir target/wasm-pkg/node $(WASM_OUT)
+	echo '{ "type": "commonjs" }' > target/wasm-pkg/node/package.json
+	wasm-bindgen --target web --out-dir target/wasm-pkg/web $(WASM_OUT)
+	cp crates/wasm/js/*.mjs target/wasm-pkg/web/
+
+wasm-test: wasm-pkg ## wasm build: both proofs through the worker's message handler (Node)
+	cargo run --locked -q -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json
+	node --test "crates/wasm/test/*.test.mjs"
 
 deny: ## cargo-deny: licenses, advisories, bans, sources
 	@command -v cargo-deny >/dev/null || { echo "cargo-deny is not installed: make install-tools" >&2; exit 1; }
@@ -81,7 +99,7 @@ check-workflows: ## Workflow rules (docs/decisions.md), actionlint, zizmor
 	@command -v zizmor >/dev/null || { echo "zizmor is not installed: make install-tools" >&2; exit 1; }
 	zizmor --offline --min-severity low .github
 
-ci-local: lint test wasm deny licenses check-workflows ## The CI checks, locally
+ci-local: lint test wasm-test deny licenses check-workflows ## The CI checks, locally
 	@command -v gitleaks >/dev/null || { echo "gitleaks is not installed: make install-tools" >&2; exit 1; }
 	gitleaks git --redact --no-banner --log-level warn .
 	@echo "ci-local: all checks passed"

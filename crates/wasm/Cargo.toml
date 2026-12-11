@@ -15,9 +15,17 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+wasm-bindgen.workspace = true
+# Voter proofs only: aggregation is native (default features off).
+zkv-circuits.workspace = true
 # The browser verifies ML-DSA signatures with libcrux; it never signs (docs/decisions.md).
 zkv-core = { workspace = true, features = ["libcrux"] }
 zkv-pq-crypto = { workspace = true, features = ["libcrux"] }
+
+[dev-dependencies]
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+hex.workspace = true
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 # Randomness from the browser's crypto.getRandomValues; enabled only in this crate.

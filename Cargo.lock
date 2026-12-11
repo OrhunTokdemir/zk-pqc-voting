@@ -2235,6 +2235,9 @@ name = "zk-pqc-voting-wasm"
 version = "0.1.0"
 dependencies = [
  "getrandom",
+ "hex",
+ "wasm-bindgen",
+ "zk-pqc-voting-circuits",
  "zk-pqc-voting-core",
  "zk-pqc-voting-pq-crypto",
 ]
