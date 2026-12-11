@@ -1,6 +1,6 @@
 [package]
 name = "zk-pqc-voting-wasm"
-description = "WebAssembly bindings for the browser: proving, signing and verification"
+description = "WebAssembly bindings for the browser: proving and verification"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,3 +13,12 @@ workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The browser verifies ML-DSA signatures with libcrux; it never signs (docs/decisions.md).
+zkv-core = { workspace = true, features = ["libcrux"] }
+zkv-pq-crypto = { workspace = true, features = ["libcrux"] }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# Randomness from the browser's crypto.getRandomValues; enabled only in this crate.
+getrandom = { workspace = true, features = ["wasm_js"] }

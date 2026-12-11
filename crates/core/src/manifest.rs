@@ -1,0 +1,561 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Election manifest (task.md §3.7): serialized canonically with postcard and signed by the
+//! administration with ML-DSA-65 (domain [`crate::domains::MANIFEST`]). Immutable once published.
+//!
+//! The verifier accepts chain and Arweave records only from the addresses written here.
+//!
+//! Open questions keep their fields: `blank_vote` (S2.3) and `keys.server` (S2.1).
+
+use core::fmt;
+use core::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+use zkv_pq_crypto::mldsa::{PublicKey, Signature};
+
+use crate::codec::{from_canonical_bytes, to_canonical_bytes};
+use crate::domains;
+use crate::election::{ElectionId, Vote};
+use crate::merkle::depth_supported;
+use crate::profile::{ArweaveProfile, EthProfile};
+use crate::Error;
+
+/// Current manifest format.
+pub const FORMAT_VERSION: u16 = 1;
+/// Largest number of candidates.
+pub const MAX_CANDIDATES: usize = 255;
+/// Largest group of ballots in one group proof (2^5, `MAX_GROUP_DEPTH` in the source repository).
+pub const MAX_GROUP_SIZE: u16 = 32;
+/// Characters allowed in a name; descriptions allow more.
+pub const MAX_NAME_CHARS: usize = 200;
+pub const MAX_DESCRIPTION_CHARS: usize = 2_000;
+/// Province (plate) codes.
+pub const PROVINCES: core::ops::RangeInclusive<u8> = 1..=81;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub format_version: u16,
+    pub election_id: ElectionId,
+    pub name: String,
+    /// Ballot order. `Vote(i)` for `i < candidates.len()` is `candidates[i]`.
+    pub candidates: Vec<Candidate>,
+    /// If true, `Vote(candidates.len())` is the blank vote (S2.3).
+    pub blank_vote: bool,
+    pub voter_criteria: VoterCriteria,
+    pub schedule: Schedule,
+    /// Depth of the eligibility and voting trees (2^depth voters at most).
+    pub tree_depth: u8,
+    /// Ballots per group proof.
+    pub group_size: u16,
+    pub ethereum: EthereumSettings,
+    pub arweave: ArweaveSettings,
+    pub keys: ManifestKeys,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Candidate {
+    /// Number printed on the ballot: 1, 2, … in ballot order.
+    pub number: u32,
+    pub name: String,
+    pub description: String,
+}
+
+/// Who is eligible. Age is evaluated on the registration cutoff date, when e-Devlet builds the
+/// eligibility tree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoterCriteria {
+    pub min_age: u8,
+    pub max_age: Option<u8>,
+    /// Province codes (1–81), ascending, no repeats. Empty: every province.
+    pub provinces: Vec<u8>,
+}
+
+/// Unix times in seconds (UTC).
+/// `registration_cutoff <= preparation_start < preparation_end <= voting_start < voting_end`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Schedule {
+    pub registration_cutoff: u64,
+    pub preparation_start: u64,
+    pub preparation_end: u64,
+    pub voting_start: u64,
+    pub voting_end: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EthereumSettings {
+    pub profile: EthProfile,
+    pub chain_id: u64,
+    /// Contract addresses by name, ascending by name (names are fixed in phase 7).
+    pub contracts: Vec<NamedAddress>,
+    /// The institution's account that sends the transactions.
+    pub institution_address: EthAddress,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedAddress {
+    pub name: String,
+    pub address: EthAddress,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArweaveSettings {
+    pub profile: ArweaveProfile,
+    /// Solana account that signs the uploads (Turbo).
+    pub publisher: SolanaAddress,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManifestKeys {
+    pub e_devlet: PublicKey,
+    pub admin: PublicKey,
+    /// Voting server key, if receipts are signed (S2.1).
+    pub server: Option<PublicKey>,
+}
+
+impl Manifest {
+    /// Number of valid votes: candidates, plus one for the blank vote.
+    pub fn choice_count(&self) -> u32 {
+        self.candidates.len() as u32 + u32::from(self.blank_vote)
+    }
+
+    pub fn is_valid_vote(&self, vote: Vote) -> bool {
+        vote.0 < self.choice_count()
+    }
+
+    pub fn blank_vote_index(&self) -> Option<Vote> {
+        self.blank_vote.then_some(Vote(self.candidates.len() as u32))
+    }
+
+    /// Checks every rule a published manifest must meet.
+    pub fn validate(&self) -> Result<(), Error> {
+        let bad = |m: &str| Err(Error::Manifest(m.to_owned()));
+        if self.format_version != FORMAT_VERSION {
+            return bad("unsupported format_version");
+        }
+        check_text("name", &self.name, MAX_NAME_CHARS, false)?;
+        if self.candidates.is_empty() || self.candidates.len() > MAX_CANDIDATES {
+            return bad("candidate count must be between 1 and 255");
+        }
+        if self.choice_count() < 2 {
+            return bad("at least two choices are required");
+        }
+        for (i, c) in self.candidates.iter().enumerate() {
+            if c.number as usize != i + 1 {
+                return bad("candidate numbers must be 1, 2, … in ballot order");
+            }
+            check_text("candidate name", &c.name, MAX_NAME_CHARS, false)?;
+            check_text("candidate description", &c.description, MAX_DESCRIPTION_CHARS, true)?;
+        }
+        for (i, a) in self.candidates.iter().enumerate() {
+            if self.candidates[i + 1..].iter().any(|b| b.name == a.name) {
+                return bad("candidate names must be distinct");
+            }
+        }
+
+        let v = &self.voter_criteria;
+        if v.max_age.is_some_and(|m| m < v.min_age) || v.min_age > 150 {
+            return bad("age range is invalid");
+        }
+        if v.provinces.iter().any(|p| !PROVINCES.contains(p)) || !strictly_ascending(&v.provinces) {
+            return bad("provinces must be codes 1–81, ascending, without repeats");
+        }
+
+        let s = &self.schedule;
+        if !(s.registration_cutoff <= s.preparation_start
+            && s.preparation_start < s.preparation_end
+            && s.preparation_end <= s.voting_start
+            && s.voting_start < s.voting_end)
+        {
+            return bad("schedule is out of order");
+        }
+
+        if !depth_supported(self.tree_depth as usize) {
+            return bad("tree_depth is not supported");
+        }
+        if !self.group_size.is_power_of_two() || self.group_size > MAX_GROUP_SIZE {
+            return bad("group_size must be a power of two, at most 32");
+        }
+
+        let e = &self.ethereum;
+        if !e.profile.allowed_chain_ids().contains(&e.chain_id) {
+            return bad("chain_id does not match the Ethereum profile");
+        }
+        for c in &e.contracts {
+            let ok = !c.name.is_empty()
+                && c.name.len() <= 64
+                && c.name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            if !ok {
+                return bad("contract names use a-z, 0-9 and '-', at most 64 characters");
+            }
+        }
+        if !e.contracts.windows(2).all(|w| w[0].name < w[1].name) {
+            return bad("contracts must be ascending by name, without repeats");
+        }
+
+        let k = &self.keys;
+        let mut all = vec![&k.e_devlet, &k.admin];
+        all.extend(k.server.as_ref());
+        for (i, a) in all.iter().enumerate() {
+            if all[i + 1..].contains(a) {
+                return bad("each role needs its own key");
+            }
+        }
+        Ok(())
+    }
+
+    /// Canonical bytes: what the administration signs.
+    pub fn to_canonical_bytes(&self) -> Result<Vec<u8>, Error> {
+        to_canonical_bytes(self)
+    }
+
+    pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        from_canonical_bytes(bytes)
+    }
+
+    /// Validates and signs with the admin key, which must be `keys.admin`.
+    #[cfg(feature = "aws-lc")]
+    pub fn sign(self, admin: &zkv_pq_crypto::mldsa::SigningKey) -> Result<SignedManifest, Error> {
+        self.validate()?;
+        if admin.public_key() != &self.keys.admin {
+            return Err(Error::Manifest("the signing key is not keys.admin".into()));
+        }
+        let signature = admin
+            .sign(domains::MANIFEST, &self.to_canonical_bytes()?)
+            .map_err(|_| Error::Manifest("signing failed".into()))?;
+        Ok(SignedManifest { manifest: self, signature })
+    }
+}
+
+/// A manifest with the administration's signature over its canonical bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedManifest {
+    pub manifest: Manifest,
+    pub signature: Signature,
+}
+
+impl SignedManifest {
+    /// Checks that `keys.admin` is the admin key the caller trusts (obtained independently, not from
+    /// this manifest), that the signature is valid and that the manifest passes [`Manifest::validate`].
+    #[cfg(any(feature = "aws-lc", feature = "libcrux"))]
+    pub fn verify(&self, trusted_admin: &PublicKey) -> Result<&Manifest, Error> {
+        if &self.manifest.keys.admin != trusted_admin {
+            return Err(Error::ManifestSignature);
+        }
+        let bytes = self.manifest.to_canonical_bytes()?;
+        zkv_pq_crypto::mldsa::verify(trusted_admin, domains::MANIFEST, &bytes, &self.signature)
+            .map_err(|_| Error::ManifestSignature)?;
+        self.manifest.validate()?;
+        Ok(&self.manifest)
+    }
+
+    pub fn to_canonical_bytes(&self) -> Result<Vec<u8>, Error> {
+        to_canonical_bytes(self)
+    }
+
+    pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        from_canonical_bytes(bytes)
+    }
+}
+
+fn strictly_ascending<T: Ord>(v: &[T]) -> bool {
+    v.windows(2).all(|w| w[0] < w[1])
+}
+
+fn check_text(what: &str, s: &str, max_chars: usize, may_be_empty: bool) -> Result<(), Error> {
+    if !may_be_empty && s.trim().is_empty() {
+        return Err(Error::Manifest(format!("{what} is empty")));
+    }
+    if s.chars().count() > max_chars {
+        return Err(Error::Manifest(format!("{what} is longer than {max_chars} characters")));
+    }
+    if s.chars().any(|c| c.is_control() && c != '\n') || s != s.trim() {
+        return Err(Error::Manifest(format!(
+            "{what} has control characters or surrounding whitespace"
+        )));
+    }
+    Ok(())
+}
+
+/// 20-byte Ethereum address. Text form: `0x` and 40 lowercase hex digits. Mixed-case input must
+/// carry a valid EIP-55 checksum.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EthAddress(pub [u8; 20]);
+
+impl EthAddress {
+    pub fn to_hex(&self) -> String {
+        format!("0x{}", hex::encode(self.0))
+    }
+
+    /// EIP-55 mixed-case form.
+    pub fn to_checksummed(&self) -> String {
+        let lower = hex::encode(self.0);
+        let h = keccak256(lower.as_bytes());
+        let mut out = String::with_capacity(42);
+        out.push_str("0x");
+        for (i, c) in lower.chars().enumerate() {
+            let nibble = (h[i / 2] >> (4 * (1 - i % 2))) & 0x0f;
+            out.push(if c.is_ascii_alphabetic() && nibble >= 8 { c.to_ascii_uppercase() } else { c });
+        }
+        out
+    }
+}
+
+fn keccak256(data: &[u8]) -> [u8; 32] {
+    use sha3::Digest as _;
+    sha3::Keccak256::digest(data).into()
+}
+
+impl FromStr for EthAddress {
+    type Err = Error;
+    fn from_str(s: &str) -> Result<Self, Error> {
+        let what = "Ethereum address";
+        let body = s.strip_prefix("0x").ok_or(Error::Hex { what })?;
+        let bytes: [u8; 20] = hex::decode(body)
+            .map_err(|_| Error::Hex { what })?
+            .try_into()
+            .map_err(|v: Vec<u8>| Error::Length { what, expected: 20, got: v.len() })?;
+        let a = Self(bytes);
+        let mixed = body.bytes().any(|b| b.is_ascii_lowercase()) && body.bytes().any(|b| b.is_ascii_uppercase());
+        if mixed && a.to_checksummed() != s {
+            return Err(Error::Manifest("Ethereum address has an invalid EIP-55 checksum".into()));
+        }
+        Ok(a)
+    }
+}
+
+/// 32-byte Solana account (Ed25519 public key). Text form: base58.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SolanaAddress(pub [u8; 32]);
+
+impl SolanaAddress {
+    pub fn to_base58(&self) -> String {
+        bs58::encode(self.0).into_string()
+    }
+}
+
+impl FromStr for SolanaAddress {
+    type Err = Error;
+    fn from_str(s: &str) -> Result<Self, Error> {
+        let what = "Solana address";
+        let v = bs58::decode(s).into_vec().map_err(|_| Error::Hex { what })?;
+        let bytes: [u8; 32] = v
+            .try_into()
+            .map_err(|v: Vec<u8>| Error::Length { what, expected: 32, got: v.len() })?;
+        Ok(Self(bytes))
+    }
+}
+
+macro_rules! text_or_bytes_serde {
+    ($t:ty, $n:expr, $to_text:ident) => {
+        impl fmt::Debug for $t {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, concat!(stringify!($t), "({})"), self.$to_text())
+            }
+        }
+
+        impl fmt::Display for $t {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.$to_text())
+            }
+        }
+
+        impl Serialize for $t {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                if s.is_human_readable() {
+                    s.serialize_str(&self.$to_text())
+                } else {
+                    self.0.serialize(s)
+                }
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $t {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                use serde::de::Error as _;
+                if d.is_human_readable() {
+                    String::deserialize(d)?.parse().map_err(D::Error::custom)
+                } else {
+                    <[u8; $n]>::deserialize(d).map(Self)
+                }
+            }
+        }
+    };
+}
+
+text_or_bytes_serde!(EthAddress, 20, to_hex);
+text_or_bytes_serde!(SolanaAddress, 32, to_base58);
+
+#[cfg(all(test, feature = "aws-lc"))]
+mod tests {
+    use super::*;
+    use zkv_pq_crypto::mldsa::{Seed, SigningKey};
+
+    fn key(b: u8) -> SigningKey {
+        SigningKey::from_seed(&Seed::from_bytes([b; 32])).unwrap()
+    }
+
+    pub(crate) fn sample(admin: &SigningKey) -> Manifest {
+        Manifest {
+            format_version: FORMAT_VERSION,
+            election_id: ElectionId::random().unwrap(),
+            name: "Öğrenci temsilcisi seçimi".into(),
+            candidates: vec![
+                Candidate { number: 1, name: "Aday A".into(), description: "".into() },
+                Candidate { number: 2, name: "Aday B".into(), description: "Bölüm temsilcisi".into() },
+            ],
+            blank_vote: true,
+            voter_criteria: VoterCriteria { min_age: 18, max_age: None, provinces: vec![6, 34] },
+            schedule: Schedule {
+                registration_cutoff: 1_800_000_000,
+                preparation_start: 1_800_000_000,
+                preparation_end: 1_800_086_400,
+                voting_start: 1_800_086_400,
+                voting_end: 1_800_172_800,
+            },
+            tree_depth: 10,
+            group_size: 32,
+            ethereum: EthereumSettings {
+                profile: EthProfile::Anvil,
+                chain_id: 31_337,
+                contracts: vec![
+                    NamedAddress { name: "nullifier-registry".into(), address: EthAddress([1; 20]) },
+                    NamedAddress { name: "proof-registry".into(), address: EthAddress([2; 20]) },
+                ],
+                // Anvil's public test account #0.
+                institution_address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266".parse().unwrap(),
+            },
+            arweave: ArweaveSettings {
+                profile: ArweaveProfile::Arlocal,
+                publisher: SolanaAddress([7; 32]),
+            },
+            keys: ManifestKeys {
+                e_devlet: key(1).public_key().clone(),
+                admin: admin.public_key().clone(),
+                server: Some(key(3).public_key().clone()),
+            },
+        }
+    }
+
+    #[test]
+    fn sign_verify_and_round_trip() {
+        let admin = key(2);
+        let signed = sample(&admin).sign(&admin).unwrap();
+        signed.verify(admin.public_key()).unwrap();
+
+        let bin = signed.to_canonical_bytes().unwrap();
+        let back = SignedManifest::from_canonical_bytes(&bin).unwrap();
+        assert_eq!(back, signed);
+        back.verify(admin.public_key()).unwrap();
+
+        let json = serde_json::to_string(&signed).unwrap();
+        let back: SignedManifest = serde_json::from_str(&json).unwrap();
+        back.verify(admin.public_key()).unwrap();
+        assert!(json.contains("\"institution_address\":\"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266\""));
+    }
+
+    #[test]
+    fn verification_failures() {
+        let admin = key(2);
+        let signed = sample(&admin).sign(&admin).unwrap();
+
+        // A manifest that names a different admin key than the one the verifier trusts.
+        assert_eq!(signed.verify(key(9).public_key()), Err(Error::ManifestSignature));
+
+        let mut changed = signed.clone();
+        changed.manifest.candidates[1].name = "Aday C".into();
+        assert_eq!(changed.verify(admin.public_key()), Err(Error::ManifestSignature));
+
+        let mut changed = signed.clone();
+        changed.manifest.blank_vote = false;
+        assert_eq!(changed.verify(admin.public_key()), Err(Error::ManifestSignature));
+
+        // Signed by someone else but naming that key as admin is fine for the signature, and is
+        // caught by the trusted-key check.
+        let mallory = key(5);
+        let mut m = sample(&admin);
+        m.keys.admin = mallory.public_key().clone();
+        let forged = m.sign(&mallory).unwrap();
+        assert_eq!(forged.verify(admin.public_key()), Err(Error::ManifestSignature));
+
+        assert!(sample(&admin).sign(&key(5)).is_err());
+    }
+
+    #[test]
+    fn validation_rules() {
+        let admin = key(2);
+        let ok = sample(&admin);
+        ok.validate().unwrap();
+        let check = |f: &dyn Fn(&mut Manifest)| {
+            let mut m = ok.clone();
+            f(&mut m);
+            m.validate()
+        };
+        assert!(check(&|m| m.format_version = 2).is_err());
+        assert!(check(&|m| m.name = " ".into()).is_err());
+        assert!(check(&|m| m.name = "a\u{0}b".into()).is_err());
+        assert!(check(&|m| m.candidates[1].number = 3).is_err());
+        assert!(check(&|m| m.candidates[1].name = "Aday A".into()).is_err());
+        assert!(check(&|m| {
+            m.candidates.truncate(1);
+            m.blank_vote = false;
+        })
+        .is_err());
+        assert!(check(&|m| m.candidates.truncate(1)).is_ok()); // one candidate plus blank
+        assert!(check(&|m| m.voter_criteria.max_age = Some(17)).is_err());
+        assert!(check(&|m| m.voter_criteria.provinces = vec![34, 6]).is_err());
+        assert!(check(&|m| m.voter_criteria.provinces = vec![82]).is_err());
+        assert!(check(&|m| m.schedule.voting_end = m.schedule.voting_start).is_err());
+        assert!(check(&|m| m.schedule.registration_cutoff = m.schedule.preparation_start + 1).is_err());
+        assert!(check(&|m| m.tree_depth = 0).is_err());
+        assert!(check(&|m| m.tree_depth = 17).is_err());
+        assert!(check(&|m| m.group_size = 24).is_err());
+        assert!(check(&|m| m.group_size = 64).is_err());
+        assert!(check(&|m| m.ethereum.chain_id = 1).is_err());
+        assert!(check(&|m| m.ethereum.contracts.reverse()).is_err());
+        assert!(check(&|m| m.ethereum.contracts[0].name = "Proof Registry".into()).is_err());
+        assert!(check(&|m| m.keys.server = Some(m.keys.admin.clone())).is_err());
+        assert!(check(&|m| m.keys.server = None).is_ok());
+    }
+
+    #[test]
+    fn votes() {
+        let m = sample(&key(2));
+        assert_eq!(m.choice_count(), 3);
+        assert!(m.is_valid_vote(Vote(2)));
+        assert!(!m.is_valid_vote(Vote(3)));
+        assert_eq!(m.blank_vote_index(), Some(Vote(2)));
+    }
+
+    #[test]
+    fn addresses() {
+        // EIP-55 examples.
+        for s in [
+            "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+            "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
+            "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB",
+        ] {
+            let a: EthAddress = s.parse().unwrap();
+            assert_eq!(a.to_checksummed(), s);
+            assert_eq!(a.to_hex(), s.to_lowercase());
+            assert_eq!(s.to_lowercase().parse::<EthAddress>().unwrap(), a);
+        }
+        assert!("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD".parse::<EthAddress>().is_err());
+        assert!("5aaeb6053f3e94c9b9a09f33669435e7ef1beaed".parse::<EthAddress>().is_err());
+        assert!("0x5aaeb6".parse::<EthAddress>().is_err());
+
+        let sol = SolanaAddress([0xab; 32]);
+        assert_eq!(sol.to_base58().parse::<SolanaAddress>().unwrap(), sol);
+        // The system program: 32 zero bytes.
+        assert_eq!(SolanaAddress([0; 32]).to_base58(), "11111111111111111111111111111111");
+        assert!("111".parse::<SolanaAddress>().is_err());
+        assert!("0OIl".parse::<SolanaAddress>().is_err());
+    }
+
+    #[test]
+    fn non_canonical_bytes_are_rejected() {
+        let admin = key(2);
+        let mut bin = sample(&admin).to_canonical_bytes().unwrap();
+        bin.push(0);
+        assert!(Manifest::from_canonical_bytes(&bin).is_err());
+    }
+}

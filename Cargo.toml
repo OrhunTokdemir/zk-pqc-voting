@@ -64,6 +64,7 @@ shake = { version = "0.1.0", default-features = false }
 
 # Support.
 base64 = "0.23.1"
+bs58 = { version = "0.5.1", default-features = false, features = ["alloc"] }
 getrandom = "0.4.4"
 hex = "0.4.3"
 postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
