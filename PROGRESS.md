@@ -57,5 +57,7 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `crates/circuits/src/security.rs`: profil güvenlik hesabı (test). Bulgu: mevcut oy ispatı 101,5 bit tahmini.
 - [x] `crates/api`, `crates/config` (Node ile ortak fikstürler), `crates/wasm` bağlantısı.
 - [x] README güvenlik düzeyleri bölümü; `make deny`, `make licenses`, `make ci-local` yeşil.
-- [ ] B6 ölçümleri ve rapor (dal `faz-1-stark-profilleri`, ayrı PR); varsayılan profil seçimi.
+- [x] B6 ölçümleri ve rapor (dal `faz-1-stark-profilleri`, ayrı PR): `reports/2026-12-11-stark-profilleri.md`.
+      Bulgu: birleştirme yalnızca BabyBear⁴ ile çalışıyor (recursion 5./8. derece hiding desteklemiyor).
+- [ ] Varsayılan profil seçimi (proje sahibi).
 - Faz 2 kabulüne ek: `security.rs` `StarkSecurityParams::from_air` kullanır.

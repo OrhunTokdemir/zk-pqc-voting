@@ -190,10 +190,33 @@ Kural: hiçbir parametre doğrulanmadan değişmez; bulgular buraya ve kullanıc
   Hepsinde genel düzey hash terimiyle ~123,6'da sınırlanır. Kaynaktaki "~130 bit" yalnızca eski (legacy)
   sorgu terimidir; bütün terimlerle mevcut profil 101,5 bittir (4. derece uzantıda batch, DEEP ve katlama
   terimleri 128'in altında; sorgu artırmak yetmez). Birleştirme ispatı (BabyBear⁴, 40 sorgu, arity 2):
-  sorgu terimi 134,0 tahmini; tablo biçimleri B6 ölçümünde çıkarılacak.
+  sorgu terimi 134,0 tahmini; bütün terimler için batch-stark tablo biçimleri gerekir (Faz 2, `from_air` ile).
 - **Uzantı desteği:** `p3-baby-bear 0.9.0-rc.2`'de 4., 5. ve 8. derece var → BabyBear'da kalınır; KoalaBear
-  yalnızca yedek (geçiş Poseidon2'yi ve bütün özetleri değiştirir). Recursion'da 5/8 desteği B6'da doğrulanır.
-- **Karar bekleniyor:** varsayılan profil, B6 ölçümlerinden (`faz-1-stark-profilleri`, ayrı PR) sonra.
+  yalnızca yedek (geçiş Poseidon2'yi ve bütün özetleri değiştirir). Recursion desteği B6'da ölçüldü (aşağıda).
+- **Karar bekleniyor:** varsayılan profil; B6 sonuçları aşağıda.
+
+### B6 ölçümleri — bulgu (karar kullanıcıda)
+Rapor: `reports/2026-12-11-stark-profilleri.md` (ham veri `run.json`, kaynak `90ee868`'e karşı yamalar).
+i7-1165G7, AVX-512 (`target-cpu=native`); WASM tek iş parçacığı, Node, derinlik 10.
+
+| Profil | Oy ispatı native | WASM (simd128 kapalı, ısınmış) | Boyut | 8 oyun birleştirilmesi |
+|---|---|---|---|---|
+| mevcut | 40,6 ms | 435 ms | 118,6 KiB | 10,9 s, 2,25 GiB |
+| standart-128 | 46,5 ms | 397 ms | 127,8 KiB | yok |
+| yüksek | 51,5 ms | 540 ms | 231,9 KiB | yok |
+
+- **Birleştirme yalnızca 4. derecede çalışıyor.** `Plonky3-recursion@3a69ba6` (upstream'in son commit'i)
+  FRI doğrulama devresini 2., 4. ve 5. derece için sunuyor. 5. derece yalnızca hiding olmayan KoalaBear
+  beşinci derece için var. Hiding FRI devresi yalnızca 4. derecede (ve Goldilocks 2. derecede) var. Oy
+  ispatları hiding olduğundan BabyBear⁵ ve ⁸ oy ispatları birleştirilemiyor. BabyBear⁵ uyarlama
+  denemesi Merkle boyut denetiminde durdu; upstream'de sınanmamış bir yol olduğu için sürdürülmedi.
+- **Oy ispatında maliyet küçük:** standart-128 için %12–15 süre ve %8 boyut; yüksek için 2 kat boyut.
+  WASM doğrusal bellek tepesi en çok 13,1 MiB (4 GiB sınırının %0,3'ü).
+- **Önceki 106–150 s ölçümü genel x86-64 derlemesine ait:** 8 oy uçtan uca genel derlemede 103,5 s, AVX2'de
+  19,1 s, AVX-512'de 13,5 s; tepe bellek her derlemede 2,24 GiB. Birleştirme sunucusu kendi işlemcisi
+  için derlenmeli (dağıtım fazında karar; repoya `target-cpu` yazılmaz kararı geçerli).
+- **WASM ispatçı simd128'siz derlenir** (ucuz karar, geri alınabilir): ölçümde simd128 ispatı ~1,9 kat
+  yavaşlatıyor (814 ms ve 435 ms). Kaynak repo simd128'i açıyordu. Tarayıcılarda web fazında yeniden ölçülür.
 
 ### Kesinleşen kararlar — soru
 - K, C_e, N_e, Merkle düğümleri 8 elemanlık özet. Girdi düzeni: `[0..8]` birincil, `[8..15]` oylama_id /
