@@ -11,7 +11,45 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["aggregation"]
+# Recursive aggregation (native only: far too heavy to compile and run as wasm).
+aggregation = [
+    "dep:p3-batch-stark",
+    "dep:p3-lookup",
+    "dep:p3-recursion",
+    "dep:p3-circuit",
+    "dep:p3-circuit-prover",
+    "dep:p3-poseidon2-circuit-air",
+]
+
 [dependencies]
+getrandom.workspace = true
+p3-air.workspace = true
+p3-baby-bear.workspace = true
+p3-challenger.workspace = true
+p3-commit.workspace = true
+p3-dft.workspace = true
+p3-field.workspace = true
+p3-fri.workspace = true
+p3-matrix.workspace = true
+p3-merkle-tree.workspace = true
+p3-poseidon2-air.workspace = true
 p3-security.workspace = true
+p3-symmetric.workspace = true
 p3-uni-stark.workspace = true
+postcard.workspace = true
+rand.workspace = true
+serde.workspace = true
+thiserror.workspace = true
 zkv-core.workspace = true
+
+p3-batch-stark = { workspace = true, optional = true }
+p3-lookup = { workspace = true, optional = true }
+p3-recursion = { workspace = true, optional = true }
+p3-circuit = { workspace = true, optional = true }
+p3-circuit-prover = { workspace = true, optional = true }
+p3-poseidon2-circuit-air = { workspace = true, optional = true }
+
+[dev-dependencies]
+zkv-core = { workspace = true, features = ["aws-lc"] }
