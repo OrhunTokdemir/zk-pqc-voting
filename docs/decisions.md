@@ -321,3 +321,21 @@ Faz 2'nin "önce sor" soruları (S2.1–S2.4) ve Faz 10 imza çatışması Faz 1
 - **Ağır testler** (`#[ignore]`): birleştirme ve deneme testleri `make test-heavy` ile release derlemede;
   CI'da ayrı `e2e.yml` işinde. `[profile.dev.package."*"] opt-level = 3` (bağımlılıklar debug'da da hızlı).
 - **Kaynaktaki `registry.rs`** taşınmadı: kayıt ve imzalı kökler `core::statement`'ta.
+- **WASM API:** `crates/wasm` iki ispatı üretir ve doğrular; ispattan önce imzalı kökü (e-Devlet ya da admin
+  ML-DSA anahtarıyla) WASM içinde doğrular, imza geçersizse ispat üretmez. Tek iş parçacığı, `simd128` yok
+  (tarayıcı uyumu); ML-DSA yalnızca doğrulama (libcrux). Web Worker iletisi `{id, op, args}` →
+  `{id, ok, result | error}`; işleyici (`js/handler.mjs`) hiç fırlatmaz. Paketler `wasm-bindgen 0.2.130`
+  (SHA-256 sabit) ile `nodejs` ve `web` hedeflerine; testler Node'da işleyici üzerinden. Gerçek tarayıcıda
+  Worker denemesi Faz 9'da.
+- **Sonuç klasörü (geçici):** `circuits::publish` toplayıcının çıktısını yerel bir klasöre yazar
+  (`manifest.bin`, `voting-root.bin`, `election.json`, `groups/`, `merges/`, `final.bin|json`); `verifier-cli`
+  bunu okur. Ethereum/Arweave'deki kesin yayın biçimi Faz 7, 8 ve 11'de belirlenir.
+- **`verifier-cli verify <klasör> [--admin-key <dosya>]`:** grup doğrulayıcı anahtarını devreden kendisi
+  türetir (toplayıcıya güvenmez), birleştirme anahtarlarını grup sayısından yeniden kurar. `--admin-key`
+  verilmezse bildirgedeki anahtar kullanılır ve SHA-256 parmak izi karşılaştırma için yazılır. Çıkış kodu 0
+  geçerli, 1 geçersiz, 2 kullanım/girdi hatası.
+- **CI:** `wasm` işi (Node testleri) `ci.yml`'de; ağır testler `e2e.yml`'de, yalnızca o iş akışında
+  `-C target-cpu=x86-64-v3` (AVX2; GitHub'ın x86 çalıştırıcılarında var, genel derlemeden ~4,5 kat hızlı).
+  `deny.toml` yalnızca sabitlenmiş Plonky3-recursion git kaynağına izin verir.
+- **Ölçümler:** `docs/METRICS.md` (tanım, birim, gizlilik notu, Faz 2 değerleri). Örnekler:
+  `voter_metrics`, `aggregation_metrics`.

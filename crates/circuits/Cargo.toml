@@ -67,3 +67,7 @@ required-features = ["aggregation"]
 [[test]]
 name = "bb5_trial"
 required-features = ["aggregation"]
+
+[[example]]
+name = "aggregation_metrics"
+required-features = ["aggregation"]

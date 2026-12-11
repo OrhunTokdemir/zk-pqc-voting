@@ -18,8 +18,8 @@ verilebilecek, kolay ayrılan işlerdir.
 | Faz | Konu | Durum |
 |---|---|---|
 | 0 | Sorular, repo iskeleti, güvenlik | bitti (PR #1) |
-| 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | inceleme (`faz-1-cekirdek`) |
-| 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | — |
+| 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | bitti (PR #5, #6, #7) |
+| 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | inceleme (`faz-2-devreler`) |
 | 3 | Veritabanı ve iş kuyruğu | — |
 | 4 | e-Devlet mock | — |
 | 5 | Oylama sunucusu ve doğrulama işçisi | — |
@@ -48,7 +48,7 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] GitHub'da `ci.yml` ve `guard.yml` yeşil (PR #1, 6/6 iş)
 - [x] [ekip] issue'ları: #2 (admin CLI), #3 (anket), #4 (Raporlar sayfası)
 
-## Faz 1 — Ortak çekirdek (dal `faz-1-cekirdek`, sürüyor)
+## Faz 1 — Ortak çekirdek (bitti; PR #5, #6, #7)
 
 - [x] `crates/pq-crypto`: ML-DSA-65 (aws-lc-rs imza, libcrux doğrulama), çapraz testler, ACVP + Wycheproof
       vektörleri; Argon2id (OWASP alt sınırı), AES-256-GCM, SHA-256/SHA3-256.
@@ -65,3 +65,22 @@ verilebilecek, kolay ayrılan işlerdir.
 - Faz 2 kabulüne ek: `security.rs` `StarkSecurityParams::from_air` kullanır.
 - Faz 2 kabulüne ek: BabyBear⁵ hiding oy ispatlarını birleştirme denemesi (2 gün; yalnızca kütüphane
   bileşenleri, olumsuz testler); sonuç (standart-128 ya da mevcut profile dönüş) karar kaydına yazılır.
+
+## Faz 2 — Devreler (dal `faz-2-devreler`, inceleme)
+
+- [x] Kaynak devreler `crates/circuits`'e taşındı (`plonky3-test-with-wasm@90ee868`): satır programı, hiding
+      FRI (blowup 8, 38 sorgu, 16 bit grinding) değişmedi.
+- [x] İzin ispatı (1. ispat): uygunluk ağacında üyelik + `C_e`; açık değerler `[kök, oylama_id, C_e]`.
+- [x] Oy ispatı (2. ispat): oylama ağacında `C_e` + `N_e` + seçenek sınırı (2–256).
+- [x] Birleştirme: `N_e` sırası, grup sınırları, fiş birikimi; açık çıktı oylama kökü, oylama_id, fiş
+      taahhüdü, sayım, adet. Grupları birleştirme ağacı (`merge.rs`), seçim düzeyi plan (`election.rs`).
+- [x] Zorunlu olumsuz testler: yanlış kök, yanlış oylama_id, başka s'nin `C_e`'si, yanlış `N_e`, seçenek
+      dışı oy, birleştiricide aynı `N_e` iki kez (grup içi ve gruplar arası), değiştirilmiş açık girdi.
+- [x] WASM: iki ispat Web Worker üzerinden (işleyici + istemci), imzalı kök denetimi, Node testleri.
+- [x] `apps/verifier-cli`: `verify-election` mantığı yerel sonuç klasörü üzerinde; bozulmuş klasör testleri.
+- [x] `security.rs` `StarkSecurityParams::from_air` ile iki AIR'den okur (oy 327/380, izin 334/409).
+- [x] BabyBear⁵ denemesi: tanık düzeyinde çalışıyor, dış ispat sabitlenmiş recursion'da kurulamıyor →
+      mevcut profil, 101,5 bit bilinen sınır README ve rapora yazıldı (karar kaydı).
+- [x] `docs/METRICS.md`: ispat süresi ve boyutu, WASM paket boyutu, birleştirme ölçümleri.
+- [x] CI: `wasm` işi, ağır testler için `e2e.yml`; `cargo-deny` git kaynağı izni.
+- Gerçek tarayıcıda Worker denemesi Faz 9'a (seçmen uygulaması) kaldı.
