@@ -22,19 +22,31 @@
 //! The quantum figures are a **heuristic**: every soundness term halved (QROM analysis of the BCS
 //! transform, Chiesa–Manohar–Spooner 2019; Grover halves the grinding as well). They are not proofs.
 //!
-//! The AIR shape of the ballot proof is that of the source `VoterAir` (depth 10), read once with
-//! `StarkSecurityParams::from_air`. Phase 2 replaces these numbers with `from_air` on the ported AIRs
-//! (docs/decisions.md, phase 2 acceptance). The aggregation proof's tables are measured with the
-//! profiles (report `2026-12-11-stark-profilleri`); here only its low-degree test is computed.
+//! The AIR shapes are read off the circuits themselves with `p3_security::shape::StarkAirParams::from_air`
+//! ([`AirShape::of`]); [`stark_params`] then counts the batched openings exactly as
+//! `StarkSecurityParams::from_air` does (a test checks both agree for every extension degree). The
+//! worst case is reported: the deepest trees, since every Merkle level adds a selector column and its
+//! constraints ([`ballot_shape`], [`permit_shape`]). The aggregation proof's tables are measured with
+//! the profiles (report `2026-12-11-stark-profilleri`); here only its low-degree test is computed.
 
+use p3_air::{Air, AirLayout, BaseAir, SymbolicAirBuilder};
+use p3_field::PrimeCharacteristicRing;
+use p3_field::coset::TwoAdicMultiplicativeCoset;
 use p3_security::fri::{FriRegime, conjectured_error, legacy_conjectured_error};
 use p3_security::report::{COLLISION_LABEL, RegimeReport};
+use p3_security::shape::StarkAirParams as P3AirShape;
 use p3_security::shape::{InstanceShape, StarkAirParams};
 use p3_security::stark::{
     conjectured_security_report, legacy_security_report, proven_security_report,
 };
 use p3_uni_stark::{GrindingSites, OpeningShape, StarkSecurityParams, num_batched_openings};
-use zkv_core::field::{DIGEST_LEN, P};
+use zkv_core::field::{DIGEST_LEN, F, P};
+use zkv_core::merkle::{MAX_DEPTH, MAX_ELECTION_DEPTH};
+
+use crate::ballot::{BallotAir, MAX_CHOICES};
+use crate::permit::PermitAir;
+use crate::rows::LOG_TRACE_ROWS;
+use crate::stark::Challenge;
 
 /// log2 of the BabyBear modulus (~30.907).
 pub fn log2_p() -> f64 {
@@ -201,16 +213,47 @@ pub struct AirShape {
     pub log_trace_rows: usize,
 }
 
-/// Source `VoterAir` at depth 10: `from_air` with `AirLayout::from_air` (no lookups, no preprocessed
-/// columns), 256-row trace.
-pub const BALLOT_AIR_DEPTH_10: AirShape = AirShape {
-    main_width: 327,
-    main_next: true,
-    num_constraints: 380,
-    max_constraint_degree: 3,
-    degree_hint: Some(3),
-    log_trace_rows: 8,
-};
+impl AirShape {
+    /// Read the shape off an AIR with Plonky3's own `from_air` (no lookups, no preprocessed
+    /// columns: `AirLayout::from_air` is exact for these AIRs). The constraint count and degree do
+    /// not depend on the challenge field, so the 4-degree one is used for the symbolic pass.
+    pub fn of<A>(air: &A) -> Self
+    where
+        A: BaseAir<F> + Air<SymbolicAirBuilder<F, Challenge>>,
+    {
+        let p3 = P3AirShape::from_air::<F, Challenge, A>(
+            air,
+            AirLayout::from_air(air),
+            trace_domain(),
+            2,
+            false,
+        );
+        Self {
+            main_width: air.width(),
+            main_next: !air.main_next_row_columns().is_empty(),
+            num_constraints: p3.num_constraints,
+            max_constraint_degree: p3.max_constraint_degree,
+            degree_hint: air.max_constraint_degree(),
+            log_trace_rows: LOG_TRACE_ROWS,
+        }
+    }
+}
+
+/// The prover's trace domain (before hiding doubles it).
+pub fn trace_domain() -> TwoAdicMultiplicativeCoset<F> {
+    TwoAdicMultiplicativeCoset::new(F::ONE, LOG_TRACE_ROWS).expect("small domain")
+}
+
+/// Ballot AIR of the deepest election tree. The choice count does not change the shape (one
+/// constraint, degree 1 in the trace: the vote is a public value).
+pub fn ballot_shape() -> AirShape {
+    AirShape::of(&BallotAir::new(MAX_ELECTION_DEPTH, MAX_CHOICES).expect("supported shape"))
+}
+
+/// Permit AIR of the deepest eligibility tree.
+pub fn permit_shape() -> AirShape {
+    AirShape::of(&PermitAir::new(MAX_DEPTH).expect("supported depth"))
+}
 
 /// Committed quotient chunks, as `p3_security::shape::StarkAirParams::from_air` counts them.
 pub fn num_quotient_chunks(air: &AirShape, is_zk: bool) -> usize {
@@ -389,23 +432,100 @@ mod tests {
         assert_eq!(YUKSEK.ballot.modulus_bits(), 247);
     }
 
-    // Values `StarkSecurityParams::from_air` gave on the source VoterAir (depth 10) per degree.
+    /// `StarkSecurityParams::from_air` with the challenge field of degree `D`.
+    fn from_air_d<const D: usize, A>(p: &ProofParams, air: &A) -> StarkSecurityParams
+    where
+        F: p3_field::extension::BinomiallyExtendable<D>,
+        A: BaseAir<F>
+            + Air<SymbolicAirBuilder<F, p3_field::extension::BinomialExtensionField<F, D>>>,
+    {
+        assert_eq!(p.extension_degree, D);
+        StarkSecurityParams::from_air::<F, p3_field::extension::BinomialExtensionField<F, D>, A>(
+            p.fri.regime(),
+            air,
+            AirLayout::from_air(air),
+            trace_domain(),
+            p.modulus_bits(),
+            digest_collision_bits().floor() as usize,
+            2,
+            p.openings(),
+            GrindingSites {
+                batch_combination: p.fri.batch_pow_bits,
+                ..GrindingSites::NONE
+            },
+        )
+    }
+
+    fn assert_same(a: &StarkSecurityParams, b: &StarkSecurityParams) {
+        assert_eq!(a.num_constraints, b.num_constraints);
+        assert_eq!(a.air_max_constraint_degree, b.air_max_constraint_degree);
+        assert_eq!(a.num_batched_functions, b.num_batched_functions);
+        assert_eq!(a.num_quotient_chunks, b.num_quotient_chunks);
+        assert_eq!(a.max_combo, b.max_combo);
+        assert_eq!(a.num_modulus_bits, b.num_modulus_bits);
+    }
+
+    /// `stark_params` on the shape read by `AirShape::of` is what Plonky3's `from_air` gives on the
+    /// AIR itself, for every profile's extension degree, for both voter proofs.
     #[test]
     fn shape_matches_from_air() {
+        let ballot = BallotAir::new(MAX_ELECTION_DEPTH, MAX_CHOICES).unwrap();
+        let permit = PermitAir::new(MAX_DEPTH).unwrap();
         for (p, batched) in [
             (MEVCUT.ballot, 734),
             (STANDART_128.ballot, 754),
             (YUKSEK.ballot, 814),
         ] {
-            let s = stark_params(&p, &BALLOT_AIR_DEPTH_10);
-            assert_eq!(s.num_quotient_chunks, 8);
+            let ours = stark_params(&p, &ballot_shape());
+            let theirs = match p.extension_degree {
+                4 => from_air_d::<4, _>(&p, &ballot),
+                5 => from_air_d::<5, _>(&p, &ballot),
+                8 => from_air_d::<8, _>(&p, &ballot),
+                d => unreachable!("degree {d}"),
+            };
+            assert_same(&ours, &theirs);
+            assert_eq!(ours.num_quotient_chunks, 8);
             assert_eq!(
-                s.num_batched_functions, batched,
+                ours.num_batched_functions, batched,
                 "D = {}",
                 p.extension_degree
             );
+            let ours = stark_params(&p, &permit_shape());
+            let theirs = match p.extension_degree {
+                4 => from_air_d::<4, _>(&p, &permit),
+                5 => from_air_d::<5, _>(&p, &permit),
+                8 => from_air_d::<8, _>(&p, &permit),
+                d => unreachable!("degree {d}"),
+            };
+            assert_same(&ours, &theirs);
         }
-        assert_eq!(num_quotient_chunks(&BALLOT_AIR_DEPTH_10, false), 2);
+        assert_eq!(num_quotient_chunks(&ballot_shape(), false), 2);
+    }
+
+    /// The shapes, and that the deepest tree is the worst case.
+    #[test]
+    fn air_shapes() {
+        let b = ballot_shape();
+        // Same as the source `VoterAir` at depth 10.
+        assert_eq!((b.main_width, b.num_constraints), (327, 380));
+        assert_eq!((b.max_constraint_degree, b.degree_hint), (3, Some(3)));
+        assert!(b.main_next);
+        let p = permit_shape();
+        assert_eq!((p.main_width, p.num_constraints), (334, 409));
+        // The choice count does not change the ballot shape.
+        assert_eq!(
+            AirShape::of(&BallotAir::new(MAX_ELECTION_DEPTH, 2).unwrap()),
+            b
+        );
+        // Shallower trees have fewer columns and constraints.
+        let shallow = AirShape::of(&BallotAir::new(1, 2).unwrap());
+        assert!(shallow.main_width < b.main_width && shallow.num_constraints < b.num_constraints);
+        for profile in PROFILES {
+            let deep = estimate(&profile.ballot, &b).conjectured.soundness;
+            assert!(estimate(&profile.ballot, &shallow).conjectured.soundness >= deep);
+            // The permit proof is as strong as the ballot proof to 0.1 bits.
+            assert!((estimate(&profile.ballot, &p).conjectured.soundness - deep).abs() < 0.1);
+        }
     }
 
     // The current parameters: the source comment says "~130 conjectured bits", which is the legacy
@@ -413,7 +533,7 @@ mod tests {
     // the batch-combination round over the 4-degree extension; proven is ~72.9.
     #[test]
     fn current_ballot_parameters() {
-        let e = estimate(&MEVCUT.ballot, &BALLOT_AIR_DEPTH_10);
+        let e = estimate(&MEVCUT.ballot, &ballot_shape());
         assert!(close(term(&e.legacy, "ldt-query-phase"), 130.0));
         assert!(close(term(&e.conjectured, "ldt-query-phase"), 128.1));
         assert!(close(term(&e.conjectured, "ldt-commit-phase"), 108.2));
@@ -426,7 +546,7 @@ mod tests {
         assert_eq!(e.proven.binding, "low-degree-test");
 
         // Plonky3's own entry points agree (they floor and include the collision cap).
-        let s = stark_params(&MEVCUT.ballot, &BALLOT_AIR_DEPTH_10);
+        let s = stark_params(&MEVCUT.ballot, &ballot_shape());
         assert_eq!(
             ConjecturedSecurity::compute_from_params(&s, 9).security_bits,
             101
@@ -444,7 +564,7 @@ mod tests {
     #[test]
     fn standard_profile_reaches_128_with_the_fewest_queries() {
         let p = STANDART_128.ballot;
-        let e = estimate(&p, &BALLOT_AIR_DEPTH_10);
+        let e = estimate(&p, &ballot_shape());
         assert!(
             e.conjectured.soundness >= TARGET_STANDARD,
             "{}",
@@ -453,12 +573,12 @@ mod tests {
         assert!(close(e.conjectured.soundness, 128.4));
         assert_eq!(e.conjectured.binding, "ldt-query-phase");
         assert_eq!(
-            min_ballot_queries(&p, &BALLOT_AIR_DEPTH_10, TARGET_STANDARD),
+            min_ballot_queries(&p, &ballot_shape(), TARGET_STANDARD),
             Some(p.fri.num_queries)
         );
         // The 4-degree extension cannot reach 128 with any query count: the batch term stays ~101.5.
         assert_eq!(
-            min_ballot_queries(&MEVCUT.ballot, &BALLOT_AIR_DEPTH_10, TARGET_STANDARD),
+            min_ballot_queries(&MEVCUT.ballot, &ballot_shape(), TARGET_STANDARD),
             None
         );
         // Overall level is capped by the commitment hash (~123.6, graded by the NIST view).
@@ -469,7 +589,7 @@ mod tests {
     #[test]
     fn high_profile_exceeds_200_with_the_fewest_queries() {
         let p = YUKSEK.ballot;
-        let e = estimate(&p, &BALLOT_AIR_DEPTH_10);
+        let e = estimate(&p, &ballot_shape());
         assert!(
             e.conjectured.soundness >= TARGET_HIGH,
             "{}",
@@ -477,7 +597,7 @@ mod tests {
         );
         assert!(e.conjectured.quantum_soundness() > 100.0);
         assert_eq!(
-            min_ballot_queries(&p, &BALLOT_AIR_DEPTH_10, TARGET_HIGH),
+            min_ballot_queries(&p, &ballot_shape(), TARGET_HIGH),
             Some(p.fri.num_queries)
         );
         assert!(close(e.conjectured.soundness, 200.4));
@@ -504,9 +624,7 @@ mod tests {
             assert!(p.ballot.hiding_random_codewords.unwrap() >= p.ballot.extension_degree);
             assert!(p.aggregation.hiding_random_codewords.is_none());
             // Source trace: height >= 2 · (queries + 4 · opening points) for the hiding PCS.
-            assert!(
-                2 * (p.ballot.fri.num_queries + 4 * 2) <= 1 << BALLOT_AIR_DEPTH_10.log_trace_rows
-            );
+            assert!(2 * (p.ballot.fri.num_queries + 4 * 2) <= 1 << ballot_shape().log_trace_rows);
         }
     }
 }
