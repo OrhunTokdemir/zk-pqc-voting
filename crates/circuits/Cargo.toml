@@ -53,3 +53,11 @@ p3-poseidon2-circuit-air = { workspace = true, optional = true }
 
 [dev-dependencies]
 zkv-core = { workspace = true, features = ["aws-lc"] }
+
+[[test]]
+name = "aggregation"
+required-features = ["aggregation"]
+
+[[test]]
+name = "groups"
+required-features = ["aggregation"]
