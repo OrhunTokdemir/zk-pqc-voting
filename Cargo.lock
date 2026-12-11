@@ -2145,6 +2145,7 @@ dependencies = [
  "postcard",
  "rand",
  "serde",
+ "serde_json",
  "thiserror",
  "zk-pqc-voting-core",
 ]
@@ -2221,6 +2222,13 @@ version = "0.1.0"
 [[package]]
 name = "zk-pqc-voting-verifier-cli"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde_json",
+ "zk-pqc-voting-circuits",
+ "zk-pqc-voting-core",
+ "zk-pqc-voting-pq-crypto",
+]
 
 [[package]]
 name = "zk-pqc-voting-verifier-worker"

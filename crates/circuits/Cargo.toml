@@ -21,6 +21,7 @@ aggregation = [
     "dep:p3-circuit",
     "dep:p3-circuit-prover",
     "dep:p3-poseidon2-circuit-air",
+    "dep:serde_json",
 ]
 
 [dependencies]
@@ -50,6 +51,7 @@ p3-recursion = { workspace = true, optional = true }
 p3-circuit = { workspace = true, optional = true }
 p3-circuit-prover = { workspace = true, optional = true }
 p3-poseidon2-circuit-air = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 zkv-core = { workspace = true, features = ["aws-lc"] }

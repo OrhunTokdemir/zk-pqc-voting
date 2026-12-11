@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Independent verification of an election result (adapted from `plonky3-test-with-wasm@90ee868`,
+//! `bin/verify_election.rs`), without trusting the aggregator.
+//!
+//! Phase 2 reads the local result folder of [`zkv_circuits::publish`]; fetching the same data from
+//! Ethereum and Arweave comes in phase 11. From scratch, it checks:
+//! 1. the manifest's signature under the administration key the user trusts (`--admin-key`; without
+//!    it, the manifest's own key is used and its SHA-256 fingerprint printed for comparison);
+//! 2. the administration-signed voting root: same election id and tree depth as the manifest;
+//! 3. every group proof, against a group verifier key derived here from the circuit alone;
+//! 4. the chain of group statements: one voting root and election id, strictly increasing
+//!    nullifiers across group borders (nobody voted twice), the running tally and receipt
+//!    commitment; that it starts empty, ends at the last group and adds up to its ballot count;
+//! 5. the merge tree, if any: every merge key rebuilt here, every merged proof verified, and the
+//!    final statement equal to the chain of the groups;
+//! 6. that `final.bin` is the top proof and `final.json` its statement;
+//! 7. that the published group receipt roots fold to the proven receipt commitment.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use zkv_circuits::aggregate::{AggregateStatement, AggregateVerifier, MAX_GROUP_DEPTH};
+use zkv_circuits::ballot::ElectionShape;
+use zkv_circuits::election::verify_groups;
+use zkv_circuits::merge::{levels_for, pairs, verify_tree};
+use zkv_circuits::publish::{
+    ELECTION, ElectionFile, FINAL, FORMAT, MANIFEST, VOTING_ROOT, group_path, load_proof,
+    merge_path,
+};
+use zkv_circuits::receipts::receipt_commitment;
+use zkv_core::codec::from_canonical_bytes;
+use zkv_core::field::Digest;
+use zkv_core::manifest::{Manifest, SignedManifest};
+use zkv_core::merkle::depth_supported;
+use zkv_core::statement::{Signed, VotingRoot};
+use zkv_pq_crypto::hash::sha256;
+use zkv_pq_crypto::mldsa::PublicKey;
+
+/// Outcome of a verification.
+#[derive(Debug)]
+pub struct Report {
+    /// `(check, passed, detail)` in order.
+    pub checks: Vec<(String, bool, String)>,
+    /// The verified statement, when the group chain verified.
+    pub statement: Option<AggregateStatement>,
+    pub manifest: Option<Manifest>,
+}
+
+impl Report {
+    pub fn valid(&self) -> bool {
+        !self.checks.is_empty() && self.checks.iter().all(|c| c.1)
+    }
+
+    fn check(&mut self, what: &str, ok: bool, detail: impl Into<String>) -> bool {
+        self.checks.push((what.into(), ok, detail.into()));
+        ok
+    }
+}
+
+/// Progress lines (check results and timings) as they happen.
+pub type Log<'a> = &'a mut dyn FnMut(&str);
+
+fn check(r: &mut Report, log: Log<'_>, what: &str, ok: bool, detail: String) -> bool {
+    log(&format!(
+        "{}  {what}{}",
+        if ok { "ok  " } else { "FAIL" },
+        if detail.is_empty() {
+            String::new()
+        } else {
+            format!(": {detail}")
+        }
+    ));
+    r.check(what, ok, detail)
+}
+
+fn read(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))
+}
+
+/// Admin key from a file: base64 text or the raw 1952 bytes.
+pub fn read_key(path: &Path) -> Result<PublicKey, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    PublicKey::from_slice(&bytes)
+        .or_else(|_| PublicKey::from_base64(String::from_utf8_lossy(&bytes).trim()))
+        .map_err(|_| format!("{}: not an ML-DSA-65 public key", path.display()))
+}
+
+/// Verify the result folder `dir`. `Err` only for unreadable or malformed input; a failed check
+/// is a report with `valid() == false`.
+pub fn verify_result(
+    dir: &Path,
+    trusted_admin: Option<&PublicKey>,
+    log: Log<'_>,
+) -> Result<Report, String> {
+    let mut r = Report {
+        checks: Vec::new(),
+        statement: None,
+        manifest: None,
+    };
+
+    // 1. Manifest.
+    let signed_manifest = SignedManifest::from_canonical_bytes(&read(dir, MANIFEST)?)
+        .map_err(|e| format!("{MANIFEST}: {e}"))?;
+    let own_key = signed_manifest.manifest.keys.admin.clone();
+    let admin = match trusted_admin {
+        Some(k) => k.clone(),
+        None => {
+            log(&format!(
+                "note  admin key not pinned: compare its SHA-256 {} with the published fingerprint",
+                hex::encode(sha256(own_key.as_bytes()))
+            ));
+            own_key
+        }
+    };
+    let manifest = match signed_manifest.verify(&admin) {
+        Ok(m) => m.clone(),
+        Err(e) => {
+            check(
+                &mut r,
+                log,
+                "manifest signed by the trusted admin key",
+                false,
+                e.to_string(),
+            );
+            return Ok(r);
+        }
+    };
+    check(
+        &mut r,
+        log,
+        "manifest signed by the trusted admin key",
+        true,
+        String::new(),
+    );
+
+    // 2. Voting root.
+    let signed_root: Signed<VotingRoot> = from_canonical_bytes(&read(dir, VOTING_ROOT)?)
+        .map_err(|e| format!("{VOTING_ROOT}: {e}"))?;
+    let root = match signed_root.verify(&manifest.keys.admin) {
+        Ok(v) => v.clone(),
+        Err(e) => {
+            check(
+                &mut r,
+                log,
+                "voting root signed by the admin",
+                false,
+                e.to_string(),
+            );
+            return Ok(r);
+        }
+    };
+    let same = root.election_id == manifest.election_id && root.tree_depth == manifest.tree_depth;
+    check(
+        &mut r,
+        log,
+        "voting root signed by the admin, for this election and depth",
+        same,
+        String::new(),
+    );
+    let shape = ElectionShape {
+        voting_root: root.root,
+        election_id: manifest.election_id,
+        tree_depth: usize::from(manifest.tree_depth),
+        choices: manifest.choice_count(),
+    };
+
+    // 3–4. Groups and their chain.
+    let e: ElectionFile =
+        serde_json::from_slice(&read(dir, ELECTION)?).map_err(|e| format!("{ELECTION}: {e}"))?;
+    if e.format != FORMAT {
+        return Err(format!("{ELECTION}: unknown format {}", e.format));
+    }
+    if !depth_supported(shape.tree_depth)
+        || !(1..=MAX_GROUP_DEPTH).contains(&e.group_depth)
+        || e.groups == 0
+        || e.groups > 1 << shape.tree_depth
+    {
+        return Err(format!(
+            "{ELECTION}: unsupported tree depth, group depth or group count"
+        ));
+    }
+    check(
+        &mut r,
+        log,
+        "group size within the manifest's",
+        1usize << e.group_depth <= usize::from(manifest.group_size),
+        format!("{} slots", 1 << e.group_depth),
+    );
+    let groups = (0..e.groups)
+        .map(|i| load_proof(&group_path(dir, i)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let t = Instant::now();
+    let key = AggregateVerifier::derive_group(shape.tree_depth, shape.choices, e.group_depth)
+        .map_err(|e| format!("derive group key: {e}"))?;
+    log(&format!(
+        "time  derive the group verifier key: {:.1} s",
+        t.elapsed().as_secs_f64()
+    ));
+    let t = Instant::now();
+    let chained = verify_groups(&key, &groups);
+    log(&format!(
+        "time  verify group proofs and their chain: {:.1} s",
+        t.elapsed().as_secs_f64()
+    ));
+    let statement = match chained {
+        Ok(st) => st,
+        Err(err) => {
+            check(
+                &mut r,
+                log,
+                "group proofs and chain",
+                false,
+                err.to_string(),
+            );
+            return Ok(r);
+        }
+    };
+    check(
+        &mut r,
+        log,
+        "group proofs and chain (no nullifier twice, tally carried)",
+        true,
+        String::new(),
+    );
+    let election = statement.check_election(&shape);
+    check(
+        &mut r,
+        log,
+        "chain matches the signed election",
+        election.is_ok(),
+        election.err().unwrap_or_default(),
+    );
+    let claimed = AggregateStatement::from_u32s(&e.statement);
+    check(
+        &mut r,
+        log,
+        "chain equals the published statement",
+        claimed.as_ref() == Some(&statement),
+        String::new(),
+    );
+
+    // 5. Merge tree.
+    let mut top = group_path(dir, 0);
+    if let Some(levels) = e.merged {
+        if levels != levels_for(e.groups) {
+            return Err(format!(
+                "{ELECTION}: {levels} merge levels for {} groups",
+                e.groups
+            ));
+        }
+        let mut tree = vec![
+            groups
+                .into_iter()
+                .map(|(p, s)| (Arc::new(p), s))
+                .collect::<Vec<_>>(),
+        ];
+        let mut width = e.groups;
+        for level in 1..=levels {
+            let (ps, carry) = pairs(width);
+            width = ps.len() + usize::from(carry);
+            tree.push(
+                (0..width)
+                    .map(|i| load_proof(&merge_path(dir, level, i)).map(|(p, s)| (Arc::new(p), s)))
+                    .collect::<Result<Vec<_>, _>>()?,
+            );
+        }
+        let t = Instant::now();
+        let merged = verify_tree(&key, &tree);
+        log(&format!(
+            "time  rebuild merge keys and verify the merge tree: {:.1} s",
+            t.elapsed().as_secs_f64()
+        ));
+        let detail = merged
+            .as_ref()
+            .err()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        check(
+            &mut r,
+            log,
+            "merged proof states the same election",
+            merged.is_ok_and(|st| st == statement),
+            detail,
+        );
+        top = merge_path(dir, levels, 0);
+    }
+
+    // 6. The final proof.
+    if e.merged.is_some() || e.groups == 1 {
+        let same_proof = std::fs::read(dir.join(FINAL).with_extension("bin"))
+            .ok()
+            .is_some_and(|f| {
+                std::fs::read(top.with_extension("bin")).ok().as_deref() == Some(f.as_slice())
+            });
+        let final_statement = load_proof(&dir.join(FINAL)).ok().map(|(_, s)| s);
+        check(
+            &mut r,
+            log,
+            "final.bin is the top proof and final.json its statement",
+            same_proof && final_statement.as_ref() == Some(&statement),
+            String::new(),
+        );
+    }
+
+    // 7. Receipt roots.
+    let roots: Option<Vec<Digest>> = e
+        .group_roots
+        .iter()
+        .map(|h| Digest::from_hex(h).ok())
+        .collect();
+    check(
+        &mut r,
+        log,
+        "published group receipt roots fold to the proven receipt commitment",
+        roots.is_some_and(|roots| {
+            roots.len() == e.groups && receipt_commitment(&roots) == statement.receipt_commitment()
+        }),
+        String::new(),
+    );
+    r.statement = Some(statement);
+    r.manifest = Some(manifest);
+    Ok(r)
+}
+
+/// One line per choice: `name: votes`.
+pub fn tally_lines(manifest: &Manifest, tally: &[u32]) -> Vec<String> {
+    tally
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let name = manifest
+                .candidates
+                .get(i)
+                .map_or("blank vote", |c| c.name.as_str());
+            format!("{name}: {n}")
+        })
+        .collect()
+}

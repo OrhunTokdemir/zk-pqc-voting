@@ -57,7 +57,7 @@ test-node:
 	npm test
 
 test-heavy: ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
-	cargo test --locked --release -p zk-pqc-voting-circuits -- --ignored --test-threads 1
+	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -- --ignored --test-threads 1
 
 lint: fmt-check clippy ## rustfmt, clippy, eslint
 	npx --no eslint .

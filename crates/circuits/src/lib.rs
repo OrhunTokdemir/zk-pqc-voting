@@ -24,6 +24,8 @@ pub mod election;
 #[cfg(feature = "aggregation")]
 pub mod merge;
 pub mod permit;
+#[cfg(feature = "aggregation")]
+pub mod publish;
 pub mod receipts;
 pub mod rows;
 pub mod security;
