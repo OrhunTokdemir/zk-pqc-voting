@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Measurement only (B6): ballot proof in wasm32 without wasm-bindgen, driven from Node.
+# Not product code and not a workspace member; the custom getrandom backend lives only here.
+[package]
+name = "b6_wasmbench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+voter_stark = { path = "../../src", default-features = false }
+getrandom = "0.3"
+
+[features]
+ext5 = ["voter_stark/ext5"]
+ext8 = ["voter_stark/ext8"]
+high = ["voter_stark/high"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[workspace]
