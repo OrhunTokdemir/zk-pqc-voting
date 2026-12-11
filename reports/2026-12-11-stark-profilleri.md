@@ -3,7 +3,8 @@
 Bu rapor, Faz 1'deki güvenlik hesabında tanımlanan üç ispat profilinin maliyetini ölçer
 (`docs/decisions.md`, "Kriptografik parametre incelemesi"). Ölçümler kaynak prototipin
 (`OrhunTokdemir/plonky3-test-with-wasm@90ee868`) yamalı bir kopyasında yapıldı. Bu repodaki kod
-değişmedi. **Varsayılan profili proje sahibi seçer.**
+değişmedi. **Karar (proje sahibi, 2026-12-11):** hedef standart-128; Faz 2'de BabyBear⁵ hiding birleştirme
+için zaman kutulu bir deneme yapılır, tutmazsa mevcut profil kalır (`docs/decisions.md`).
 
 | Profil | Oy ispatı | Tahmini güvenlik | Kanıtlanabilir |
 |---|---|---|---|
@@ -112,28 +113,34 @@ süresidir.
 
 ## Yeniden üretme
 
+Ölçüm düzeneği `2026-12-11-stark-profilleri/tools/` klasöründedir. **Yalnızca ölçüm içindir:** ürün kodu
+değildir ve workspace üyesi değildir. Özel `getrandom` arka ucu yalnızca bu düzenekte bulunur.
+
+| Dosya | İş |
+|---|---|
+| `build.sh` | Native ikililer: AVX-512 (`native`, üç profil) ve AVX2 (`x86-64-v3`, mevcut) |
+| `build-wasm.sh` | WASM modülleri: üç profil, simd128 açık ve kapalı |
+| `run-extra.sh` | Genel (`x86-64`) derleme, ardından WASM'ın 10 ispatlı ölçümü |
+| `run_all.py` | Ölçümleri `/usr/bin/time -v` ile çalıştırır, sonuçları `results/run-<tür>.json`'a yazar |
+| `wasmbench/` | wasm-bindgen'siz `cdylib` (`setup`, `prove`, `verify`) ve Node çalıştırıcısı (`run.mjs`) |
+
 ```sh
-R=<bu repo>/reports/2026-12-11-stark-profilleri
-git clone https://github.com/OrhunTokdemir/plonky3-test-with-wasm && cd plonky3-test-with-wasm
-git checkout 90ee868 && git apply $R/b6.patch
-# mevcut: özellik yok; standart-128: --no-default-features --features ext5;
-# yüksek: --no-default-features --features ext8,high (birleştirme bunlarda kapalı)
-RUSTFLAGS="-C target-cpu=native" CARGO_TARGET_DIR=target/native \
-  cargo build --release --example b6_ballot --example b6_aggregate
-/usr/bin/time -v target/native/release/examples/b6_ballot 10 5     # derinlik, tekrar
-/usr/bin/time -v target/native/release/examples/b6_aggregate       # 8 oy, derinlik 3
-# AVX2: RUSTFLAGS="-C target-cpu=x86-64-v3"; genel: RUSTFLAGS="-C target-cpu=x86-64"
-# BabyBear⁵ birleştirme denemesi: ek olarak git apply $R/b6-d5.patch, sonra --features ext5
+B=/bir/çalışma/klasörü
+cp -r <bu repo>/reports/2026-12-11-stark-profilleri "$B" && cd "$B"
+git clone https://github.com/OrhunTokdemir/plonky3-test-with-wasm src
+git -C src checkout 90ee868 && git -C src apply ../b6.patch
+B="$B" tools/build.sh && B="$B" tools/build-wasm.sh
+B="$B" python3 -I tools/run_all.py        # native oy ispatı, WASM (5 ispat), birleştirme
+B="$B" tools/run-extra.sh                 # genel derleme ve WASM (10 ispat)
 ```
 
-RUSTFLAGS, kaynağın `.cargo/config.toml` dosyasındaki genel AVX2 ayarını geçersiz kılar. Bu repoya
-`target-cpu` yazılmaz.
+`run.json`, iki çalıştırmanın sonuçlarının birleşimidir. BabyBear⁵ birleştirme denemesi için ayrı bir
+kopyaya `b6-d5.patch` da uygulanır, sonra `cargo build --release --features ext5 --example b6_aggregate`
+ile derlenir. RUSTFLAGS, kaynağın `.cargo/config.toml` dosyasındaki genel AVX2 ayarını geçersiz kılar.
+Bu repoya `target-cpu` yazılmaz.
 
-WASM ölçümü wasm-bindgen olmadan yapıldı. Küçük bir `cdylib` `voter_stark`'a
-(`default-features = false`) bağlanır ve `setup(depth)`, `prove(i)`, `verify()` işlevlerini dışa
-açar. Rastgelelik `getrandom`'ın özel arka ucuyla (`--cfg getrandom_backend="custom"`) Node'un
-`crypto.getRandomValues` işlevinden gelir. Modül `cargo build --release --target
-wasm32-unknown-unknown` ile, `-C target-feature=+simd128` bayrağıyla ve bayraksız olmak üzere iki kez
-derlenir. Node betiği `performance.now()` ile süreyi, `memory.buffer.byteLength` ile doğrusal belleği,
-`process.memoryUsage().rss` ile RSS'i ölçer. Faz 1 kararı gereği özel `getrandom` arka ucu repoya
-alınmadı; bu düzenek ölçüm klasöründe kaldı.
+WASM modülü `voter_stark`'a (`default-features = false`) bağlanır ve `setup(depth)`, `prove(i)`,
+`verify()` işlevlerini dışa açar. Rastgelelik `getrandom`'ın özel arka ucuyla
+(`--cfg getrandom_backend="custom"`) Node'un `crypto.getRandomValues` işlevinden gelir. Node betiği
+`performance.now()` ile süreyi, `memory.buffer.byteLength` ile doğrusal belleği,
+`process.memoryUsage().rss` ile RSS'i ölçer.

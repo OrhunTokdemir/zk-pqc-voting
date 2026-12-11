@@ -43,8 +43,8 @@ kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
 | SHA-256 / SHA3-256 | 128 çakışma, 256 ön görüntü | 128 | kat. 2 |
 | Oturum belirteci (256 bit) | 256 | 128 | |
 | Argon2id | parolaya bağlı | parolaya bağlı | OWASP alt sınırı m=19 MiB, t=2, p=1 |
-| Oy ve izin ispatı (STARK) | profile bağlı | profile bağlı | Mevcut parametreler: 101,5 tahmini, 72,9 kanıtlanabilir; varsayılan profil henüz seçilmedi |
-| Birleştirme ispatı (STARK) | profile bağlı | profile bağlı | Hesap ölçümle tamamlanacak |
+| Oy ve izin ispatı (STARK) | 128,4 tahmini (hedef) | 64,2 (sezgisel) | Hedef profil standart-128 (BabyBear⁵); birleştirme denenecek (Faz 2), olmazsa mevcut profil: 101,5 tahmini, 72,9 kanıtlanabilir |
+| Birleştirme ispatı (STARK) | hesaplanacak | hesaplanacak | Yalnızca sorgu terimi hesaplandı (134 bit); tam hesap Faz 2'de |
 
 İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
 
@@ -111,8 +111,8 @@ can verify the tally and their own ballot without trusting the system's servers.
 Security levels: the target is at least 128 classical bits per component (NIST category 1+). Poseidon2
 digests give ~247-bit preimage and ~123.6-bit collision resistance (birthday bound, the NIST view);
 ML-DSA-65 is category 3. STARK soundness depends on the parameter profile and is computed with Plonky3's
-own calculator: the current parameters reach 101.5 conjectured and 72.9 provable bits, and the default
-profile is still to be chosen. Quantum figures for proofs are a heuristic. See `docs/decisions.md`.
+own calculator: the target profile (BabyBear⁵) reaches 128.4 conjectured bits; if its proofs cannot be
+aggregated (tried in phase 2), the current parameters stay (101.5 conjectured, 72.9 provable). Quantum figures for proofs are a heuristic. See `docs/decisions.md`.
 
 > ⚠️ **Unaudited research code. Do not use it in a real election.**
 

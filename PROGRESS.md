@@ -59,7 +59,9 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] README güvenlik düzeyleri bölümü; `make deny`, `make licenses`, `make ci-local` yeşil.
 - [x] B6 ölçümleri ve rapor (dal `faz-1-stark-profilleri`, ayrı PR): `reports/2026-12-11-stark-profilleri.md`.
       Bulgu: birleştirme yalnızca BabyBear⁴ ile çalışıyor (recursion 5./8. derece hiding desteklemiyor).
-- [ ] Varsayılan profil seçimi (proje sahibi).
+- [x] Varsayılan profil: hedef standart-128, yedek mevcut (karar kaydı, "Varsayılan profil").
 - [x] Faz 2 "önce sor" soruları (S2.1–S2.4) ve Faz 10 admin imzası cevaplandı (karar kaydı, "Kapanış soruları");
       imzalı fiş ve oylama derinliği sınırı (10) `core`/`api`'de.
 - Faz 2 kabulüne ek: `security.rs` `StarkSecurityParams::from_air` kullanır.
+- Faz 2 kabulüne ek: BabyBear⁵ hiding oy ispatlarını birleştirme denemesi (2 gün; yalnızca kütüphane
+  bileşenleri, olumsuz testler); sonuç (standart-128 ya da mevcut profile dönüş) karar kaydına yazılır.

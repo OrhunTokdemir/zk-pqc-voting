@@ -193,7 +193,7 @@ Kural: hiçbir parametre doğrulanmadan değişmez; bulgular buraya ve kullanıc
   sorgu terimi 134,0 tahmini; bütün terimler için batch-stark tablo biçimleri gerekir (Faz 2, `from_air` ile).
 - **Uzantı desteği:** `p3-baby-bear 0.9.0-rc.2`'de 4., 5. ve 8. derece var → BabyBear'da kalınır; KoalaBear
   yalnızca yedek (geçiş Poseidon2'yi ve bütün özetleri değiştirir). Recursion desteği B6'da ölçüldü (aşağıda).
-- **Karar bekleniyor:** varsayılan profil; B6 sonuçları aşağıda.
+- **Varsayılan profil:** karar aşağıda ("Varsayılan profil — soru"); B6 sonuçları aşağıda.
 
 ### B6 ölçümleri — bulgu (karar kullanıcıda)
 Rapor: `reports/2026-12-11-stark-profilleri.md` (ham veri `run.json`, kaynak `90ee868`'e karşı yamalar).
@@ -217,6 +217,20 @@ i7-1165G7, AVX-512 (`target-cpu=native`); WASM tek iş parçacığı, Node, deri
   için derlenmeli (dağıtım fazında karar; repoya `target-cpu` yazılmaz kararı geçerli).
 - **WASM ispatçı simd128'siz derlenir** (ucuz karar, geri alınabilir): ölçümde simd128 ispatı ~1,9 kat
   yavaşlatıyor (814 ms ve 435 ms). Kaynak repo simd128'i açıyordu. Tarayıcılarda web fazında yeniden ölçülür.
+- **Ölçüm düzeneği** (proje sahibi): `reports/2026-12-11-stark-profilleri/tools/` altında **yalnızca ölçüm
+  amacıyla** saklanır; ürün kodu ve workspace üyesi değildir. Özel `getrandom` arka ucu (`custom`) yalnızca
+  bu düzenekte bulunur, ürün kodunda yoktur (ürün WASM'ı `wasm_js` kullanır).
+
+### Varsayılan profil — soru (2026-12-11)
+- **Seçenekler:** (1) BabyBear⁵ denemesi, yedek mevcut; (2) mevcut kalsın (101,5 bit bilinen sınır);
+  (3) izin ispatı standart-128, oy ispatı mevcut.
+- **Karar: (1).** Hedef **standart-128** (BabyBear⁵, 128,4 bit tahmini). Faz 2'de BabyBear⁵ hiding oy
+  ispatlarının birleştirilmesi için **2 günlük zaman kutulu deneme**: yalnızca kütüphane bileşenleri
+  (`FriRecursionBackendD5`, recursion'ın salted/random-codeword MMCS'leri); yeni kısıt yazmak gerekirse
+  durulur; olumsuz testler zorunlu (bozuk ispat, yanlış açık girdi, tekrar N_e). Tutmazsa **mevcut**
+  (BabyBear⁴) kalır, 101,5 bit README'de ve raporlarda bilinen sınır olarak yazılır. Sonuç bu kayda eklenir.
+- **Gerekçe:** oy ispatında maliyet küçük (%12–15 süre, %8 boyut); engel yalnızca birleştirme ve birleşik
+  ispat tasarımın merkezinde (Ethereum, Arweave). Plonky3-recursion `3a69ba6` sabit kalır.
 
 ### Kesinleşen kararlar — soru
 - K, C_e, N_e, Merkle düğümleri 8 elemanlık özet. Girdi düzeni: `[0..8]` birincil, `[8..15]` oylama_id /
