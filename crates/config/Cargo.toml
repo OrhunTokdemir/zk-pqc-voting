@@ -1,0 +1,20 @@
+[package]
+name = "zk-pqc-voting-config"
+description = "Configuration loader: profiles, ports and secret-file paths, with the same rules as scripts/lib/envfile.mjs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+zeroize.workspace = true
+zkv-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -26,6 +26,28 @@ Kriptografi: Poseidon2 (BabyBear), Plonky3 STARK (hiding FRI, sıfır bilgi), ML
 AES-256-GCM. Eliptik eğri yalnızca sistem dışından gelen yerlerde (TLS, Ethereum ve Solana hesapları) bulunur
 ve bunlara güvenilmez.
 
+## Güvenlik düzeyleri
+
+Hedef: her bileşen en az 128 bit klasik güvenlik (NIST kategori 1+). Kuantum sütunu Grover'a göredir;
+ispatlar için **sezgiseldir** (sağlamlık terimleri yarıya indirilir), kanıt değildir. Ayrıntı ve
+kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
+
+| Bileşen | Klasik | Kuantum | Not |
+|---|---|---|---|
+| Poseidon2 özeti (8 BabyBear elemanı), ön görüntü | ~247 | ~124 | |
+| Poseidon2 özeti, çakışma | ~123,6 | ~123,6 | Doğum günü sınırı, NIST görüşü (256 bit hash çakışması = kat. 2); BHT ~82 yalnızca kuramsal alt sınır |
+| oylama_id (7 rastgele eleman) | ~216 | — | Gizli değil; tekrar olasılığı ihmal edilebilir |
+| Seçmen sırrı s (32 bayt) | 256 | 128 | Alan elemanlarına RFC 9380 hash_to_field ile |
+| ML-DSA-65 | kat. 3 | kat. 3 | FIPS 204 |
+| AES-256-GCM | 256 | 128 | kat. 5 |
+| SHA-256 / SHA3-256 | 128 çakışma, 256 ön görüntü | 128 | kat. 2 |
+| Oturum belirteci (256 bit) | 256 | 128 | |
+| Argon2id | parolaya bağlı | parolaya bağlı | OWASP alt sınırı m=19 MiB, t=2, p=1 |
+| Oy ve izin ispatı (STARK) | profile bağlı | profile bağlı | Mevcut parametreler: 101,5 tahmini, 72,9 kanıtlanabilir; varsayılan profil henüz seçilmedi |
+| Birleştirme ispatı (STARK) | profile bağlı | profile bağlı | Hesap ölçümle tamamlanacak |
+
+İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
+
 ## Durum
 
 Geliştirme aşamalar hâlinde sürüyor; ilerleme için [`PROGRESS.md`](PROGRESS.md), kararlar için
@@ -85,6 +107,12 @@ BabyBear), Plonky3 zk-STARKs with hiding FRI, and ML-DSA-65 (FIPS 204) signature
 STARK-to-SNARK wrapping. Voters prove eligibility and cast ballots in the browser (Rust → WebAssembly);
 ballots are aggregated into one recursive proof that is stored on Ethereum (SSTORE2) and Arweave, so anyone
 can verify the tally and their own ballot without trusting the system's servers.
+
+Security levels: the target is at least 128 classical bits per component (NIST category 1+). Poseidon2
+digests give ~247-bit preimage and ~123.6-bit collision resistance (birthday bound, the NIST view);
+ML-DSA-65 is category 3. STARK soundness depends on the parameter profile and is computed with Plonky3's
+own calculator: the current parameters reach 101.5 conjectured and 72.9 provable bits, and the default
+profile is still to be chosen. Quantum figures for proofs are a heuristic. See `docs/decisions.md`.
 
 > ⚠️ **Unaudited research code. Do not use it in a real election.**
 

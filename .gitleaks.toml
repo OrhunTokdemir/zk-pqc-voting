@@ -15,3 +15,11 @@ is the same on every Anvil instance and never holds real funds (.env.example, .e
 """
 regexTarget = "secret"
 regexes = ['''^0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80$''']
+
+[[allowlists]]
+description = """
+The public crate name `libcrux-sha3` in Cargo.lock: the generic-api-key rule reads the dependency
+`libcrux-secrets` as a keyword and the next list entry as its value.
+"""
+regexTarget = "secret"
+regexes = ['''^libcrux-sha3$''']

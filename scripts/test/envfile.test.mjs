@@ -2,11 +2,12 @@
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { EnvFileError, isCI, loadConfig, parseEnv, parseSchema } from '../lib/envfile.mjs';
-import { NO_CI, WITH_CI, tempRoot } from './helpers.mjs';
+import { NO_CI, ROOT, WITH_CI, tempRoot } from './helpers.mjs';
 
 test('parseEnv: plain, quoted, export and empty values', () => {
   const m = parseEnv(['A=1', 'export B=two words', 'C="quoted # not a comment"', "D='single'", 'E=', '# comment', ''].join('\n'));
@@ -81,5 +82,48 @@ test('loadConfig: in CI only the anvil and arlocal profiles are accepted', (t) =
     t.after(r.cleanup);
     writeFileSync(join(r.dir, '.env.ci'), `${key}=${bad}\n`);
     assert.throws(() => loadConfig({ root: r.dir, env: WITH_CI }), /may only be/);
+  }
+});
+
+// Shared with the Rust loader (crates/config): both must give exactly these results.
+const cases = JSON.parse(readFileSync(join(ROOT, 'scripts/test/fixtures/envfile/cases.json'), 'utf8'));
+
+function expectError(fn, message) {
+  assert.throws(fn, (e) => {
+    assert.ok(e instanceof EnvFileError);
+    assert.equal(e.message, message);
+    assert.ok(!e.message.includes(cases.sentinel));
+    return true;
+  });
+}
+
+test('shared cases: parseEnv', () => {
+  for (const c of cases.parse) {
+    if (c.error) expectError(() => parseEnv(c.text, '.env'), c.error);
+    else assert.deepEqual(Object.fromEntries(parseEnv(c.text, '.env')), c.values, c.name);
+  }
+});
+
+test('shared cases: parseSchema', () => {
+  const s = parseSchema(cases.schema.text);
+  for (const [key, want] of Object.entries(cases.schema.keys)) {
+    const { marked, secret, file, secretFile } = s.get(key);
+    assert.deepEqual({ marked, secret, file, secretFile }, want, key);
+  }
+});
+
+test('shared cases: loadConfig', (t) => {
+  for (const c of cases.load) {
+    const dir = mkdtempSync(join(tmpdir(), 'zkv-envfile-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    for (const [name, text] of Object.entries(c.files)) writeFileSync(join(dir, name), text, { mode: 0o600 });
+    const env = c.ci ? WITH_CI : NO_CI;
+    if (c.error) {
+      expectError(() => loadConfig({ root: dir, env }), c.error);
+      continue;
+    }
+    const got = loadConfig({ root: dir, env });
+    assert.equal(got.source, c.source, c.name);
+    for (const [k, v] of Object.entries(c.values)) assert.equal(got.values.get(k), v, `${c.name}: ${k}`);
   }
 });

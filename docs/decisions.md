@@ -165,3 +165,85 @@ Her soru cevabı ve önemli teknik seçim buraya yazılır: tarih, soru, seçene
   bekleme (`cooldown`), hiçbir PR kendiliğinden birleşmez.
 - **ESLint:** yalnızca repo betikleri (`scripts/`, kök yapılandırmalar); web uygulamaları kendi
   yapılandırmalarını kendi fazlarında ekler.
+
+---
+
+## Faz 1 — 2026-12-11
+
+### Kriptografik parametre incelemesi — soru (karar kullanıcıda)
+Kural: hiçbir parametre doğrulanmadan değişmez; bulgular buraya ve kullanıcıya rapor edilir.
+- **Güvenlik hedefi (NIST kategorileri):** ana hedef her bileşen ≥ 128 bit klasik (kat. 1+); isteğe bağlı
+  yüksek profil: ispat sağlamlık terimleri > 100 bit kuantum (sezgisel; ~200 bit klasik).
+- **Hash çakışması:** 8 BabyBear elemanı ≈ 247,3 bit özet → çakışma **~123,6 bit** (doğum günü / NIST görüşü;
+  256 bit hash çakışması = kat. 2). Nominal 128'in ~4 bit altında. BHT ~82,4 bit yalnızca kuramsal alt sınır
+  (~2^82 kuantum erişimli bellek ister), hesaba katılmaz. Ön görüntü ~247 bit klasik / ~124 Grover.
+- **İspat güvenliği Plonky3 hesaplayıcısıyla** (`p3-security` `=0.9.0-rc.2`; `crates/circuits/src/security.rs`,
+  test olarak; tablo: `cargo run -p zk-pqc-voting-circuits --example security_table`). AIR biçimi kaynak
+  `VoterAir` (derinlik 10) üzerinde `StarkSecurityParams::from_air` ile alındı.
+
+| Profil | Oy ispatı | Tahmini (conjectured) | Bağlayan terim | Kanıtlanabilir (proven) | Kuantum (sezgisel) |
+|---|---|---|---|---|---|
+| mevcut | BabyBear⁴, blowup 8, 38 sorgu, 16 bit grinding | **101,5** | batch-combination | 72,9 | 50,7 |
+| standart-128 | BabyBear⁵, aynı FRI | 128,4 | ldt-query-phase | 72,9 | 64,2 |
+| yüksek | BabyBear⁸, 62 sorgu | 200,4 | ldt-query-phase | 108,8 | 100,2 |
+
+  Hepsinde genel düzey hash terimiyle ~123,6'da sınırlanır. Kaynaktaki "~130 bit" yalnızca eski (legacy)
+  sorgu terimidir; bütün terimlerle mevcut profil 101,5 bittir (4. derece uzantıda batch, DEEP ve katlama
+  terimleri 128'in altında; sorgu artırmak yetmez). Birleştirme ispatı (BabyBear⁴, 40 sorgu, arity 2):
+  sorgu terimi 134,0 tahmini; tablo biçimleri B6 ölçümünde çıkarılacak.
+- **Uzantı desteği:** `p3-baby-bear 0.9.0-rc.2`'de 4., 5. ve 8. derece var → BabyBear'da kalınır; KoalaBear
+  yalnızca yedek (geçiş Poseidon2'yi ve bütün özetleri değiştirir). Recursion'da 5/8 desteği B6'da doğrulanır.
+- **Karar bekleniyor:** varsayılan profil, B6 ölçümlerinden (`faz-1-stark-profilleri`, ayrı PR) sonra.
+
+### Kesinleşen kararlar — soru
+- K, C_e, N_e, Merkle düğümleri 8 elemanlık özet. Girdi düzeni: `[0..8]` birincil, `[8..15]` oylama_id /
+  oy / 0, `[15]` etiket (KAYIT=1, UYGUNLUK=2, TAAHHÜT=3, İPTAL=4, FİŞ=5). N_e s'den türetilir, K'den değil.
+- **oylama_id:** doğrudan 7 rastgele BabyBear elemanı (~217 bit); kanonik 28 B (7 × u32 LE, < p), metinde
+  56 hex. Gizli değildir; gereken özellik farklılıktır. Tasarımdaki "32 bayt" bu kararla değişti.
+- **s:** 32 bayt tohum → RFC 9380 hash_to_field (`expand_message_xof`, SHAKE256, DST
+  `ZK-PQC-VOTING-V1-SECRET`, L = 20 bayt/eleman, OS2IP mod p). RFC 9380 K.6 vektörleri ve Python ile
+  bağımsız hesap testte.
+- **Merkle düğümünde etiket yok:** sabit derinlik ve yaprağın devre içinde etiketli hash olarak türetilmesi
+  nedeniyle iç düğüm yaprak gibi sunulamaz.
+- **Birleştirme ispatı hiding değildir:** yalnızca açık (N_e, oy) oy ispatlarını toplar; izin ispatları girmez.
+- **ML-DSA rolleri:** imza yalnızca `aws-lc-rs`; WASM/libcrux yalnızca doğrular (wasm32 ağacında aws-lc yok).
+  libcrux imzası yalnızca testte (ret örneklemesinde taze rastgelelikle yeniden deneme; rnd = 0 yalnızca
+  ACVP/Wycheproof testinde). Alan ayrımı `u8 uzunluk ‖ "zk-pqc-voting/v1/<amaç>" ‖ mesaj`, bağlam boş.
+  **Faz 10 çatışması:** task.md 3.6 admin imzasını tarayıcıda ister; bu kuralla çelişir → karar aşağıda
+  ("Kapanış soruları": admin CLI imzalar).
+- **Kararlılık:** yalnızca stable Rust; Plonky3 `=0.9.0-rc.2`, `libcrux-ml-dsa 0.0.13` sabit, yükseltme
+  yalnızca proje sahibinin onayıyla. Repodaki `.cargo/config.toml`'a `target-cpu` yazılmaz.
+- **Tarayıcıda ispat:** tek iş parçacıklı WASM, Web Worker'da; rayon/SharedArrayBuffer/COOP-COEP yok;
+  `+simd128` değerlendirilir; masaüstü tarayıcı hedeflenir, telefon yok (Faz 15 bilinen sınırlar).
+- **Faz 2 kabulüne ek:** `security.rs` `StarkSecurityParams::from_air` kullanır, sabit AIR sayıları kalkar.
+- **SHAKE256:** `sha3 0.12` SHAKE'i `shake 0.1.0` crate'ine taşıdı → `shake 0.1.0` (soru).
+- **Push (yalnızca bu oturum):** önemli olmayan faz dalı push'ları sorulmadan yapılabilir; main'e merge,
+  PR ve diğer önemli işlemler sorulur.
+
+### Kapanış soruları — soru (2026-12-11)
+Faz 2'nin "önce sor" soruları (S2.1–S2.4) ve Faz 10 imza çatışması Faz 1 kapanışında soruldu; hepsinde
+önerilen seçenek seçildi.
+- **S2.1 Fiş imzası** (evet · hayır) → **evet**: sunucu fişi ML-DSA ile imzalar; fiş itiraz kanıtıdır.
+  Bildirgede `keys.server` zorunlu ve öteki anahtarlardan ayrı; API yanıtında fiş her zaman imzalı.
+- **S2.2 Oy değiştirme** (ilk geçerli oy · son geçerli oy) → **ilk geçerli oy**: Bölüm 3.5'teki sıralı karar
+  kuralı aynen kalır; devre ve birleştirici değişmez.
+- **S2.3 Boş oy** (evet · hayır) → **evet**: bildirgedeki `blank_vote` alanı oylama başına seçilir (sihirbazda
+  varsayılan açık, Faz 10); açıksa `Vote(aday sayısı)` boş oydur.
+- **S2.4 Derinlik üst sınırı** (10 · 12 · 16) → **10** (1.024 seçmen): oy ispatı derinlikten neredeyse
+  bağımsız, asıl sınır birleştirme (1.024 oy ≈ 19 GB, 25–30 dk AVX2, kaynağın ölçümü). Bildirge en çok 10
+  kabul eder (`MAX_ELECTION_DEPTH`); ağaç türü 16'ya kadar yalnızca deney için.
+- **Faz 10 admin imzası** (admin CLI · tarayıcıda libcrux · yerel imza yardımcısı) → **admin CLI**: imza
+  yerel CLI'da `aws-lc-rs` ile; şifreli anahtar dosyası tarayıcıya girmez. CLI imzalanacak içeriği API'den
+  alır, gösterir, imzalar ve gönderir; giriş için tek kullanımlık panel bağlantısı verir. Panel durumu
+  gösterir, sunucu doğrular. task.md'deki "imzalar tarayıcıda" maddesi bu kararla değişir. Gerekçe: WASM
+  tarafı yalnızca doğrular kuralı (libcrux 0.1 altı ön sürüm) korunur.
+
+### Teknik kararlar
+- `postcard 1.2.0`; kanonik çözme = çöz + yeniden kodla + bayt eşitliği, artık bayt yok. Özet ağda 32 B,
+  JSON'da hex; anahtar, imza, ispat base64.
+- Bildirge: zamanlar Unix saniyesi (UTC); yaş kayıt kesim tarihinde değerlendirilir; il kodları 1–81;
+  sözleşmeler ada göre sıralı liste (adlar Faz 7'de); Ethereum adresi EIP-55 denetimli (Keccak, `sha3`);
+  Solana adresi base58 (`bs58 0.5.1`, MIT/Apache-2.0); `blank_vote` (S2.3) ve zorunlu `keys.server` (S2.1).
+- İmzalı protokol iletileri (`core::statement`): kayıt onayı, uygunluk kökü, izin, oylama kökü, fiş, sonuç.
+- `crates/config`: `envfile.mjs` kurallarının Rust eşi; ortak fikstür `scripts/test/fixtures/envfile/cases.json`.
+- gitleaks: `Cargo.lock`'taki açık crate adı `libcrux-sha3` tam değer olarak izin listesinde.

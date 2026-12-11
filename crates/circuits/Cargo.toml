@@ -10,3 +10,8 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+p3-security.workspace = true
+p3-uni-stark.workspace = true
+zkv-core.workspace = true

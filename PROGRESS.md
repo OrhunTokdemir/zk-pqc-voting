@@ -17,8 +17,8 @@ verilebilecek, kolay ayrılan işlerdir.
 
 | Faz | Konu | Durum |
 |---|---|---|
-| 0 | Sorular, repo iskeleti, güvenlik | sürüyor (`faz-0-iskelet`) |
-| 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | — |
+| 0 | Sorular, repo iskeleti, güvenlik | bitti (PR #1) |
+| 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | inceleme (`faz-1-cekirdek`) |
 | 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | — |
 | 3 | Veritabanı ve iş kuyruğu | — |
 | 4 | e-Devlet mock | — |
@@ -47,3 +47,17 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `make ci-local` yeşil; `make dev` kabul denemesi (Postgres, Anvil, ArLocal, Ctrl+C, rol yalıtımı)
 - [x] GitHub'da `ci.yml` ve `guard.yml` yeşil (PR #1, 6/6 iş)
 - [x] [ekip] issue'ları: #2 (admin CLI), #3 (anket), #4 (Raporlar sayfası)
+
+## Faz 1 — Ortak çekirdek (dal `faz-1-cekirdek`, sürüyor)
+
+- [x] `crates/pq-crypto`: ML-DSA-65 (aws-lc-rs imza, libcrux doğrulama), çapraz testler, ACVP + Wycheproof
+      vektörleri; Argon2id (OWASP alt sınırı), AES-256-GCM, SHA-256/SHA3-256.
+- [x] `crates/core`: değerler ve türetmeler, Poseidon2 düzenleri, Merkle ağacı, kanonik postcard, bildirge,
+      imzalı iletiler; wasm32'ye derleniyor.
+- [x] `crates/circuits/src/security.rs`: profil güvenlik hesabı (test). Bulgu: mevcut oy ispatı 101,5 bit tahmini.
+- [x] `crates/api`, `crates/config` (Node ile ortak fikstürler), `crates/wasm` bağlantısı.
+- [x] README güvenlik düzeyleri bölümü; `make deny`, `make licenses`, `make ci-local` yeşil.
+- [ ] B6 ölçümleri ve rapor (dal `faz-1-stark-profilleri`, ayrı PR); varsayılan profil seçimi.
+- [x] Faz 2 "önce sor" soruları (S2.1–S2.4) ve Faz 10 admin imzası cevaplandı (karar kaydı, "Kapanış soruları");
+      imzalı fiş ve oylama derinliği sınırı (10) `core`/`api`'de.
+- Faz 2 kabulüne ek: `security.rs` `StarkSecurityParams::from_air` kullanır.
