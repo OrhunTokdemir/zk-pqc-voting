@@ -1136,6 +1136,24 @@ Araştırma (crates.io, crate kaynakları, RustSec, IETF datatracker; 2026-12-12
 - **İlk `forge script`** kullanıcı onayıyla yerel Anvil'de çalıştırıldı (2026-12-12): üç sözleşme kuruldu,
   `deployments/31337.json` doğru yazıldı. Sepolia'ya dağıtım Faz 14'te, ayrıca sorularak.
 
+### Disk — bulgu (2026-12-13)
+- **Ne oldu:** son `make ci-local` diskin dolmasıyla yarıda kaldı (686 GB'lık bölümde 1,3 GB boş; derleyici
+  "No space left on device", bağlayıcı Bus error). Kodda hata yoktu; commit'ler önceden yapılmıştı.
+- **Neden:** `target/` 221 GB'a ulaşmıştı; 196 GB'ı `target/debug/build`, aynı paketlerin 4.285 ayrı derleme
+  kopyası (`circuits` 240 kopya, 70 GB). Cargo her bağımlılık ve özellik (feature) bileşimi için ayrı bir
+  kopya derler, eskileri silmez. Fazlar boyunca biriktiler: Faz 1–3 ~80 GB, Faz 5–6 ~80 GB, Faz 7 ~45 GB
+  (alloy'un 271 bağımlılığı ortak bağımlılıkların özellik bileşimini değiştirip bütün çalışma alanını yeniden
+  derletti; `-p`, `--workspace`, clippy, test ve örnek komutları ayrı kopyalar üretti). Bağımlılıklar
+  `opt-level = 3` ve tam hata ayıklama bilgisiyle (debug info) derlendiği için her kopya büyüktü.
+- **Karar:** kullanıcı `target/debug`'ı kendisi siler (`cargo clean --profile dev`; kuru çalıştırma
+  (`--dry-run`) yalnızca o klasörü, 216,5 GiB gösterdi). Önlemler:
+  - `[profile.dev] debug = "line-tables-only"`, bağımlılıklarda `debug = false`: kendi crate'lerimizde
+    panik ve geri izlemede (backtrace) dosya:satır kalır, kopyalar küçülür.
+  - `make disk-check`: `test-rust`, `clippy`, `test-db`, `test-chain`, `test-heavy` başlamadan önce
+    `target/`'ın bulunduğu yerde `MIN_FREE_GB` (varsayılan 40) boş yer yoksa durur. CI'da atlanır.
+  - `make clean-debug` (önce sor): yalnızca `target/debug`'ı siler, terminalde "clean" yazılmasını ister;
+    yapay zekâ araçları için `.claude/settings.json`'da onaylı. Faz sonlarında önerilir, kullanıcı onaylar.
+
 ### Bilinen sınırlar
 - Sepolia varsayılan bütçesi (0,1 ETH, 10 gwei) Amsterdam'daki paket için düşük fiyat varsayar: ~572 M gas,
   %20 payla ancak ~0,15 gwei'ye kadar sığar. Faz 14'te gerçek ücretlerle ayarlanır.

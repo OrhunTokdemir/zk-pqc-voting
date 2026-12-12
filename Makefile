@@ -12,7 +12,7 @@ export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
         test test-rust test-node test-db test-heavy test-chain forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
-        licenses check-workflows ci-local
+        licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
 	@grep -E '^[a-z][a-z0-9-]*:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-17s %s\n", $$1, $$2 }'
@@ -50,11 +50,37 @@ doctor: ## (ask on first run) Secret status and public addresses; never prints v
 deploy-contracts: ## (ask before Sepolia; mainnet: owner only) Deploy contracts/ with forge script; budget checked
 	node scripts/deploy-contracts.mjs $(ARGS)
 
+# --- Disk ----------------------------------------------------------------------------------------------
+
+# Cargo keeps a separate debug build for every dependency/feature set and never removes the old ones; over
+# the phases target/ grew to 221 GB and a full disk broke `make ci-local` halfway (docs/decisions.md, Faz 7,
+# "Disk"). The build targets below stop early when less than MIN_FREE_GB is free where target/ lives. Not
+# in CI: its runners start empty and have less room than this.
+MIN_FREE_GB ?= 40
+
+disk-check: ## Stop early when less than MIN_FREE_GB (default 40) is free for target/
+	@if [[ -z "$${CI:-}" ]]; then \
+	  mkdir -p target; \
+	  free=$$(df -Pk target | awk 'NR == 2 { print int($$4 / 1048576) }'); \
+	  if (( free < $(MIN_FREE_GB) )); then \
+	    echo "disk-check: only $$free GB free for target/ (need $(MIN_FREE_GB)); old debug builds pile up there." >&2; \
+	    echo "  Free space with 'make clean-debug' (asks first), or lower the limit: make <target> MIN_FREE_GB=20" >&2; \
+	    exit 1; \
+	  fi; \
+	fi
+
+# Removes only target/debug (`cargo clean --profile dev`); release and AVX2 (x86-64-v3) builds stay.
+clean-debug: ## (ask) Delete target/debug, the debug build output; the next build starts from scratch
+	@[[ -t 0 ]] || { echo "clean-debug deletes target/debug; run it from a terminal to confirm" >&2; exit 1; }
+	@read -r -p "This DELETES target/debug (the debug build output; rebuilt on the next build). Type 'clean' to continue: " a; \
+	  [[ "$$a" == "clean" ]] || { echo "cancelled" >&2; exit 1; }
+	cargo clean --profile dev
+
 # --- Checks --------------------------------------------------------------------------------------------
 
 test: test-rust test-node ## Rust and Node tests
 
-test-rust:
+test-rust: disk-check
 	cargo test --workspace --locked
 
 test-node:
@@ -62,21 +88,21 @@ test-node:
 
 # The database tests are #[ignore]d so that `make test` needs no Docker; each runs in its own schema of the
 # development database and leaves the data in `public` alone.
-test-db: ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet mock, voting server (starts Postgres)
+test-db: disk-check ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet mock, voting server (starts Postgres)
 	scripts/dev db-up
 	cargo test --locked -p zk-pqc-voting-db -p zk-pqc-voting-edevlet-mock \
 		-p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker -- --ignored
 
 # Like the database tests, the chain tests are #[ignore]d so that `make test` needs no Foundry; each starts its
 # own Anvil on a free port (osaka and amsterdam rules) and deploys from Foundry's build output.
-test-chain: ## Chain: write/read back on local Anvils, resume, budget and mainnet guards, fork preview (needs Foundry)
+test-chain: disk-check ## Chain: write/read back on local Anvils, resume, budget and mainnet guards, fork preview (needs Foundry)
 	cd contracts && forge build
 	cargo test --locked -p zk-pqc-voting-chain --test anvil -p zk-pqc-voting-aggregator --test chain_cli -- --ignored
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test
 
-test-heavy: ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
+test-heavy: disk-check ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
 	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -- --ignored --test-threads 1
 
 lint: fmt-check clippy ## rustfmt, clippy, eslint
@@ -85,7 +111,7 @@ lint: fmt-check clippy ## rustfmt, clippy, eslint
 fmt-check:
 	cargo fmt --all --check
 
-clippy:
+clippy: disk-check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 
 wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device's checks)

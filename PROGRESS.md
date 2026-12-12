@@ -205,6 +205,8 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Testler: `make forge-test`, `make test-chain` (Osaka ve Amsterdam'da bayt bayt geri okuma, kesilen
       yazım, yazar ayrımı, bütçe, `--chain-id 1` ile ana ağ korumaları, fork önizlemesi, CLI); CI'da
       `foundry` işi.
+- [x] Disk önlemleri (derleme çıktısı diski doldurdu): küçük hata ayıklama bilgisi, `make disk-check`,
+      `make clean-debug` (önce sor).
 - [x] Gas ölçümü (64 ve 1.024 N_e, iki kural seti) ve Ethereum'un fiyatlandırma değişikliği:
       [`docs/METRICS.md`](docs/METRICS.md).
 - Sonraki fazlara devredilenler:

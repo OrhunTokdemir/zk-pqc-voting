@@ -48,6 +48,8 @@
       "Bash(gh pr create *)",
       "Bash(gh release *)",
       "Bash(make db-reset*)",
+      "Bash(make clean-debug*)",
+      "Bash(cargo clean*)",
       "Bash(make e2e-sepolia*)",
       "Bash(make mainnet-preview*)",
       "Bash(make deploy-contracts*)",
