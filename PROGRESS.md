@@ -24,7 +24,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 4 | e-Devlet mock | bitti (PR #10) |
 | 5 | Oylama sunucusu ve doğrulama işçisi | bitti (PR #13) |
 | 6 | Aktarıcı (OHTTP) | bitti (PR #14) |
-| 7 | Zincir: sözleşmeler ve yazıcı | — |
+| 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | — |
 | 9 | Seçmen uygulaması | — |
 | 10 | Admin API ve paneli | — |
@@ -187,6 +187,34 @@ verilebilecek, kolay ayrılan işlerdir.
   - Anahtar yapılandırmasını imzalayan admin aracı, panelde parmak izi → Faz 10.
   - Aktarıcı üzerinden tek oy ispatı çekme (büyük yanıt sınıfı) → Faz 11.
   - Aktarıcı ve ağ geçidi sayaçlarının metrik olarak dışa açılması → Faz 12.
+
+## Faz 7 — Zincir: sözleşmeler ve yazıcı (bitti; PR #15)
+
+- [x] Sorular karar kaydında ("Faz 7": S7.1 herkese açık Sepolia RPC; S7.2 toplu kök + olay; Foundry
+      1.10.1 + solc 0.8.39; Anvil Osaka kurallarıyla, Amsterdam da ölçülür; yazarın kendi alanı; postcard +
+      SHA-256 + bytes28 paket; olaylar; `.env` tavanları + ana ağ onayı; ana ağ imzası Foundry `cast` ile;
+      RUSTSEC-2026-0387 gerekçeli istisna).
+- [x] `contracts/`: `SSTORE2Store`, `ProofRegistry`, iki modlu `NullifierRegistry`; Foundry testleri (birim +
+      fuzz); `make deploy-contracts` (bütçe, fiyat tavanı, ana ağ koruması, sırlar argv'de değil).
+- [x] `core::ChainPacket`; bildirgede sözleşme adları sabit.
+- [x] `crates/chain` (alloy 2.8): plan, yazım, kaldığı yerden sürdürme, geri okuma; bütçe ve tavan koruması;
+      ana ağ korumaları ve `cast` imzası; RPC hatalarında sır silme; `anvil-fork` önizlemesi; Etherscan
+      fiyatı.
+- [x] `aggregator chain write|read|preview`: sonuç klasörünün tutarlılık denetimi (imzalar, zincir, sözleşme
+      ve kurum adresi), yazım, geri okuma.
+- [x] Testler: `make forge-test`, `make test-chain` (Osaka ve Amsterdam'da bayt bayt geri okuma, kesilen
+      yazım, yazar ayrımı, bütçe, `--chain-id 1` ile ana ağ korumaları, fork önizlemesi, CLI); CI'da
+      `foundry` işi.
+- [x] Gas ölçümü (64 ve 1.024 N_e, iki kural seti) ve Ethereum'un fiyatlandırma değişikliği:
+      [`docs/METRICS.md`](docs/METRICS.md).
+- Sonraki fazlara devredilenler:
+  - Birleştiricinin `chain_write` kuyruk döngüsü (aynı kod), sonuç klasörüne `result.bin` ve
+    `nullifiers.bin` yazılması, devtool ile uçtan uca mock oylama, 1.024 oyluk birleşik ispatın boyutu →
+    Faz 8.
+  - Doğrulayıcının sonucu zincirden okuması (`reader`) → Faz 11.
+  - Sepolia'ya dağıtım, gerçek ücret ölçümü, Sepolia bütçe varsayılanının ayarı → Faz 14 (her işlem
+    ayrıca sorulur).
+  - Ana ağ runbook'u (komut ve tahmini maliyet; yalnızca proje sahibi çalıştırır) → Faz 15.
 
 ## Bakım (fazlar arası)
 

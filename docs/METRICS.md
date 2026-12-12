@@ -1,8 +1,8 @@
 # Metrikler
 
 Her metriğin tanımı, birimi ve gizlilik notu. Canlı metrikler (Prometheus) ve deney raporları Faz 12'de
-eklenir; bu sayfa şimdilik çevrim dışı ölçümleri (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı)
-içerir.
+eklenir; bu sayfa şimdilik çevrim dışı ölçümleri (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı;
+Faz 7: Ethereum'a yazımın gas'ı) içerir.
 
 ## Gizlilik kuralları
 
@@ -99,3 +99,69 @@ i7-1165G7 (4 çekirdek, 8 iş parçacığı), 32 GB RAM; aktarıcı, ağ geçidi
   cihaz başına ispat üretimi ve sunucudaki doğrulamadır (Faz 2 ölçümleri); gerçek ispatlarla mock oylama
   Faz 8'de devtool ile ölçülür.
 - Küçük sürüm (64 seçmen, 8 eşzamanlı) `services/relay-mock/tests/relay.rs`'de her testte çalışır.
+
+## Faz 7 ölçümleri — Ethereum'a yazım gas'ı, iki kural setinde (2026-12-12)
+
+Bir oylamanın zincire yazdıkları: sonuç paketi (SSTORE2 parçaları + `ProofRegistry` kaydı) ve N_e listesi
+(`NullifierRegistry`). Ölçüm yerel Anvil'lerde yapılır (Anvil 1.10.1, blok gas sınırı 60 M); para
+harcanmaz, ağa çıkılmaz. Paketteki ispat baytları Faz 2'de ölçülen boyuttadır (birleşik ispat 361.446 B,
+tek grup ispatı 428.950 B) ve rastgeledir: gas yalnızca bayt sayısına ve sıfır olmayan baytlara bağlıdır.
+N_e sayısı mock oylama boyutlarıdır (64 ve 1.024); gerçek seçmen yoktur.
+
+`cd contracts && forge build`, sonra `cargo run -p zk-pqc-voting-chain --example chain_gas`.
+
+### Neden iki sütun: Ethereum'un fiyatlandırma değişikliği
+
+Ethereum'un gas fiyatları bir sonraki büyük güncellemede (Glamsterdam; yürütme katmanı adı Amsterdam)
+değişiyor. Sepolia test ağı bu kurallara **6 Ekim 2026'da** geçti; ana ağ için tarih henüz yok
+(ethereum.org, 2026-12-02). Bu yüzden aynı yazım iki ağda çok farklı gas tutar:
+
+| | Osaka (ana ağ bugün) | Amsterdam (Sepolia, 2026-10-06'dan beri) |
+|---|---|---|
+| Sözleşme kodu yazma (code deposit), bayt başına | 200 gas | 1.530 gas (EIP-8037) |
+| Yeni depolama yuvası (SSTORE 0 → ≠0) | 20.000 gas | 97.920 gas "durum gas'ı" (EIP-8037) |
+| Yeni hesap / CREATE | 25.000 / 32.000 gas | 183.600 gas (EIP-8037) |
+| İşlem başına gas tavanı (EIP-7825) | 2^24 = 16.777.216, hepsine | yalnızca yürütme gas'ına; durum gas'ı ayrı sayılır |
+| En büyük sözleşme kodu | 24.576 B | 65.536 B (EIP-7954) |
+
+- **EIP-8037** yeni durum (state) oluşturmayı, durum baytı başına sabit bir maliyetle (CPSB = 1.530 gas;
+  yılda 120 GiB durum büyümesi hedefi, 150 M referans blok sınırı) yeniden fiyatlar. Bu "durum gas'ı"
+  (state gas) ayrı ölçülür; EIP-7825'in 2^24 tavanı yalnızca yürütme gas'ına uygulanır, işlemin toplam
+  gas sınırı 2^32 − 1'e kadar çıkabilir.
+- **EIP-8038** durum erişimini (ör. depolama yazımı 2.800 → 10.000) pahalılaştırır; ikisi de meta
+  **EIP-8007**'nin (Glamsterdam gas yeniden fiyatlandırmaları) parçasıdır.
+- Kaynaklar: [EIP-8037](https://eips.ethereum.org/EIPS/eip-8037),
+  [EIP-8007](https://eips.ethereum.org/EIPS/eip-8007), [EIP-7954](https://eips.ethereum.org/EIPS/eip-7954),
+  [EIP-7825](https://eips.ethereum.org/EIPS/eip-7825),
+  [ethereum.org: Glamsterdam](https://ethereum.org/roadmap/glamsterdam/) (2026-12-12'de okundu).
+
+SSTORE2 veriyi sözleşme kodu olarak sakladığı için en çok etkilenen yazımdır: Amsterdam'da paket ~7,1 kat
+gas tutar. Parça boyutu iki kuralda da 24.575 B'dır (24 KiB kod sınırı eksi SSTORE2'nin STOP baytı); işlem
+başına Osaka'da iki parça (tavan 2^24), Amsterdam'da bir parça (tek parça ~38,2 M gas, blok sınırı 60 M)
+gider.
+
+### Değerler
+
+| Ne | Osaka: işlem | Osaka: gas | Amsterdam: işlem | Amsterdam: gas | Oran |
+|---|---:|---:|---:|---:|---:|
+| Paket, birleşik ispat (2 grup; 364.876 B, 15 parça) | 9 | 80.241.218 | 16 | 569.794.403 | 7,1× |
+| Paket, tek grup ispatı (432.380 B, 18 parça) | 10 | 95.068.501 | 19 | 675.198.609 | 7,1× |
+| 64 N_e, toplu (batch; varsayılan) | 2 | 219.127 | 2 | 478.387 | 2,2× |
+| 64 N_e, tek tek yuva (slots) | 2 | 1.633.310 | 2 | 7.525.750 | 4,6× |
+| 64 N_e, yalnızca olay (denetimsiz alt sınır) | 1 | 105.260 | 1 | 154.520 | 1,5× |
+| 1.024 N_e, toplu (batch; varsayılan) | 2 | 1.690.099 | 2 | 2.151.637 | 1,3× |
+| 1.024 N_e, tek tek yuva (slots) | 5 | 24.425.924 | 5 | 114.864.004 | 4,7× |
+| 1.024 N_e, yalnızca olay (denetimsiz alt sınır) | 1 | 1.334.030 | 1 | 2.120.600 | 1,6× |
+
+- **Bir oylamanın toplamı** (birleşik ispat + 1.024 N_e, toplu): Osaka'da ~81,9 M gas (1 gwei'de
+  ≈ 0,082 ETH), Amsterdam'da ~571,9 M gas (1 gwei'de ≈ 0,572 ETH). Maliyetin ~%98'i (Amsterdam'da
+  %99,6'sı) pakettir. Paketteki ispat boyutu Faz 2'nin 64 oyluk ölçümüdür; 1.024 oyluk birleşik ispatın
+  boyutu Faz 8'de gerçek birleştirmeyle ölçülür.
+- En büyük tek işlem: paket Osaka'da 10,7 M gas (2^24'ün altında), Amsterdam'da 38,2 M gas (blok
+  sınırının altında; tavana yalnızca yürütme kısmı sayılır).
+- İşlemler gas tahmininin %20 fazlasıyla gönderilir; bütçe denetimi de bu payla yapılır
+  (docs/decisions.md, "Faz 7").
+- 1.024 N_e'de toplu mod, yalnızca olaya göre Osaka'da %27, Amsterdam'da %1,5 pahalıdır (64 N_e'de
+  kapanış işleminin sabit maliyeti yüzünden 2–3 kat); karşılığında sıra denetimi, sayı ve SHA-256 zinciri
+  zincirde kalır. Tek tek yuva 1.024 N_e'de toplu moddan Osaka'da 14, Amsterdam'da 53 kat pahalıdır.
+- Gerçek ağ ölçümleri (Sepolia, ücretler ve onay süreleri) Faz 14'te yapılır.
