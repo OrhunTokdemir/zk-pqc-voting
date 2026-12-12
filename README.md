@@ -76,6 +76,7 @@ make install-tools  # gitleaks, actionlint, zizmor (sabit sürüm, SHA-256 doğr
 make keys-dev       # geliştirme anahtarları ve veritabanı parolaları (secrets/dev/, 0600)
 make dev            # PostgreSQL (Docker) + Anvil + ArLocal; Ctrl+C hepsini kapatır
 make test           # testler
+make test-db        # PostgreSQL testleri (göçler, iş kuyruğu, erişim ayrımı; Postgres'i başlatır)
 make help           # bütün hedefler
 ```
 

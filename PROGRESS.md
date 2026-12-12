@@ -19,8 +19,8 @@ verilebilecek, kolay ayrılan işlerdir.
 |---|---|---|
 | 0 | Sorular, repo iskeleti, güvenlik | bitti (PR #1) |
 | 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | bitti (PR #5, #6, #7) |
-| 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | inceleme (`faz-2-devreler`) |
-| 3 | Veritabanı ve iş kuyruğu | — |
+| 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | bitti (PR #8) |
+| 3 | Veritabanı ve iş kuyruğu | sürüyor (`faz-3-veritabani`) |
 | 4 | e-Devlet mock | — |
 | 5 | Oylama sunucusu ve doğrulama işçisi | — |
 | 6 | Aktarıcı (OHTTP) | — |
@@ -66,7 +66,7 @@ verilebilecek, kolay ayrılan işlerdir.
 - Faz 2 kabulüne ek: BabyBear⁵ hiding oy ispatlarını birleştirme denemesi (2 gün; yalnızca kütüphane
   bileşenleri, olumsuz testler); sonuç (standart-128 ya da mevcut profile dönüş) karar kaydına yazılır.
 
-## Faz 2 — Devreler (dal `faz-2-devreler`, inceleme)
+## Faz 2 — Devreler (bitti; PR #8)
 
 - [x] Kaynak devreler `crates/circuits`'e taşındı (`plonky3-test-with-wasm@90ee868`): satır programı, hiding
       FRI (blowup 8, 38 sorgu, 16 bit grinding) değişmedi.
@@ -90,3 +90,20 @@ verilebilecek, kolay ayrılan işlerdir.
   - `verifier-cli` ağdan okuma, oy ispatlarını da Arweave'den okuyabilecek biçimde → Faz 11.
   - Tam yeniden sayım (`verifier-cli`: her oy ispatı, `N_e` tekliği, sayım, fiş kökleri) → Faz 12
     `make bench-heavy` (1.024 oy) adımında eklenir ve ölçülür; Faz 14'te gerçek ağ verisiyle.
+
+## Faz 3 — Veritabanı ve iş kuyruğu (dal `faz-3-veritabani`)
+
+- [x] `crates/db`: sqlx 0.9.1, çalışma zamanı sorguları (`query!` ailesi `.env` açtığı için `clippy.toml`
+      ile yasak), göçler `sqlx::migrate!` ile gömülü; her veritabanının göçünü kendi sahibi rol çalıştırır.
+- [x] `voting` şeması: `elections`, `candidates`, `commitments`, `ballots`, `jobs`, `groups`, `results`,
+      `poll_responses`, `admin_sessions`, `audit_log`, `wallets`. Zaman damgası yalnızca son üçünde; IP
+      sütunu yok (testle).
+- [x] `edevlet` şeması: `credentials` (yalnızca `TEST-`, Argon2id), `registrations` (tek etkin K),
+      `eligibility_trees`, `approvals` (yalnızca oylama_id, C_e ve imzalı izin), `sessions`.
+- [x] Erişim ayrımı: `voting` ↔ `edevlet` bağlantısı reddediliyor (42501); rollerin yönetici yetkisi yok.
+- [x] İş kuyruğu: `SKIP LOCKED` ile alma, tamamlanınca silme, deneme sayacı ve `failed`, `LISTEN/NOTIFY`
+      ile uyanma (yoklama yedekli), işin yazımlarıyla atomik.
+- [x] Tekillik: kabul edilen (oylama_id, C_e) ve sayılan (oylama_id, N_e) için kısmi benzersiz indeksler.
+- [x] Kabul testleri: eşzamanlı 8 işçi × 200 iş (her iş tam bir kez), gerçek süreç `SIGKILL` ile
+      öldürülünce iş kaybolmuyor, erişim ayrımı.
+- [x] `make test-db`, `make ci-local`'de; CI'da `db` işi.
