@@ -20,7 +20,7 @@
     "services/arweave-writer"
   ],
   "scripts": {
-    "test": "node --test \"scripts/test/**/*.test.mjs\" && npm test --workspaces --if-present",
+    "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/test-reporter.mjs --test-reporter-destination=${NODE_TEST_REPORT:-/dev/null} \"scripts/test/**/*.test.mjs\" && npm test --workspaces --if-present",
     "lint": "eslint .",
     "licenses": "node scripts/licenses.mjs",
     "check-workflows": "node scripts/check-workflows.mjs",

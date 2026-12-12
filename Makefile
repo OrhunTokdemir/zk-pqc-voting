@@ -87,9 +87,15 @@ wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests) and target/wasm-pkg/web
 	wasm-bindgen --target web --out-dir target/wasm-pkg/web $(WASM_OUT)
 	cp crates/wasm/js/*.mjs target/wasm-pkg/web/
 
+# Node test runs also write one JSON line per test for the CI job summary (scripts/test-reporter.mjs,
+# scripts/test-summary.mjs); locally that goes to /dev/null, CI sets NODE_TEST_REPORT to a file.
+NODE_TEST_REPORT ?= /dev/null
+NODE_TEST_REPORTERS = --test-reporter=spec --test-reporter-destination=stdout \
+                      --test-reporter=./scripts/test-reporter.mjs --test-reporter-destination=$(NODE_TEST_REPORT)
+
 wasm-test: wasm-pkg ## wasm build: both proofs through the worker's message handler (Node)
 	cargo run --locked -q -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json
-	node --test "crates/wasm/test/*.test.mjs"
+	node --test $(NODE_TEST_REPORTERS) "crates/wasm/test/*.test.mjs"
 
 deny: ## cargo-deny: licenses, advisories, bans, sources
 	@command -v cargo-deny >/dev/null || { echo "cargo-deny is not installed: make install-tools" >&2; exit 1; }
