@@ -72,9 +72,11 @@ pkg/
 # Statik dışa aktarım, Foundry derlemesi ve deneme çıktıları (out/, out-*/)
 out/
 out-*/
-# Foundry
+# Foundry. Yerel zincirin dağıtım dosyası her yeni Anvil'de değişebilir; Sepolia ve mainnet dosyaları
+# (açık adresler) repoya girer.
 contracts/cache/
 contracts/broadcast/
+contracts/deployments/31337.json
 
 # -----------------------------------------------------------------------------
 # Loglar, editör ve işletim sistemi

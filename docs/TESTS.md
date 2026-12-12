@@ -4,14 +4,14 @@ Bu dosya repodaki her test dosyasının **neyi** ve **neden** denetlediğini anl
 ve sonuçları CI'da her test işinin özet sayfasında (job summary) dosyaya göre gruplanmış bir tabloda görünür;
 oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet** satırını gösterir.
 
-- **Kural:** test içeren her dosya (`#[test]`, `#[tokio::test]` … içeren `.rs`, her `*.test.mjs`) burada
+- **Kural:** test içeren her dosya (`#[test]`, `#[tokio::test]` … içeren `.rs`, her `*.test.mjs`, her `*.t.sol`) burada
   `` ### `yol` `` başlığı ve bir `**Özet:**` satırıyla yer alır. Eksik ya da artık var olmayan bir dosya
   `scripts/test/tests-catalog.test.mjs` testini, dolayısıyla CI'ın `node` işini kırar.
 - **İşler:** *Rust* = `cargo test --workspace` (ci.yml `rust`); *PostgreSQL* = `#[ignore]` işaretli
   veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
   testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
-  `npm test` (ci.yml `node`). Rust işinde PostgreSQL ve ağır testler "atlandı" görünür; asıl işlerinde
-  çalışırlar.
+  `npm test` (ci.yml `node`); *Foundry* = `make forge-test` (ci.yml `foundry`). Rust işinde PostgreSQL ve
+  ağır testler "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
 
@@ -460,6 +460,37 @@ taahhüt, oy ve durum istekleri ile 40–5.000 baytlık yanıtlar tel üzerinde 
 büyük istek (200 KB ispat ve imzalı izin) tek kovaya sığar. KEM ML-KEM-768'e geçince eski yapılandırmayla
 gelen istek reddedilir, yenisiyle geçer. Ağ geçidi imzasız, süresi geçmiş ya da başka anahtar için
 yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
+
+---
+
+## Akıllı sözleşmeler: `contracts/`
+
+Birleşik ispat (aggregate proof) ve sonuç paketi zincirde SSTORE2 ile, N_e listesi `NullifierRegistry` ile
+yayımlanır. Sözleşmeler değiştirilemez; bir hata ancak yeniden dağıtımla düzelir, bu yüzden her kural testle
+sabitlenir. Testler Foundry'nin kendi EVM'inde çalışır (`forge test`); bulanık testler (fuzz) 256 rastgele
+girdiyle koşar.
+
+### `contracts/test/SSTORE2Store.t.sol`
+**Özet:** İşaretçi sözleşmelere (pointer) yazılan parçalar bayt bayt geri okunuyor; boş ve büyük parça, 32 biti aşan sıra numarası reddediliyor; olaylar yazarı taşıyor.
+
+Tam (24.575 B) ve kısmi parça gidip döner; işaretçinin kodu STOP baytıyla başlar, yani çağrılınca bir şey
+yapmaz. Olaylarda yazar ve oylama kimliği vardır; doğrulayıcı kurum adresine göre süzer. Sıra numarası
+taşınca sessizce başa dönmez, işlem geri alınır (revert). *İş:* Foundry. *Karar:* Faz 7, "Sözleşmeler".
+
+### `contracts/test/ProofRegistry.t.sol`
+**Özet:** Kayıt (yazar, oylama) başına bir kez yazılıyor; önden kayıt açan bir yabancı kurumun kaydını engelleyemiyor; uzunluk işaretçilerle tutmazsa ret.
+
+Oylama kimliği herkese açık olduğu için, kayıtlar yazar adresine göre ayrı tutulmasaydı biri kurumdan önce
+kayıt açıp sonucun yazılmasını kalıcı olarak engelleyebilirdi; test bunun olmadığını gösterir. Kodu olmayan
+ya da uzunluğu tutmayan işaretçi listesi kabul edilmez. *İş:* Foundry. *Karar:* Faz 7, "Erişim modeli".
+
+### `contracts/test/NullifierRegistry.t.sol`
+**Özet:** İki modda da yinelenen N_e reddediliyor (yuva ya da sıra denetimiyle); sayı ve SHA-256 zinciri tutuyor; kapanıştan sonra ekleme yok; yazarlar birbirini etkilemiyor.
+
+Toplu modda N_e'ler kesin artan sırada olmalıdır, böylece aynı değer iki kez giremez; listenin partilere
+nasıl bölündüğü zinciri değiştirmez (bulanık test). Tek tek yuva modunda sıra serbesttir, tekrar yuvadan
+yakalanır. Kapanış, kaydedilen sayıyı bekler: yolda kaybolan bir parti eksik listeyi kapatamaz. *İş:*
+Foundry. *Karar:* Faz 7, S7.2.
 
 ---
 

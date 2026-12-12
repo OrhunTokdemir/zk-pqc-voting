@@ -19,7 +19,7 @@ const MUST_IGNORE = [
   'data/devtool/voters.json', 'data/arlocal/logs', 'db.dump', 'post-processing-1/x',
   'target/debug/a', 'node_modules/x/index.js', 'tools/arlocal/node_modules/arlocal/package.json',
   'apps/voter-web/.next/x', 'out/a', 'out-compressed/a', 'contracts/out/X.json', 'contracts/cache/x',
-  'contracts/broadcast/x.json', 'crates/wasm/pkg/x.wasm', 'a.log',
+  'contracts/broadcast/x.json', 'contracts/deployments/31337.json', 'crates/wasm/pkg/x.wasm', 'a.log',
 ];
 
 const MUST_TRACK = [
@@ -31,6 +31,7 @@ const MUST_TRACK = [
   'crates/circuits/src/output.rs', 'crates/circuits/src/outputs/mod.rs', 'apps/setup-ui/src/envfile.mjs',
   'deploy/docker-compose.yml', 'deploy/postgres/init/01-init.sh', 'docs/decisions.md',
   'scripts/keys-dev.mjs', 'scripts/tool-versions', '.github/workflows/ci.yml', 'LICENSE-MIT', 'LICENSE-APACHE',
+  'contracts/deployments/11155111.json', 'contracts/src/SSTORE2Store.sol', 'contracts/lib/forge-std/src/Test.sol',
 ];
 
 /** Paths (of the given list) that .gitignore ignores, checked without looking at the index. */
