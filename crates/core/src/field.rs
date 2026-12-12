@@ -103,7 +103,12 @@ macro_rules! felt_array {
                 hex::encode(self.to_bytes())
             }
 
+            /// Lowercase hex only: the text form is canonical, so one value has exactly one spelling
+            /// (an uppercase variant of a valid request is refused, not silently accepted).
             pub fn from_hex(s: &str) -> Result<Self, $crate::Error> {
+                if s.bytes().any(|b| b.is_ascii_uppercase()) {
+                    return Err($crate::Error::Hex { what: $what });
+                }
                 let bytes = hex::decode(s).map_err(|_| $crate::Error::Hex { what: $what })?;
                 Self::from_bytes(&bytes)
             }
@@ -203,6 +208,13 @@ mod tests {
             Err(Error::Length { .. })
         ));
         assert!(Digest::from_hex("zz").is_err());
+        // Canonical text: the uppercase spelling of a valid digest is refused.
+        // Bytes 0x0a: every element is canonical and the hex text contains letters.
+        let lettered = Digest::from_bytes(&[0x0a; 32]).unwrap();
+        assert_eq!(Digest::from_hex(&lettered.to_hex()).unwrap(), lettered);
+        let upper = lettered.to_hex().to_ascii_uppercase();
+        assert_ne!(upper, lettered.to_hex());
+        assert!(Digest::from_hex(&upper).is_err());
     }
 
     #[test]

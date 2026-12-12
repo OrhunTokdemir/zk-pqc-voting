@@ -11,6 +11,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Device-side checks of signed answers (`edevlet::verify_*`): aws-lc-rs natively, libcrux in WASM.
+aws-lc = ["zkv-core/aws-lc", "zkv-pq-crypto/aws-lc"]
+libcrux = ["zkv-core/libcrux", "zkv-pq-crypto/libcrux"]
+
 [dependencies]
 base64.workspace = true
 serde.workspace = true
