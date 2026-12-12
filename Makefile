@@ -89,8 +89,9 @@ wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests) and target/wasm-pkg/web
 	cp crates/wasm/js/*.mjs target/wasm-pkg/web/
 
 # Node test runs also write one JSON line per test for the CI job summary (scripts/test-reporter.mjs,
-# scripts/test-summary.mjs); locally that goes to /dev/null, CI sets NODE_TEST_REPORT to a file.
-NODE_TEST_REPORT ?= /dev/null
+# scripts/test-summary.mjs); locally that goes to a file in the temporary directory (not /dev/null: the
+# reporter fsyncs its destination, which /dev/null refuses), CI sets NODE_TEST_REPORT to a file.
+NODE_TEST_REPORT ?= $(or $(TMPDIR),/tmp)/zkv-node-test-report.jsonl
 NODE_TEST_REPORTERS = --test-reporter=spec --test-reporter-destination=stdout \
                       --test-reporter=./scripts/test-reporter.mjs --test-reporter-destination=$(NODE_TEST_REPORT)
 

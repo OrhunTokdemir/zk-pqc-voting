@@ -649,7 +649,8 @@ birbirine bağlayabilir.
     tutulmaz. `cargo test` çıktısı `tee` ile günlüğe yazılır (adımlar `shell: bash` ile pipefail'li);
     birim testlerin dosyası modül yolundan ve `cargo metadata`'dan bulunur. `node --test` dosya adı
     vermediği için `scripts/test-reporter.mjs` raporlayıcısı `spec`'in yanında JSON satırları yazar
-    (yerelde `/dev/null`, CI'da `NODE_TEST_REPORT`).
+    (yerelde geçici klasörde bir dosya, CI'da `NODE_TEST_REPORT`; Faz 5'te `/dev/null`'dan çevrildi,
+    çünkü Node 24 hedefe `fsync` çağırıyor ve `/dev/null` bunu reddediyor).
   - **Katalog:** `docs/TESTS.md` her test dosyasının neyi neden denetlediğini Türkçe anlatır; her girdinin
     tek satırlık `**Özet:**`'i özet tablosunda dosyanın yanında görünür. `scripts/test/tests-catalog.test.mjs`
     katalogda olmayan test dosyasında, artık olmayan dosya girdisinde ve Özet'siz girdide kırılır.
