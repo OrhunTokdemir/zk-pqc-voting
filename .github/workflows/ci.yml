@@ -2,6 +2,9 @@
 #
 # Build and test. Uses no secrets and only the local profiles (Anvil, ArLocal); see docs/decisions.md for
 # the workflow rules, enforced by scripts/check-workflows.mjs in guard.yml.
+#
+# Every test job ends with a "Test summary" step (also when the tests failed): scripts/test-summary.mjs
+# writes the tests, grouped by file, to the job's summary page; docs/TESTS.md says what each file checks.
 name: ci
 
 on:
@@ -35,15 +38,23 @@ jobs:
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - name: rustfmt
         run: cargo fmt --all --check
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # `shell: bash` adds pipefail, so a test failure still fails the step through `tee`.
       - name: test
-        run: cargo test --workspace --locked
+        shell: bash
+        run: cargo test --workspace --locked 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Rust tests (cargo test)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"
 
   db:
-    name: PostgreSQL (migrations, job queue, uniqueness, role separation)
+    name: PostgreSQL (migrations, job queue, uniqueness, role separation, e-Devlet mock)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -62,7 +73,11 @@ jobs:
         run: node scripts/keys-dev.mjs
       # Starts PostgreSQL from the same Compose file as `make db-up` locally, then runs the tests.
       - name: Database tests
-        run: make test-db
+        shell: bash
+        run: make test-db 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "PostgreSQL tests (make test-db)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"
 
   wasm:
     name: WebAssembly (both voter proofs in Node, through the worker's handler)
@@ -83,7 +98,10 @@ jobs:
           INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools wasm-bindgen
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build the wasm packages and run their tests
-        run: make wasm-test
+        run: make wasm-test NODE_TEST_REPORT="$RUNNER_TEMP/node-tests.jsonl"
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "WebAssembly tests (make wasm-test)" node "$RUNNER_TEMP/node-tests.jsonl" >> "$GITHUB_STEP_SUMMARY"
 
   cargo-deny:
     name: cargo-deny (licenses, advisories, bans, sources)
@@ -121,7 +139,10 @@ jobs:
       - name: eslint
         run: npx --no eslint .
       - name: tests
-        run: npm test
+        run: NODE_TEST_REPORT="$RUNNER_TEMP/node-tests.jsonl" npm test
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Node tests (npm test)" node "$RUNNER_TEMP/node-tests.jsonl" >> "$GITHUB_STEP_SUMMARY"
       - name: licenses
         run: node scripts/licenses.mjs
 
