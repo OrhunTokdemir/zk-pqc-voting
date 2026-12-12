@@ -1,0 +1,171 @@
+# Veritabanı şeması
+
+Kaynak: [`crates/db/migrations/voting/0001_init.sql`](../crates/db/migrations/voting/0001_init.sql),
+[`crates/db/migrations/edevlet/0001_init.sql`](../crates/db/migrations/edevlet/0001_init.sql).
+Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
+
+## Genel yapı
+
+| Veritabanı | Rol | Kullanan | Kimlik bilgisi |
+|---|---|---|---|
+| `voting` | `voting` | oylama sunucusu, doğrulama işçisi, birleştirici, admin API, arweave-writer | yok |
+| `edevlet` | `edevlet` | e-Devlet mock | kimlik ↔ K bağlantısı (yalnızca burada) |
+
+- Tek PostgreSQL sunucusu, yalnızca `127.0.0.1`. `voting` rolü `edevlet` veritabanına bağlanamaz
+  (`crates/db/tests/access.rs`).
+- **Gizlilik:** zaman damgası yalnızca `audit_log`, `admin_sessions` ve `wallets`'ta (seçmenle ilgisiz).
+  Hiçbir tabloda IP, user-agent ya da kimlik sütunu yok (`voting`). Oylar zamana göre değil sıra
+  numarasına (`seq`) göre sıralanır.
+- **Kodlamalar:** oylama_id 28 bayt; özetler (C_e, N_e, K, kökler) 32 bayt; imzalı nesneler kanonik
+  postcard `bytea`.
+- **Durum alanları** `text + CHECK`. Değerler `crates/api` enum adlarıyla aynıdır; bir birim test bunu
+  denetler.
+
+## `voting` veritabanı
+
+```mermaid
+erDiagram
+    elections ||--o{ candidates : "adaylar"
+    elections ||--o{ commitments : "taahhütler (C_e)"
+    elections ||--o{ ballots : "oylar (N_e)"
+    elections ||--o{ groups : "birleştirme ağacı"
+    elections ||--o| results : "sonuç"
+    elections ||--o{ poll_responses : "anket"
+```
+
+`jobs`, `admin_sessions`, `audit_log` ve `wallets` bağımsız tablolardır.
+
+### elections
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id` | bytea (28) | birincil anahtar |
+| `manifest` | bytea | admin imzalı bildirge; yayından sonra değişmez |
+| `phase` | text | `registration` → `preparation` → `voting` → `counting` → `final` |
+| `eligibility_root` | bytea? | e-Devlet imzalı uygunluk kökü (kayıt kesiminden sonra) |
+| `voting_root` | bytea? | admin imzalı oylama kökü (ağaç dondurulunca) |
+
+### candidates
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id`, `idx` | bytea, int 0–254 | birincil anahtar; `idx` oy değeridir |
+| `number` | int > 0 | pusuladaki numara |
+| `name`, `description` | text | |
+
+### commitments
+| Alan | Tür | Not |
+|---|---|---|
+| `id` | bigint | otomatik |
+| `election_id` | bytea | |
+| `commitment` | bytea (32) | C_e |
+| `permit` | bytea | e-Devlet imzalı izin (oylama_id, C_e) |
+| `proof` | bytea? | 1. ispat; yayımlanmaz, yalnızca denetim kurumu görür |
+| `state` | text | `pending` / `accepted` / `rejected` |
+| `reject_reason` | text? | yalnızca `rejected` iken: `bad_permit`, `invalid_proof`, `wrong_root`, `duplicate`, `malformed` |
+
+**Tekillik:** `(election_id, commitment) WHERE state = 'accepted'`. Bir C_e bir kez kabul edilir.
+Tekrarlar ve geçersizler `pending`/`rejected` olarak yanında durabilir.
+
+### ballots
+| Alan | Tür | Not |
+|---|---|---|
+| `seq` | bigint | sıra numarası; zaman yerine kullanılır, sistem dışına verilmez |
+| `election_id` | bytea | |
+| `nullifier` | bytea (32) | N_e |
+| `vote` | int 0–255 | bildirgedeki seçenek sırası |
+| `proof` | bytea? | 2. ispat; reddedilenlerinki kapanışta silinir |
+| `state` | text | `pending` → `verified` → `stored` → `grouped` → `final`, ya da `rejected` |
+| `reject_reason` | text? | `invalid_proof`, `wrong_root`, `wrong_election`, `invalid_vote`, `duplicate`, `election_closed`, `malformed` |
+| `receipt` | bytea? | sunucu imzalı fiş |
+
+**Tekillik:** `(election_id, nullifier) WHERE state NOT IN ('pending','rejected')`. Bir N_e en fazla
+bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez.
+
+### groups
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id`, `level`, `idx` | | birincil anahtar; seviye 0 = en fazla 32 oyluk grup ispatı, üstü birleştirme |
+| `ballot_count` | int > 0 | alt ağaçtaki oy sayısı |
+| `proof` | bytea? | |
+
+### results
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id` | bytea | birincil anahtar |
+| `tally` | int[] | seçenek başına oy (boş oy sonda) |
+| `eligible`, `commitments`, `valid_ballots` | int | sayılar |
+| `receipt_commitment` | bytea (32) | bütün fiş yapraklarının taahhüdü |
+| `aggregate_proof`, `signed_result` | bytea? | birleşik ispat, admin imzalı sonuç |
+
+### poll_responses
+`(election_id, nullifier)` birincil anahtar, `answer` = `confirm` / `dispute`. N_e başına bir yanıt;
+IP ve zaman yok.
+
+### jobs (iş kuyruğu)
+| Alan | Tür | Not |
+|---|---|---|
+| `id` | bigint | |
+| `kind` | text | `verify_commitment`, `verify_ballot`, `arweave_upload`, `prove_group`, `merge_groups`, `chain_write` |
+| `payload` | jsonb | yalnızca satır referansı, ör. `{"seq": 42}` |
+| `attempts` | int | başarısız deneme sayısı |
+| `failed` | bool | 5 denemeden sonra `true`; panelde görünür |
+| `last_error` | text? | sabit küçük harfli hata türü (veri içermez) |
+
+İş `FOR UPDATE SKIP LOCKED` ile alınır. Bitince silinir. Ekleme ve yeniden denemede
+`NOTIFY zkv_jobs_<şema>` gönderilir. Ayrıntı: [`crates/db/src/queue.rs`](../crates/db/src/queue.rs).
+
+### admin_sessions, audit_log, wallets (seçmenle ilgisiz)
+- `admin_sessions`: `token_hash` (belirtecin SHA-256'sı; belirteç saklanmaz), `admin_key` (admin açık
+  anahtarının SHA-256'sı), `created_at`, `expires_at`.
+- `audit_log`: `id`, `at`, `actor` (admin anahtar özeti ya da sistem için boş), `action` (sabit kelime),
+  `election_id?`, `detail` (jsonb).
+- `wallets`: `(role, chain, profile)` birincil anahtar, `address`, `balance`, `credit`, `updated_at`.
+  Yalnızca açık bilgi; hiçbir anahtar tutulmaz.
+
+## `edevlet` veritabanı
+
+```mermaid
+erDiagram
+    credentials ||--o{ registrations : "K kayıtları"
+    credentials ||--o{ sessions : "giriş oturumları"
+    eligibility_trees ||--o{ approvals : "verilen izinler"
+```
+
+`registrations` ile `eligibility_trees` arasında yabancı anahtar yok. Ağaç, kesim anında kayıtlardan
+hesaplanır.
+
+### credentials
+| Alan | Tür | Not |
+|---|---|---|
+| `identity` | text | birincil anahtar; yalnızca `TEST-…` (gerçek kimlik numarası saklanamaz) |
+| `password_hash` | text | yalnızca Argon2id PHC dizesi |
+| `birth_date`, `province` | date, 1–81 | sahte; uygunluğu belirler |
+
+### registrations
+| Alan | Tür | Not |
+|---|---|---|
+| `id` | bigint | |
+| `identity` | text | → credentials |
+| `registration_key` | bytea (32), benzersiz | K; bir K asla iki kez kaydedilemez |
+| `revoked` | bool | yeni K kaydedilince eskisi iptal edilir |
+
+**Tekillik:** kimlik başına tek etkin K (`WHERE NOT revoked`).
+
+### eligibility_trees
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id` | bytea (28) | birincil anahtar |
+| `signed_root` | bytea | e-Devlet imzalı kök (kök, oylama_id, yaprak sayısı, derinlik) |
+| `leaf_count`, `tree_depth` | int, 1–16 | `leaf_count ≤ 2^tree_depth` |
+| `leaves` | bytea | sıralı H(K, oylama_id) yaprakları, 32 bayt × `leaf_count` |
+
+### approvals
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id`, `commitment` | bytea, bytea (32) | birincil anahtar |
+| `permit` | bytea | imzalı izin; aynı C_e'ye aynı imza döner |
+
+Kimlik, IP ve zaman yok: e-Devlet hangi C_e'yi onayladığını bilir, kime ait olduğunu bilmez.
+
+### sessions
+`token_hash` (belirtecin SHA-256'sı), `identity` (→ credentials), `expires_at`. Yalnızca kayıt için
+gerekir; izin uç noktası girişsizdir.

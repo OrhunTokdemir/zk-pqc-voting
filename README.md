@@ -61,7 +61,7 @@ services/   voting-server, verifier-worker, aggregator, edevlet-mock, relay-mock
 apps/       voter-web, admin-web, verifier-web, verifier-cli, devtool, setup-ui
 contracts/  Foundry sözleşmeleri
 deploy/     docker-compose (yalnızca PostgreSQL; isteğe bağlı metrik profili)
-docs/       karar kaydı ve belgeler
+docs/       karar kaydı ve belgeler (veritabanı şeması: docs/database.md)
 scripts/    geliştirme, denetim ve kurulum betikleri
 ```
 
