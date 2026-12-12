@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
+        test test-rust test-node test-db test-heavy test-chain forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
         licenses check-workflows ci-local
 
 help: ## List the targets
@@ -66,6 +66,12 @@ test-db: ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet
 	scripts/dev db-up
 	cargo test --locked -p zk-pqc-voting-db -p zk-pqc-voting-edevlet-mock \
 		-p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker -- --ignored
+
+# Like the database tests, the chain tests are #[ignore]d so that `make test` needs no Foundry; each starts its
+# own Anvil on a free port (osaka and amsterdam rules) and deploys from Foundry's build output.
+test-chain: ## Chain: write/read back on local Anvils, resume, budget and mainnet guards, fork preview (needs Foundry)
+	cd contracts && forge build
+	cargo test --locked -p zk-pqc-voting-chain --test anvil -- --ignored
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test

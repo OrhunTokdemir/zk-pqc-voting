@@ -10,7 +10,8 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
 - **İşler:** *Rust* = `cargo test --workspace` (ci.yml `rust`); *PostgreSQL* = `#[ignore]` işaretli
   veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
   testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
-  `npm test` (ci.yml `node`); *Foundry* = `make forge-test` (ci.yml `foundry`). Rust işinde PostgreSQL ve
+  `npm test` (ci.yml `node`); *Foundry* = `make forge-test`, *Zincir* = `#[ignore]` işaretli Anvil
+  testleri, `make test-chain` (ikisi de ci.yml `foundry`). Rust işinde PostgreSQL ve
   ağır testler "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
@@ -58,7 +59,14 @@ Kanonik olmayan bir kodlama aynı değeri iki farklı baytla temsil eder. *İş:
 ### `crates/core/src/manifest.rs`
 **Özet:** Oylama bildirgesi doğrulama kuralları, ML-DSA imzası ve kanonik bayt denetimi.
 
-Bildirge oylamanın kamuya açık tanımıdır; bozuk ya da imzasız bir bildirge kabul edilmemeli. *İş:* Rust.
+Bildirge oylamanın kamuya açık tanımıdır; bozuk ya da imzasız bir bildirge kabul edilmemeli. Sözleşme
+adları yalnızca bilinen üç addan biri olabilir; yanlış yazılmış bir ad reddedilir. *İş:* Rust.
+
+### `crates/core/src/packet.rs`
+**Özet:** Zincir paketi gidip dönüyor ve imzası doğrulanıyor; başka sürüm, fazla bayt ve kesik paket reddediliyor; sayım değişince imza tutmuyor.
+
+Paket, doğrulayıcının sonucu zincirden okuyup denetlediği tek kaynaktır. *İş:* Rust. *Karar:* Faz 7,
+"Zincir paketi".
 
 ### `crates/core/src/merkle.rs`
 **Özet:** Merkle ağacı kökü elle hesaplananla aynı; her yol doğrulanıyor, oynanmış yol reddediliyor.
@@ -460,6 +468,62 @@ taahhüt, oy ve durum istekleri ile 40–5.000 baytlık yanıtlar tel üzerinde 
 büyük istek (200 KB ispat ve imzalı izin) tek kovaya sığar. KEM ML-KEM-768'e geçince eski yapılandırmayla
 gelen istek reddedilir, yenisiyle geçer. Ağ geçidi imzasız, süresi geçmiş ya da başka anahtar için
 yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
+
+---
+
+## Zincir istemcisi: `crates/chain`
+
+Sonuç paketini ve N_e listesini Ethereum'a yazan, geri okuyup denetleyen katman. Anvil testleri gerçek
+yerel düğümlere karşı çalışır; birim testleri ağsızdır.
+
+### `crates/chain/src/secret.rs`
+**Özet:** Sırlar `Debug` çıktısında görünmüyor; RPC hata mesajlarından URL, API anahtarı, kullanıcı adı ve parola siliniyor.
+
+Sağlayıcı URL'leri API anahtarı taşır ve aktarım hataları URL'yi yazar. *İş:* Rust. *Karar:* CLAUDE.md,
+"Sırlar".
+
+### `crates/chain/src/units.rs`
+**Özet:** ETH ve gwei tutarları kayan nokta olmadan, tam tamsayı olarak okunuyor; hatalı biçim ve taşma reddediliyor.
+
+Bir yuvarlama hatası bütçeyi aştırmamalı. *İş:* Rust.
+
+### `crates/chain/src/profile.rs`
+**Özet:** Profiller doğru ağa gidiyor: anvil yalnızca geri döngü (loopback) adresine, Sepolia anahtarsız genel uca, ana ağ yalnızca keystore ya da Ledger ile; CI'da anvil dışı reddediliyor.
+
+*İş:* Rust. *Karar:* Faz 7, S7.1.
+
+### `crates/chain/src/guard.rs`
+**Özet:** Ana ağ tavanlar sıfırken kapalı; bayrak, terminal ve yazılı "mainnet" olmadan çalışmıyor; Sepolia bayrakları sınırları yalnızca düşürüyor; bütçe ve fiyat tavanı hesabı.
+
+*İş:* Rust. *Karar:* Faz 7, "Bütçe".
+
+### `crates/chain/src/plan.rs`
+**Özet:** Paket parçaları baytları tam kaplıyor; eksik parçalar ardışık ve işlem başı sınırda gruplanıyor.
+
+*İş:* Rust.
+
+### `crates/chain/src/contracts.rs`
+**Özet:** Dağıtım dosyası ve tek tek adres üstüne yazmaları okunuyor; başka zincirin dosyası reddediliyor; sözleşme hata adları çözülüyor.
+
+*İş:* Rust.
+
+### `crates/chain/src/writer.rs`
+**Özet:** SHA-256 zinciri sözleşmenin tanımıyla aynı; N_e sıralaması tekrar, sıfır ve boş listeyi reddediyor; olay konusu (topic) biçimi.
+
+*İş:* Rust. *Karar:* Faz 7, S7.2.
+
+### `crates/chain/src/price.rs`
+**Özet:** Etherscan gas ve ETH fiyatı yanıtları tam olarak ayrıştırılıyor; hata yanıtları Etherscan'in mesajıyla dönüyor.
+
+Kayıtlı yanıt örnekleriyle; ağa çıkılmaz. *İş:* Rust.
+
+### `crates/chain/tests/anvil.rs`
+**Özet:** Osaka ve Amsterdam kurallarında paket bayt bayt geri okunuyor; kesilen yazım sürüyor; yazarlar ayrık; bütçe ve tavan hiçbir şey göndermeden durduruyor; ana ağ korumaları ve `cast` imzası; iki N_e modu; fork önizlemesi kaynağa bir şey göndermiyor.
+
+Her test kendi Anvil'ini açar; yalnızca Anvil'in açık test anahtarları kullanılır (ana ağ imza yolu için
+anahtar #1 geçici bir keystore'a aktarılır). Ana ağ testi chain id'si 1 olan yerel bir düğüme karşı
+çalışır: tavanlar sıfırken, bayraklar eksik ya da tavanı aşarken, terminal yokken ve "mainnet" yazılmadan
+blok numarası ve hiçbir hesabın nonce'u değişmez. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
 
 ---
 

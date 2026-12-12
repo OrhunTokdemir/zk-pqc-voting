@@ -49,6 +49,7 @@ zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
 zkv-net = { package = "zk-pqc-voting-net", path = "crates/net" }
 zkv-db = { package = "zk-pqc-voting-db", path = "crates/db" }
 zkv-ohttp = { package = "zk-pqc-voting-ohttp", path = "crates/ohttp" }
+zkv-chain = { package = "zk-pqc-voting-chain", path = "crates/chain" }
 
 zkv-circuits = { package = "zk-pqc-voting-circuits", path = "crates/circuits", default-features = false }
 
@@ -108,6 +109,11 @@ hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
+
+# Ethereum (docs/decisions.md, "Faz 7"): contract calls, HTTP provider (reqwest with rustls/aws-lc-rs), local
+# signer. No `ws` feature: it would bring webpki-roots (CDLA license). secp256k1 and Keccak come with it; they
+# only serve Ethereum accounts (CLAUDE.md §4 exception), results are signed with ML-DSA.
+alloy = { version = "2.8.0", default-features = false, features = ["std", "essentials", "reqwest", "reqwest-rustls-tls"] }
 
 # Support.
 base64 = "0.23.1"
