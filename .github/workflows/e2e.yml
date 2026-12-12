@@ -13,6 +13,7 @@ on:
       - "crates/core/**"
       - "crates/circuits/**"
       - "apps/verifier-cli/**"
+      - "scripts/test-summary.mjs"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/e2e.yml"
@@ -48,5 +49,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: x86-64-v3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # `shell: bash` adds pipefail, so a test failure still fails the step through `tee`.
       - name: Heavy tests
-        run: make test-heavy
+        shell: bash
+        run: make test-heavy 2>&1 | tee "$RUNNER_TEMP/test.log"
+      # The tests grouped by file on the job's summary page (docs/TESTS.md says what each file checks).
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Heavy tests (make test-heavy)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"

@@ -31,6 +31,8 @@ Bu, mesajın sonuna `Signed-off-by: Ad Soyad <e-posta>` satırını ekler.
 - **Dil:** Kod, tanımlayıcılar ve commit mesajları İngilizce; belgeler Türkçe.
 - **Dallar:** Faz çalışmaları `faz-N-kisa-ad` dallarında; diğer katkılar için kısa, açıklayıcı dal adları.
 - **Testler:** Göndermeden önce `make ci-local` yeşil olmalı (biçim, lint, testler, lisans ve iş akışı denetimleri).
+  Yeni bir test dosyası [`docs/TESTS.md`](docs/TESTS.md)'ye neyi neden denetlediğiyle eklenir; eksik girdi
+  CI'ı kırar. Test adları CI özet sayfasında okunur ad olarak görünür, bu yüzden ne denetlediğini söylemeli.
 - **İş akışları:** `.github/workflows/` değişiklikleri `make check-workflows` kurallarına uymalıdır
   (sır referansı yok, eylemler tam commit SHA'sıyla sabit, en az yetki).
 

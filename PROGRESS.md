@@ -21,7 +21,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | bitti (PR #5, #6, #7) |
 | 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | bitti (PR #8) |
 | 3 | Veritabanı ve iş kuyruğu | bitti (PR #9) |
-| 4 | e-Devlet mock | sürüyor (`faz-4-edevlet`) |
+| 4 | e-Devlet mock | bitti (PR #10) |
 | 5 | Oylama sunucusu ve doğrulama işçisi | — |
 | 6 | Aktarıcı (OHTTP) | — |
 | 7 | Zincir: sözleşmeler ve yazıcı | — |
@@ -108,7 +108,7 @@ verilebilecek, kolay ayrılan işlerdir.
       öldürülünce iş kaybolmuyor, erişim ayrımı.
 - [x] `make test-db`, `make ci-local`'de; CI'da `db` işi.
 
-## Faz 4 — e-Devlet mock (dal `faz-4-edevlet`)
+## Faz 4 — e-Devlet mock (bitti; PR #10)
 
 - [x] Tehdit modeli tartışması; kararlar karar kaydında ("Faz 4": oturumsuz kayıt, ayrı kimliksiz dinleyici,
       Origin + JSON, TLS ortak modülü, bayt testleri).
@@ -131,3 +131,10 @@ verilebilecek, kolay ayrılan işlerdir.
   - İstemci kuralları (`credentials: 'omit'`, en az başlık, rastgele gecikme), e-Devlet anahtarının
     uygulamaya gömülmesi → Faz 9.
   - Sayaçların metrik olarak dışa açılması → Faz 12.
+
+## Bakım (fazlar arası)
+
+- [x] Güvenlik: pre-push gitleaks taraması (PR #11).
+- [x] CI test özeti (dal `ci-test-ozeti`): her test işinin özet sayfasında dosyaya göre test tablosu,
+      [`docs/TESTS.md`](docs/TESTS.md) kataloğu (eksik girdi CI'ı kırar), `db` işinin adı düzeltildi.
+      Dependabot kararı karar kaydında: `tools/arlocal` uyarıları Faz 15'e, ürün kodu uyarıları kendi fazında.
