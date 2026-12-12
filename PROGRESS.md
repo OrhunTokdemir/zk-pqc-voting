@@ -23,7 +23,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 3 | Veritabanı ve iş kuyruğu | bitti (PR #9) |
 | 4 | e-Devlet mock | bitti (PR #10) |
 | 5 | Oylama sunucusu ve doğrulama işçisi | bitti (PR #13) |
-| 6 | Aktarıcı (OHTTP) | sürüyor (dal `faz-6-aktarici`) |
+| 6 | Aktarıcı (OHTTP) | bitti (PR #14) |
 | 7 | Zincir: sözleşmeler ve yazıcı | — |
 | 8 | Arweave yazıcı + devtool | — |
 | 9 | Seçmen uygulaması | — |
@@ -161,7 +161,7 @@ verilebilecek, kolay ayrılan işlerdir.
     CLI'ın bildirge ve kök uçlarını çağırması → Faz 10.
   - Anket → Faz 11 (issue #3). Sayaçların metrik olarak dışa açılması → Faz 12.
 
-## Faz 6 — Aktarıcı (OHTTP) (sürüyor; dal `faz-6-aktarici`)
+## Faz 6 — Aktarıcı (OHTTP) (bitti; PR #14)
 
 - [x] S6.1 ve faz başı soruları karar kaydında ("Faz 6": `hpke-rs` + libcrux; X-Wing varsayılan, ML-KEM-768
       ayarla; ayrı ağ geçidi süreci + adres listesi; ayrı imzalı anahtar yapılandırması; 320 KiB / 16 KiB
