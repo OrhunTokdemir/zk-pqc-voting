@@ -237,6 +237,10 @@ impl Job {
 
     /// The connection of the job's transaction. Writes made through it are committed by
     /// [`Job::complete`] and undone by [`Job::retry`] (or by a crash).
+    ///
+    /// If a statement sent here fails, PostgreSQL marks the whole transaction as aborted: call
+    /// [`Job::retry`] then (it rolls back to the savepoint, which clears that state), not
+    /// [`Job::complete`], which would fail and leave the attempt uncounted.
     pub fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx
     }
