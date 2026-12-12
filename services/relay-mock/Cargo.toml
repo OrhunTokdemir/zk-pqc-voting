@@ -8,9 +8,38 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+# The relay: sees the voter's address, forwards ciphertext only.
 [[bin]]
 name = "relay-mock"
 path = "src/main.rs"
 
+# The gateway: decrypts, forwards to e-Devlet or the voting server, never sees the voter's address.
+[[bin]]
+name = "ohttp-gateway"
+path = "src/bin/ohttp-gateway.rs"
+
 [lints]
 workspace = true
+
+[dependencies]
+axum.workspace = true
+hex.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net", "signal"] }
+zkv-api = { workspace = true, features = ["aws-lc"] }
+zkv-config.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-net.workspace = true
+zkv-ohttp.workspace = true
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[dev-dependencies]
+# A device that connects from its own loopback address (127.0.0.x) in the tests.
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client"] }
+hyper-util.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["net", "signal", "io-util"] }

@@ -55,16 +55,32 @@ pub struct InnerResponse {
     pub body: Vec<u8>,
 }
 
-/// Encodes a JSON `POST` to `authority` and `path`, padded to [`REQUEST_BUCKET`].
+/// Encodes a JSON `POST` to `authority` and `path`, padded to [`REQUEST_BUCKET`]: the only request a
+/// device sends.
 pub fn encode_request(authority: &str, path: &str, json_body: &[u8]) -> Result<Vec<u8>> {
+    encode_inner_request(&InnerRequest {
+        method: "POST".into(),
+        scheme: "https".into(),
+        authority: authority.into(),
+        path: path.into(),
+        headers: vec![("content-type".into(), "application/json".into())],
+        body: json_body.to_vec(),
+    })
+}
+
+/// Encodes any request, padded to [`REQUEST_BUCKET`] (the tests build requests a device would not
+/// send, to check the gateway refuses them).
+pub fn encode_inner_request(request: &InnerRequest) -> Result<Vec<u8>> {
     let mut m = Message::request(
-        b"POST".to_vec(),
-        b"https".to_vec(),
-        authority.as_bytes().to_vec(),
-        path.as_bytes().to_vec(),
+        request.method.as_bytes().to_vec(),
+        request.scheme.as_bytes().to_vec(),
+        request.authority.as_bytes().to_vec(),
+        request.path.as_bytes().to_vec(),
     );
-    m.put_header("content-type", "application/json");
-    m.write_content(json_body);
+    for (name, value) in &request.headers {
+        m.put_header(name.as_str(), value.as_str());
+    }
+    m.write_content(&request.body);
     pad(&m, REQUEST_BUCKET, MAX_REQUEST_BUCKETS)
 }
 
@@ -231,6 +247,14 @@ mod tests {
             vec![("content-type".into(), "application/json".into())]
         );
         assert_eq!(r.body.len(), 270_000);
+        // Any request round-trips through the general encoder.
+        let mut get = r.clone();
+        get.method = "GET".into();
+        get.headers.push(("x-extra".into(), "1".into()));
+        assert_eq!(
+            decode_request(&encode_inner_request(&get).unwrap()).unwrap(),
+            get
+        );
 
         let ok =
             encode_response(200, Some("application/json"), br#"{"state":"verified"}"#).unwrap();
