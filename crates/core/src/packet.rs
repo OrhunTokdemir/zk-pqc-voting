@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The result packet published on Ethereum (docs/decisions.md, "Faz 7", "Zincir paketi").
+//!
+//! One packet per election holds what an independent verifier needs to check the result from the chain
+//! alone, next to the signed manifest it already trusts:
+//!
+//! - the administration-signed [`ElectionResult`] (election id, tally, counts, receipt commitment) with its
+//!   ML-DSA signature;
+//! - the shape of the aggregation (group depth and group count; the number of merge levels follows from the
+//!   count), which the verifier needs to rebuild the verifying keys;
+//! - the aggregate statement as canonical `u32`s and the final proof's bytes (postcard, as in `final.bin`).
+//!
+//! The packet is encoded with the canonical postcard codec ([`crate::codec`]), without compression, and
+//! split into SSTORE2 chunks by the chain writer. Its integrity digest on chain is SHA-256 of these bytes.
+//! The version byte comes first, so a later format can be told apart before the rest is decoded.
+
+use serde::{Deserialize, Serialize};
+
+use crate::Error;
+use crate::codec::{from_canonical_bytes, to_canonical_bytes};
+use crate::election::ElectionId;
+use crate::statement::{ElectionResult, Signed};
+
+/// The packet format this code writes and reads.
+pub const CHAIN_PACKET_VERSION: u8 = 1;
+
+/// The election's published result, as stored on Ethereum.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChainPacket {
+    /// [`CHAIN_PACKET_VERSION`].
+    pub version: u8,
+    /// The result and the administration's signature over it.
+    pub result: Signed<ElectionResult>,
+    /// log2 of the group size the aggregator used (`election.json`'s `group_depth`).
+    pub group_depth: u8,
+    /// Number of groups; more than one means the final proof is the root of a merge tree.
+    pub groups: u32,
+    /// The aggregate statement, canonical `u32`s (`final.json`).
+    pub statement: Vec<u32>,
+    /// The final proof (`final.bin`): the merge root, or the only group's proof.
+    pub proof: Vec<u8>,
+}
+
+impl ChainPacket {
+    /// The election the packet belongs to.
+    pub fn election_id(&self) -> &ElectionId {
+        &self.result.statement.election_id
+    }
+
+    /// Canonical bytes, as written on chain.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
+        to_canonical_bytes(self)
+    }
+
+    /// Decodes canonical bytes of a known version. Unknown versions are refused before the rest is read:
+    /// a reader must not guess at a layout it does not know.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        match bytes.first() {
+            Some(&CHAIN_PACKET_VERSION) => {}
+            Some(_) => return Err(Error::Codec("unknown chain packet version")),
+            None => return Err(Error::Codec("empty chain packet")),
+        }
+        from_canonical_bytes(bytes)
+    }
+}
+
+#[cfg(all(test, feature = "aws-lc"))]
+mod tests {
+    use super::*;
+    use crate::field::Digest;
+    use zkv_pq_crypto::mldsa::{Seed, SigningKey};
+
+    fn packet() -> (ChainPacket, SigningKey) {
+        let key = SigningKey::from_seed(&Seed::from_bytes([7; 32])).unwrap();
+        let result = ElectionResult {
+            election_id: ElectionId::from_bytes(&[1; 28]).unwrap(),
+            tally: vec![40, 22, 2],
+            eligible: 64,
+            commitments: 64,
+            valid_ballots: 64,
+            receipt_commitment: Digest::from_bytes(&[3; 32]).unwrap(),
+        };
+        let packet = ChainPacket {
+            version: CHAIN_PACKET_VERSION,
+            result: Signed::sign(result, &key).unwrap(),
+            group_depth: 5,
+            groups: 2,
+            statement: (0..40).collect(),
+            proof: vec![0xab; 1000],
+        };
+        (packet, key)
+    }
+
+    #[test]
+    fn round_trip_and_signature_survive() {
+        let (p, key) = packet();
+        let bytes = p.to_bytes().unwrap();
+        assert_eq!(bytes[0], CHAIN_PACKET_VERSION);
+        let back = ChainPacket::from_bytes(&bytes).unwrap();
+        assert_eq!(back, p);
+        assert!(back.result.verify(key.public_key()).is_ok());
+        assert_eq!(back.election_id().to_bytes(), [1; 28]);
+    }
+
+    #[test]
+    fn refuses_other_versions_trailing_bytes_and_truncation() {
+        let (p, _) = packet();
+        let bytes = p.to_bytes().unwrap();
+        let mut other = bytes.clone();
+        other[0] = 2;
+        assert_eq!(
+            ChainPacket::from_bytes(&other),
+            Err(Error::Codec("unknown chain packet version"))
+        );
+        assert!(ChainPacket::from_bytes(&[]).is_err());
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(ChainPacket::from_bytes(&trailing).is_err());
+        assert!(ChainPacket::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn a_changed_tally_breaks_the_signature() {
+        let (mut p, key) = packet();
+        p.result.statement.tally[0] += 1;
+        let back = ChainPacket::from_bytes(&p.to_bytes().unwrap()).unwrap();
+        assert!(back.result.verify(key.public_key()).is_err());
+    }
+}
