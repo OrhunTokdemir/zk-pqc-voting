@@ -9,6 +9,7 @@
 // Usage:
 //   node scripts/test-summary.mjs --title "Rust tests" cargo <cargo test log>
 //   node scripts/test-summary.mjs --title "Node tests" node  <jsonl from scripts/test-reporter.mjs>
+//   node scripts/test-summary.mjs --title "Contracts" forge <output of `forge test --json`, run in contracts/>
 // The Markdown goes to stdout; CI appends it to $GITHUB_STEP_SUMMARY. The exit code is 0 even when tests
 // failed: the test step itself fails the job, this step only explains it.
 
@@ -152,6 +153,36 @@ export function parseNode(text) {
   return records;
 }
 
+// --- forge test --json output ------------------------------------------------------------------------
+
+/**
+ * Parses `forge test --json`: an object keyed by "test/<File>.t.sol:<Contract>", each with its
+ * test_results keyed by the test's signature. Paths become repo-relative (`contracts/test/…`); fuzz tests
+ * are marked as such with their run count. Anything that is not that JSON gives no records.
+ */
+export function parseForge(text, dir = 'contracts') {
+  let suites;
+  try {
+    suites = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!suites || typeof suites !== 'object') return [];
+  const records = [];
+  for (const [key, suite] of Object.entries(suites)) {
+    const file = `${dir}/${key.split(':')[0]}`;
+    for (const [signature, r] of Object.entries(suite?.test_results ?? {})) {
+      const status = r.status === 'Success' ? 'pass' : r.status === 'Skipped' ? 'skip' : 'fail';
+      const fn = signature.replace(/\(.*\)$/, '');
+      const fuzz = r.kind?.Fuzz;
+      const words = fn.replace(/^test(Fuzz)?_?/, '').replaceAll('_', ' ') || fn;
+      const name = fuzz ? `fuzz: ${words} (${fuzz.runs} runs)` : words;
+      records.push({ file, name: r.reason ? `${name} — ${r.reason}` : name, status });
+    }
+  }
+  return records;
+}
+
 // --- docs/TESTS.md -----------------------------------------------------------------------------------
 
 /** Map of test file → its one-line "**Özet:**" in the catalog. */
@@ -195,7 +226,7 @@ export function render(records, { title, catalog = new Map(), catalogUrl = CATAL
   const total = { pass: count(records, 'pass'), fail: count(records, 'fail'), skip: count(records, 'skip') };
   const parts = [`${ICON.pass} ${total.pass} geçti`, `${ICON.fail} ${total.fail} kaldı`, `${ICON.skip} ${total.skip} atlandı`];
   lines.push(`**${records.length} test** · ${parts.join(' · ')} · Her dosyanın neyi neden denetlediği: [${CATALOG}](${catalogUrl})`, '');
-  if (total.skip) lines.push(`${ICON.skip} atlanan testler \`#[ignore]\` işaretlidir ve başka bir işte çalışır (PostgreSQL ya da ağır testler).`, '');
+  if (total.skip) lines.push(`${ICON.skip} atlanan testler \`#[ignore]\` işaretlidir ve başka bir işte çalışır (PostgreSQL, zincir ya da ağır testler).`, '');
 
   // Files in the order they ran.
   const files = new Map();
@@ -231,12 +262,13 @@ function main(argv) {
     else args.push(argv[i]);
   }
   const [format, input] = args;
-  if (!['cargo', 'node'].includes(format) || !input) {
-    console.error('usage: test-summary.mjs [--title T] cargo|node <file>');
+  if (!['cargo', 'node', 'forge'].includes(format) || !input) {
+    console.error('usage: test-summary.mjs [--title T] cargo|node|forge <file>');
     process.exit(2);
   }
   const text = existsSync(input) ? readFileSync(input, 'utf8') : '';
-  const records = format === 'cargo' ? parseCargo(text, loadPackages()) : parseNode(text);
+  const parse = { cargo: (t) => parseCargo(t, loadPackages()), node: parseNode, forge: parseForge }[format];
+  const records = parse(text);
   const catalogPath = join(ROOT, CATALOG);
   const catalog = existsSync(catalogPath) ? parseCatalog(readFileSync(catalogPath, 'utf8')) : new Map();
   const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_SHA: sha } = process.env;

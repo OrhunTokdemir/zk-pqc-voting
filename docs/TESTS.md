@@ -644,7 +644,7 @@ Rust yükleyicisiyle aynı ortak fikstürleri geçer (`crates/config/src/lib.rs`
 *İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi).
 
 ### `scripts/test/test-summary.test.mjs`
-**Özet:** CI test özeti: testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.
+**Özet:** CI test özeti: cargo, node ve forge çıktısındaki testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.
 
 *İş:* Node. *Karar:* "CI bakımı", "CI test özeti".
 
