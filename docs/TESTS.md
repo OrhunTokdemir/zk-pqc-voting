@@ -1,0 +1,357 @@
+# Test kataloğu
+
+Bu dosya repodaki her test dosyasının **neyi** ve **neden** denetlediğini anlatır. Testlerin tek tek adları
+ve sonuçları CI'da her test işinin özet sayfasında (job summary) dosyaya göre gruplanmış bir tabloda görünür;
+oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet** satırını gösterir.
+
+- **Kural:** test içeren her dosya (`#[test]`, `#[tokio::test]` … içeren `.rs`, her `*.test.mjs`) burada
+  `` ### `yol` `` başlığı ve bir `**Özet:**` satırıyla yer alır. Eksik ya da artık var olmayan bir dosya
+  `scripts/test/tests-catalog.test.mjs` testini, dolayısıyla CI'ın `node` işini kırar.
+- **İşler:** *Rust* = `cargo test --workspace` (ci.yml `rust`); *PostgreSQL* = `#[ignore]` işaretli
+  veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
+  testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
+  `npm test` (ci.yml `node`). Rust işinde PostgreSQL ve ağır testler "atlandı" görünür; asıl işlerinde
+  çalışırlar.
+- Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
+- Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
+
+---
+
+## Ortak çekirdek: `crates/core`
+
+Seçmen, sunucu ve doğrulayıcının paylaştığı veri biçimleri ve türetmeler. Burada bir hata, ispatlarla
+devre dışı hesapların ayrışmasına ya da imzalı verinin başka biçimde okunmasına yol açar.
+
+### `crates/core/src/codec.rs`
+**Özet:** Kanonik postcard kodlaması gidip dönüyor; fazla, eksik ya da kanonik olmayan bayt reddediliyor.
+
+İmzalanan ve hash'lenen her ileti tek bir bayt biçimine sahip olmalı; aksi hâlde aynı içerik iki farklı
+imza ya da hash alabilir. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar".
+
+### `crates/core/src/derive.rs`
+**Özet:** Gizli değer, parmak izi ve hükümsüzleştirici (nullifier) türetmeleri sabit değerlere ve bağımsız referansa uyuyor.
+
+`N_e`'nin K'den değil s'den geldiğini, oylamalar ve seçmenler arasında değerlerin ayrıştığını, `Debug`
+çıktısının gizli değer göstermediğini denetler. Devreler bu türetmelerin aynısını ispatlar; sabitlenmiş
+değerler (pinned values) sessiz bir değişikliği yakalar. *İş:* Rust. *Karar:* Faz 1, "Kesinleşen kararlar".
+
+### `crates/core/src/domains.rs`
+**Özet:** Alan ayırma (domain separation) etiketleri birbirinden farklı ve geçerli.
+
+Aynı hash farklı amaçlar için kullanıldığında çakışma olmaması için. *İş:* Rust.
+
+### `crates/core/src/election.rs`
+**Özet:** Oylama kimlikleri rastgele, kanonik ve doğru uzunlukta; serde biçimleri sabit.
+
+*İş:* Rust.
+
+### `crates/core/src/field.rs`
+**Özet:** Alan elemanı (field element) kodlaması kanonik: metinde hex, ikilide 32 bayt, sıralama kanonik değere göre.
+
+Kanonik olmayan bir kodlama aynı değeri iki farklı baytla temsil eder. *İş:* Rust.
+
+### `crates/core/src/h2f.rs`
+**Özet:** Alana hash (hash-to-field) RFC 9380 test vektörleriyle uyumlu.
+
+*İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre incelemesi".
+
+### `crates/core/src/manifest.rs`
+**Özet:** Oylama bildirgesi doğrulama kuralları, ML-DSA imzası ve kanonik bayt denetimi.
+
+Bildirge oylamanın kamuya açık tanımıdır; bozuk ya da imzasız bir bildirge kabul edilmemeli. *İş:* Rust.
+
+### `crates/core/src/merkle.rs`
+**Özet:** Merkle ağacı kökü elle hesaplananla aynı; her yol doğrulanıyor, oynanmış yol reddediliyor.
+
+Uygunluk ve oylama ağaçları bu kodla kurulur; izin ve oy ispatları bu köklere bağlanır. *İş:* Rust.
+
+### `crates/core/src/poseidon2.rs`
+**Özet:** Poseidon2 permütasyonu Plonky3'ün bilinen cevabına (known answer) uyuyor; alan etiketleri ayrışıyor.
+
+Devre içindeki hash ile devre dışındaki aynı olmalı. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre incelemesi".
+
+### `crates/core/src/profile.rs`
+**Özet:** STARK profil adları metne çevrilip geri okunuyor.
+
+*İş:* Rust. *Karar:* Faz 1, "Varsayılan profil".
+
+### `crates/core/src/statement.rs`
+**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması.
+
+*İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş).
+
+---
+
+## Kuantum sonrası kriptografi: `crates/pq-crypto`
+
+### `crates/pq-crypto/src/mldsa/tests.rs`
+**Özet:** ML-DSA-65: iki arka uç (aws-lc-rs, libcrux) birbirinin imzasını doğruluyor; ACVP ve Wycheproof vektörleri.
+
+Sunucu aws-lc-rs ile imzalar, tarayıcı libcrux ile doğrular; ikisinin aynı sonucu verdiği burada sabitlenir.
+Resmî test vektörleri (ACVP keygen/siggen/sigver, Wycheproof) ve oynanmış imzanın iki arka uçta da
+reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptografi kütüphaneleri).
+
+### `crates/pq-crypto/src/aead.rs`
+**Özet:** AES-256-GCM: GCM belirtimindeki test durumları, gidiş-dönüş ve oynanmış şifreli metnin reddi.
+
+*İş:* Rust.
+
+### `crates/pq-crypto/src/hash.rs`
+**Özet:** SHA-256 ve SHA3-256 bilinen cevapları.
+
+*İş:* Rust.
+
+### `crates/pq-crypto/src/kdf.rs`
+**Özet:** Argon2id: OWASP alt sınırının altındaki parametreler ve kısa tuz (salt) reddediliyor; sonuç her girdiye duyarlı.
+
+*İş:* Rust. *Karar:* Faz 1, "Teknik kararlar".
+
+---
+
+## API türleri ve ayarlar: `crates/api`, `crates/config`
+
+### `crates/api/src/lib.rs`
+**Özet:** Hata gövdeleri, sürüm alanı ve ispat baytlarının JSON biçimi.
+
+*İş:* Rust.
+
+### `crates/api/src/admin.rs`
+**Özet:** Admin girişi: ML-DSA meydan okuma ve yanıt (challenge-response) imzası gidip dönüyor.
+
+*İş:* Rust. *Karar:* "Önceden alınmış kararlar" (admin girişi).
+
+### `crates/api/src/edevlet.rs`
+**Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay ve izin denetimleri.
+
+İstemci, sunucunun döndürdüğü kayıt onayını ve izni kendisi doğrular (`verify_registration_ack`,
+`verify_permit`); ağdaki bir bit çevirme böyle yakalanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli".
+
+### `crates/api/src/voting.rs`
+**Özet:** Oy pusulası gidip dönüyor; oy durumları yalnızca ileri gidiyor.
+
+*İş:* Rust.
+
+### `crates/config/src/lib.rs`
+**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da `.env` hiç açılmıyor.
+
+Rust ve Node aynı `.env` kurallarını uygulamalı (`scripts/test/fixtures/envfile/cases.json`); sır alanları
+yalnızca dosya yolu olarak okunur. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar".
+
+---
+
+## Devreler (STARK): `crates/circuits`
+
+İzin ispatı (1. ispat), oy ispatı (2. ispat), özyinelemeli birleştirme (recursive aggregation) ve güvenlik
+hesabı. Ağır testler bellek ve süre yüzünden `#[ignore]` işaretlidir ve e2e işinde, AVX2 ile çalışır.
+
+### `crates/circuits/src/aggregate.rs`
+**Özet:** Birleştirme devresinin parçaları: seçim göstergesi, açık değer (statement) düzeni, devre içi Poseidon2'nin yerel olanla aynılığı.
+
+*İş:* Rust.
+
+### `crates/circuits/src/election.rs`
+**Özet:** Seçim planı: grup aralıkları her oyu tam bir kez kapsıyor, grup boyutu gerçek doluluğa uyuyor.
+
+*İş:* Rust.
+
+### `crates/circuits/src/receipts.rs`
+**Özet:** Fiş taahhüdü (commitment) sırayla katlanıyor; her fiş doğrulanıyor, oynanmış fiş reddediliyor.
+
+Seçmen, oyunun sayıldığını kendi fişiyle denetler. *İş:* Rust. *Karar:* Faz 1, "Kapanış soruları".
+
+### `crates/circuits/src/security.rs`
+**Özet:** İspat güvenlik hesabı: profiller hedef bit düzeyine en az sorguyla ulaşıyor, AIR şekilleri devreden okunuyor.
+
+Bilinen sınır (oy ispatı 101,5 bit, birleştirme 90,2 bit tahmini) buradaki hesapla üretilir ve README'deki
+sayılarla tutarlı kalmalı. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre incelemesi"; Faz 2,
+"Birleştirme ispatının güvenliği".
+
+### `crates/circuits/tests/voter_proofs.rs`
+**Özet:** İki seçmen ispatı: dürüst ispatlar doğrulanıyor; yanlış kök, oylama kimliği, C_e, N_e, seçenek dışı oy ve değiştirilmiş açık girdi reddediliyor.
+
+Hile yapan ispatlayıcı (cheating prover), kısıtları sağlamayan bir iz (trace) üzerinde çalıştırılarak
+modellenir. Her devre değeri devre dışı referansla (`zkv_core::derive`) karşılaştırılır; oynanmış ispat
+baytları da reddedilir. *İş:* Rust (~1 dk). *Karar:* Faz 2 kabul ölçütleri (PROGRESS.md).
+
+### `crates/circuits/tests/aggregation.rs`
+**Özet:** Bir grubun oy ispatlarının özyinelemeli birleştirilmesi: dürüst birleşim doğrulanıyor; çift N_e, geçersiz alt ispat, karışık oylama, yanlış sayı reddediliyor.
+
+Birleşik ispat, sayımın her oy ispatından doğru türetildiğini gösterir; doğrulama anahtarının şablona bağlı
+olmadığı ve her seçmenin fişini doğrulayabildiği de burada denetlenir. *İş:* Ağır.
+
+### `crates/circuits/tests/groups.rs`
+**Özet:** Bütün seçim: grupların zincirlenmesi ve birleştirilmesi, grup sınırını aşan çift oyun reddi, tek sayıda katılım.
+
+*İş:* Ağır.
+
+### `crates/circuits/tests/bb5_trial.rs`
+**Özet:** BabyBear⁵ hiding oy ispatlarını birleştirme denemesi: tanık düzeyinde çalışıyor, sabitlenmiş recursion sürümünde dış ispat kurulamıyor.
+
+Bir kanarya (canary) testidir: recursion kütüphanesi bu desteği kazanırsa test kırılır ve profil kararı
+yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme denemesi".
+
+---
+
+## Veritabanı: `crates/db`
+
+### `crates/db/src/migrate.rs`
+**Özet:** Göçlerdeki CHECK listeleri API'deki durum türlerinin hepsini kapsıyor.
+
+*İş:* Rust.
+
+### `crates/db/src/queue.rs`
+**Özet:** İş kuyruğu hata türleri düz sözcük; tür adları gidip dönüyor.
+
+Başarısız denemenin hata türü veritabanına yazılır; istek verisi taşıyabilecek serbest bir ileti
+asla yazılmaz. *İş:* Rust.
+
+### `crates/db/tests/access.rs`
+**Özet:** Erişim ayrımı: her rol yalnızca kendi veritabanına bağlanıyor ve kendine yetki veremiyor.
+
+Oylama servisleri e-Devlet'in kimlik ↔ K tablosunu hiçbir koşulda okuyamamalı. *İş:* PostgreSQL.
+*Karar:* Faz 3, "Teknik kararlar".
+
+### `crates/db/tests/migrations.rs`
+**Özet:** Göçler uygulanıyor ve ikinci kez çalışınca bir şey değişmiyor; IP sütunu yok; zaman damgası yalnızca admin tablolarında.
+
+Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabitler. *İş:* PostgreSQL.
+*Karar:* "Önceden alınmış kararlar" (oy işleme).
+
+### `crates/db/tests/queue.rs`
+**Özet:** İş kuyruğu: eşzamanlı işçiler her işi tam bir kez alıyor, çöken işçi iş kaybettirmiyor, NOTIFY ile uyanma, başarısızlık sayacı.
+
+Çökme, gerçek bir alt sürecin `SIGKILL` ile öldürülmesiyle denenir (`crash child` testi o alt süreçtir).
+İşin yazımları işle birlikte onaylanır ya da geri alınır. *İş:* PostgreSQL. *Karar:* Faz 3, "Teknik kararlar".
+
+### `crates/db/tests/uniqueness.rs`
+**Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt.
+
+Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. *İş:* PostgreSQL.
+
+---
+
+## Ağ ve TLS: `crates/net`
+
+### `crates/net/src/lib.rs`
+**Özet:** Şifresiz HTTP yalnızca loopback'te; kuantum sonrası grup öncelikli; bozuk PEM içeriği yankılanmadan reddediliyor.
+
+*İş:* Rust. *Karar:* Faz 4, "Teknik kararlar" (TLS ortak modülü).
+
+### `crates/net/tests/tls.rs`
+**Özet:** Gerçek el sıkışma X25519MLKEM768 kullanıyor; TLS 1.2 reddediliyor; oturum devamı (resumption) kapatılabiliyor.
+
+Oturum devamı, aynı istemcinin iki isteğini bağlayabilecek bir iz bırakır; kimliksiz uçta kapalıdır.
+*İş:* Rust. *Karar:* Faz 4, "Tehdit modeli".
+
+---
+
+## e-Devlet mock: `services/edevlet-mock`
+
+### `services/edevlet-mock/src/accounts.rs`
+**Özet:** Yalnızca `TEST-` kimlikleri; Argon2id maliyet alt sınırı; parola hash'leme ve doğrulama.
+
+*İş:* Rust.
+
+### `services/edevlet-mock/src/elections.rs`
+**Özet:** Sayı bantları ve küçük hücrelerin gizlenmesi.
+
+Küçük sayılar tek tek seçmenleri belli edebilir. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
+
+### `services/edevlet-mock/src/guard.rs`
+**Özet:** CSRF katmanının parçaları: izinli Origin listesi ve JSON içerik türü.
+
+*İş:* Rust.
+
+### `services/edevlet-mock/src/limiter.rs`
+**Özet:** Hız sınırı: adres kovası doluyor, IPv6 /64 ile gruplanıyor, kimlik başına bekleme artıyor ve üst sınırlı.
+
+*İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
+
+### `services/edevlet-mock/tests/registration.rs`
+**Özet:** Kayıt ucu: yalnızca TEST kimlikleri, tek etkin K ve K'nin bir daha kullanılamaması, hız sınırı, CSRF, sıkı ayrıştırma, bit çevirme.
+
+Yanlış parola ile bilinmeyen kimlik dışarıdan ayırt edilemez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
+
+### `services/edevlet-mock/tests/permits.rs`
+**Özet:** Oylama yolu: uygunluk talebi, kesimde ağaç, kimliksiz uç kuralları, izinler ve sayılar, bit çevrilmiş izin istekleri.
+
+Kimliksiz uç Cookie/Authorization başlığı kabul etmez; bir izin isteğinin hiçbir biti bozulmuşken izin
+verilmez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
+
+---
+
+## Bağımsız doğrulayıcı: `apps/verifier-cli`
+
+### `apps/verifier-cli/tests/verify_result.rs`
+**Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor; her türlü oynanmış sonuç reddediliyor.
+
+Uçtan uca: 3 oy, 2'lik gruplar, birleştirme; sonra klasördeki her parça tek tek bozulur. *İş:* Ağır.
+
+---
+
+## WebAssembly: `crates/wasm`
+
+### `crates/wasm/test/wasm.test.mjs`
+**Özet:** Tarayıcı paketi Node'da, Worker işleyicisi üzerinden: türetmeler, iki ispat, doğrulama ve olumsuz durumlar.
+
+Seçmenin tarayıcıda üreteceği ispatların wasm derlemesiyle de doğru olduğunu gösterir. *İş:* WebAssembly.
+
+---
+
+## Repo betikleri: `scripts/test`
+
+### `scripts/test/check-workflows.test.mjs`
+**Özet:** İş akışı kuralları denetleyicisi: iyi örnekler geçiyor, her kötü örnek tam kendi kuralıyla reddediliyor.
+
+Sır kullanımı, tehlikeli tetikleyiciler, SHA sabitleme, log güvenliği gibi kurallar elle gözden geçirilmez.
+*İş:* Node. *Karar:* Faz 0, "Teknik kararlar".
+
+### `scripts/test/config-shell.test.mjs`
+**Özet:** Ayarları kabuğa aktaran betik yalnızca izinli anahtarları veriyor; sırlar çıktıya girmiyor, kabuk enjeksiyonu reddediliyor.
+
+*İş:* Node.
+
+### `scripts/test/doctor.test.mjs`
+**Özet:** `make doctor` sırların durumunu ve açık adresleri gösteriyor, hiçbir sır değerini basmıyor.
+
+*İş:* Node. *Karar:* CLAUDE.md, "Sırlar".
+
+### `scripts/test/env-files.test.mjs`
+**Özet:** `.env.example` ve `.env.ci`: gerçek sır yok; tek özel anahtar Anvil'in açık test anahtarı; CI profilleri.
+
+*İş:* Node.
+
+### `scripts/test/envfile.test.mjs`
+**Özet:** Node ayar yükleyicisi: ayrıştırma, `[SIR]` şeması, CI algılama; CI'da `.env` hiç açılmıyor.
+
+Rust yükleyicisiyle aynı ortak fikstürleri geçer (`crates/config/src/lib.rs`). *İş:* Node.
+
+### `scripts/test/gitignore.test.mjs`
+**Özet:** `.gitignore` sır taşıyabilecek her yolu yok sayıyor, kaynakları ve şablonları izliyor.
+
+*İş:* Node.
+
+### `scripts/test/hooks.test.mjs`
+**Özet:** Git kancaları: yapay zekâ ortak yazar satırı reddi; pre-commit ve pre-push gitleaks ile sırrı durduruyor.
+
+*İş:* Node. *Karar:* "Güvenlik bakımı", "pre-push sır taraması".
+
+### `scripts/test/keys-dev.test.mjs`
+**Özet:** `make keys-dev` geliştirme anahtarlarını 600 izinle üretiyor, değer basmıyor, sormadan üzerine yazmıyor.
+
+*İş:* Node.
+
+### `scripts/test/licenses.test.mjs`
+**Özet:** npm lisans izin listesi: SPDX ifadeleri; GPL yalnızca arweave-writer zincirinden erişilebiliyorsa kabul.
+
+*İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi).
+
+### `scripts/test/test-summary.test.mjs`
+**Özet:** CI test özeti: testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.
+
+*İş:* Node. *Karar:* "CI bakımı", "CI test özeti".
+
+### `scripts/test/tests-catalog.test.mjs`
+**Özet:** Bu katalog: test içeren her dosya burada ve her girdinin bir Özet satırı var; olmayan dosya girdisi kalmamış.
+
+*İş:* Node. *Karar:* "CI bakımı", "CI test özeti".
