@@ -154,6 +154,13 @@ impl Limiter {
     pub fn record_success(&self, identity: &str) {
         self.lock().identities.remove(identity);
     }
+
+    /// Forgets every counter (tests that send many requests on purpose).
+    pub fn clear(&self) {
+        let mut state = self.lock();
+        state.addresses.clear();
+        state.identities.clear();
+    }
 }
 
 #[cfg(test)]

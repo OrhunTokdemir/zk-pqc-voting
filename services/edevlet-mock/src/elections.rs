@@ -78,13 +78,17 @@ pub async fn request_eligibility(
     .await?
     .rows_affected();
     if inserted == 0 {
-        // Already known: the same manifest again is fine, another one is not.
+        // Already known: the same manifest again is fine, another one is not. The manifests are
+        // compared, not the signed bytes: ML-DSA signing is randomized, so signing the same manifest
+        // twice gives two different (equally valid) signatures.
         let stored: Vec<u8> =
             sqlx::query_scalar("SELECT signed_manifest FROM elections WHERE election_id = $1")
                 .bind(&election_id)
                 .fetch_one(&state.pool)
                 .await?;
-        if stored != bytes {
+        let same = SignedManifest::from_canonical_bytes(&stored)
+            .is_ok_and(|stored| stored.manifest == signed.manifest);
+        if !same {
             Counters::bump(&state.counters.rejected_requests);
             return Err(AppError::new(
                 ErrorCode::Conflict,
