@@ -75,8 +75,10 @@ fmt-check:
 clippy:
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 
-wasm: ## Build the browser crate for wasm32
+wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device's checks)
 	cargo build --locked -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
+	cargo build --locked -p zk-pqc-voting-ohttp -p zk-pqc-voting-api --features zk-pqc-voting-api/libcrux \
+		--target wasm32-unknown-unknown
 
 WASM_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
 
@@ -95,7 +97,9 @@ NODE_TEST_REPORT ?= $(or $(TMPDIR),/tmp)/zkv-node-test-report.jsonl
 NODE_TEST_REPORTERS = --test-reporter=spec --test-reporter-destination=stdout \
                       --test-reporter=./scripts/test-reporter.mjs --test-reporter-destination=$(NODE_TEST_REPORT)
 
-wasm-test: wasm-pkg ## wasm build: both proofs through the worker's message handler (Node)
+wasm-test: wasm-pkg ## wasm build: both proofs through the worker's message handler (Node); OHTTP builds
+	cargo build --locked -p zk-pqc-voting-ohttp -p zk-pqc-voting-api --features zk-pqc-voting-api/libcrux \
+		--target wasm32-unknown-unknown
 	cargo run --locked -q -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json
 	node --test $(NODE_TEST_REPORTERS) "crates/wasm/test/*.test.mjs"
 
