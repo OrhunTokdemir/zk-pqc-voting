@@ -127,9 +127,13 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 `verify_permit`); ağdaki bir bit çevirme böyle yakalanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli".
 
 ### `crates/api/src/voting.rs`
-**Özet:** Oy pusulası gidip dönüyor; oy durumları yalnızca ileri gidiyor.
+**Özet:** Oy istekleri gidip dönüyor, bilinmeyen alan reddediliyor; fiş ve oylama ağacı denetimi sahte ya da eksik olanı yakalıyor.
 
-*İş:* Rust.
+Cihaz fişte kendi N_e'sini ve oyunu, sunucunun imzasını ve fiş yaprağının tutarlılığını denetler. Oylama
+ağacı denetimi her yaprağın e-Devlet izniyle (permit) geldiğini, sıralı ve tekil olduğunu, kökün
+yapraklardan yeniden kurulabildiğini gösterir: sunucunun ağaca kendi C_e'sini sokması (ballot stuffing)
+yakalanır. Veritabanındaki durum ve neden adları serde adlarıyla aynı. *İş:* Rust. *Karar:* Faz 5,
+"Oylama ağacı yayını".
 
 ### `crates/config/src/lib.rs`
 **Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da `.env` hiç açılmıyor.

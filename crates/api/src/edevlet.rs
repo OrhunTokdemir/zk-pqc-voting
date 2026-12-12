@@ -24,6 +24,7 @@ use zkv_core::manifest::SignedManifest;
 use zkv_core::statement::{EligibilityRoot, Permit, RegistrationAck, Signed};
 use zkv_core::{Commitment, ElectionId, EligibilityLeaf, RegistrationKey};
 
+pub use crate::ClientCheckError;
 use crate::ProofBytes;
 
 /// Longest accepted password, in bytes (Argon2id cost does not depend on it, but the body size does).
@@ -146,29 +147,6 @@ pub struct EligibilityCounts {
 
 /// Smallest count published per province or age band; smaller cells are hidden.
 pub const MIN_PUBLISHED_COUNT: u32 = 5;
-
-/// Why a device rejects an e-Devlet answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientCheckError {
-    /// The signature does not verify with e-Devlet's key.
-    BadSignature,
-    /// The signed K, C_e or election is not the one the device sent.
-    WrongValue,
-    /// The on-screen fingerprint does not match the signed K.
-    WrongFingerprint,
-}
-
-impl fmt::Display for ClientCheckError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::BadSignature => "e-Devlet signature is invalid",
-            Self::WrongValue => "e-Devlet signed a different value than the one sent",
-            Self::WrongFingerprint => "fingerprint does not match the signed key",
-        })
-    }
-}
-
-impl std::error::Error for ClientCheckError {}
 
 /// Device-side check of a registration answer: e-Devlet signed exactly the K this device derived, and
 /// the fingerprint shown to the voter is that K's. A man in the middle that swapped K fails here.
