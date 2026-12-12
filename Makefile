@@ -116,9 +116,11 @@ wasm-test: wasm-pkg ## wasm build: both proofs through the worker's message hand
 	cargo run --locked -q -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json
 	node --test $(NODE_TEST_REPORTERS) "crates/wasm/test/*.test.mjs"
 
-deny: ## cargo-deny: licenses, advisories, bans, sources
+# Two passes: the native targets of deny.toml, then the voter's wasm build on its own (why: deny.toml).
+deny: ## cargo-deny: licenses, advisories, bans, sources (native targets, then wasm32)
 	@command -v cargo-deny >/dev/null || { echo "cargo-deny is not installed: make install-tools" >&2; exit 1; }
 	cargo-deny --locked check
+	cargo-deny --locked --target wasm32-unknown-unknown check
 
 licenses: ## npm license allowlist
 	node scripts/licenses.mjs

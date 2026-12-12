@@ -152,8 +152,11 @@ jobs:
         run: |
           INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools cargo-deny
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: cargo-deny
+      - name: cargo-deny (native targets, deny.toml)
         run: cargo-deny --locked check
+      - name: cargo-deny (the voter's wasm build)
+        if: ${{ !cancelled() }}
+        run: cargo-deny --locked --target wasm32-unknown-unknown check
 
   node:
     name: Node (lint, tests, licenses)
