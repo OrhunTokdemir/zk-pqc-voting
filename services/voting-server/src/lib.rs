@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Voting server (phase 5; docs/decisions.md, "Faz 5"): takes commitments C_e and ballots, records them
+//! first and lets the verifier worker decide, serves the election, the voting tree and the states, and
+//! moves each election through its schedule.
+//!
+//! - **One anonymous listener.** Voter requests come through the relay (phase 6) and carry no identity:
+//!   requests with a `Cookie` or `Authorization` header are refused, TLS sessions are never resumed and
+//!   every connection serves one request ([`zkv_net::http::guard`]). The two administration endpoints
+//!   are authorized by the administration's ML-DSA signature on their content, not by who calls them.
+//! - **Record first, decide afterwards** (task.md §3.5). A request passes cheap checks (body, phase and
+//!   time, permit signature, vote range, canonical proof bytes, limits on pending rows), is stored as
+//!   `pending` together with a verification job in one transaction, and the answer waits up to
+//!   [`DECISION_WAIT`] for the worker's decision. Proofs are verified by the worker, never here.
+//! - **Nothing per request is logged.** Log lines are fixed texts with the (public) election id at most;
+//!   no N_e, C_e, proof, vote or address. Rows hold no time stamp.
+//! - **Schedule** ([`scheduler`]): after the registration cutoff the eligibility tree is fetched from
+//!   e-Devlet and checked; after preparation the voting tree is frozen for the administration to sign;
+//!   with the signed root voting opens; after voting the election closes, rejected proofs are deleted and
+//!   the ballot proofs enter the Arweave queue.
+
+pub mod arweave;
+pub mod ballots;
+pub mod commitments;
+pub mod decided;
+pub mod elections;
+pub mod scheduler;
+pub mod store;
+
+// The request gate, the error answer and strict body parsing are shared with e-Devlet (crates/net).
+pub use zkv_net::http::{error, guard, parse_body};
+
+use std::collections::HashSet;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
+use axum::http::Method;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use sqlx::PgPool;
+use zkv_core::ElectionId;
+use zkv_net::client::Client;
+use zkv_net::http::limiter::{AddressLimiter, RateLimit};
+use zkv_pq_crypto::mldsa::PublicKey;
+
+use crate::decided::Decisions;
+use crate::error::AppError;
+use crate::guard::{AllowedOrigins, GateState, Listener, OnRefused};
+
+/// Largest request body: a ballot or commitment with a proof of at most
+/// `zkv_circuits::stark::MAX_PROOF_BYTES` in base64 (4/3 of it), plus a permit (~4.5 KiB of JSON).
+pub const BODY_LIMIT: usize = 1024 * 1024;
+/// Pending (recorded, not yet decided) commitments or ballots one election may have at once; more are
+/// answered "busy". Bounds the work an attacker can queue with proofs that are expensive to verify.
+pub const MAX_PENDING_PER_ELECTION: i64 = 2048;
+/// Pending commitments with the same C_e, or pending ballots with the same N_e, at once.
+pub const MAX_PENDING_PER_VALUE: i64 = 4;
+/// How long a commitment or ballot answer waits for the worker's decision before answering `pending`.
+pub const DECISION_WAIT: Duration = Duration::from_secs(1);
+/// Largest eligibility tree accepted from e-Devlet (1,024 leaves are ~70 KiB of JSON).
+pub const MAX_ELIGIBILITY_TREE_BYTES: usize = 4 << 20;
+
+/// Current time as Unix seconds. Injected so that tests can move through an election's schedule.
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// The system clock.
+pub fn system_clock() -> Clock {
+    Arc::new(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    })
+}
+
+/// Where log lines go. Injected so that tests can read every line the service writes and check that
+/// none carries a voter's value.
+pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// Log lines on standard error, prefixed with the program name.
+pub fn stderr_log(program: &'static str) -> Log {
+    Arc::new(move |line| eprintln!("{program}: {line}"))
+}
+
+/// Aggregate counters (no per-request data). Read by the admin panel in phase 10.
+#[derive(Debug, Default)]
+pub struct Counters {
+    /// Requests the gate, the rate limit or a cheap check refused before anything was recorded.
+    pub refused: AtomicU64,
+    pub commitments_recorded: AtomicU64,
+    pub ballots_recorded: AtomicU64,
+}
+
+impl Counters {
+    pub fn bump(counter: &AtomicU64) {
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Everything the handlers and the scheduler share.
+pub struct AppState {
+    pub pool: PgPool,
+    /// This server's receipt key (public half; the worker holds the signing key). A manifest must
+    /// name it, or the receipts devices get would not verify.
+    pub server_key: PublicKey,
+    /// The administration's public key, trusted independently of any manifest.
+    pub admin_key: PublicKey,
+    pub origins: AllowedOrigins,
+    pub limiter: AddressLimiter,
+    pub decisions: Decisions,
+    /// e-Devlet's anonymous listener, where the eligibility trees are fetched.
+    pub edevlet: Client,
+    pub counters: Arc<Counters>,
+    pub clock: Clock,
+    pub log: Log,
+    /// (election, message) pairs already logged by [`AppState::log_once`].
+    reported: Mutex<HashSet<(ElectionId, &'static str)>>,
+}
+
+/// What [`AppState::new`] needs besides the database pool.
+pub struct StateConfig {
+    pub server_key: PublicKey,
+    pub admin_key: PublicKey,
+    pub origins: AllowedOrigins,
+    pub rate_limit: RateLimit,
+    pub edevlet: Client,
+    pub clock: Clock,
+    pub log: Log,
+}
+
+impl AppState {
+    /// Builds the shared state and starts listening for decisions (one pooled connection).
+    pub async fn new(pool: PgPool, config: StateConfig) -> Result<Arc<Self>, String> {
+        let decisions = Decisions::start(&pool)
+            .await
+            .map_err(|e| format!("listening for decisions failed: {e}"))?;
+        Ok(Arc::new(Self {
+            pool,
+            server_key: config.server_key,
+            admin_key: config.admin_key,
+            origins: config.origins,
+            limiter: AddressLimiter::new(config.rate_limit),
+            decisions,
+            edevlet: config.edevlet,
+            counters: Arc::new(Counters::default()),
+            clock: config.clock,
+            log: config.log,
+            reported: Mutex::default(),
+        }))
+    }
+
+    pub fn now(&self) -> u64 {
+        (self.clock)()
+    }
+
+    pub fn log(&self, line: &str) {
+        (self.log)(line);
+    }
+
+    /// Logs `message` for `election` the first time only (a step retried every few seconds would
+    /// otherwise repeat it). The election id is public; nothing about a voter is in these lines.
+    pub fn log_once(&self, election: &ElectionId, message: &'static str) {
+        let new = self
+            .reported
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert((*election, message));
+        if new {
+            self.log(&format!("election {}: {message}", election.to_hex()));
+        }
+    }
+
+    /// Counts a refused request and passes the error on.
+    pub fn refuse(&self, error: AppError) -> AppError {
+        Counters::bump(&self.counters.refused);
+        error
+    }
+}
+
+/// The gate's callback for refused requests: counts them, nothing else.
+fn on_refused(counters: &Arc<Counters>) -> OnRefused {
+    let counters = counters.clone();
+    Arc::new(move || Counters::bump(&counters.refused))
+}
+
+/// Per-address rate limit on every `POST` (the reads are cheap and cacheable). Behind the relay all
+/// voters share the relay's address; the limit is set for that (docs/decisions.md, "Faz 5").
+async fn rate_limit(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if request.method() == Method::POST
+        && let Err(secs) = state.limiter.check(peer.ip(), Instant::now())
+    {
+        return state.refuse(AppError::rate_limited(secs)).into_response();
+    }
+    next.run(request).await
+}
+
+/// The listener's routes.
+pub fn router(state: Arc<AppState>) -> Router {
+    let gate = GateState {
+        listener: Listener::Anonymous,
+        origins: state.origins.clone(),
+        on_refused: on_refused(&state.counters),
+    };
+    Router::new()
+        .route("/v1/elections", post(elections::publish))
+        .route("/v1/elections/{election_id}", get(elections::info))
+        .route(
+            "/v1/elections/{election_id}/voting-tree",
+            get(elections::voting_tree),
+        )
+        .route(
+            "/v1/elections/{election_id}/voting-tree/draft",
+            get(elections::draft),
+        )
+        .route(
+            "/v1/elections/{election_id}/voting-root",
+            post(elections::voting_root),
+        )
+        .route("/v1/commitments", post(commitments::submit))
+        .route("/v1/commitments/status", post(commitments::status))
+        .route("/v1/ballots", post(ballots::submit))
+        .route("/v1/ballots/status", post(ballots::status))
+        .fallback(guard::not_found)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            rate_limit,
+        ))
+        .with_state(state)
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(axum::middleware::from_fn_with_state(gate, guard::gate))
+        .layer(axum::middleware::from_fn(guard::json_errors))
+}

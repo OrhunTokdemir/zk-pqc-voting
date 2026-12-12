@@ -58,9 +58,10 @@ test-node:
 
 # The database tests are #[ignore]d so that `make test` needs no Docker; each runs in its own schema of the
 # development database and leaves the data in `public` alone.
-test-db: ## PostgreSQL tests: migrations, job queue, uniqueness, role separation, e-Devlet mock (starts Postgres)
+test-db: ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet mock, voting server (starts Postgres)
 	scripts/dev db-up
-	cargo test --locked -p zk-pqc-voting-db -p zk-pqc-voting-edevlet-mock -- --ignored
+	cargo test --locked -p zk-pqc-voting-db -p zk-pqc-voting-edevlet-mock \
+		-p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker -- --ignored
 
 test-heavy: ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
 	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -- --ignored --test-threads 1

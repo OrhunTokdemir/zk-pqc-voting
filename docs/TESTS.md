@@ -121,10 +121,13 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (admin girişi).
 
 ### `crates/api/src/edevlet.rs`
-**Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay ve izin denetimleri.
+**Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay, izin ve uygunluk ağacı denetimleri.
 
 İstemci, sunucunun döndürdüğü kayıt onayını ve izni kendisi doğrular (`verify_registration_ack`,
-`verify_permit`); ağdaki bir bit çevirme böyle yakalanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli".
+`verify_permit`); ağdaki bir bit çevirme böyle yakalanır. Uygunluk ağacı denetimi
+(`verify_eligibility_tree`) başka anahtarla imzalı, başka oylama ya da derinlik için, yaprağı eksik,
+yer değiştirmiş, tekrarlanmış ya da değiştirilmiş ağacı yakalar; oylama sunucusu ağacı e-Devlet'ten
+çekerken bunu kullanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli"; Faz 5.
 
 ### `crates/api/src/voting.rs`
 **Özet:** Oy istekleri gidip dönüyor, bilinmeyen alan reddediliyor; fiş ve oylama ağacı denetimi sahte ya da eksik olanı yakalıyor.
@@ -320,6 +323,53 @@ Yanlış parola ile bilinmeyen kimlik dışarıdan ayırt edilemez. *İş:* Post
 
 Kimliksiz uç Cookie/Authorization başlığı kabul etmez; bir izin isteğinin hiçbir biti bozulmuşken izin
 verilmez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
+
+---
+
+## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
+
+### `services/voting-server/src/arweave.rs`
+**Özet:** Arweave yükleme işinin yükü yalnızca başvuru taşıyor: öğe adı, oylama kimliği, gerekiyorsa sıra numarası.
+
+İş yükü seçmen verisi taşımaz; yükleyici (Faz 8) baytları veritabanından okur. *İş:* Rust.
+*Karar:* Faz 5, S5.2.
+
+### `services/voting-server/tests/elections.rs`
+**Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; uç kuralları ve hız sınırı.
+
+Faz 4'ten devreden iş: oylama sunucusu e-Devlet'in ağacını kesimden sonra çeker; sahte imzalı, yaprağı
+değiştirilmiş ya da eksik, başka derinlikli ağaç saklanmaz, her sorun bir kez loglanır. Bekleyen bir
+taahhüt ağacın dondurulmasını bekletir; admin'in kökü taslakla birebir aynı olmalıdır; yayımlanan ağaçta
+her yaprak e-Devlet izniyle doğrulanır (ballot stuffing'e karşı). Kimliksiz dinleyici Cookie/Authorization
+ve yabancı Origin kabul etmez; POST'lar adres başına sınırlıdır. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+### `services/voting-server/tests/commitments.rs`
+**Özet:** Taahhüt gerçek uygunluk ispatıyla bir kez kabul ediliyor; ucuz denetimler kaydetmeden reddediyor; geçersiz ispat geçerliyi engellemiyor; aynı anda iki kopyadan biri kabul.
+
+Bozuk izin, sonda fazladan baytlı ya da çöp ispat hiç kaydedilmez; başka seçmenin ispatı kaydedilip
+`invalid_proof` ile reddedilir. Bekleyen sınırı aşılınca cevap "meşgul"dür. Durum, C_e URL'de değil
+gövdede sorulur. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+### `services/voting-server/tests/ballots.rs`
+**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
+
+Sıralı karar kuralı (task.md §3.5) gerçek oy ispatları ve gerçek işçiyle sınanır: işçi bir işi
+atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Kapanışta reddedilen ispatlar silinir
+(S5.1), sayılan oylar Arweave kuyruğuna girer ve aday başına sayım ancak o zaman görünür (S5.2). Loglarda
+N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1, S5.2.
+
+### `services/voting-server/tests/tampering.rs`
+**Özet:** Bit çevrilmiş taahhüt ve oy istekleri asla kabul edilmiyor ya da sayılmıyor; bozulmamış istek sonra çalışıyor.
+
+İmza ve ispat dışındaki her bit, onların içinde yayılmış örnekler çevrilir. Her sonuç ya kaydetmeden ret
+ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+### `services/verifier-worker/tests/crash.rs`
+**Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
+
+İşçi gerçek bir alt süreçtir; ikinci süreç bütün bekleyenleri bitirir: bir C_e bir kez kabul, her N_e'nin
+ilk geçerli oyu sayılır, fişler doğrulanır, kuyrukta iş kalmaz. Alt süreçlerin stderr'i hex ve base64
+olarak seçmen değeri için taranır. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 ---
 

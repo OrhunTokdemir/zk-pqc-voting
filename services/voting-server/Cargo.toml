@@ -14,3 +14,24 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["net", "signal"] }
+zkv-api = { workspace = true, features = ["aws-lc"] }
+# Only to check that proof bytes are a canonical proof; the verification itself is the worker's.
+zkv-circuits.workspace = true
+zkv-config.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-db.workspace = true
+zkv-net = { workspace = true, features = ["sqlx"] }
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[dev-dependencies]
+base64.workspace = true
+tower.workspace = true
+# The real worker decides what the tests record.
+zkv-verifier-worker = { package = "zk-pqc-voting-verifier-worker", path = "../verifier-worker" }
