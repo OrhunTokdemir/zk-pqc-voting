@@ -4360,6 +4360,7 @@ dependencies = [
  "serde_json",
  "zeroize",
  "zk-pqc-voting-core",
+ "zk-pqc-voting-ohttp",
  "zk-pqc-voting-pq-crypto",
 ]
 

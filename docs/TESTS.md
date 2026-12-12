@@ -76,9 +76,9 @@ Devre içindeki hash ile devre dışındaki aynı olmalı. *İş:* Rust. *Karar:
 *İş:* Rust. *Karar:* Faz 1, "Varsayılan profil".
 
 ### `crates/core/src/statement.rs`
-**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması.
+**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması, OHTTP anahtar yapılandırmasının imzası ve sıkı JSON biçimi.
 
-*İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş).
+*İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş); Faz 6, "Ağ geçidi anahtar yapılandırması".
 
 ---
 
@@ -128,6 +128,13 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 (`verify_eligibility_tree`) başka anahtarla imzalı, başka oylama ya da derinlik için, yaprağı eksik,
 yer değiştirmiş, tekrarlanmış ya da değiştirilmiş ağacı yakalar; oylama sunucusu ağacı e-Devlet'ten
 çekerken bunu kullanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli"; Faz 5.
+
+### `crates/api/src/ohttp.rs`
+**Özet:** Cihaz, ağ geçidi anahtarını yalnızca yönetimin imzaladığı, süresi geçmemiş, tek anahtarlı ve izinli takımlı bir yapılandırmadan kabul ediyor.
+
+Başka anahtarla imzalanmış (ör. kendi anahtarını sunan bir aktarıcı), imzadan sonra anahtarı değiştirilmiş,
+süresi geçmiş ya da iki KEM içeren yapılandırma reddedilir. *İş:* Rust. *Karar:* Faz 6, "Ağ geçidi
+anahtar yapılandırması".
 
 ### `crates/api/src/voting.rs`
 **Özet:** Oy istekleri gidip dönüyor, bilinmeyen alan reddediliyor; fiş ve oylama ağacı denetimi sahte ya da eksik olanı yakalıyor.

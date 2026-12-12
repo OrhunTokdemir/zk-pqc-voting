@@ -11,6 +11,7 @@
 
 pub mod admin;
 pub mod edevlet;
+pub mod ohttp;
 pub mod voting;
 
 use core::fmt;
@@ -164,6 +165,8 @@ pub enum ClientCheckError {
     Missing,
     /// A published tree does not match its signed root (order, duplicates, count, depth or root).
     WrongTree,
+    /// A signed value is past its validity (the OHTTP key configuration's `not_after`).
+    Expired,
 }
 
 impl fmt::Display for ClientCheckError {
@@ -174,6 +177,7 @@ impl fmt::Display for ClientCheckError {
             Self::WrongFingerprint => "fingerprint does not match the signed key",
             Self::Missing => "the answer carries no signed value",
             Self::WrongTree => "the tree does not match its signed root",
+            Self::Expired => "the signed value has expired",
         })
     }
 }

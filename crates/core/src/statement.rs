@@ -89,6 +89,66 @@ pub struct ElectionResult {
     pub receipt_commitment: Digest,
 }
 
+/// The OHTTP gateway's public key configuration, signed by the administration (docs/decisions.md,
+/// "Faz 6", "Ağ geçidi anahtar yapılandırması"). A device encrypts its anonymous requests only to a key
+/// it found here under a valid signature: whoever serves the configuration (the relay, a network
+/// attacker) cannot substitute a key of their own and read the requests.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OhttpKeys {
+    /// The `application/ohttp-keys` list (RFC 9458 §3.2), decoded by `zkv_ohttp::decode_list`.
+    pub key_configs: KeyConfigBytes,
+    /// Unix time (seconds) after which devices stop using these keys; a new configuration must be
+    /// signed before then. Bounds how long a leaked gateway key stays usable.
+    pub not_after: u64,
+}
+
+/// The encoded key configuration list. JSON: lower-case hex; binary formats: bytes. At most
+/// [`KeyConfigBytes::MAX_LEN`] bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct KeyConfigBytes(pub Vec<u8>);
+
+impl KeyConfigBytes {
+    /// Room for a few configurations (one X-Wing configuration is 1,225 bytes).
+    pub const MAX_LEN: usize = 8 * 1024;
+}
+
+impl core::fmt::Debug for KeyConfigBytes {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "KeyConfigBytes({} bytes)", self.0.len())
+    }
+}
+
+impl Serialize for KeyConfigBytes {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if s.is_human_readable() {
+            s.serialize_str(&hex::encode(&self.0))
+        } else {
+            s.serialize_bytes(&self.0)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for KeyConfigBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let bytes = if d.is_human_readable() {
+            let s = String::deserialize(d)?;
+            // Refuse oversized input before decoding it; upper-case hex is refused so that one
+            // configuration has one text form.
+            if s.len() > 2 * Self::MAX_LEN || s.bytes().any(|b| b.is_ascii_uppercase()) {
+                return Err(D::Error::custom("invalid key configuration"));
+            }
+            hex::decode(s).map_err(|_| D::Error::custom("invalid key configuration"))?
+        } else {
+            <Vec<u8>>::deserialize(d)?
+        };
+        if bytes.len() > Self::MAX_LEN {
+            return Err(D::Error::custom("key configuration is too large"));
+        }
+        Ok(Self(bytes))
+    }
+}
+
 impl Statement for RegistrationAck {
     const DOMAIN: &'static str = domains::REGISTRATION;
 }
@@ -106,6 +166,9 @@ impl Statement for Receipt {
 }
 impl Statement for ElectionResult {
     const DOMAIN: &'static str = domains::RESULT;
+}
+impl Statement for OhttpKeys {
+    const DOMAIN: &'static str = domains::OHTTP_KEYS;
 }
 
 /// A statement and its signature.
@@ -197,5 +260,49 @@ mod tests {
         assert!(r.is_consistent());
         r.vote = Vote(0);
         assert!(!r.is_consistent());
+    }
+
+    #[test]
+    fn ohttp_keys_sign_and_encode_strictly() {
+        let k = SigningKey::from_seed(&Seed::from_bytes([6; 32])).unwrap();
+        let keys = OhttpKeys {
+            key_configs: KeyConfigBytes(vec![0xab; 1225]),
+            not_after: 1_800_000_000,
+        };
+        let signed = Signed::sign(keys, &k).unwrap();
+        signed.verify(k.public_key()).unwrap();
+
+        // JSON carries the bytes as lower-case hex and round-trips.
+        let json = serde_json::to_value(&signed).unwrap();
+        let text = json["statement"]["key_configs"].as_str().unwrap();
+        assert_eq!(text.len(), 2 * 1225);
+        assert!(text.starts_with("abab"));
+        let back: Signed<OhttpKeys> = serde_json::from_value(json.clone()).unwrap();
+        back.verify(k.public_key()).unwrap();
+
+        // A changed expiry or configuration breaks the signature.
+        let mut later = signed.clone();
+        later.statement.not_after += 1;
+        assert_eq!(later.verify(k.public_key()), Err(Error::BadSignature));
+        let mut other = signed.clone();
+        other.statement.key_configs.0[0] ^= 1;
+        assert_eq!(other.verify(k.public_key()), Err(Error::BadSignature));
+
+        // Upper-case hex, invalid hex and oversized input are refused.
+        let parse = |v: &str| serde_json::from_value::<KeyConfigBytes>(serde_json::json!(v));
+        assert!(parse("ABAB").is_err());
+        assert!(parse("abc").is_err());
+        assert!(parse(&"00".repeat(KeyConfigBytes::MAX_LEN + 1)).is_err());
+        assert_eq!(
+            parse(&"00".repeat(KeyConfigBytes::MAX_LEN))
+                .unwrap()
+                .0
+                .len(),
+            KeyConfigBytes::MAX_LEN
+        );
+        assert_eq!(
+            format!("{:?}", KeyConfigBytes(vec![1; 3])),
+            "KeyConfigBytes(3 bytes)"
+        );
     }
 }
