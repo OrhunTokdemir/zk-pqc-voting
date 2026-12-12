@@ -30,7 +30,10 @@ contract Deploy is Script {
 
         // A dry run (no --broadcast) only simulates: it must not leave a deployments file behind.
         if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) {
+            // `block`: log searches (resuming a write, reading nullifier batches) start here; the contracts
+            // are created in the blocks right after the one this simulation ran on.
             string memory o = "deployment";
+            vm.serializeUint(o, "block", block.number);
             vm.serializeUint(o, "chain_id", block.chainid);
             vm.serializeAddress(o, "nullifier-registry", address(nullifiers));
             vm.serializeAddress(o, "proof-registry", address(registry));
