@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Clippy settings for the whole workspace.
+
+# sqlx's compile-time checked query macros open the workspace's .env file (which holds secrets) on every
+# build, and there is no setting to stop that. Queries use the run-time functions instead (sqlx::query,
+# sqlx::query_as, sqlx::query_scalar), and the database tests check them against a real PostgreSQL
+# (docs/decisions.md, phase 3). sqlx::migrate! is allowed: it only reads the migrations folder.
+disallowed-macros = [
+    { path = "sqlx::query", reason = "opens .env at compile time; use the sqlx::query function" },
+    { path = "sqlx::query_as", reason = "opens .env at compile time; use the sqlx::query_as function" },
+    { path = "sqlx::query_scalar", reason = "opens .env at compile time; use the sqlx::query_scalar function" },
+    { path = "sqlx::query_unchecked", reason = "opens .env at compile time; use the sqlx::query function" },
+    { path = "sqlx::query_as_unchecked", reason = "opens .env at compile time; use the sqlx::query_as function" },
+    { path = "sqlx::query_scalar_unchecked", reason = "opens .env at compile time; use the sqlx::query_scalar function" },
+    { path = "sqlx::query_file", reason = "opens .env at compile time; use the sqlx::query function" },
+    { path = "sqlx::query_file_as", reason = "opens .env at compile time; use the sqlx::query_as function" },
+    { path = "sqlx::query_file_scalar", reason = "opens .env at compile time; use the sqlx::query_scalar function" },
+    { path = "sqlx::query_file_unchecked", reason = "opens .env at compile time; use the sqlx::query function" },
+    { path = "sqlx::query_file_as_unchecked", reason = "opens .env at compile time; use the sqlx::query_as function" },
+    { path = "sqlx::query_file_scalar_unchecked", reason = "opens .env at compile time; use the sqlx::query_scalar function" },
+]
