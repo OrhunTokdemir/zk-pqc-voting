@@ -20,8 +20,8 @@ verilebilecek, kolay ayrılan işlerdir.
 | 0 | Sorular, repo iskeleti, güvenlik | bitti (PR #1) |
 | 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | bitti (PR #5, #6, #7) |
 | 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | bitti (PR #8) |
-| 3 | Veritabanı ve iş kuyruğu | sürüyor (`faz-3-veritabani`) |
-| 4 | e-Devlet mock | — |
+| 3 | Veritabanı ve iş kuyruğu | bitti (PR #9) |
+| 4 | e-Devlet mock | sürüyor (`faz-4-edevlet`) |
 | 5 | Oylama sunucusu ve doğrulama işçisi | — |
 | 6 | Aktarıcı (OHTTP) | — |
 | 7 | Zincir: sözleşmeler ve yazıcı | — |
@@ -91,7 +91,7 @@ verilebilecek, kolay ayrılan işlerdir.
   - Tam yeniden sayım (`verifier-cli`: her oy ispatı, `N_e` tekliği, sayım, fiş kökleri) → Faz 12
     `make bench-heavy` (1.024 oy) adımında eklenir ve ölçülür; Faz 14'te gerçek ağ verisiyle.
 
-## Faz 3 — Veritabanı ve iş kuyruğu (dal `faz-3-veritabani`)
+## Faz 3 — Veritabanı ve iş kuyruğu (bitti; PR #9)
 
 - [x] `crates/db`: sqlx 0.9.1, çalışma zamanı sorguları (`query!` ailesi `.env` açtığı için `clippy.toml`
       ile yasak), göçler `sqlx::migrate!` ile gömülü; her veritabanının göçünü kendi sahibi rol çalıştırır.
@@ -107,3 +107,13 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Kabul testleri: eşzamanlı 8 işçi × 200 iş (her iş tam bir kez), gerçek süreç `SIGKILL` ile
       öldürülünce iş kaybolmuyor, erişim ayrımı.
 - [x] `make test-db`, `make ci-local`'de; CI'da `db` işi.
+
+## Faz 4 — e-Devlet mock (dal `faz-4-edevlet`)
+
+- [x] Tehdit modeli tartışması; kararlar karar kaydında ("Faz 4": oturumsuz kayıt, ayrı kimliksiz dinleyici,
+      Origin + JSON, TLS ortak modülü, bayt testleri).
+- [ ] Göç: `sessions` kaldırılır, `elections` eklenir.
+- [ ] `crates/net`: rustls + X25519MLKEM768, TLS 1.3, loopback kuralı.
+- [ ] `crates/api`: oturumsuz istek türleri, sıkı ayrıştırma, istemci denetimleri (RegistrationAck, Permit).
+- [ ] `edevlet-mock`: kayıt ve durum (Argon2id, hız sınırı), uygunluk talebi ve kesim ağacı, izin ucu, sayılar.
+- [ ] Testler: TEST dışı kimlik, tek etkin K, hız sınırı, Origin/JSON, başlık reddi, bit çevirme, TLS.
