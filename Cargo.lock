@@ -7531,6 +7531,16 @@ version = "0.1.0"
 [[package]]
 name = "zk-pqc-voting-aggregator"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde_json",
+ "tokio",
+ "zk-pqc-voting-chain",
+ "zk-pqc-voting-circuits",
+ "zk-pqc-voting-config",
+ "zk-pqc-voting-core",
+ "zk-pqc-voting-pq-crypto",
+]
 
 [[package]]
 name = "zk-pqc-voting-api"

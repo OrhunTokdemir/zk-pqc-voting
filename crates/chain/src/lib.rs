@@ -31,6 +31,8 @@ pub mod secret;
 pub mod units;
 pub mod writer;
 
+/// The alloy release this crate is built on, for callers that need its types (addresses, …).
+pub use alloy;
 pub use client::Chain;
 pub use contracts::Contracts;
 pub use error::Error;

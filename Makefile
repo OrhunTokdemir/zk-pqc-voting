@@ -71,7 +71,7 @@ test-db: ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet
 # own Anvil on a free port (osaka and amsterdam rules) and deploys from Foundry's build output.
 test-chain: ## Chain: write/read back on local Anvils, resume, budget and mainnet guards, fork preview (needs Foundry)
 	cd contracts && forge build
-	cargo test --locked -p zk-pqc-voting-chain --test anvil -- --ignored
+	cargo test --locked -p zk-pqc-voting-chain --test anvil -p zk-pqc-voting-aggregator --test chain_cli -- --ignored
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test

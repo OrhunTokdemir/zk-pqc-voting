@@ -179,6 +179,11 @@ impl Chain {
         self.fork
     }
 
+    /// The node's current gas price (wei).
+    pub async fn gas_price(&self) -> Result<u128, Error> {
+        self.provider.get_gas_price().await.map_err(|e| self.rpc(e))
+    }
+
     /// The writer's address; an error when connected without a signer.
     pub fn sender(&self) -> Result<Address, Error> {
         self.sender

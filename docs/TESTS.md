@@ -525,6 +525,17 @@ anahtar #1 geçici bir keystore'a aktarılır). Ana ağ testi chain id'si 1 olan
 çalışır: tavanlar sıfırken, bayraklar eksik ya da tavanı aşarken, terminal yokken ve "mainnet" yazılmadan
 blok numarası ve hiçbir hesabın nonce'u değişmez. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
 
+### `services/aggregator/src/chain_cmd.rs`
+**Özet:** `aggregator chain` komut satırı: limitler tam okunuyor; yanlış yazılmış bayrak, eksik değer ve hatalı tutar reddediliyor.
+
+Bir yazım hatası bir sınırı sessizce düşürmemeli. *İş:* Rust.
+
+### `services/aggregator/tests/chain_cli.rs`
+**Özet:** Sonuç klasörü zincire yazılıp bayt bayt geri okunuyor, ikinci çalıştırma bir şey göndermiyor; başka kurum, başka sözleşme adresi ya da başka anahtarla imzalı sonuç reddediliyor.
+
+Doğrulayıcı, imzalı bildirgedeki kurum adresinin kayıtlarını, bildirgedeki sözleşmelerde okur; yazıcı da
+tam olarak bunlara yazmalı. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
+
 ---
 
 ## Akıllı sözleşmeler: `contracts/`
