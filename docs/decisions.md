@@ -151,7 +151,8 @@ Her soru cevabı ve önemli teknik seçim buraya yazılır: tarih, soru, seçene
   listesindeki açık anahtarlar (portlar, profiller, veritabanı adları, sır dosyalarının mutlak **yolları**),
   her değer sıkı bir desene göre doğrulanır ve tek tırnakla kaçışlanır. `.env` hiçbir zaman `source` edilmez.
 - **`make dev`:** Anvil `--hardfork prague --enable-tx-gas-limit` (EIP-7825 işlem başı gas sınırı,
-  `eth-data-storage-cost` ile aynı), yalnızca `127.0.0.1`. Anvil ve ArLocal `setsid` ile kendi süreç
+  `eth-data-storage-cost` ile aynı; Faz 7'de `--hardfork osaka --gas-limit 60000000` oldu), yalnızca
+  `127.0.0.1`. Anvil ve ArLocal `setsid` ile kendi süreç
   gruplarında; Ctrl+C ya da biri beklenmedik biterse hepsi kapatılır, Postgres konteyneri durdurulur (hacim
   kalır). Günlükler `data/dev/*.log`.
 - **cargo-deny:** 0.22.3, diğer araçlar gibi `scripts/install-tools` ile SHA-256 doğrulamalı kurulur; CI'da
@@ -967,3 +968,196 @@ Araştırma (crates.io, crate kaynakları, RustSec, IETF datatracker; 2026-12-12
 - X-Wing ve `draft-ietf-hpke-pq` taslaktır; kod noktaları değişirse yapılandırma `mlkem768`'e alınabilir ya
   da kütüphane güncellenir.
 - Aktarıcının IP başına sınırı, aynı IP'yi paylaşan seçmenleri (CGNAT, kurum ağı) birlikte sınırlar.
+
+## Faz 7 — 2026-12-12
+
+### Sürümler ve kaynaklar — soru (2026-12-12)
+- **Foundry ve solc** (1.10.1 + 0.8.39 (önerilen) · 1.8.6 + 0.8.30, kaynak repoyla aynı · 1.10.1 + 0.9.0,
+  dört günlük kırıcı sürüm) → **Foundry 1.10.1 + solc 0.8.39**, `evm_version = "osaka"`, forge-std v1.18.0
+  (git alt modülü, commit ile sabit). Foundry `scripts/tool-versions`'ta SHA-256 ile sabit;
+  `scripts/install-tools foundry` ve CI aynı arşivi denetleyerek kurar. Lisanslar: Foundry ve forge-std
+  MIT/Apache-2.0; solc GPL-3.0 ama yalnızca derleme aracıdır, çıktıya geçmez.
+- **alloy 2.8.0** (MIT/Apache-2.0). Kaynak `proof-store` 2.6.1 ve `full` özelliğini kullanıyordu; burada en az
+  özellik: `std`, `essentials`, `reqwest`, `reqwest-rustls-tls`; zincir crate'inde ayrıca `node-bindings`
+  (Anvil). `ws` açılmaz: `webpki-roots` (CDLA-Permissive-2.0, izin listesinde değil) yalnızca oradan gelir. TLS
+  rustls + aws-lc-rs, kök sertifikalar işletim sisteminden (`rustls-platform-verifier`); Linux derleme
+  ağacında `ring`, OpenSSL ve native-tls yok. alloy'un secp256k1 ve Keccak'ı Ethereum hesap istisnası
+  kapsamındadır; bizim verimiz SHA-256 ile özetlenir.
+- **Kaynak sözleşmeler** (`eth-data-storage-cost@5755c00`, MIT, aynı yazar): `SSTORE2Store` ve `ProofRegistry`
+  aşağıdaki kararlara göre uyarlandı. Ölçüm sözleşmeleri (`CalldataStore`, `EventLogStore`, `SlotStore`,
+  `BlobAnchor`) alınmadı. `NullifierRegistry` yenidir.
+- **Kapsam** (kütüphane + CLI (önerilen) · iş kuyruğu tüketicisi de · yalnızca kütüphane) → **kütüphane +
+  CLI**: `crates/chain` ve `aggregator chain write|read|preview`. `chain_write` kuyruk döngüsü Faz 8'de aynı
+  kodu çağırır.
+
+### S7.1 Sepolia RPC — soru (2026-12-12)
+- **Seçenekler:** herkese açık RPC (önerilen) · sağlayıcı anahtarı (Alchemy/Infura URL'si `.env`'de).
+- **Karar: herkese açık RPC.** `SEPOLIA_RPC_URL` boşsa anahtarsız, sabit bir uç kullanılır:
+  `https://ethereum-sepolia-rpc.publicnode.com` (hız sınırlı). `.env`'e bir sağlayıcı URL'si girilirse o
+  kullanılır; URL sır sayılır, hata metinlerinden silinir.
+
+### Ethereum'un fiyatlandırma değişikliği ve yerel kurallar — soru (2026-12-12)
+- **Bulgu:** Sepolia 2026-10-06'dan beri Glamsterdam (yürütme katmanı: Amsterdam) kurallarında; ana ağ Osaka'da,
+  Glamsterdam tarihi yok (ethereum.org, sayfa güncellemesi 2026-12-02). EIP-8037 durum oluşturmayı sabit bir
+  durum baytı maliyetiyle (CPSB = 1.530 gas) yeniden fiyatlar: kod yazma bayt başına 200 → 1.530 gas, yeni
+  depolama yuvası 20.000 → 97.920, yeni hesap/CREATE → 183.600. Bu "durum gas'ı" (state gas) ayrı sayılır;
+  EIP-7825'in 2^24 tavanı yalnızca yürütme gas'ına uygulanır (işlem gas sınırı 2^32 − 1'e kadar). EIP-8038
+  durum erişimini pahalılaştırır; meta EIP-8007. EIP-7954 sözleşme kod sınırını 24.576'dan 65.536 bayta
+  çıkarır. Kaynaklar: eips.ethereum.org/EIPS/eip-8037, eip-8007, eip-7954, eip-7825;
+  ethereum.org/roadmap/glamsterdam (2026-12-12'de okundu).
+- **Seçenekler:** Osaka + Amsterdam ölçümü (önerilen) · Amsterdam varsayılan · bugünkü gibi
+  (`--hardfork prague --enable-tx-gas-limit`). Kullanıcı konuya aşina olmadığını söyledi; açıklamadan sonra
+  karar verdi.
+- **Karar: Osaka varsayılan, Amsterdam da ölçülür.** `make dev` ve testler `ANVIL_HARDFORK=osaka` ile; ölçüm
+  örneği ve paket testi Amsterdam'ı da çalıştırır. Kullanıcı ekledi: fiyatlandırma değişikliği kaynaklarıyla
+  belgelenir ve metriklerde yer alır → `docs/METRICS.md`, "Faz 7 ölçümleri" (iki sütun ve açıklama). Ana ağ
+  Glamsterdam'a geçince varsayılan tek satırla değişir; yazıcı kuralı zincir kimliğinden seçer (Sepolia →
+  Amsterdam, ana ağ → Osaka).
+
+### Erişim modeli — soru (2026-12-12)
+- **Bağlam:** kaynak repodaki `ProofRegistry` her oylama için ilk yazana aitti. Oylama kimliği bildirgede
+  açık olduğu için biri kurumdan önce kayıt açıp sonucun yazılmasını kalıcı olarak engelleyebilirdi (DoS).
+- **Seçenekler:** yazarın kendi alanı (önerilen) · yalnızca sahibin izin verdiği yazarlar · ilk yazan.
+- **Karar: yazarın kendi alanı.** Bütün kayıtlar `(msg.sender, electionId)` altında; izin yok ama herkes
+  yalnızca kendi alanına yazar. Sahip anahtarı ya da yönetim işlevi yok. Doğrulayıcı yalnızca imzalı
+  bildirgedeki `institution_address`'in kayıtlarını, bildirgedeki sözleşmelerde okur.
+
+### Zincir paketi — soru (2026-12-12)
+- **Seçenekler:** postcard, SHA-256, bytes28 (önerilen) · aynısı zstd ile (STARK ispatları kötü sıkışır) ·
+  Keccak-256 ve bytes32 (Keccak proje hash listesinde yok).
+- **Karar: postcard, SHA-256, bytes28.** `core::ChainPacket` = sürüm baytı (1), admin'in ML-DSA ile
+  imzaladığı `ElectionResult`, grup derinliği, grup sayısı, birleşik ispatın açık ifadesi (u32'ler) ve ispat
+  baytları; kanonik postcard, sıkıştırma yok. `ProofRegistry` paketin SHA-256'sını ve uzunluğunu tutar;
+  oylama kimliği zincirde olduğu gibi 28 bayttır. Grup derinliği, doğrulayıcının birleştirme düzenini kayıttan
+  kurabilmesi için eklendi.
+
+### Olaylar — soru (2026-12-12)
+- **Seçenekler:** önerilen olaylar · olayda yalnızca özet (doğrulayıcı işlem gövdelerini indirmek zorunda) ·
+  daha az indeks (süzme istemcide).
+- **Karar: önerilen olaylar**, `writer` ve `electionId` her olayda indeksli:
+  `PointerCreated(writer, electionId, index, pointer)`,
+  `Registered(writer, electionId, packetSha256, length, chunks)`,
+  `NullifierBatch(writer, electionId, firstIndex, bytes32[] nullifiers)`,
+  `NullifiersClosed(writer, electionId, count, sha256Chain)`. N_e listesi `eth_getLogs` ile indirilir;
+  zincirdeki sayı ve SHA-256 zinciri olayların eksiksiz olduğunu denetletir.
+
+### Bütçe ve gas tavanı — soru (2026-12-12)
+- **Seçenekler:** `.env` tavanları + ana ağ onayı (önerilen) · her ağda `--budget` zorunlu · Sepolia'da
+  yalnızca fiyat tavanı.
+- **Karar: `.env` tavanları + ana ağ onayı.**
+  - anvil ve anvil-fork: sınır yalnızca bayraklardan; soru yok.
+  - sepolia: `SEPOLIA_BUDGET_ETH=0.1`, `SEPOLIA_MAX_GAS_GWEI=10`; bayraklar yalnızca düşürür; `--yes` yoksa
+    terminalde "yes" yazılmasını ister. Faz 14'te ölçümle ayarlanır.
+  - mainnet: `MAINNET_BUDGET_ETH=0` ve `MAINNET_MAX_GAS_GWEI=0` (kapalı). Her komutta `--budget` ve
+    `--max-gas-price` zorunlu, ikisi de `.env` tavanını aşamaz; terminal gerekir ve "mainnet" yazılarak
+    onaylanır; `--yes` sayılmaz.
+  - Her yazımdan önce bütün işlemlerin tahmini gas'ı × güncel fiyat, %20 payla bütçeyle karşılaştırılır;
+    aşan iş hiç başlamaz. Her işlemden önce güncel fiyat tavanla, harcanan + bu işlem bütçeyle yeniden
+    denetlenir. Yarıda kesilen yazım bir sonraki çalıştırmada kaldığı yerden sürer.
+
+### S7.2 N_e kaydı — soru (2026-12-12)
+- **Ölçüm** (Anvil, 1.024 N_e; Osaka / Amsterdam): toplu 1,69 M / 2,15 M gas; tek tek yuva 24,4 M / 114,9 M;
+  yalnızca olay (denetimsiz alt sınır) 1,33 M / 2,12 M. Tablo: `docs/METRICS.md`.
+- **Seçenekler:** toplu kök + olay (önerilen) · tek tek yuva.
+- **Karar: toplu kök + olay** (`NULLIFIER_MODE=batch`, varsayılan). Partiler kesin artan sırada (bytes32
+  sırası = uint256 sırası), böylece aynı N_e iki kez giremez; zincirde sayı, son değer ve SHA-256 zinciri
+  `acc_i = SHA-256(acc_{i−1} ‖ N_i)` (`acc_0 = 0`) tutulur; `close(count)` listeyi kapatır. Sözleşme
+  `slots` modunu da taşır (`isRecorded` ile tek tek sorulabilir); bir oylama için mod ilk yazımda sabitlenir.
+  Bedeli: zincirdeki başka bir sözleşme tek bir N_e'yi soramaz.
+
+### Ana ağ imzası — soru (2026-12-12)
+- **Bağlam:** ana ağda ham özel anahtar yok, yalnızca keystore ya da Ledger. Rust içinde keystore çözmek
+  onaylı listede olmayan kriptografi gerektirir (`eth-keystore` 0.5.0: scrypt, AES-128-CTR; eski bağımlılıklar,
+  ikinci bir k256); Ledger LGPL `libusb`'ye dayanır.
+- **Seçenekler:** Foundry `cast` ile (önerilen) · alloy keystore · şimdilik yok, Faz 15'te.
+- **Karar: Foundry `cast` ile.** Rust işlemi hazırlar; `cast mktx` keystore (`ETH_KEYSTORE`, ortamla) ya da
+  `--ledger` ile imzalar; parola terminalden ya da `ETH_PASSWORD`'ün gösterdiği dosyadan okunur; Rust ham
+  işlemi `eth_sendRawTransaction` ile gönderir. Çağrı verisi argümandır (en çok 120.000 onaltılık karakter;
+  sır değildir). Zincir kimliği her şeyden, parola sorulmadan da önce denetlenir.
+
+### Lisans denetimi ve RUSTSEC-2026-0387 — soru (2026-12-12)
+- **Lisans bulgusu:** `cargo-deny`, hedef verilmeyince bütün platformların bağımlılıklarını sayar ve
+  `rustls-platform-verifier`'ın yalnızca wasm32 için bağımlılığı `webpki-root-certs`'i (CDLA-Permissive-2.0)
+  reddetti. `reqwest` o crate'i wasm32-unknown-unknown'da hiç kullanmaz; yerel hedeflerde de
+  `webpki-root-certs` derlenmez (`cargo tree --target` ile her hedefte denetlendi).
+- **Karar (ucuz, kayıt için):** izin listesi değişmez. `deny.toml` yerel hedefleri (Linux, macOS, Windows;
+  x86-64 ve arm64) listeler; seçmenin wasm32-unknown-unknown derlemesi ayrı bir geçişte denetlenir (`make deny`,
+  CI). Tek listede ikisi birlikte olursa `cargo-deny` hedefe özgü bir kenarı herhangi bir hedef uyduğunda
+  sayar ve aynı yanlış alarm döner.
+- **Güvenlik bulgusu:** RUSTSEC-2026-0387, `crypto-bigint` 0.5.5'te sabit zamanlı (constant-time) olması
+  gereken işlemlerde (çıkarma, sıfır sayma, bölme, Montgomery çarpımı) zamanlama sızıntısı (timing side
+  channel). Paket yalnızca alloy'un secp256k1 zincirinden gelir (`alloy-signer` → `elliptic-curve` 0.13). 0.5
+  serisinin düzeltmesi yok (yalnızca ≥ 0.7.6); alloy'un k256 0.14'e geçen sürümü yok. Süreçte bu koddan geçen
+  tek gizli anahtar Sepolia test anahtarıdır (yüklenirken bir kez); Anvil anahtarları açık; ana ağ anahtarı
+  sürece girmez (`cast` ya da Ledger). Sömürü aynı makinede ölçüm yapabilen bir saldırgan gerektirir.
+- **Seçenekler:** gerekçeli istisna (önerilen) · istisna + Sepolia da `cast` ile · PR'ı beklet.
+- **Karar: gerekçeli istisna.** `deny.toml`'da yalnızca bu kimlik için `ignore`, gerekçesiyle. alloy
+  `crypto-bigint` ≥ 0.7.6'ya geçince kaldırılır. Ana ağda Ledger, imzayı bilgisayar dışında tuttuğu için
+  tercih edilir.
+
+### Teknik kararlar
+- **Sözleşmeler** (`contracts/`, solc 0.8.39, `MIT OR Apache-2.0`): `SSTORE2Store` (parça başına bir işaretçi
+  sözleşmesi, kod = `0x00 ‖ parça`, en çok 24.575 B), `ProofRegistry` (tek yazımlık kayıt; işaretçilerin kod
+  uzunlukları `totalLength`'e eşit olmalı; SHA-256'yı okuyucu denetler), `NullifierRegistry` (iki mod,
+  kapanış). Arayüzler `src/interfaces/I*.sol`; Rust bağlamaları bunlardan `sol!` ile üretilir, `cargo build`
+  Foundry istemez. Foundry testleri birim + fuzz (24 test).
+- **Parçalar ve işlemler:** parça 24.575 B (EIP-170 sınırı eksi STOP baytı; Amsterdam'ın 64 KiB sınırında da
+  aynı kalır, okuyucu parça boyutundan bağımsızdır). İşlem başına Osaka'da 2 parça, Amsterdam'da 1. Gas
+  sınırı = tahmin × 1,2; Osaka'da 2^24 ile sınırlanır, tahmini tavanı aşan işlem gönderilmez. N_e işlem
+  başına toplu modda 4.096, yuva modunda 256.
+- **Anvil blok gas sınırı 60 M** (`make dev`, testler, ölçüm): Anvil'in varsayılan 30 M'u Amsterdam'da tek
+  parçalık işlemi (~38,2 M) almaz; 60 M bugünkü ana ağ ve Sepolia sınırıdır.
+- **Sürdürme ve tekrar:** yazıcı önce plan çıkarır. Paket kaydı aynı SHA-256 ve uzunlukla varsa iş yoktur;
+  başka bir paket varsa hata verir. Yazılmış parçalar `PointerCreated` olaylarından bulunur ve her
+  işaretçinin kodu parçayla bayt bayt karşılaştırılır. N_e'de zincirdeki önek (sayı, son değer, SHA-256
+  zinciri) yerel listeyle uyuşmalıdır; kapalı liste tam sayıyı ister. Yazımdan sonra her şey zincirden geri
+  okunup karşılaştırılır.
+- **Adresler:** `forge script` (`make deploy-contracts`) adresleri ve dağıtım bloğunu
+  `contracts/deployments/<chain_id>.json`'a yazar; olay aramaları o bloktan başlar (10.000 blokluk
+  pencereler). `31337.json` git dışında, `11155111.json` izlenir; `.env`'deki `*_ADDRESS` anahtarları
+  isteğe bağlı üstüne yazmadır. Bildirgedeki sözleşme adları sabit: `nullifier-registry`, `proof-registry`,
+  `sstore2-store`.
+- **`aggregator chain write`** önce klasörün tutarlılığını denetler: bildirge ve sonuç bildirgenin admin
+  anahtarıyla imzalı, sonuç aynı oylamayı adlandırıyor, `final.json` `election.json`'ın ifadesi; bildirgedeki
+  zincir kimliği, sözleşme adresleri ve kurum adresi ağın, dağıtımın ve imzalayanınkiyle aynı. Sonra bütün
+  plan bütçeye sığmadan ilk işlem gitmez. `read` paketi kayıttan okuyup denetler ve dosyaya yazar.
+- **Sırlar komut satırına girmez:** `forge`'a RPC URL'si `rpc_endpoints` takma adı ve ortam değişkeniyle,
+  `cast`'e keystore ve parola dosyası ortamla verilir. Anvil'in fork URL'si için ortam değişkeni olmadığından
+  `anvil-fork` önizlemesi kaynağı 127.0.0.1'deki küçük bir JSON-RPC ileticisinin (forwarder) arkasına koyar;
+  Anvil yalnızca o yerel adresi görür. RPC hata metinlerinden URL, yolu, sorgu değerleri, kullanıcı adı ve
+  parola silinir. Etherscan anahtarı yalnızca ortamdan okunur, URL'si hata metnine yazılmaz.
+- **`anvil-fork` önizlemesi** (`aggregator chain preview`): kaynak ağın bir blok kopyasında sözleşmeleri
+  (yoksa) kurar, aynı yazımı Anvil'in açık anahtarıyla yapar ve gas'ı raporlar; kaynağa hiçbir işlem gitmez
+  (testte denetlenir). Etherscan anahtarı varsa USD karşılığı da yazılır. Sepolia RPC'siyle çalıştırmak
+  ayrıca sorulur.
+- **CI:** yeni `foundry` işi: forge-std alt modülü, Foundry'nin SHA-256 denetimli kurulumu, `forge fmt
+  --check`, `forge build`, `forge test --json` (özet tablosu), `make test-chain` (10 Anvil testi, yalnızca
+  Anvil'in açık test anahtarları).
+- **İlk `forge script`** kullanıcı onayıyla yerel Anvil'de çalıştırıldı (2026-12-12): üç sözleşme kuruldu,
+  `deployments/31337.json` doğru yazıldı. Sepolia'ya dağıtım Faz 14'te, ayrıca sorularak.
+
+### Disk — bulgu (2026-12-13)
+- **Ne oldu:** son `make ci-local` diskin dolmasıyla yarıda kaldı (686 GB'lık bölümde 1,3 GB boş; derleyici
+  "No space left on device", bağlayıcı Bus error). Kodda hata yoktu; commit'ler önceden yapılmıştı.
+- **Neden:** `target/` 221 GB'a ulaşmıştı; 196 GB'ı `target/debug/build`, aynı paketlerin 4.285 ayrı derleme
+  kopyası (`circuits` 240 kopya, 70 GB). Cargo her bağımlılık ve özellik (feature) bileşimi için ayrı bir
+  kopya derler, eskileri silmez. Fazlar boyunca biriktiler: Faz 1–3 ~80 GB, Faz 5–6 ~80 GB, Faz 7 ~45 GB
+  (alloy'un 271 bağımlılığı ortak bağımlılıkların özellik bileşimini değiştirip bütün çalışma alanını yeniden
+  derletti; `-p`, `--workspace`, clippy, test ve örnek komutları ayrı kopyalar üretti). Bağımlılıklar
+  `opt-level = 3` ve tam hata ayıklama bilgisiyle (debug info) derlendiği için her kopya büyüktü.
+- **Karar:** kullanıcı `target/debug`'ı kendisi siler (`cargo clean --profile dev`; kuru çalıştırma
+  (`--dry-run`) yalnızca o klasörü, 216,5 GiB gösterdi). Önlemler:
+  - `[profile.dev] debug = "line-tables-only"`, bağımlılıklarda `debug = false`: kendi crate'lerimizde
+    panik ve geri izlemede (backtrace) dosya:satır kalır, kopyalar küçülür.
+  - `make disk-check`: `test-rust`, `clippy`, `test-db`, `test-chain`, `test-heavy` başlamadan önce
+    `target/`'ın bulunduğu yerde `MIN_FREE_GB` (varsayılan 40) boş yer yoksa durur. CI'da atlanır.
+  - `make clean-debug` (önce sor): yalnızca `target/debug`'ı siler, terminalde "clean" yazılmasını ister;
+    yapay zekâ araçları için `.claude/settings.json`'da onaylı. Faz sonlarında önerilir, kullanıcı onaylar.
+
+### Bilinen sınırlar
+- Sepolia varsayılan bütçesi (0,1 ETH, 10 gwei) Amsterdam'daki paket için düşük fiyat varsayar: ~572 M gas,
+  %20 payla ancak ~0,15 gwei'ye kadar sığar. Faz 14'te gerçek ücretlerle ayarlanır.
+- Toplu modda zincirdeki başka bir sözleşme tek bir N_e'yi soramaz; liste olaylardan (ve Faz 8'de
+  Arweave'den) okunur.
+- Anvil'in Amsterdam kuralları Anvil'in uygulamasıdır; gerçek Sepolia ölçümü Faz 14'tedir.
+- RUSTSEC-2026-0387 istisnası alloy güncellenene kadar sürer.

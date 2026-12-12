@@ -21,8 +21,10 @@ CARGO_DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff
 WASM_BINDGEN_VERSION=0.2.130
 WASM_BINDGEN_SHA256=9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
 
-# Foundry (anvil, forge, cast): local check in doctor, exact version installed in CI.
-FOUNDRY_VERSION=1.8.6
+# Foundry (forge, anvil, cast): local check in doctor; CI installs this release with scripts/install-tools
+# foundry (the linux_amd64 archive's digest from the GitHub release; foundryup verifies the same archive).
+FOUNDRY_VERSION=1.10.1
+FOUNDRY_SHA256=577ba5548f74748c7e75bd324a98084b8812b1a34001b5c9527c832975ad06bc
 
 # Node.js major version (also in .nvmrc and package.json engines).
 NODE_MAJOR=24

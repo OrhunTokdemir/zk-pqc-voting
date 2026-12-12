@@ -10,3 +10,23 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# node-bindings starts the local Anvil of the anvil-fork preview (and of the tests).
+alloy = { workspace = true, features = ["node-bindings"] }
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+zeroize.workspace = true
+zkv-config.workspace = true
+zkv-core.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net", "macros", "rt-multi-thread"] }
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }

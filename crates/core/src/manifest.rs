@@ -82,11 +82,24 @@ pub struct Schedule {
     pub voting_end: u64,
 }
 
+/// Names of the contracts in [`EthereumSettings::contracts`] (docs/decisions.md, "Faz 7"). The same names
+/// key `contracts/deployments/<chain id>.json`.
+pub mod contract {
+    /// `NullifierRegistry`: the list of N_e, per writer and election.
+    pub const NULLIFIER_REGISTRY: &str = "nullifier-registry";
+    /// `ProofRegistry`: the result packet's record (SHA-256, length, pointers), per writer and election.
+    pub const PROOF_REGISTRY: &str = "proof-registry";
+    /// `SSTORE2Store`: writes the packet's chunks as pointer contracts.
+    pub const SSTORE2_STORE: &str = "sstore2-store";
+    /// Every known name, ascending (the order the manifest lists them in).
+    pub const ALL: [&str; 3] = [NULLIFIER_REGISTRY, PROOF_REGISTRY, SSTORE2_STORE];
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EthereumSettings {
     pub profile: EthProfile,
     pub chain_id: u64,
-    /// Contract addresses by name, ascending by name (names are fixed in phase 7).
+    /// Contract addresses by name ([`contract`]), ascending by name, each name at most once.
     pub contracts: Vec<NamedAddress>,
     /// The institution's account that sends the transactions.
     pub institution_address: EthAddress,
@@ -187,15 +200,17 @@ impl Manifest {
         if !e.profile.allowed_chain_ids().contains(&e.chain_id) {
             return bad("chain_id does not match the Ethereum profile");
         }
-        for c in &e.contracts {
-            let ok = !c.name.is_empty()
-                && c.name.len() <= 64
-                && c.name
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-            if !ok {
-                return bad("contract names use a-z, 0-9 and '-', at most 64 characters");
-            }
+        // Only the known names: a misspelt name would otherwise leave a contract the verifier never finds.
+        if let Some(c) = e
+            .contracts
+            .iter()
+            .find(|c| !contract::ALL.contains(&c.name.as_str()))
+        {
+            return bad(&format!(
+                "unknown contract name {:?} (expected one of {})",
+                c.name.chars().take(64).collect::<String>(),
+                contract::ALL.join(", ")
+            ));
         }
         if !e.contracts.windows(2).all(|w| w[0].name < w[1].name) {
             return bad("contracts must be ascending by name, without repeats");
@@ -585,6 +600,15 @@ mod tests {
         assert!(check(&|m| m.ethereum.chain_id = 1).is_err());
         assert!(check(&|m| m.ethereum.contracts.reverse()).is_err());
         assert!(check(&|m| m.ethereum.contracts[0].name = "Proof Registry".into()).is_err());
+        // A well-formed but unknown (misspelt) name is refused too.
+        assert!(check(&|m| m.ethereum.contracts[1].name = "proof-registy".into()).is_err());
+        assert!(
+            check(&|m| m.ethereum.contracts.push(NamedAddress {
+                name: contract::SSTORE2_STORE.into(),
+                address: m.ethereum.institution_address,
+            }))
+            .is_ok()
+        );
         assert!(check(&|m| m.keys.server = m.keys.admin.clone()).is_err());
         assert!(check(&|m| m.keys.server = m.keys.e_devlet.clone()).is_err());
     }

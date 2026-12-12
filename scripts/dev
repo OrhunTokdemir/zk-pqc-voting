@@ -137,8 +137,12 @@ run_all() {
   db_up
   mkdir -p data/dev data/arlocal
 
-  # Prague rules with the EIP-7825 per-transaction gas cap, as in eth-data-storage-cost.
-  start anvil data/dev/anvil.log anvil --host 127.0.0.1 --port "$ANVIL_PORT" --hardfork prague --enable-tx-gas-limit
+  # The chain rules come from ANVIL_HARDFORK: osaka (mainnet today; the EIP-7825 per-transaction gas cap is
+  # part of that fork) or amsterdam (Sepolia since 2026-10-06, with the EIP-8037 state gas prices). The block
+  # gas limit is today's 60 M of mainnet and Sepolia (Anvil's default of 30 M cannot hold one SSTORE2 chunk
+  # under the amsterdam prices).
+  start anvil data/dev/anvil.log anvil --host 127.0.0.1 --port "$ANVIL_PORT" --hardfork "$ANVIL_HARDFORK" \
+    --gas-limit 60000000
   # ArLocal writes a `logs` file into its working directory and keeps its database in data/arlocal/db,
   # which it removes again when it stops. bind-localhost.cjs keeps it on 127.0.0.1 (it has no host option).
   start arlocal data/dev/arlocal.log \

@@ -103,6 +103,43 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/test-summary.mjs --title "WebAssembly tests (make wasm-test)" node "$RUNNER_TEMP/node-tests.jsonl" >> "$GITHUB_STEP_SUMMARY"
 
+  # The contracts with Foundry (forge-std is a git submodule), then the Rust chain client against local Anvil
+  # nodes it starts itself (osaka and amsterdam rules, Anvil's public test keys only; no network).
+  foundry:
+    name: Contracts and chain (forge fmt, build, test; write and read back on Anvil)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install pinned Foundry (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools foundry
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: forge fmt and build
+        working-directory: contracts
+        run: forge fmt --check && forge build
+      - name: forge test
+        working-directory: contracts
+        run: forge test --json > "$RUNNER_TEMP/forge.json"
+      - name: Contract test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Contract tests (forge test)" forge "$RUNNER_TEMP/forge.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Chain tests on Anvil
+        shell: bash
+        run: make test-chain 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Chain test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Chain tests (make test-chain)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"
+
   cargo-deny:
     name: cargo-deny (licenses, advisories, bans, sources)
     runs-on: ubuntu-24.04
@@ -115,8 +152,11 @@ jobs:
         run: |
           INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools cargo-deny
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: cargo-deny
+      - name: cargo-deny (native targets, deny.toml)
         run: cargo-deny --locked check
+      - name: cargo-deny (the voter's wasm build)
+        if: ${{ !cancelled() }}
+        run: cargo-deny --locked --target wasm32-unknown-unknown check
 
   node:
     name: Node (lint, tests, licenses)

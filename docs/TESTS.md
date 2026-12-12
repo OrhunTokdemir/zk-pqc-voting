@@ -4,14 +4,15 @@ Bu dosya repodaki her test dosyasının **neyi** ve **neden** denetlediğini anl
 ve sonuçları CI'da her test işinin özet sayfasında (job summary) dosyaya göre gruplanmış bir tabloda görünür;
 oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet** satırını gösterir.
 
-- **Kural:** test içeren her dosya (`#[test]`, `#[tokio::test]` … içeren `.rs`, her `*.test.mjs`) burada
+- **Kural:** test içeren her dosya (`#[test]`, `#[tokio::test]` … içeren `.rs`, her `*.test.mjs`, her `*.t.sol`) burada
   `` ### `yol` `` başlığı ve bir `**Özet:**` satırıyla yer alır. Eksik ya da artık var olmayan bir dosya
   `scripts/test/tests-catalog.test.mjs` testini, dolayısıyla CI'ın `node` işini kırar.
 - **İşler:** *Rust* = `cargo test --workspace` (ci.yml `rust`); *PostgreSQL* = `#[ignore]` işaretli
   veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
   testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
-  `npm test` (ci.yml `node`). Rust işinde PostgreSQL ve ağır testler "atlandı" görünür; asıl işlerinde
-  çalışırlar.
+  `npm test` (ci.yml `node`); *Foundry* = `make forge-test`, *Zincir* = `#[ignore]` işaretli Anvil
+  testleri, `make test-chain` (ikisi de ci.yml `foundry`). Rust işinde PostgreSQL ve
+  ağır testler "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
 
@@ -58,7 +59,14 @@ Kanonik olmayan bir kodlama aynı değeri iki farklı baytla temsil eder. *İş:
 ### `crates/core/src/manifest.rs`
 **Özet:** Oylama bildirgesi doğrulama kuralları, ML-DSA imzası ve kanonik bayt denetimi.
 
-Bildirge oylamanın kamuya açık tanımıdır; bozuk ya da imzasız bir bildirge kabul edilmemeli. *İş:* Rust.
+Bildirge oylamanın kamuya açık tanımıdır; bozuk ya da imzasız bir bildirge kabul edilmemeli. Sözleşme
+adları yalnızca bilinen üç addan biri olabilir; yanlış yazılmış bir ad reddedilir. *İş:* Rust.
+
+### `crates/core/src/packet.rs`
+**Özet:** Zincir paketi gidip dönüyor ve imzası doğrulanıyor; başka sürüm, fazla bayt ve kesik paket reddediliyor; sayım değişince imza tutmuyor.
+
+Paket, doğrulayıcının sonucu zincirden okuyup denetlediği tek kaynaktır. *İş:* Rust. *Karar:* Faz 7,
+"Zincir paketi".
 
 ### `crates/core/src/merkle.rs`
 **Özet:** Merkle ağacı kökü elle hesaplananla aynı; her yol doğrulanıyor, oynanmış yol reddediliyor.
@@ -463,6 +471,104 @@ yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
 
 ---
 
+## Zincir istemcisi: `crates/chain`
+
+Sonuç paketini ve N_e listesini Ethereum'a yazan, geri okuyup denetleyen katman. Anvil testleri gerçek
+yerel düğümlere karşı çalışır; birim testleri ağsızdır.
+
+### `crates/chain/src/secret.rs`
+**Özet:** Sırlar `Debug` çıktısında görünmüyor; RPC hata mesajlarından URL, API anahtarı, kullanıcı adı ve parola siliniyor.
+
+Sağlayıcı URL'leri API anahtarı taşır ve aktarım hataları URL'yi yazar. *İş:* Rust. *Karar:* CLAUDE.md,
+"Sırlar".
+
+### `crates/chain/src/units.rs`
+**Özet:** ETH ve gwei tutarları kayan nokta olmadan, tam tamsayı olarak okunuyor; hatalı biçim ve taşma reddediliyor.
+
+Bir yuvarlama hatası bütçeyi aştırmamalı. *İş:* Rust.
+
+### `crates/chain/src/profile.rs`
+**Özet:** Profiller doğru ağa gidiyor: anvil yalnızca geri döngü (loopback) adresine, Sepolia anahtarsız genel uca, ana ağ yalnızca keystore ya da Ledger ile; CI'da anvil dışı reddediliyor.
+
+*İş:* Rust. *Karar:* Faz 7, S7.1.
+
+### `crates/chain/src/guard.rs`
+**Özet:** Ana ağ tavanlar sıfırken kapalı; bayrak, terminal ve yazılı "mainnet" olmadan çalışmıyor; Sepolia bayrakları sınırları yalnızca düşürüyor; bütçe ve fiyat tavanı hesabı.
+
+*İş:* Rust. *Karar:* Faz 7, "Bütçe".
+
+### `crates/chain/src/plan.rs`
+**Özet:** Paket parçaları baytları tam kaplıyor; eksik parçalar ardışık ve işlem başı sınırda gruplanıyor.
+
+*İş:* Rust.
+
+### `crates/chain/src/contracts.rs`
+**Özet:** Dağıtım dosyası ve tek tek adres üstüne yazmaları okunuyor; başka zincirin dosyası reddediliyor; sözleşme hata adları çözülüyor.
+
+*İş:* Rust.
+
+### `crates/chain/src/writer.rs`
+**Özet:** SHA-256 zinciri sözleşmenin tanımıyla aynı; N_e sıralaması tekrar, sıfır ve boş listeyi reddediyor; olay konusu (topic) biçimi.
+
+*İş:* Rust. *Karar:* Faz 7, S7.2.
+
+### `crates/chain/src/price.rs`
+**Özet:** Etherscan gas ve ETH fiyatı yanıtları tam olarak ayrıştırılıyor; hata yanıtları Etherscan'in mesajıyla dönüyor.
+
+Kayıtlı yanıt örnekleriyle; ağa çıkılmaz. *İş:* Rust.
+
+### `crates/chain/tests/anvil.rs`
+**Özet:** Osaka ve Amsterdam kurallarında paket bayt bayt geri okunuyor; kesilen yazım sürüyor; yazarlar ayrık; bütçe ve tavan hiçbir şey göndermeden durduruyor; ana ağ korumaları ve `cast` imzası; iki N_e modu; fork önizlemesi kaynağa bir şey göndermiyor.
+
+Her test kendi Anvil'ini açar; yalnızca Anvil'in açık test anahtarları kullanılır (ana ağ imza yolu için
+anahtar #1 geçici bir keystore'a aktarılır). Ana ağ testi chain id'si 1 olan yerel bir düğüme karşı
+çalışır: tavanlar sıfırken, bayraklar eksik ya da tavanı aşarken, terminal yokken ve "mainnet" yazılmadan
+blok numarası ve hiçbir hesabın nonce'u değişmez. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
+
+### `services/aggregator/src/chain_cmd.rs`
+**Özet:** `aggregator chain` komut satırı: limitler tam okunuyor; yanlış yazılmış bayrak, eksik değer ve hatalı tutar reddediliyor.
+
+Bir yazım hatası bir sınırı sessizce düşürmemeli. *İş:* Rust.
+
+### `services/aggregator/tests/chain_cli.rs`
+**Özet:** Sonuç klasörü zincire yazılıp bayt bayt geri okunuyor, ikinci çalıştırma bir şey göndermiyor; başka kurum, başka sözleşme adresi ya da başka anahtarla imzalı sonuç reddediliyor.
+
+Doğrulayıcı, imzalı bildirgedeki kurum adresinin kayıtlarını, bildirgedeki sözleşmelerde okur; yazıcı da
+tam olarak bunlara yazmalı. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
+
+---
+
+## Akıllı sözleşmeler: `contracts/`
+
+Birleşik ispat (aggregate proof) ve sonuç paketi zincirde SSTORE2 ile, N_e listesi `NullifierRegistry` ile
+yayımlanır. Sözleşmeler değiştirilemez; bir hata ancak yeniden dağıtımla düzelir, bu yüzden her kural testle
+sabitlenir. Testler Foundry'nin kendi EVM'inde çalışır (`forge test`); bulanık testler (fuzz) 256 rastgele
+girdiyle koşar.
+
+### `contracts/test/SSTORE2Store.t.sol`
+**Özet:** İşaretçi sözleşmelere (pointer) yazılan parçalar bayt bayt geri okunuyor; boş ve büyük parça, 32 biti aşan sıra numarası reddediliyor; olaylar yazarı taşıyor.
+
+Tam (24.575 B) ve kısmi parça gidip döner; işaretçinin kodu STOP baytıyla başlar, yani çağrılınca bir şey
+yapmaz. Olaylarda yazar ve oylama kimliği vardır; doğrulayıcı kurum adresine göre süzer. Sıra numarası
+taşınca sessizce başa dönmez, işlem geri alınır (revert). *İş:* Foundry. *Karar:* Faz 7, "Sözleşmeler".
+
+### `contracts/test/ProofRegistry.t.sol`
+**Özet:** Kayıt (yazar, oylama) başına bir kez yazılıyor; önden kayıt açan bir yabancı kurumun kaydını engelleyemiyor; uzunluk işaretçilerle tutmazsa ret.
+
+Oylama kimliği herkese açık olduğu için, kayıtlar yazar adresine göre ayrı tutulmasaydı biri kurumdan önce
+kayıt açıp sonucun yazılmasını kalıcı olarak engelleyebilirdi; test bunun olmadığını gösterir. Kodu olmayan
+ya da uzunluğu tutmayan işaretçi listesi kabul edilmez. *İş:* Foundry. *Karar:* Faz 7, "Erişim modeli".
+
+### `contracts/test/NullifierRegistry.t.sol`
+**Özet:** İki modda da yinelenen N_e reddediliyor (yuva ya da sıra denetimiyle); sayı ve SHA-256 zinciri tutuyor; kapanıştan sonra ekleme yok; yazarlar birbirini etkilemiyor.
+
+Toplu modda N_e'ler kesin artan sırada olmalıdır, böylece aynı değer iki kez giremez; listenin partilere
+nasıl bölündüğü zinciri değiştirmez (bulanık test). Tek tek yuva modunda sıra serbesttir, tekrar yuvadan
+yakalanır. Kapanış, kaydedilen sayıyı bekler: yolda kaybolan bir parti eksik listeyi kapatamaz. *İş:*
+Foundry. *Karar:* Faz 7, S7.2.
+
+---
+
 ## Bağımsız doğrulayıcı: `apps/verifier-cli`
 
 ### `apps/verifier-cli/tests/verify_result.rs`
@@ -493,6 +599,14 @@ Sır kullanımı, tehlikeli tetikleyiciler, SHA sabitleme, log güvenliği gibi 
 **Özet:** Ayarları kabuğa aktaran betik yalnızca izinli anahtarları veriyor; sırlar çıktıya girmiyor, kabuk enjeksiyonu reddediliyor.
 
 *İş:* Node.
+
+### `scripts/test/deploy-contracts.test.mjs`
+**Özet:** Sözleşme dağıtımı: mainnet tavansız, bayraksız, terminalsiz ya da yazılı onaysız hiçbir şey göndermiyor; bütçe ve fiyat tavanı aşılınca gönderim yok; sırlar komut satırına girmiyor.
+
+`forge` ve `cast` yerine nasıl çağrıldıklarını kaydeden sahte programlar kullanılır; zincir ve ağ yoktur.
+Sepolia anahtarı, sağlayıcı URL'si ve Etherscan anahtarı yalnızca ortam değişkenleriyle geçer, hiçbir
+argümanda görünmez. RPC yanlış zinciri gösterirse ya da gas fiyatı tavanı aşarsa yalnızca kuru çalıştırma
+(dry run) yapılır. CI'da `--network` bayrağı da anvil dışına çıkamaz. *İş:* Node. *Karar:* Faz 7, "Bütçe".
 
 ### `scripts/test/doctor.test.mjs`
 **Özet:** `make doctor` sırların durumunu ve açık adresleri gösteriyor, hiçbir sır değerini basmıyor.
@@ -530,7 +644,7 @@ Rust yükleyicisiyle aynı ortak fikstürleri geçer (`crates/config/src/lib.rs`
 *İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi).
 
 ### `scripts/test/test-summary.test.mjs`
-**Özet:** CI test özeti: testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.
+**Özet:** CI test özeti: cargo, node ve forge çıktısındaki testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.
 
 *İş:* Node. *Karar:* "CI bakımı", "CI test özeti".
 

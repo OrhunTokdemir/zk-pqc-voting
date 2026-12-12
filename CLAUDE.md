@@ -68,4 +68,5 @@ Yapay zekâ kodlama araçları (Claude Code dahil) için kurallar. **Her oturumd
 
 `make help` bütün hedefleri listeler. Sık kullanılanlar: `make hooks` (git kancaları), `make keys-dev`
 (geliştirme anahtarları), `make dev` (Postgres + Anvil + ArLocal), `make test`, `make test-db` (Postgres
-testleri), `make ci-local`, `make check-workflows`. `make doctor` ve `make db-reset` önce sorulur.
+testleri), `make ci-local`, `make check-workflows`. `make doctor`, `make db-reset` ve `make clean-debug`
+(`target/debug`'ı siler) önce sorulur. Ağır derlemeden önce `make disk-check` ile boş yere bakılır.

@@ -49,6 +49,7 @@ zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
 zkv-net = { package = "zk-pqc-voting-net", path = "crates/net" }
 zkv-db = { package = "zk-pqc-voting-db", path = "crates/db" }
 zkv-ohttp = { package = "zk-pqc-voting-ohttp", path = "crates/ohttp" }
+zkv-chain = { package = "zk-pqc-voting-chain", path = "crates/chain" }
 
 zkv-circuits = { package = "zk-pqc-voting-circuits", path = "crates/circuits", default-features = false }
 
@@ -109,6 +110,11 @@ rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
+# Ethereum (docs/decisions.md, "Faz 7"): contract calls, HTTP provider (reqwest with rustls/aws-lc-rs), local
+# signer. No `ws` feature: it would bring webpki-roots (CDLA license). secp256k1 and Keccak come with it; they
+# only serve Ethereum accounts (CLAUDE.md §4 exception), results are signed with ML-DSA.
+alloy = { version = "2.8.0", default-features = false, features = ["std", "essentials", "reqwest", "reqwest-rustls-tls"] }
+
 # Support.
 base64 = "0.23.1"
 bs58 = { version = "0.5.1", default-features = false, features = ["alloc"] }
@@ -121,10 +127,17 @@ serde_json = "1.0"
 thiserror = "2.0.21"
 zeroize = { version = "1.9.2", features = ["derive"] }
 
+# Debug info is kept small: full debug info made target/debug grow past 200 GB over the phases and fill the
+# disk (cargo keeps one copy per dependency/feature set and never removes old ones; docs/decisions.md,
+# Faz 7, "Disk"). Our crates keep file:line in panics and backtraces; dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
 # Plonky3 and the recursion circuits are unusably slow unoptimized: dependencies are always built with
 # optimizations (our own crates keep debug builds and debug assertions).
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [workspace.lints.rust]
 unsafe_code = "deny"

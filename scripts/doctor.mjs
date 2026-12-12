@@ -246,6 +246,7 @@ export async function run({ root, balance = false, env = process.env, out = cons
     ['rustc', ['--version'], toolchain && `rustc ${toolchain}.`],
     ['node', ['--version'], `v${pins.get('NODE_MAJOR')}.`],
     ['anvil', ['--version'], pins.get('FOUNDRY_VERSION')],
+    ['forge', ['--version'], pins.get('FOUNDRY_VERSION')],
     ['docker', ['--version'], null],
     ['gitleaks', ['version'], pins.get('GITLEAKS_VERSION')],
     ['actionlint', ['-version'], pins.get('ACTIONLINT_VERSION')],

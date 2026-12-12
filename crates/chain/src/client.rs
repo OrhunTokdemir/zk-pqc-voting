@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The connection to one chain, and the one way transactions are sent.
+//!
+//! [`Chain::connect`] refuses a node that reports another chain id than the profile names: a wrong URL in
+//! `.env` must not send Sepolia's transactions to mainnet (or anywhere else). Every transaction goes
+//! through [`Chain::send`], which checks the [`Policy`] right before it.
+
+use std::time::Duration;
+
+use alloy::network::TransactionBuilder;
+use alloy::primitives::{Address, B256, Bytes};
+use alloy::providers::{DynProvider, Provider, ProviderBuilder};
+use alloy::rpc::types::{TransactionReceipt, TransactionRequest};
+use alloy::signers::local::PrivateKeySigner;
+use alloy::transports::http::reqwest::Url;
+use alloy::transports::{RpcError, TransportErrorKind};
+
+use crate::Error;
+use crate::cast::{CastSigner, Unsigned, Wallet};
+use crate::contracts::decode_revert;
+use crate::guard::{Policy, margin};
+use crate::profile::{Fork, Signer, Target};
+use crate::secret::{Redactor, Secret};
+
+/// How long to wait for one receipt on a live network.
+const RECEIPT_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// A connection, optionally with a signer: a local key inside the provider (Anvil, Sepolia), or `cast`
+/// (mainnet; [`crate::cast`]).
+#[derive(Clone)]
+pub struct Chain {
+    provider: DynProvider,
+    sender: Option<Address>,
+    cast: Option<std::sync::Arc<CastSigner>>,
+    chain_id: u64,
+    fork: Fork,
+    redact: Redactor,
+}
+
+impl core::fmt::Debug for Chain {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Chain")
+            .field("chain_id", &self.chain_id)
+            .field("fork", &self.fork)
+            .field("sender", &self.sender)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One transaction that was sent and mined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentTx {
+    /// What it did (`sstore2 write 0..2`, `register`, `nullifier batch`, …).
+    pub what: String,
+    pub hash: B256,
+    pub gas_used: u64,
+    /// `gas_used × effective gas price`.
+    pub fee_wei: u128,
+}
+
+/// Everything one run sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Spent {
+    pub txs: Vec<SentTx>,
+}
+
+impl Spent {
+    pub fn gas(&self) -> u64 {
+        self.txs.iter().map(|t| t.gas_used).sum()
+    }
+
+    pub fn wei(&self) -> u128 {
+        self.txs.iter().map(|t| t.fee_wei).sum()
+    }
+
+    pub fn extend(&mut self, other: Spent) {
+        self.txs.extend(other.txs);
+    }
+}
+
+impl Chain {
+    /// Connects to the target's RPC with its signer (if any) and checks the chain id.
+    pub async fn connect(target: &Target) -> Result<Self, Error> {
+        let signer = match &target.signer {
+            None => None,
+            Some(Signer::Key(key)) => Some(parse_key(key)?),
+            Some(Signer::Keystore(path)) => {
+                let wallet = Wallet::Keystore(path.clone());
+                return Self::connect_cast(
+                    &target.rpc_url,
+                    target.chain_id,
+                    target.fork,
+                    wallet,
+                    None,
+                )
+                .await;
+            }
+            Some(Signer::Ledger) => {
+                return Self::connect_cast(
+                    &target.rpc_url,
+                    target.chain_id,
+                    target.fork,
+                    Wallet::Ledger,
+                    None,
+                )
+                .await;
+            }
+        };
+        Self::connect_with(&target.rpc_url, target.chain_id, target.fork, signer).await
+    }
+
+    /// Connects to `url` (which must report `chain_id`) and signs with `cast`. The chain id is checked
+    /// before the wallet is opened, so a wrong node never sees a password prompt.
+    pub async fn connect_cast(
+        url: &Secret,
+        chain_id: u64,
+        fork: Fork,
+        wallet: Wallet,
+        password_file: Option<std::path::PathBuf>,
+    ) -> Result<Self, Error> {
+        let mut chain = Self::connect_with(url, chain_id, fork, None).await?;
+        let signer = tokio::task::spawn_blocking(move || CastSigner::open(wallet, password_file))
+            .await
+            .map_err(|e| Error::Input(format!("cast: {e}")))??;
+        chain.sender = Some(signer.address());
+        chain.cast = Some(std::sync::Arc::new(signer));
+        Ok(chain)
+    }
+
+    /// Connects to `url`, which must report `chain_id`.
+    pub async fn connect_with(
+        url: &Secret,
+        chain_id: u64,
+        fork: Fork,
+        signer: Option<PrivateKeySigner>,
+    ) -> Result<Self, Error> {
+        let redact = Redactor::for_url(url.expose());
+        let parsed: Url = url
+            .expose()
+            .parse()
+            .map_err(|_| Error::Config("the RPC URL is not a valid URL".into()))?;
+        let sender = signer.as_ref().map(PrivateKeySigner::address);
+        let provider = match signer {
+            Some(s) => ProviderBuilder::new()
+                .wallet(s)
+                .connect_http(parsed)
+                .erased(),
+            None => ProviderBuilder::new().connect_http(parsed).erased(),
+        };
+        let reported = provider
+            .get_chain_id()
+            .await
+            .map_err(|e| Error::Rpc(redact.clean(&e.to_string())))?;
+        if reported != chain_id {
+            return Err(Error::Refused(format!(
+                "the RPC reports chain {reported}, expected {chain_id}"
+            )));
+        }
+        Ok(Self {
+            provider,
+            sender,
+            cast: None,
+            chain_id,
+            fork,
+            redact,
+        })
+    }
+
+    pub fn provider(&self) -> &DynProvider {
+        &self.provider
+    }
+
+    pub fn chain_id(&self) -> u64 {
+        self.chain_id
+    }
+
+    pub fn fork(&self) -> Fork {
+        self.fork
+    }
+
+    /// The node's current gas price (wei).
+    pub async fn gas_price(&self) -> Result<u128, Error> {
+        self.provider.get_gas_price().await.map_err(|e| self.rpc(e))
+    }
+
+    /// The writer's address; an error when connected without a signer.
+    pub fn sender(&self) -> Result<Address, Error> {
+        self.sender
+            .ok_or_else(|| Error::Config("no signing key for this profile: reading only".into()))
+    }
+
+    /// An RPC failure as an [`Error`], with the URL and its key cut out. Reverts are named when the revert
+    /// data is one of our contracts' errors.
+    pub fn rpc(&self, e: impl core::fmt::Display) -> Error {
+        Error::Rpc(self.redact.clean(&e.to_string()))
+    }
+
+    fn rpc_or_revert(&self, e: &RpcError<TransportErrorKind>) -> Error {
+        if let Some(payload) = e.as_error_resp()
+            && let Some(data) = payload.as_revert_data()
+        {
+            let name = decode_revert(&data).unwrap_or_else(|| format!("revert data {data}"));
+            return Error::Reverted(name);
+        }
+        self.rpc(e)
+    }
+
+    /// `eth_estimateGas` for a call from the writer; reverts come back as [`Error::Reverted`].
+    pub async fn estimate(&self, to: Address, data: Bytes) -> Result<u64, Error> {
+        let tx = TransactionRequest::default()
+            .with_from(self.sender()?)
+            .with_to(to)
+            .with_input(data);
+        self.provider
+            .estimate_gas(tx)
+            .await
+            .map_err(|e| self.rpc_or_revert(&e))
+    }
+
+    /// Sends one call after the policy's checks, waits for it to be mined and records its cost.
+    ///
+    /// The gas limit is the estimate plus 20 %, kept under the fork's per-transaction cap (an estimate
+    /// above the cap is refused). The fee is the node's suggestion, never above the policy's cap.
+    pub async fn send(
+        &self,
+        what: impl Into<String>,
+        to: Address,
+        data: Bytes,
+        estimate: u64,
+        policy: &Policy,
+        spent: &mut Spent,
+    ) -> Result<TransactionReceipt, Error> {
+        let what = what.into();
+        let mut gas_limit = u64::try_from(margin(u128::from(estimate))).unwrap_or(u64::MAX);
+        if let Some(cap) = self.fork.tx_gas_cap() {
+            if estimate > cap {
+                return Err(Error::Refused(format!(
+                    "{what}: {estimate} gas is above the {} transaction cap of {cap}",
+                    self.fork.as_str()
+                )));
+            }
+            gas_limit = gas_limit.min(cap);
+        }
+        let price = self
+            .provider
+            .get_gas_price()
+            .await
+            .map_err(|e| self.rpc(e))?;
+        policy.check_price(price)?;
+        policy.check_cost(estimate, price, spent.wei())?;
+        let fees = self
+            .provider
+            .estimate_eip1559_fees()
+            .await
+            .map_err(|e| self.rpc(e))?;
+        let mut max_fee = fees.max_fee_per_gas.max(price);
+        if let Some(cap) = policy.max_fee_wei {
+            max_fee = max_fee.min(cap);
+        }
+        let tip = fees.max_priority_fee_per_gas.min(max_fee);
+
+        let from = self.sender()?;
+        let pending = match &self.cast {
+            None => {
+                let tx = TransactionRequest::default()
+                    .with_from(from)
+                    .with_to(to)
+                    .with_input(data)
+                    .with_gas_limit(gas_limit)
+                    .with_max_fee_per_gas(max_fee)
+                    .with_max_priority_fee_per_gas(tip);
+                self.provider
+                    .send_transaction(tx)
+                    .await
+                    .map_err(|e| self.rpc_or_revert(&e))?
+            }
+            Some(cast) => {
+                let nonce = self
+                    .provider
+                    .get_transaction_count(from)
+                    .pending()
+                    .await
+                    .map_err(|e| self.rpc(e))?;
+                let unsigned = Unsigned {
+                    to,
+                    data,
+                    nonce,
+                    gas_limit,
+                    max_fee_per_gas: max_fee,
+                    max_priority_fee_per_gas: tip,
+                    chain_id: self.chain_id,
+                };
+                let cast = cast.clone();
+                let raw = tokio::task::spawn_blocking(move || cast.sign(&unsigned))
+                    .await
+                    .map_err(|e| Error::Input(format!("cast: {e}")))??;
+                self.provider
+                    .send_raw_transaction(&raw)
+                    .await
+                    .map_err(|e| self.rpc_or_revert(&e))?
+            }
+        };
+        let receipt = pending
+            .with_timeout(Some(RECEIPT_TIMEOUT))
+            .get_receipt()
+            .await
+            .map_err(|e| self.rpc(e))?;
+        if !receipt.status() {
+            return Err(Error::Reverted(format!(
+                "{what} (transaction {})",
+                receipt.transaction_hash
+            )));
+        }
+        spent.txs.push(SentTx {
+            what,
+            hash: receipt.transaction_hash,
+            gas_used: receipt.gas_used,
+            fee_wei: u128::from(receipt.gas_used).saturating_mul(receipt.effective_gas_price),
+        });
+        Ok(receipt)
+    }
+}
+
+/// A `0x`-prefixed 64-hex private key. The error never repeats the input.
+pub fn parse_key(key: &Secret) -> Result<PrivateKeySigner, Error> {
+    key.expose()
+        .parse::<PrivateKeySigner>()
+        .map_err(|_| Error::Config("the private key is not 64 hex characters".into()))
+}

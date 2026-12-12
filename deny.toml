@@ -5,12 +5,32 @@
 
 [graph]
 all-features = true
+# The native platforms the project is built for (servers and the verifier on Linux, macOS and Windows).
+# Without a list cargo-deny counts every platform's dependencies, also those never compiled here. The
+# voter's wasm32-unknown-unknown build is checked in a second pass (`make deny`, ci.yml), not listed here:
+# cargo-deny keeps a target-specific edge when ANY listed target matches it, so with both in one list the
+# wasm32-only dependency of rustls-platform-verifier (webpki-root-certs, CDLA-Permissive-2.0) would count,
+# although reqwest uses rustls-platform-verifier only on the native targets (docs/decisions.md, Faz 7,
+# "Lisans denetimi").
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
 
 [advisories]
 # RustSec advisories are errors; an exception needs a reason and an entry in docs/decisions.md.
 yanked = "deny"
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    # crypto-bigint 0.5.5 comes only through alloy's secp256k1 (alloy-signer -> elliptic-curve 0.13), the
+    # Ethereum account exception; the 0.5 series has no fix and alloy has no release on k256 0.14 yet.
+    # Only the Sepolia test key goes through it in our process, once when loaded; mainnet signs in cast or
+    # on a Ledger. Remove when alloy moves to crypto-bigint >= 0.7.6 (docs/decisions.md, Faz 7).
+    { id = "RUSTSEC-2026-0387", reason = "alloy's secp256k1 only; no fixed 0.5.x; no mainnet key in process" },
+]
 
 [licenses]
 # The project allowlist (docs/decisions.md). Rust crates never get the GPL/LGPL exception.

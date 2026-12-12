@@ -26,6 +26,7 @@ pub mod field;
 pub mod h2f;
 pub mod manifest;
 pub mod merkle;
+pub mod packet;
 pub mod poseidon2;
 pub mod profile;
 pub mod statement;
@@ -34,3 +35,4 @@ pub use derive::{Commitment, EligibilityLeaf, Nullifier, RegistrationKey, Secret
 pub use election::{ElectionId, Vote};
 pub use error::Error;
 pub use field::{Digest, F};
+pub use packet::{CHAIN_PACKET_VERSION, ChainPacket};

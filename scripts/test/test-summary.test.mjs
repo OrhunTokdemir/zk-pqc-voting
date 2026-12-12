@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from './helpers.mjs';
 import { record } from '../test-reporter.mjs';
-import { anchor, packageOf, parseCargo, parseCatalog, parseNode, readable, render, unitTestFile } from '../test-summary.mjs';
+import { anchor, packageOf, parseCargo, parseCatalog, parseForge, parseNode, readable, render, unitTestFile } from '../test-summary.mjs';
 
 const PACKAGES = [
   { name: 'zk-pqc-voting-pq-crypto', dir: 'crates/pq-crypto', targets: [{ name: 'zk_pqc_voting_pq_crypto', kinds: ['lib'] }] },
@@ -72,6 +72,28 @@ test('the node reporter keeps tests, drops suites and marks skips', () => {
   assert.equal(record('test:pass', { name: 's', file, details: { type: 'suite' } }), null);
   assert.deepEqual(parseNode('{"file":"a.test.mjs","name":"inner","nesting":1,"status":"pass"}\nnot json\n'),
     [{ file: 'a.test.mjs', name: '↳ inner', status: 'pass' }]);
+});
+
+test('forge JSON becomes records per contract test file, fuzz runs and failure reasons kept', () => {
+  const json = JSON.stringify({
+    'test/A.t.sol:ATest': {
+      duration: '1ms',
+      test_results: {
+        'test_writes_once()': { status: 'Success', reason: null, kind: { Unit: { gas: 1 } } },
+        'testFuzz_round_trip(bytes)': { status: 'Success', reason: null, kind: { Fuzz: { runs: 256 } } },
+        'test_refuses()': { status: 'Failure', reason: 'assertion failed', kind: { Unit: { gas: 1 } } },
+      },
+    },
+    'test/B.t.sol:BTest': { test_results: { 'test_skipped()': { status: 'Skipped', reason: null, kind: {} } } },
+  });
+  assert.deepEqual(parseForge(json), [
+    { file: 'contracts/test/A.t.sol', name: 'writes once', status: 'pass' },
+    { file: 'contracts/test/A.t.sol', name: 'fuzz: round trip (256 runs)', status: 'pass' },
+    { file: 'contracts/test/A.t.sol', name: 'refuses — assertion failed', status: 'fail' },
+    { file: 'contracts/test/B.t.sol', name: 'skipped', status: 'skip' },
+  ]);
+  assert.deepEqual(parseForge('Compiler run failed'), []);
+  assert.deepEqual(parseForge('null'), []);
 });
 
 test('the summary opens failing files, shows catalog lines and flags files missing from it', () => {
