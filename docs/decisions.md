@@ -471,3 +471,29 @@ Tek tablolu toplu hesap da oy ispatının tek tablo hesabını birebir veriyor (
     çalıştırıyor ve `make ci-local` bunu da içeriyor.
   - Çökme testi, test ikilisini alt süreç olarak çalıştırıp işi tutarken `SIGKILL` ile öldürüyor.
   - CI: `ci.yml`'de yeni `db` işi. `keys-dev` o anda geçici parolalar üretiyor, ardından `make test-db`.
+
+### Ağ saldırganı değerlendirmesi — soru (2026-12-12)
+- **Soru:** Ortadaki adam (MITM) ya da paketleri dinleyen bir üçüncü taraf, istekleri çözüp ağaçlara sahte
+  taahhüt (commitment) sokabilir mi? Bu, Faz 3'te mi ele alınmalı?
+- **Karar:** Faz 3'te HTTP yok (veritabanı yalnızca `127.0.0.1`). Konu ilgili fazlarda ele alınır. Faz 4'ün
+  başında bu maddelerle kısa bir tehdit modeli tartışması yapılır.
+- **Tasarımın zaten engelledikleri:**
+  - K'nin değiştirilmesi: `RegistrationAck` K'yi ML-DSA imzasıyla döner. Cihaz K'yi karşılaştırır.
+  - C_e'nin değiştirilmesi ya da sahte C_e: 1. ispat s'yi gerektirir. Açık girdiler kök, oylama_id, C_e.
+  - Oyun değiştirilmesi: oy, 2. ispatın açık girdisi.
+  - Çalınan C_e ya da oyun önden gönderilmesi: tekillik indeksleri ve karar kuralı (geçersiz ispat
+    N_e'yi tüketmez).
+  - Sahte yaprak listesi: kökler imzalı. Sonuç yalnızca hizmet engelleme (DoS).
+- **Açık kalanlar ve fazları:**
+  1. Güven çapası (trust anchor): admin ML-DSA açık anahtarı seçmen uygulamasına gömülür ve bildirge
+     bununla doğrulanır (Faz 9). Gömülmezse MITM sahte bildirge ve sahte anahtarlar sunabilir.
+  2. Kayıt onayındaki K'nin otomatik denetimi (yalnızca gözle parmak izi değil); CSRF ve oturum testleri
+     (Faz 4).
+  3. Trafik analizi (zamanlama ve boyut ile IP ↔ C_e): dolgu (padding), rastgele bekleme, aktarıcı
+     (Faz 6). Aktarıcı ile ağ geçidinin işbirliği bilinen sınır (Faz 15).
+  4. Hizmet engelleme (DoS): aktarıcısız uçlarda hız sınırı, `pending` satır üst sınırı (Faz 5/6).
+  5. TLS sertifikaları EC: anahtar değişimi X25519MLKEM768 ile "şimdi kaydet, sonra çöz" saldırısına
+     dayanıklı, kimlik doğrulama klasik. İçerik ML-DSA imzalı. Bilinen sınır (Faz 15).
+  6. Postgres bağlantısı TLS'siz: tek makinede sorun yok. Veritabanı ayrı makineye taşınırsa TLS gerekir
+     (Faz 15'te sınır).
+  7. Bayt değiştirilmiş isteklerin reddedildiğini gösteren testler (Faz 5 ve 9).
