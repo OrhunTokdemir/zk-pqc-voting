@@ -29,6 +29,9 @@ export const PUBLIC_RPC = {
   solanaDevnet: 'https://api.devnet.solana.com',
 };
 
+
+/** Secret files that may be left unset. */
+const OPTIONAL_SECRET_FILES = new Set(['EDEVLET_TLS_KEY_FILE']);
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const B64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -175,7 +178,9 @@ export async function run({ root, balance = false, env = process.env, out = cons
     if (!s.secretFile) continue;
     const p = get(s.key);
     if (!p) {
-      item('warn', s.key, 'path not set');
+      // TLS keys are optional: without one the service serves plain HTTP, on 127.0.0.1 only.
+      if (OPTIONAL_SECRET_FILES.has(s.key)) item('ok', s.key, 'not set (plain HTTP on 127.0.0.1)');
+      else item('warn', s.key, 'path not set');
       continue;
     }
     const abs = isAbsolute(p) ? p : resolve(root, p);
@@ -185,7 +190,8 @@ export async function run({ root, balance = false, env = process.env, out = cons
     }
     const st = statSync(abs);
     const mode = st.mode & 0o777;
-    const sizeOk = !/SEED|KEY_FILE/.test(s.key) || st.size === 32;
+    // Seeds and raw keys are 32 bytes; TLS private keys are PEM text of varying size.
+    const sizeOk = !/SEED|KEY_FILE/.test(s.key) || /_TLS_/.test(s.key) || st.size === 32;
     if (mode !== 0o600) item('fail', s.key, `${p}: mode ${mode.toString(8)} (should be 600)`);
     else if (!sizeOk) item('fail', s.key, `${p}: unexpected size (expected 32 bytes)`);
     else item('ok', s.key, `${p}: present, mode 600`);

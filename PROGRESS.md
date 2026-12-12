@@ -20,8 +20,8 @@ verilebilecek, kolay ayrılan işlerdir.
 | 0 | Sorular, repo iskeleti, güvenlik | bitti (PR #1) |
 | 1 | Ortak çekirdek (core, pq-crypto, api, ayar yükleyici) | bitti (PR #5, #6, #7) |
 | 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | bitti (PR #8) |
-| 3 | Veritabanı ve iş kuyruğu | sürüyor (`faz-3-veritabani`) |
-| 4 | e-Devlet mock | — |
+| 3 | Veritabanı ve iş kuyruğu | bitti (PR #9) |
+| 4 | e-Devlet mock | sürüyor (`faz-4-edevlet`) |
 | 5 | Oylama sunucusu ve doğrulama işçisi | — |
 | 6 | Aktarıcı (OHTTP) | — |
 | 7 | Zincir: sözleşmeler ve yazıcı | — |
@@ -91,7 +91,7 @@ verilebilecek, kolay ayrılan işlerdir.
   - Tam yeniden sayım (`verifier-cli`: her oy ispatı, `N_e` tekliği, sayım, fiş kökleri) → Faz 12
     `make bench-heavy` (1.024 oy) adımında eklenir ve ölçülür; Faz 14'te gerçek ağ verisiyle.
 
-## Faz 3 — Veritabanı ve iş kuyruğu (dal `faz-3-veritabani`)
+## Faz 3 — Veritabanı ve iş kuyruğu (bitti; PR #9)
 
 - [x] `crates/db`: sqlx 0.9.1, çalışma zamanı sorguları (`query!` ailesi `.env` açtığı için `clippy.toml`
       ile yasak), göçler `sqlx::migrate!` ile gömülü; her veritabanının göçünü kendi sahibi rol çalıştırır.
@@ -107,3 +107,27 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Kabul testleri: eşzamanlı 8 işçi × 200 iş (her iş tam bir kez), gerçek süreç `SIGKILL` ile
       öldürülünce iş kaybolmuyor, erişim ayrımı.
 - [x] `make test-db`, `make ci-local`'de; CI'da `db` işi.
+
+## Faz 4 — e-Devlet mock (dal `faz-4-edevlet`)
+
+- [x] Tehdit modeli tartışması; kararlar karar kaydında ("Faz 4": oturumsuz kayıt, ayrı kimliksiz dinleyici,
+      Origin + JSON, TLS ortak modülü, bayt testleri).
+- [x] Göç `0002`: `sessions` kaldırıldı, `elections` eklendi (imzalı bildirge, kesim, sayılar).
+- [x] `crates/net`: rustls + aws-lc-rs, yalnızca TLS 1.3, X25519MLKEM768 öncelikli; loopback dışında TLS
+      zorunlu; kendi kabul döngüsü (el sıkışma ve başlık süre sınırı, isteğe bağlı keep-alive). Testler:
+      el sıkışma X25519MLKEM768, TLS 1.2 reddi, oturum devamının kapatılması.
+- [x] `crates/api`: oturumsuz istek türleri (`deny_unknown_fields`), küçük harfli hex, istemci denetimleri
+      `verify_registration_ack` ve `verify_permit`.
+- [x] `edevlet-mock`: iki dinleyici (kimlikli 8081, kimliksiz 8084). Kayıt ve durum (Argon2id, adres ve
+      kimlik hız sınırı, artan bekleme), uygunluk talebi (admin imzası), kesimde ağaç ve imzalı kök, izin
+      ucu (1. ispat, aynı C_e'ye aynı izin), sayılar (küçük hücreler gizli, izinler yalnızca toplam).
+- [x] Testler (`make test-db`, 11 test): TEST dışı kimlik, tek etkin K ve K'nin bir daha kullanılamaması,
+      hız sınırı, CSRF (Origin/JSON, CORS'ta credentials yok), sıkı ayrıştırma, anonim uçta
+      Cookie/Authorization reddi, bit çevirme (kayıt ve izin), kesim ve izin akışı.
+- [x] Duman testi: gerçek ikili, curl ile (404, 400 çerez, 401, 403 Origin'siz, `connection: close`).
+- Sonraki fazlara devredilenler:
+  - Uygunluk ağacını voting-server'ın çekip Arweave kuyruğuna koyması → Faz 5.
+  - Kimliksiz uçların yalnızca OHTTP ağ geçidinden kabul edilmesi (geliştirme dışı profiller) → Faz 6.
+  - İstemci kuralları (`credentials: 'omit'`, en az başlık, rastgele gecikme), e-Devlet anahtarının
+    uygulamaya gömülmesi → Faz 9.
+  - Sayaçların metrik olarak dışa açılması → Faz 12.

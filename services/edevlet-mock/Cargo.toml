@@ -14,3 +14,26 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+# Password hashes in PHC string format (the `password-hash` API) with OS-random salts.
+argon2 = { workspace = true, features = ["password-hash", "getrandom"] }
+axum.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "signal"] }
+zeroize.workspace = true
+zkv-api = { workspace = true, features = ["aws-lc"] }
+# Proof 1 verification only; recursive aggregation is not needed here.
+zkv-circuits.workspace = true
+zkv-config.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-db.workspace = true
+zkv-net.workspace = true
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[dev-dependencies]
+tower.workspace = true

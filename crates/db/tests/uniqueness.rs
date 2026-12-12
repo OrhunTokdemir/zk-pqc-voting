@@ -285,6 +285,27 @@ async fn a_permit_is_stored_once_per_commitment() {
     // No permit before the election's eligibility tree exists.
     assert_sql_state(add_permit().await, FOREIGN_KEY_VIOLATION);
 
+    // No tree for an election e-Devlet was never asked about.
+    let add_tree = || {
+        sqlx::query(
+            "INSERT INTO eligibility_trees (election_id, signed_root, leaf_count, tree_depth, leaves) \
+             VALUES ($1, $2, 1, 10, $3)",
+        )
+        .bind(&e)
+        .bind(&b"root"[..])
+        .bind(digest(1))
+        .execute(&t.pool)
+    };
+    assert_sql_state(add_tree().await, FOREIGN_KEY_VIOLATION);
+    sqlx::query(
+        "INSERT INTO elections (election_id, signed_manifest, registration_cutoff) VALUES ($1, $2, 0)",
+    )
+    .bind(&e)
+    .bind(&b"signed manifest"[..])
+    .execute(&t.pool)
+    .await
+    .unwrap();
+
     // The tree's leaf bytes must match its leaf count (here: one leaf of 32 bytes, not two).
     assert_sql_state(
         sqlx::query(
@@ -298,16 +319,7 @@ async fn a_permit_is_stored_once_per_commitment() {
         .await,
         CHECK_VIOLATION,
     );
-    sqlx::query(
-        "INSERT INTO eligibility_trees (election_id, signed_root, leaf_count, tree_depth, leaves) \
-         VALUES ($1, $2, 1, 10, $3)",
-    )
-    .bind(&e)
-    .bind(&b"root"[..])
-    .bind(digest(1))
-    .execute(&t.pool)
-    .await
-    .unwrap();
+    add_tree().await.unwrap();
 
     add_permit().await.unwrap();
     // The same C_e gets the stored permit back; it is never stored twice.

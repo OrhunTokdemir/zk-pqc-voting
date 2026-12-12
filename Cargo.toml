@@ -14,6 +14,7 @@ members = [
     "crates/circuits",
     "crates/api",
     "crates/db",
+    "crates/net",
     "crates/chain",
     "crates/metrics",
     "crates/wasm",
@@ -44,6 +45,8 @@ zkv-core = { package = "zk-pqc-voting-core", path = "crates/core", default-featu
 zkv-config = { package = "zk-pqc-voting-config", path = "crates/config" }
 zkv-pq-crypto = { package = "zk-pqc-voting-pq-crypto", path = "crates/pq-crypto", default-features = false }
 zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
+zkv-net = { package = "zk-pqc-voting-net", path = "crates/net" }
+zkv-db = { package = "zk-pqc-voting-db", path = "crates/db" }
 
 zkv-circuits = { package = "zk-pqc-voting-circuits", path = "crates/circuits", default-features = false }
 
@@ -84,6 +87,16 @@ shake = { version = "0.1.0", default-features = false }
 # 127.0.0.1 only.
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros", "json"] }
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+# HTTP services and TLS (docs/decisions.md, phase 4). rustls with the aws-lc-rs provider only, TLS 1.3
+# only (no `tls12` feature), X25519MLKEM768 preferred. Services are served by our own accept loop over
+# hyper (crates/net), so no TLS front end crate is needed.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query"] }
+hyper = { version = "1.13.1", default-features = false, features = ["server", "http1"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio", "server", "http1"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 # Support.
 base64 = "0.23.1"

@@ -126,7 +126,7 @@ IP ve zaman yok.
 ```mermaid
 erDiagram
     credentials ||--o{ registrations : "K kayıtları"
-    credentials ||--o{ sessions : "giriş oturumları"
+    elections ||--o| eligibility_trees : "kesimde kurulan ağaç"
     eligibility_trees ||--o{ approvals : "verilen izinler"
 ```
 
@@ -166,6 +166,12 @@ hesaplanır.
 
 Kimlik, IP ve zaman yok: e-Devlet hangi C_e'yi onayladığını bilir, kime ait olduğunu bilmez.
 
-### sessions
-`token_hash` (belirtecin SHA-256'sı), `identity` (→ credentials), `expires_at`. Yalnızca kayıt için
-gerekir; izin uç noktası girişsizdir.
+### elections
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id` | bytea (28) | birincil anahtar |
+| `signed_manifest` | bytea | admin imzalı bildirge, alındığı gibi |
+| `registration_cutoff` | bigint | bildirgedeki kayıt kesim zamanı (Unix saniyesi); kesim görevi için |
+| `eligible_counts` | jsonb? | kesimde il ve yaş bandına göre uygun seçmen sayıları |
+
+Oturum tablosu yok: kayıt oturumsuzdur, her istek kimlik ve parolayı birlikte taşır (karar kaydı, "Faz 4").

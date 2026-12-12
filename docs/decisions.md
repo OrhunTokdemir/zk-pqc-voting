@@ -497,3 +497,114 @@ Tek tablolu toplu hesap da oy ispatının tek tablo hesabını birebir veriyor (
   6. Postgres bağlantısı TLS'siz: tek makinede sorun yok. Veritabanı ayrı makineye taşınırsa TLS gerekir
      (Faz 15'te sınır).
   7. Bayt değiştirilmiş isteklerin reddedildiğini gösteren testler (Faz 5 ve 9).
+
+---
+
+## Faz 4 — 2026-12-12
+
+### Tehdit modeli: ağ saldırganı ve kimlik bağları — soru (2026-12-12)
+Faz 3'teki "Ağ saldırganı değerlendirmesi" kaydının Faz 4 maddeleri faz başında tartışıldı. Kullanıcı ayrıca
+çerezler ile taahhütler (C_e) arasında bağ kurulması riskini sordu: izin ucu e-Devlet'le aynı ana makinede
+olduğundan tarayıcı oturum çerezini izin isteğine kendiliğinden ekler. Çerezler porta göre ayrılmaz.
+Aynı bağlantının yeniden kullanılması (keep-alive) ve TLS oturum devamı (session resumption) da iki isteği
+birbirine bağlayabilir.
+
+- **Oturum** (oturum + K değişiminde parola tekrarı · yalnızca oturum · oturumsuz kayıt) → **oturumsuz
+  kayıt.** Kayıt ve durum istekleri kimlik, parola ve K'yi tek seferde taşır; çerez yoktur.
+  **task.md'den sapma** ("oturum (opak belirteç)"). Gerekçe: çerez ile C_e arasındaki bağ, CSRF ve oturum
+  çalınması (bununla saldırgan kendi K'sini kaydedip seçmenin yerine oy kullanabilirdi) kökten kalkar.
+  `edevlet.sessions` tablosu yeni bir göçle kaldırılır. Koşullar:
+  - Argon2id doğrulaması kimlik başına ve IP başına hız sınırlıdır. Başarısız denemelerden sonra bekleme
+    süresi artar. Aynı anda çalışan Argon2 doğrulamaları bir semaforla sınırlıdır, böylece bellek
+    maliyetiyle hizmet engelleme (DoS) yapılamaz. Sayaçlar yalnızca bellektedir; IP saklanmaz ve loglanmaz.
+  - Admin paneli bu karardan etkilenmez; orada ML-DSA girişli oturum kalır (Faz 10).
+- **CSRF** (SameSite + Origin + JSON · ek olarak CSRF belirteci · yalnızca SameSite) → **Origin + JSON.**
+  Çerez olmasa da katman kalır. `Origin` izin listesinde olmalıdır (yoksa ya da eşleşmezse 403). Yalnızca
+  `Content-Type: application/json` kabul edilir.
+- **Kimliksiz uçların ayrılması** (ayrı dinleyici + başlık reddi · aynı dinleyici + başlık reddi) → **ayrı
+  dinleyici.**
+  - İzin ucu ve uygunluk ağacı ayrı bir port ve yönlendiricidedir (router); bu tarafta kayıt kodu yoktur.
+  - `Cookie` ya da `Authorization` başlığı taşıyan istek 400 alır.
+  - Bu dinleyicide TLS oturum devamı kapalıdır.
+  - Gerçek e-Devlet'in kendi oturumu olacağı için bu katman mock'ta da kalır. Ekler (kullanıcı):
+  - IP, User-Agent ve istek zamanı loglanmaz; yalnızca toplu sayaçlar tutulur.
+  - Uygunluk ağacı herkese aynı baytlarla, köküyle birlikte sunulur. Tek bir Merkle yolu istemek için uç
+    yoktur; istemci bütün yaprakları indirir ve yolu kendisi hesaplar. Yalnızca kendi yolunu istemek
+    yaprağın indeksini, dolayısıyla kimliği sızdırırdı.
+  - Faz 6'dan sonra kimliksiz uçlara doğrudan erişim yalnızca geliştirme profilinde açık kalır; diğer
+    profillerde yalnızca OHTTP ağ geçidinden gelen istekler kabul edilir.
+  - İstemci kuralları (Faz 9): taahhüt ve oy OHTTP ile gönderilir; `credentials: 'omit'`; en az başlık;
+    rastgele gecikme.
+- **TLS** (Faz 4 ortak modül · Faz 4 her yerde zorunlu · Faz 15) → **Faz 4, ortak modül.** rustls +
+  aws-lc-rs, yalnızca TLS 1.3, X25519MLKEM768 öncelikli. 127.0.0.1'de isteğe bağlıdır (yerel geliştirme
+  düz HTTP). Loopback dışı bir adrese TLS'siz bağlanılırsa servis açılmaz. Test: el sıkışma
+  X25519MLKEM768 ile kurulur, TLS 1.2 reddedilir, kimliksiz dinleyicide oturum devamı yoktur.
+- **Bayt testleri ve istemci denetimleri** (e-Devlet uçları şimdi · yalnızca istemci denetimi) → **şimdi.**
+  - İstekler sıkı ayrıştırılır: bilinmeyen alan reddedilir, gövde boyutu sınırlıdır, kodlama kanoniktir.
+  - Kayıt ve izin isteklerinin her alanında bit çevirme testi yapılır: yanıt 4xx olmalı, veritabanı
+    değişmemeli.
+  - İstemci denetimleri `crates/api`'de ortak fonksiyonlardır: RegistrationAck için imza ve K eşitliği;
+    Permit için imza, C_e ve oylama_id.
+  - Faz 5 ve 9 kendi uçları için aynısını ekler.
+
+### Teknik kararlar
+- **RegistrationAck biçimi değişmez.** Her cihaz kendi K'sini taze ürettiği için K tek kullanımlık değer
+  (nonce) işlevi görür. K'nin değiştirilip değiştirilmediğini görmek için parolalı bir durum ucu vardır;
+  etkin K'nin parmak izini döner.
+- **İstemcinin e-Devlet açık anahtarı:** Faz 4'te yapılandırmadan okunur. Faz 9'da seçmen uygulamasına
+  gömülür ve bildirgedeki anahtarla karşılaştırılır.
+- **Sayılar:** uygun yaprak sayısı il ve yaş bandına göre verilir; 5'ten küçük hücreler gizlenir.
+  **Onaylanan C_e sayısı yalnızca toplam olarak verilir.** İl ve yaşa göre kırmak C_e'yi kimliğe bağlamayı
+  gerektirir (task.md'den sapma).
+- **Uygunluk ağacının Arweave'e yayını:** e-Devlet, voting veritabanına (dolayısıyla iş kuyruğuna)
+  erişemez (Faz 3). Bu yüzden ağacı kimliksiz dinleyiciden yayımlar. Faz 5'te voting-server ağacı çeker,
+  imzayı doğrular ve `arweave_upload` işini kuyruğa ekler.
+- **Uygunluk talebi:** `POST /v1/elections`, gövdesi admin imzalı bildirgedir. Admin açık anahtarıyla
+  doğrulanır; aynı istek tekrar gelirse sonuç değişmez (idempotent). Kesim tarihinde bir arka plan görevi
+  ağacı kurar ve imzalar.
+- **Test hesapları:** bir kütüphane fonksiyonu ve yalnızca geliştirme profilinde çalışan bir alt komut
+  (`edevlet-mock create-test-accounts`). Faz 8'deki devtool aynı yolu kullanır.
+- **HTTP ve TLS kütüphaneleri:** `axum 0.8.9`, `hyper 1.13`, `hyper-util 0.1.22`, `rustls 0.23.49`
+  (yalnızca `aws_lc_rs` + `prefer-post-quantum` + `std`; `tls12` özelliği yok), `tokio-rustls 0.26.6`,
+  `tower 0.5.3`. Hepsi MIT ya da MIT/Apache/ISC. rustls'in en yeni sürümü `0.24.0-dev` (ön sürüm)
+  olduğu için kararlı 0.23 seçildi. TLS önyüz crate'i (`axum-server`) kullanılmadı: `rustls/tls12`'yi
+  zorunlu açıyor. Yerine `crates/net`'te kendi kabul döngümüz var. Bu döngü TLS el sıkışmasına ve
+  istek başlığına 10'ar saniye süre tanır, eş adresini yalnızca hız sınırı için `ConnectInfo` olarak
+  iletir ve istenirse keep-alive'ı kapatır. `rcgen` yalnızca testte kullanılır (öz imzalı sertifika). Kilit
+  dosyasında `ring` görünüyor ama hiçbir hedefte derlenmiyor (`cargo tree -i ring` boş).
+- **Anahtar değişimi grupları:** yalnızca X25519MLKEM768 (önce) ve X25519. Klasik istemci X25519'a
+  düşer. TLS 1.3 el sıkışması bütün konuşma dökümünü (transcript) imzaladığı için ortadaki adam istemciyi
+  zorla klasik gruba düşüremez (downgrade).
+- **Kimliksiz dinleyicide keep-alive kapalı:** her istek ayrı bağlantıda gelir. Bağlantının yeniden
+  kullanılması iki kimliksiz isteği birbirine bağlayamaz.
+- **Kanonik metin:** özetler (K, C_e, oylama_id) yalnızca küçük harfli hex kabul eder (`core::field`).
+  Aynı değerin büyük harfli yazımı reddedilir. İspat baytları çözülüp yeniden kodlanır ve baytlar aynı
+  olmalıdır (postcard sondaki fazla baytları sessizce yok sayıyordu).
+- **Yapılandırma anahtarları:** `EDEVLET_ANON_PORT=8084`, `EDEVLET_BIND`, `EDEVLET_ALLOWED_ORIGINS`,
+  `EDEVLET_TLS_CERT_PATH` (açık), `EDEVLET_TLS_KEY_FILE` (`[SIR]`, isteğe bağlı).
+  - Sertifika `_PATH` ile bitiyor, çünkü `_FILE` ile biten anahtarlar şemada sır dosyası sayılıyor.
+  - `doctor` TLS anahtarını isteğe bağlı sayıyor ve 32 bayt beklemiyor.
+  - `.env.ci`'ye aynı anahtarlar eklendi.
+- **Admin açık anahtarı (geliştirme):** `ADMIN_MLDSA_PUBLIC_KEY_FILE` henüz hiçbir araçla üretilmiyor.
+  Dosya yoksa ve `APP_ENV=dev` ise servis anahtarı geliştirme admin seed'inden türetir ve bunu yazar.
+  Gerçek kurulumda dosya zorunludur.
+- **Aynı bildirge:** aynı oylama için tekrar gelen talepte imzalı baytlar değil, bildirge içeriği
+  karşılaştırılır. ML-DSA imzası rastgeleleştirilmiştir (randomized): aynı bildirgenin iki imzası farklıdır.
+- **Hız sınırı değerleri:** adres başına 20 deneme, dakikada 20 dolum (IPv6 /64 olarak). Kimlik başına 3
+  ücretsiz hatalı parola; sonra 1, 2, 4, … saniye, en çok 15 dakika; doğru parola sayacı sıfırlar;
+  24 saat sessizlik sayacı unutturur. Aynı anda 4 Argon2 doğrulaması ve 2 ispat doğrulaması; boş yer
+  5 saniyede açılmazsa 503. Var olmayan kimlik sahte bir özetle doğrulanır, böylece yanıt süresi kimliğin
+  var olup olmadığını ele vermez.
+- **Bit çevirme testleri:**
+  - Kayıt isteğinin her bitine dokunulur. Sonuç ya 4xx'tir (veritabanı değişmez) ya da çevrilen bit K'yi
+    başka geçerli bir K'ye çevirmiştir. İkinci durumda istek o K için kabul edilir, ama cihazın ack
+    denetimi bunu yakalar. Sunucu tarafında bu ikinci durumu ayırt etmenin yolu yoktur; bütünlük TLS'e ve
+    cihaz denetimine dayanır.
+  - İzin isteğinde ispat dışındaki her bit, ispatın içinden de dağıtılmış ~49 konumda 3 bit çevrilir.
+    Toplam 1.000'in üzerinde istek gider; hepsi 4xx alır ve hiçbir izin saklanmaz.
+- **Bilinen sınırlar:**
+  - Kayıtlarda zaman damgası yok (gizlilik). Ağaç, kesimden en çok 5 saniye sonra o anda etkin olan
+    kayıtlardan kurulur.
+  - Gizlenen küçük hücreler, toplamdan çıkarma yoluyla tek gizli hücre kalırsa hesaplanabilir. Mock
+    verisinde kabul edildi; gerçek kullanımda tamamlayıcı gizleme (complementary suppression) gerekir.
+- **İzin tablosu:** `approvals` yalnızca oylama, C_e ve izni tutar; bir test sütunları denetler.
