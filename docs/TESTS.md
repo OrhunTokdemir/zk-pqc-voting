@@ -272,7 +272,7 @@ Yol, sorgu ya da kullanıcı bilgisi içeren bir adres reddedilir: istemci yaln�
 *İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
 
 ### `crates/net/src/http/guard.rs`
-**Özet:** CSRF katmanının parçaları: izinli Origin listesi ve JSON içerik türü.
+**Özet:** CSRF katmanının parçaları: izinli Origin listesi, JSON ve OHTTP (`message/ohttp-req`) içerik türleri.
 
 e-Devlet mock'tan taşındı; e-Devlet ve oylama sunucusu aynı kapıyı kullanır. *İş:* Rust. *Karar:* Faz 4,
 "Tehdit modeli"; Faz 5, "Ortak HTTP kodu".
@@ -282,16 +282,23 @@ e-Devlet mock'tan taşındı; e-Devlet ve oylama sunucusu aynı kapıyı kullan�
 
 Bellekte tutulur; adres hiçbir yere yazılmaz. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
+### `crates/net/src/http/peers.rs`
+**Özet:** Ağ geçidi adres listesi yalnızca tam IP kabul ediyor; dev dışında ağ geçidi dışından gelen seçmen isteği reddediliyor; ağ geçidi ile doğrudan adreslerin sınırları ayrı.
+
+Seçmenin cihazı doğrudan bağlanırsa kendi IP'sini gösterir; bu kural yanlış ayarlı bir istemcinin
+kimliksizliğini sessizce kaybetmesini önler. *İş:* Rust. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar".
+
 ### `crates/net/src/http/mod.rs`
 **Özet:** Sıkı gövde ayrıştırma: bilinmeyen alan ve yanlış sürüm reddediliyor, hata iletisi girdiyi yankılamıyor.
 
 *İş:* Rust. *Karar:* Faz 4, "Bayt testleri ve istemci denetimleri".
 
 ### `crates/net/tests/client.rs`
-**Özet:** Servisler arası GET istemcisi: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası.
+**Özet:** Servisler arası istemci: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası, POST'ta yalnızca en az başlık.
 
 Oylama sunucusu uygunluk ağacını e-Devlet'ten bununla çeker; içerik ayrıca ML-DSA imzasıyla denetlenir.
-*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
+Aktarıcı ve ağ geçidi istekleri POST ile iletir; gönderilen başlıklar asıl göndereni ele vermez.
+*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar"; Faz 6.
 
 ### `crates/net/tests/tls.rs`
 **Özet:** Gerçek el sıkışma X25519MLKEM768 kullanıyor; TLS 1.2 reddediliyor; oturum devamı (resumption) kapatılabiliyor.

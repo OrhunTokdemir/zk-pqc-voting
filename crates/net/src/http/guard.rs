@@ -15,6 +15,11 @@
 //! - `POST` needs `Content-Type: application/json`; `Origin` is not required (the OHTTP gateway of phase
 //!   6 sends none), but a present one must be on the allow list.
 //!
+//! **Oblivious listener** (phase 6: the OHTTP relay and gateway):
+//! - The anonymous listener's rules, except that a `POST` must be `Content-Type: message/ohttp-req`
+//!   (RFC 9458 §9.2): the body is an encrypted request, never JSON. The type is not one a cross-site HTML
+//!   form can send, so the CSRF argument of the JSON rule holds for it too.
+//!
 //! Every answer carries `Cache-Control: no-store` unless the handler set its own, and
 //! `X-Content-Type-Options: nosniff`.
 
@@ -59,11 +64,12 @@ impl AllowedOrigins {
     }
 }
 
-/// The two listener kinds.
+/// The listener kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Listener {
     Identified,
     Anonymous,
+    Oblivious,
 }
 
 /// Called once for every request the gate refuses, so that the service can count them (its own
@@ -83,14 +89,22 @@ fn refuse(on_refused: &OnRefused, code: ErrorCode, message: &str) -> Response {
     AppError::new(code, message).into_response()
 }
 
-/// `application/json`, optionally with parameters (`; charset=utf-8`).
-fn is_json(headers: &HeaderMap) -> bool {
+/// Whether the content type is `media`, optionally with parameters (`; charset=utf-8`).
+fn has_media_type(headers: &HeaderMap, media: &str) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
-        .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case(media))
 }
+
+/// `application/json`, optionally with parameters (`; charset=utf-8`).
+fn is_json(headers: &HeaderMap) -> bool {
+    has_media_type(headers, "application/json")
+}
+
+/// The media type of an encapsulated OHTTP request (RFC 9458 §9.2).
+pub const OHTTP_REQUEST: &str = "message/ohttp-req";
 
 /// CORS headers for an allowed origin. No `Access-Control-Allow-Credentials`: credentials are never
 /// part of these requests.
@@ -131,7 +145,7 @@ pub async fn gate(State(gate): State<GateState>, request: Request, next: Next) -
         return refuse(&gate.on_refused, ErrorCode::Forbidden, "origin not allowed");
     }
 
-    if gate.listener == Listener::Anonymous
+    if gate.listener != Listener::Identified
         && (headers.contains_key(header::COOKIE) || headers.contains_key(header::AUTHORIZATION))
     {
         return refuse(
@@ -169,7 +183,15 @@ pub async fn gate(State(gate): State<GateState>, request: Request, next: Next) -
         if gate.listener == Listener::Identified && !allowed {
             return refuse(&gate.on_refused, ErrorCode::Forbidden, "origin not allowed");
         }
-        if !is_json(headers) {
+        if gate.listener == Listener::Oblivious {
+            if !has_media_type(headers, OHTTP_REQUEST) {
+                return refuse(
+                    &gate.on_refused,
+                    ErrorCode::BadRequest,
+                    "content type must be message/ohttp-req",
+                );
+            }
+        } else if !is_json(headers) {
             return refuse(
                 &gate.on_refused,
                 ErrorCode::BadRequest,
@@ -242,6 +264,9 @@ mod tests {
             header::CONTENT_TYPE,
             "application/x-www-form-urlencoded".parse().unwrap(),
         );
+        assert!(!is_json(&h));
+        h.insert(header::CONTENT_TYPE, "message/ohttp-req".parse().unwrap());
+        assert!(has_media_type(&h, OHTTP_REQUEST));
         assert!(!is_json(&h));
     }
 }
