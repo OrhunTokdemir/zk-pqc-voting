@@ -93,9 +93,9 @@ async fn the_expected_tables_exist() {
         set(&[
             "approvals",
             "credentials",
+            "elections",
             "eligibility_trees",
             "registrations",
-            "sessions",
         ])
     );
     t.cleanup().await.unwrap();
