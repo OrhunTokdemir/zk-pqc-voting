@@ -10,9 +10,9 @@ MAKEFLAGS += --no-print-directory
 
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor \
-        test test-rust test-node test-db test-heavy lint fmt-check clippy wasm wasm-pkg wasm-test deny licenses \
-        check-workflows ci-local
+.PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
+        test test-rust test-node test-db test-heavy forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
+        licenses check-workflows ci-local
 
 help: ## List the targets
 	@grep -E '^[a-z][a-z0-9-]*:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{ printf "  %-17s %s\n", $$1, $$2 }'
@@ -46,6 +46,10 @@ db-reset: ## (ask) Delete the Postgres volume and initialise it again
 doctor: ## (ask on first run) Secret status and public addresses; never prints values
 	node scripts/doctor.mjs $(if $(BALANCE),--balance,)
 
+# ARGS, e.g. ARGS="--network sepolia". Mainnet needs --budget and --max-gas-price and is run by the owner only.
+deploy-contracts: ## (ask before Sepolia; mainnet: owner only) Deploy contracts/ with forge script; budget checked
+	node scripts/deploy-contracts.mjs $(ARGS)
+
 # --- Checks --------------------------------------------------------------------------------------------
 
 test: test-rust test-node ## Rust and Node tests
@@ -62,6 +66,9 @@ test-db: ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet
 	scripts/dev db-up
 	cargo test --locked -p zk-pqc-voting-db -p zk-pqc-voting-edevlet-mock \
 		-p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker -- --ignored
+
+forge-test: ## Foundry: format check, build and tests of contracts/
+	cd contracts && forge fmt --check && forge build && forge test
 
 test-heavy: ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
 	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -- --ignored --test-threads 1

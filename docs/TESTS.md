@@ -525,6 +525,14 @@ Sır kullanımı, tehlikeli tetikleyiciler, SHA sabitleme, log güvenliği gibi 
 
 *İş:* Node.
 
+### `scripts/test/deploy-contracts.test.mjs`
+**Özet:** Sözleşme dağıtımı: mainnet tavansız, bayraksız, terminalsiz ya da yazılı onaysız hiçbir şey göndermiyor; bütçe ve fiyat tavanı aşılınca gönderim yok; sırlar komut satırına girmiyor.
+
+`forge` ve `cast` yerine nasıl çağrıldıklarını kaydeden sahte programlar kullanılır; zincir ve ağ yoktur.
+Sepolia anahtarı, sağlayıcı URL'si ve Etherscan anahtarı yalnızca ortam değişkenleriyle geçer, hiçbir
+argümanda görünmez. RPC yanlış zinciri gösterirse ya da gas fiyatı tavanı aşarsa yalnızca kuru çalıştırma
+(dry run) yapılır. CI'da `--network` bayrağı da anvil dışına çıkamaz. *İş:* Node. *Karar:* Faz 7, "Bütçe".
+
 ### `scripts/test/doctor.test.mjs`
 **Özet:** `make doctor` sırların durumunu ve açık adresleri gösteriyor, hiçbir sır değerini basmıyor.
 

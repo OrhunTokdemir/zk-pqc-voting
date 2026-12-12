@@ -50,6 +50,8 @@
       "Bash(make db-reset*)",
       "Bash(make e2e-sepolia*)",
       "Bash(make mainnet-preview*)",
+      "Bash(make deploy-contracts*)",
+      "Bash(node scripts/deploy-contracts.mjs*)",
       "Bash(make doctor*)"
     ]
   }
