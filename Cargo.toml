@@ -45,6 +45,8 @@ zkv-core = { package = "zk-pqc-voting-core", path = "crates/core", default-featu
 zkv-config = { package = "zk-pqc-voting-config", path = "crates/config" }
 zkv-pq-crypto = { package = "zk-pqc-voting-pq-crypto", path = "crates/pq-crypto", default-features = false }
 zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
+zkv-net = { package = "zk-pqc-voting-net", path = "crates/net" }
+zkv-db = { package = "zk-pqc-voting-db", path = "crates/db" }
 
 zkv-circuits = { package = "zk-pqc-voting-circuits", path = "crates/circuits", default-features = false }
 
