@@ -1,25 +1,38 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The service-to-service GET client (docs/decisions.md, "Faz 5"): reads over loopback HTTP, refuses
+//! The service-to-service client (docs/decisions.md, "Faz 5", "Faz 6"): reads over loopback HTTP, refuses
 //! plain HTTP to any other address before connecting, enforces the body limit, and over TLS trusts only
-//! the configured trust anchor.
+//! the configured trust anchor. `POST` sends only a fixed, minimal set of headers.
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Router;
-use axum::routing::get;
+use axum::http::HeaderMap;
+use axum::routing::{get, post};
 use hyper::StatusCode;
 use zk_pqc_voting_net::client::{Client, Endpoint, client_config};
 use zk_pqc_voting_net::{Error, Resumption, ServeOptions, bind, serve, server_config};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// `/small` answers 100 bytes, `/large` 10 000; anything else is 404.
+/// `/small` answers 100 bytes, `/large` 10 000; `/echo` answers a POST with the names of the request's
+/// headers and its body; anything else is 404.
 fn router() -> Router {
     Router::new()
         .route("/small", get(|| async { "s".repeat(100) }))
         .route("/large", get(|| async { "L".repeat(10_000) }))
+        .route(
+            "/echo",
+            post(|headers: HeaderMap, body: String| async move {
+                let mut names: Vec<&str> = headers.keys().map(|k| k.as_str()).collect();
+                names.sort_unstable();
+                (
+                    [("content-type", "text/x-echo")],
+                    format!("{}|{body}", names.join(",")),
+                )
+            }),
+        )
 }
 
 /// Serves [`router`] on 127.0.0.1 until the returned sender is dropped.
@@ -57,6 +70,31 @@ async fn plain_http_on_loopback_with_a_body_limit() {
         Err(Error::BodyTooLarge(1_000))
     ));
     assert!(client.get("no-slash").await.is_err());
+}
+
+#[tokio::test]
+async fn post_sends_only_the_minimal_headers() {
+    let (addr, _stop) = start(ServeOptions {
+        tls: None,
+        keep_alive: false,
+    })
+    .await;
+    let endpoint = Endpoint::parse(&format!("http://127.0.0.1:{}", addr.port())).unwrap();
+    let client = Client::new(endpoint, None, TIMEOUT, 1_000).unwrap();
+
+    let reply = client
+        .post("/echo", "message/ohttp-req", "payload".into())
+        .await
+        .unwrap();
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.content_type.as_deref(), Some("text/x-echo"));
+    // Host, Connection, Content-Type and Content-Length: no User-Agent, Forwarded or anything else that
+    // could identify where a forwarded request came from.
+    assert_eq!(
+        reply.body,
+        "connection,content-length,content-type,host|payload"
+    );
+    assert!(client.post("relative", "x/y", "".into()).await.is_err());
 }
 
 #[tokio::test]

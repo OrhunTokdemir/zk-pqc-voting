@@ -310,7 +310,7 @@ async fn the_listener_refuses_credentials_unknown_paths_and_floods() {
     assert_eq!(a.status, StatusCode::PAYLOAD_TOO_LARGE);
 
     // Reads are not limited; POSTs are, per address (the large body above used one token).
-    h.state.limiter.clear();
+    h.state.access.clear();
     for _ in 0..5 {
         assert_eq!(send(&h, get(&path)).await.status, StatusCode::NOT_FOUND);
     }

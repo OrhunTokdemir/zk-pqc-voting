@@ -35,3 +35,6 @@ base64.workspace = true
 tower.workspace = true
 # The real worker decides what the tests record.
 zkv-verifier-worker = { package = "zk-pqc-voting-verifier-worker", path = "../verifier-worker" }
+# The OHTTP relay and gateway in front of the server (tests/gateway.rs).
+zk-pqc-voting-relay-mock = { path = "../relay-mock" }
+zkv-ohttp.workspace = true

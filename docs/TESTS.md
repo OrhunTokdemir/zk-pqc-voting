@@ -76,9 +76,9 @@ Devre içindeki hash ile devre dışındaki aynı olmalı. *İş:* Rust. *Karar:
 *İş:* Rust. *Karar:* Faz 1, "Varsayılan profil".
 
 ### `crates/core/src/statement.rs`
-**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması.
+**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması, OHTTP anahtar yapılandırmasının imzası ve sıkı JSON biçimi.
 
-*İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş).
+*İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş); Faz 6, "Ağ geçidi anahtar yapılandırması".
 
 ---
 
@@ -128,6 +128,13 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 (`verify_eligibility_tree`) başka anahtarla imzalı, başka oylama ya da derinlik için, yaprağı eksik,
 yer değiştirmiş, tekrarlanmış ya da değiştirilmiş ağacı yakalar; oylama sunucusu ağacı e-Devlet'ten
 çekerken bunu kullanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli"; Faz 5.
+
+### `crates/api/src/ohttp.rs`
+**Özet:** Cihaz, ağ geçidi anahtarını yalnızca yönetimin imzaladığı, süresi geçmemiş, tek anahtarlı ve izinli takımlı bir yapılandırmadan kabul ediyor.
+
+Başka anahtarla imzalanmış (ör. kendi anahtarını sunan bir aktarıcı), imzadan sonra anahtarı değiştirilmiş,
+süresi geçmiş ya da iki KEM içeren yapılandırma reddedilir. *İş:* Rust. *Karar:* Faz 6, "Ağ geçidi
+anahtar yapılandırması".
 
 ### `crates/api/src/voting.rs`
 **Özet:** Oy istekleri gidip dönüyor, bilinmeyen alan reddediliyor; fiş ve oylama ağacı denetimi sahte ya da eksik olanı yakalıyor.
@@ -265,7 +272,7 @@ Yol, sorgu ya da kullanıcı bilgisi içeren bir adres reddedilir: istemci yaln�
 *İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
 
 ### `crates/net/src/http/guard.rs`
-**Özet:** CSRF katmanının parçaları: izinli Origin listesi ve JSON içerik türü.
+**Özet:** CSRF katmanının parçaları: izinli Origin listesi, JSON ve OHTTP (`message/ohttp-req`) içerik türleri.
 
 e-Devlet mock'tan taşındı; e-Devlet ve oylama sunucusu aynı kapıyı kullanır. *İş:* Rust. *Karar:* Faz 4,
 "Tehdit modeli"; Faz 5, "Ortak HTTP kodu".
@@ -275,22 +282,78 @@ e-Devlet mock'tan taşındı; e-Devlet ve oylama sunucusu aynı kapıyı kullan�
 
 Bellekte tutulur; adres hiçbir yere yazılmaz. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
+### `crates/net/src/http/peers.rs`
+**Özet:** Ağ geçidi adres listesi yalnızca tam IP kabul ediyor; dev dışında ağ geçidi dışından gelen seçmen isteği reddediliyor; ağ geçidi ile doğrudan adreslerin sınırları ayrı.
+
+Seçmenin cihazı doğrudan bağlanırsa kendi IP'sini gösterir; bu kural yanlış ayarlı bir istemcinin
+kimliksizliğini sessizce kaybetmesini önler. *İş:* Rust. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar".
+
 ### `crates/net/src/http/mod.rs`
 **Özet:** Sıkı gövde ayrıştırma: bilinmeyen alan ve yanlış sürüm reddediliyor, hata iletisi girdiyi yankılamıyor.
 
 *İş:* Rust. *Karar:* Faz 4, "Bayt testleri ve istemci denetimleri".
 
 ### `crates/net/tests/client.rs`
-**Özet:** Servisler arası GET istemcisi: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası.
+**Özet:** Servisler arası istemci: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası, POST'ta yalnızca en az başlık.
 
 Oylama sunucusu uygunluk ağacını e-Devlet'ten bununla çeker; içerik ayrıca ML-DSA imzasıyla denetlenir.
-*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
+Aktarıcı ve ağ geçidi istekleri POST ile iletir; gönderilen başlıklar asıl göndereni ele vermez.
+*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar"; Faz 6.
 
 ### `crates/net/tests/tls.rs`
 **Özet:** Gerçek el sıkışma X25519MLKEM768 kullanıyor; TLS 1.2 reddediliyor; oturum devamı (resumption) kapatılabiliyor.
 
 Oturum devamı, aynı istemcinin iki isteğini bağlayabilecek bir iz bırakır; kimliksiz uçta kapalıdır.
 *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli".
+
+---
+
+## Oblivious HTTP: `crates/ohttp`
+
+Seçmenin kimliksiz isteklerini aktarıcı (relay) ve ağ geçidi (gateway) üzerinden taşıyan RFC 9458
+çerçevesi. Burada bir hata, isteğin aktarıcıya açık görünmesine, başka bir anahtara gitmesine ya da
+boyutundan ne olduğunun anlaşılmasına yol açar. Testler crate'in içindedir (`src/tests/`), çünkü RFC
+örneği ve çapraz test yalnızca test derlemesinde bulunan takımları (X25519, AES-128-GCM) kullanır.
+
+### `crates/ohttp/src/suite.rs`
+**Özet:** KEM, KDF ve AEAD kimlikleri kayıtlı değerlerle uyuşuyor; sunulmayan algoritmalar ve test takımları yapılandırmadan seçilemiyor.
+
+X-Wing `0x647a`, ML-KEM-768 `0x0041`; açık anahtar ve kapsüllenmiş anahtar (encapsulated key) boyutları
+taslaklardaki değerler. *İş:* Rust. *Karar:* Faz 6, "KEM".
+
+### `crates/ohttp/src/config.rs`
+**Özet:** Anahtar yapılandırması (key config) ve listesi gidip dönüyor; kesilmiş, fazla baytlı, bilinmeyen algoritmalı ya da yinelenen girdi reddediliyor.
+
+Liste yönetimin imzaladığı içeriktir; tek bir okuması olmalı. *İş:* Rust. *Karar:* Faz 6, "Ağ geçidi
+anahtar yapılandırması".
+
+### `crates/ohttp/src/padding.rs`
+**Özet:** İstek ve yanıtlar sabit kova boyutuna dolguluyor; dolgu yalnızca sıfır; aktarıcının kabul ettiği boyutlar doğru.
+
+Durum sorgusu ile oy aynı boyutta görünür. Bilinmeyen uzunluklu biçim (indeterminate-length) ve kova
+dışı boyut reddedilir. *İş:* Rust. *Karar:* Faz 6, "Dolgu, hız sınırı, zamanlama".
+
+### `crates/ohttp/src/delay.rs`
+**Özet:** İstemcinin rastgele beklemesi `[0, en çok]` aralığında kalıyor ve sabit değil.
+
+*İş:* Rust. *Karar:* Faz 6, "Dolgu, hız sınırı, zamanlama".
+
+### `crates/ohttp/src/tests/rfc9458.rs`
+**Özet:** RFC 9458 Ek A örneği bayt bayt: yapılandırma, `info`, isteğin çözülmesi, dışa aktarılan sır (exported secret), yanıt anahtarı ve şifreli yanıt.
+
+İstemci tarafının geçici anahtarı (ephemeral key) `hpke-rs`'te dışarıdan verilemediği için istemci
+`info` dizisiyle ve çapraz testle denetlenir. *İş:* Rust. *Karar:* Faz 6, "Teknik kararlar".
+
+### `crates/ohttp/src/tests/interop.rs`
+**Özet:** RFC yazarının `ohttp` crate'iyle iki yönde çapraz test: aynı tohumdan aynı X-Wing anahtarı, onların istemcisi bizim ağ geçidimize, bizim istemcimiz onların ağ geçidine.
+
+O crate X-Wing için RustCrypto'yu kullanır; bu, libcrux'ın X-Wing'ini bağımsız ikinci bir uygulamayla
+karşılaştırır. *İş:* Rust. *Karar:* Faz 6, "S6.1 OHTTP kütüphanesi".
+
+### `crates/ohttp/src/tests/tampering.rs`
+**Özet:** Gerçek takımlarla (X-Wing, ML-KEM-768, AES-256-GCM) gidiş-dönüş; bit çevirme, başka anahtar, başka KEM, düşürülmüş takım ve başka isteğin yanıtı reddediliyor.
+
+KEM değişince eski yapılandırmayla gelen istek "bilinmeyen anahtar" alır. *İş:* Rust. *Karar:* Faz 6, "KEM".
 
 ---
 
@@ -323,6 +386,12 @@ Yanlış parola ile bilinmeyen kimlik dışarıdan ayırt edilemez. *İş:* Post
 
 Kimliksiz uç Cookie/Authorization başlığı kabul etmez; bir izin isteğinin hiçbir biti bozulmuşken izin
 verilmez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
+
+### `services/edevlet-mock/tests/gateway.rs`
+**Özet:** Dev dışında izin isteği yalnızca ağ geçidinin adresinden kabul ediliyor, doğrudan bağlanan cihaz 403 alıyor; uygunluk ağacı herkese açık; iki hız sınırı uygulanıyor.
+
+Faz 6'dan önce izin ucunda adres sınırı yoktu. *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve
+kimliksiz uçlar".
 
 ---
 
@@ -364,12 +433,33 @@ N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1, S5.2.
 İmza ve ispat dışındaki her bit, onların içinde yayılmış örnekler çevrilir. Her sonuç ya kaydetmeden ret
 ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
 
+### `services/voting-server/tests/gateway.rs`
+**Özet:** Dev dışında seçmen uçları yalnızca ağ geçidine yanıt veriyor (doğrudan istemci 403); uçtan uca gerçek ispatlarla taahhüt ve oy aktarıcı ile ağ geçidi üzerinden gidiyor, fiş doğrulanıyor.
+
+Okuma uçları ve yönetimin uçları doğrudan erişilebilir kalır; ağ geçidinin ortak tavanı ve adres başına
+sıkı sınır ayrı ayrı sınanır. *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar".
+
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
 
 İşçi gerçek bir alt süreçtir; ikinci süreç bütün bekleyenleri bitirir: bir C_e bir kez kabul, her N_e'nin
 ilk geçerli oyu sayılır, fişler doğrulanır, kuyrukta iş kalmaz. Alt süreçlerin stderr'i hex ve base64
 olarak seçmen değeri için taranır. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+---
+
+## OHTTP aktarıcı ve ağ geçidi: `services/relay-mock`
+
+### `services/relay-mock/tests/relay.rs`
+**Özet:** Hedef cihazın IP'sini ve başlıklarını görmüyor; aktarıcı içeriği görmüyor; bütün istek ve yanıtlar aynı boyutta; ağ geçidi yalnızca seçmen uçlarını iletiyor; KEM değişimi; yalnızca aktarıcı ağ geçidini çağırabiliyor; aktarıcı adres başına sınırlıyor.
+
+Cihaz kendi geri döngü adresinden (127.0.0.7) bağlanır ve `X-Forwarded-For`, `Forwarded`, `Via`,
+`User-Agent` ile bir işaret başlığı gönderir; saplama (stub) hedef bunların hiçbirini görmez, eş adresi
+ağ geçidinindir. Aktarıcıdan geçen baytlarda isteğin ve yanıtın düz metindeki işaretleri yoktur. İzin,
+taahhüt, oy ve durum istekleri ile 40–5.000 baytlık yanıtlar tel üzerinde aynı uzunluktadır; gerçek en
+büyük istek (200 KB ispat ve imzalı izin) tek kovaya sığar. KEM ML-KEM-768'e geçince eski yapılandırmayla
+gelen istek reddedilir, yenisiyle geçer. Ağ geçidi imzasız, süresi geçmiş ya da başka anahtar için
+yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
 
 ---
 

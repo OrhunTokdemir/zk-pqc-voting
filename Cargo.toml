@@ -17,6 +17,7 @@ members = [
     "crates/net",
     "crates/chain",
     "crates/metrics",
+    "crates/ohttp",
     "crates/wasm",
     "services/voting-server",
     "services/verifier-worker",
@@ -47,6 +48,7 @@ zkv-pq-crypto = { package = "zk-pqc-voting-pq-crypto", path = "crates/pq-crypto"
 zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
 zkv-net = { package = "zk-pqc-voting-net", path = "crates/net" }
 zkv-db = { package = "zk-pqc-voting-db", path = "crates/db" }
+zkv-ohttp = { package = "zk-pqc-voting-ohttp", path = "crates/ohttp" }
 
 zkv-circuits = { package = "zk-pqc-voting-circuits", path = "crates/circuits", default-features = false }
 
@@ -81,6 +83,13 @@ argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
 sha2 = { version = "0.11.3", default-features = false }
 sha3 = { version = "0.12.0", default-features = false }
 shake = { version = "0.1.0", default-features = false }
+# Oblivious HTTP (docs/decisions.md, "Faz 6", S6.1): HPKE with X-Wing / ML-KEM-768 from the libcrux provider
+# (formally verified ML-KEM), the draft-ietf-hpke-pq algorithms behind their feature. The RFC 9458 framing on
+# top is ours (crates/ohttp); binary HTTP (RFC 9292, no cryptography) from the RFC author's crate.
+hpke-rs = { version = "=0.8.2", default-features = false, features = ["libcrux", "draft-ietf-hpke-pq"] }
+hpke-rs-crypto = { version = "=0.8.1", default-features = false }
+hpke-rs-libcrux = { version = "=0.8.2", default-features = false, features = ["sys-rng", "draft-ietf-hpke-pq"] }
+bhttp = { version = "=0.8.0", default-features = false }
 
 # Database: runtime-checked queries only. The query!-family macros open the workspace's .env at compile
 # time, so clippy.toml disallows them (docs/decisions.md, phase 3). No TLS feature: Postgres listens on

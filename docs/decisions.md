@@ -803,3 +803,167 @@ Hepsinde önerilen seçenek seçildi.
     aşılabilir. Sınırın amacı kuyruğu kabaca bağlamaktır.
   - Admin kökü imzalamazsa seçim `preparation`'da kalır, oylama açılmaz.
   - Sayaçlar henüz dışa açılmıyor (Faz 12).
+
+---
+
+## Faz 6 — 2026-12-12
+
+### S6.1 OHTTP kütüphanesi — soru (2026-12-12)
+Araştırma (crates.io, crate kaynakları, RustSec, IETF datatracker; 2026-12-12):
+- **Standartlar:** OHTTP RFC 9458. Kuantum sonrası HPKE `draft-ietf-hpke-pq-05` (2026-07-06): ML-KEM-768
+  `0x0041`, MLKEM768-X25519 (X-Wing) `0x647a`. X-Wing `draft-connolly-cfrg-xwing-kem-11` (2026-09-23); -06'dan
+  sonra algoritma değişmemiş (değişiklik günlüğü: ASN.1, açıklamalar). İkisi de taslak (draft).
+- **Kütüphaneler:**
+  - `ohttp` + `bhttp` 0.8.0 (RFC 9458'in yazarı, MIT/Apache): tam OHTTP; X-Wing var (rust-hpke 0.14), saf
+    ML-KEM yok; X-Wing ile yalnızca AES-128-GCM / ChaCha20 (AES-256-GCM yok). Altındaki RustCrypto `ml-kem` ve
+    `x-wing` "never independently audited".
+  - `hpke` (rust-hpke) 0.15.2 (MIT/Apache): ML-KEM ve X-Wing; ücretli denetim yok.
+  - `hpke-rs` + `hpke-rs-libcrux` 0.8.2 (Cryspen / CE Labs, MPL-2.0): yalnızca HPKE; ML-KEM-768, X-Wing,
+    AES-256-GCM; taslağın test vektörleriyle doğrulanmış (değişiklik günlüğü). libcrux ML-KEM hax ile biçimsel
+    doğrulanmış (formally verified); bağımsız denetim belirtilmemiş. RustSec: `hpke-rs` ≤0.5.0'da üç kayıt
+    (nonce taşması dahil; 0.6.0'da düzeltildi), `libcrux-kem` ≤0.0.9'da iki panik (0.0.10'da düzeltildi).
+  - `aws-lc-rs` 1.19: HPKE ve X-Wing'in Rust API'si yok; wasm32'ye derlenmiyor.
+  - `ohttp-relay` (payjoin): MITNFA, izin listesinde değil; yalnızca aktarıcı.
+- **Seçenekler:** hpke-rs + libcrux ve ince OHTTP katmanı (önerilen) · `ohttp` crate'i olduğu gibi · klasik
+  OHTTP + hibrit TLS, sınır olarak yaz.
+- **Karar: hpke-rs + libcrux** (`hpke-rs`, `hpke-rs-crypto`, `hpke-rs-libcrux` 0.8.x, özellik
+  `draft-ietf-hpke-pq`). RFC 9458 çerçevesi (başlık, `info`, yanıt anahtarı) ince bir katman olarak yazılır;
+  yalnızca kütüphanenin HPKE, HKDF ve AEAD çağrılarını kullanır, yeni ilkel (primitive) yok. İkili HTTP için
+  `bhttp` 0.8.0 (kriptografi yok). Doğrulama: RFC 9458 Ek A test vektörü ve yalnızca testte kullanılan `ohttp`
+  0.8.0 ile çapraz test (X-Wing'in iki bağımsız uygulaması: libcrux ve RustCrypto; ML-DSA'daki iki uygulama
+  kuralının eşi).
+- **Gerekçe:** projedeki `libcrux-ml-dsa` ile aynı aile; ML-KEM biçimsel doğrulanmış; AES-256-GCM ve saf ML-KEM
+  var; saf Rust olduğu için seçmen uygulamasında (WASM) da çalışır.
+
+### KEM — soru (2026-12-12)
+- **Bağlam:** aktarıcıyı işleten taraf IP'yi ve şifreli içeriği görür; TLS'i kendisi sonlandırdığı için onunla
+  içerik (C_e, N_e, oy) arasında tek kilit OHTTP'nin KEM'idir. "Şimdi kaydet, sonra çöz" (store now, decrypt
+  later) saldırısı IP ↔ oy bağını, yani oy gizliliğini açar.
+- **Kurumlar (birincil kaynak):** BSI TR-02102-1 (2026-01, 23.01.2026) kuantum sonrası anahtar değişiminin
+  hibrit kullanılmasını önerir (yan kanal ve uygulama güvenliği henüz yeterince incelenmedi); ML-KEM-768 ve
+  ML-KEM-1024. UK NCSC (son güncelleme 2026-04) hibriti geçici önlem sayar, ML-KEM-768 önerir. NSA CNSA 2.0 ve
+  ANSSI'nin birincil belgelerine erişilemedi.
+- **Seçenekler:** X-Wing, ML-KEM ayarla (önerilen) · saf ML-KEM-768, X-Wing ayarla · yalnızca saf ML-KEM.
+- **Karar: varsayılan X-Wing (0x647a)**, KDF HKDF-SHA256, AEAD AES-256-GCM. `OHTTP_GATEWAY_KEM=mlkem768` ile
+  saf ML-KEM-768 (0x0041). Yayımlanan yapılandırmada aynı anda tek KEM bulunur; "KEM değiştirilebilir" kabulü
+  bu geçişle test edilir.
+- **Kural istisnası:** X-Wing'in X25519 bileşeni hibrit KEM'in klasik parçasıdır; tek başına güvenilmez
+  (X-Wing en az ML-KEM-768 kadar güvenlidir). Faz 4'teki TLS X25519MLKEM768 ile aynı ilke. `CLAUDE.md`'nin
+  kriptografi istisnalarına eklendi.
+- **ML-KEM-1024 seçilmedi:** sistemin en zayıf halkası STARK sağlamlığı (101,5 bit) ve hash çakışması
+  (123,6 bit); ML-KEM-768 (kategori 3) bunların üstünde.
+
+### Ağ geçidi ve kimliksiz uçlar — soru (2026-12-12)
+- **Seçenekler:** ayrı süreç + adres listesi (önerilen) · ağ geçidi hedeflerin içinde (`POST /v1/ohttp`,
+  e-Devlet'in kendi anahtarı) · ayrı süreç + hedeflerde iç dinleyici.
+- **Karar: ayrı süreç + adres listesi.** `services/relay-mock` iki ikili sunar: aktarıcı (`relay-mock`) ve ağ
+  geçidi (`ohttp-gateway`, tek anahtar, admin imzalı). Ağ geçidi yalnızca izin listesindeki hedef yolları
+  iletir. Geliştirme dışı profillerde hedefler seçmen POST'larını (izin, taahhüt, oy, durum) yalnızca ağ
+  geçidinin adresinden, ağ geçidi de yalnızca aktarıcının adresinden kabul eder. GET uçları ve admin uçları
+  doğrudan erişime açık kalır.
+
+### Ağ geçidi anahtar yapılandırması — soru (2026-12-12)
+- **Seçenekler:** ayrı imzalı ileti (önerilen) · bildirgeye (manifest) ekle · ileti + bildirgede parmak izi.
+- **Karar: ayrı imzalı ileti.** `core::statement::OhttpKeys` (RFC 9458 `application/ohttp-keys` baytları +
+  geçerlilik bitişi), admin ML-DSA ile imzalı. Ağ geçidi ve aktarıcı `GET /v1/ohttp-keys` ile sunar; istemci
+  admin anahtarıyla doğrular (Faz 9'da gömülü). Oylamalardan bağımsızdır; anahtar değişince yeni bildirge
+  gerekmez. Parmak izi admin panelinde (Faz 10).
+
+### Dolgu, hız sınırı, zamanlama — soru (2026-12-12)
+- **Dolgu (padding):** kullanıcı seçenek yerine boyutları verdi: seçmen ispatları 200 KB'ın altında, özyinelemeli
+  birleşik ispat 300 KB'ın üstünde. Plan (onaylandı):
+  - İstekler tek sabit boyutta, **320 KiB** (200 KB ispat base64'te ~267 KB + izin ~4,6 KB ≈ 272 KB). Daha
+    büyük istek bir sonraki 320 KiB katına dolgulanır.
+  - API yanıtları tek boyutta, **16 KiB**. Faz 11'de aktarıcı üzerinden tek oy ispatı çekmek ayrı bir "büyük
+    yanıt" sınıfı olur (320 KiB).
+  - Birleşik ispat (361 KB) ve grup ispatları (429 KB) aktarıcıdan geçmez: herkes için aynı açık baytlardır.
+  - Dolgu ikili HTTP mesajının sonunda sıfırlar olarak, şifrelemenin içindedir (RFC 9292 §3.8); aktarıcı
+    yalnızca toplam boyutu görür ve geçerli boyut dışındaki istekleri reddeder.
+- **Hız sınırı** (aktarıcıda IP başına (önerilen) · hedefler değişmesin · daha sıkı aktarıcı) → **aktarıcıda
+  IP başına 20 anlık, dakikada 60.** Hedeflerde ağ geçidi adresi için toplam tavan 600/6.000, doğrudan
+  adreslere 20/60; bekleyen satır sınırları (2.048, 4) değişmez. Kullanıcı ekledi: 1.024 gerçek seçmen
+  bulunamaz; mock oylamalar tek makineden otomatik yapılır, sınırlar bununla gözden geçirilir → dev profilinde
+  aktarıcı için yerel adres muafiyeti ve tek makinede yük ölçümü.
+- **Zamanlama** (istemcide rastgele bekleme (önerilen) · ek olarak aktarıcıda gecikme) → **istemcide rastgele
+  bekleme**, ayarlanabilir. Kullanıcı ekledi: makine güçlü değil ve mock oylama otomatik; bekleme CPU harcamaz,
+  devtool ve testlerde düşük ya da sıfır tutulur. Aktarıcının girişini ve çıkışını birlikte izleyen küresel
+  gözlemci ve aktarıcı ile ağ geçidinin işbirliği bilinen sınırdır.
+
+### Teknik kararlar
+- **`crates/ohttp` (`zkv-ohttp`):** RFC 9458 çerçevesi; her kriptografik işlem `hpke-rs` (+ libcrux)
+  çağrısıdır. Modüller: anahtar yapılandırması (`config`), istemci (`client`), ağ geçidi (`gateway`), yanıt
+  anahtarı (`response`: `Export("message/bhttp response", max(Nn, Nk))`, `salt = enc ‖ response_nonce`,
+  HKDF Extract/Expand, AEAD), dolgu (`padding`), bekleme (`delay`). wasm32'ye derlenir (`make wasm`,
+  `make wasm-test`).
+  - Gerçek derlemede yalnızca X-Wing, ML-KEM-768, HKDF-SHA256 ve AES-256-GCM vardır. X25519 KEM'i,
+    AES-128-GCM ve ChaCha20-Poly1305 yalnızca test derlemesindedir (`#[cfg(test)]`): RFC 9458 örneği bunları
+    kullanır, `ohttp` crate'i X-Wing'i yalnızca AES-128-GCM ile eşler. Bu yüzden testler planlanan
+    `crates/ohttp/tests/` yerine crate'in içinde (`src/tests/`).
+  - **RFC 9458 Ek A:** ağ geçidi tarafı bayt bayt (isteğin çözülmesi, dışa aktarılan sır, yanıt anahtarı ve
+    nonce'u, şifreli yanıt). İstemci tarafında `hpke-rs` geçici anahtarı (ephemeral key) rastgelelikten
+    türettiği için RFC'nin verdiği gizli anahtar enjekte edilemez; istemci `info` dizisiyle ve çapraz testle
+    denetlenir.
+  - **Çapraz test:** aynı tohumdan `DeriveKeyPair` iki uygulamada aynı X-Wing açık anahtarını verir;
+    `ohttp` 0.8.0 istemcisi bizim ağ geçidimize, bizim istemcimiz onun ağ geçidine bağlanır.
+- **Anahtar:** `OHTTP_GATEWAY_KEY_FILE`'daki 32 baytlık tohumdan seçilen KEM için HPKE `DeriveKeyPair`;
+  anahtar kimliği (key id) X-Wing için 1, ML-KEM-768 için 2. Aynı tohum iki KEM'de bağımsız anahtar verir
+  (türetme KEM kimliğiyle etiketli); KEM değişimi yeni sır dosyası istemez, `make keys-dev` değişmedi. Eski
+  KEM'in yapılandırmasıyla gelen istek "bilinmeyen anahtar" ile reddedilir; aktarıcı bunu 400 olarak
+  iletir, cihaz yapılandırmayı yeniden çeker.
+- **Boyutlar:** istek X-Wing ile 328.823 B, ML-KEM-768 ile 328.791 B (7 başlık + `enc` + 320 KiB + 16
+  etiket); yanıt 16.432 B (32 yanıt nonce'u + 16 KiB + 16). Dolgu bilinen uzunluklu (known-length) ikili HTTP
+  mesajının sonuna sıfır olarak eklenir (`bhttp` kendisi dolgu yapmaz); çözerken dolgu baytlarının hepsinin
+  sıfır olduğu denetlenir. Bir istek en çok 4 kova (1,25 MiB, servislerin 1 MiB gövde sınırının üstü), yanıt
+  en çok 32 kova (512 KiB).
+- **`OhttpKeys`:** `key_configs` JSON'da küçük harfli hex, en çok 8 KiB; `not_after` Unix saniye.
+  `zkv_api::ohttp::verify_ohttp_keys`: admin imzası, süre, tam olarak bir anahtar ve izinli takım; yeni
+  `ClientCheckError::Expired`. `zkv-ohttp` `zkv-api`'nin olağan bağımlılığıdır (wasm32'ye de derlenir).
+  - Ağ geçidi açılışta yapılandırmayı cihaz gibi denetler ve kendi anahtarıyla karşılaştırır; uymazsa açılmaz.
+  - Dev'de `OHTTP_KEYS_SIGNED_PATH` boşsa ağ geçidi yapılandırmayı açılışta geliştirme admin seed'iyle
+    bellekte imzalar (30 gün geçerli, dosya yazılmaz). Dev dışında dosya zorunludur.
+    `ohttp-gateway print-key-config` imzalanacak baytları (hex) ve SHA-256 parmak izini yazar; imzalayan araç
+    Faz 10'da.
+- **Aktarıcı (`relay-mock`):** gateway'e giden istek sabit başlıklarla yeniden kurulur (`Host`,
+  `Connection`, `Content-Type`, `Content-Length`); cihazın hiçbir başlığı iletilmez, `Forwarded` ya da
+  `Via` eklenmez. Gövde sınırı en büyük geçerli istek; istek ve yanıt uzunlukları geçerli boyutlar dışındaysa
+  reddedilir. Aynı anda en çok 64 istek (fazlası 503), üst akış süre sınırı 30 s. Log yok, yalnızca sayaçlar.
+  TLS oturum devamı kapalı, her bağlantıda tek istek.
+  - Yeni dinleyici türü `Listener::Oblivious`: kimliksiz dinleyicinin kuralları, ama POST yalnızca
+    `message/ohttp-req`. Tarayıcı kökenleri `RELAY_ALLOWED_ORIGINS` (CORS).
+- **Ağ geçidi (`ohttp-gateway`):** iç istek yalnızca POST, `https`, hedef `voting` ya da `edevlet`, tam yol
+  listesi ve tek başlık `content-type: application/json` ise iletilir. Şifre çözüldükten sonraki her sonuç
+  (hedefin yanıtı ya da ağ geçidinin hatası) dolgulanıp şifrelenir: aktarıcı kabul ile reddi ayırt edemez.
+  Şifre çözülemezse düz 400 (RFC 9458 §5.2). Hedefin `Retry-After` başlığı iç yanıta taşınmaz.
+- **Hedefler (`crates/net/src/http/peers.rs`, `VoterAccess`):** adres listesi yalnızca tam IP kabul eder (ad
+  ya da aralık yok; IPv4-eşlemeli IPv6 IPv4'e eşlenir). Dev dışında liste boşsa servis açılmaz.
+  - Oylama sunucusu: dört seçmen ucu ağ geçidi kuralı altında; yönetimin POST'ları (bildirge, oylama kökü)
+    doğrudan gelir ve adres başına sıkı sınırdadır; GET uçları sınırsız.
+  - e-Devlet: yalnızca `POST /v1/permits` ağ geçidi kuralı altında; bu uçta Faz 6'ya kadar adres sınırı yoktu.
+  - `VOTING_RATE_*` anlamı değişti: artık doğrudan adreslerin sınırı, 600/6.000 → 20/60. Ağ geçidinin tavanı
+    yeni `VOTING_GATEWAY_RATE_*` ve `EDEVLET_GATEWAY_RATE_*` (600/6.000). Dev'de ağ geçidi 127.0.0.1 olduğu
+    için aynı makinedeki araçlar da tavana tabidir.
+- **Dev muafiyeti:** `.env.example`'da `RELAY_RATE_EXEMPT_ADDRS=127.0.0.1,::1` (tek makinede mock oylama);
+  dev dışında doluysa aktarıcı açılmaz; `.env.ci`'de boş (`APP_ENV=ci` dev değildir).
+- **Yeni ayarlar:** `OHTTP_GATEWAY_PORT=8085`, `RELAY_*`, `OHTTP_*`, `VOTING_SERVER_URL` (+CA),
+  `*_GATEWAY_ADDRS`, `*_GATEWAY_RATE_*`, `EDEVLET_RATE_*`. Servisler arası istemciye `POST` eklendi
+  (`Client::post`, yanıtın içerik türüyle).
+- **Bağımlılıklar:** `hpke-rs 0.8.2`, `hpke-rs-crypto 0.8.1`, `hpke-rs-libcrux 0.8.2` (MPL-2.0), `bhttp
+  0.8.0`; yalnızca test: `ohttp 0.8.0`. Lisanslar `cargo deny` ile denetlenir.
+- **Uçtan uca:** `services/voting-server/tests/gateway.rs` gerçek ispatlarla taahhüt ve oyu aktarıcı ve ağ
+  geçidi üzerinden gönderir, fişi doğrular. e-Devlet'in izin ucu aynı iletme kodundan geçer; aktarıcı
+  testlerinde saplama hedefle, adres kuralı e-Devlet testinde sınanır. Gerçek izin ispatıyla aktarıcı
+  üzerinden mock oylama Faz 8'de devtool ile yapılır.
+
+- **Yük ölçümü (tek makine):** 1.024 seçmen × 5 istek, aktarıcı ve ağ geçidi üzerinden saplama hedeflere:
+  16 eşzamanlı seçmenle 4,6 s, tepe bellek 73 MiB; hata yok (docs/METRICS.md). Dev muafiyeti olmadan tek
+  adres 20/60 sınırına takılır. OHTTP yolu darboğaz değildir; sınırlar Faz 8'de gerçek ispatlarla yeniden
+  gözden geçirilir.
+
+### Bilinen sınırlar
+- Aktarıcı ile ağ geçidi işbirliği yaparsa IP ile içerik birleşir; burada ikisini tek işletmeci çalıştırır
+  (mock). Gerçek kurulumda iki bağımsız işletmeci gerekir.
+- Aktarıcının girişini ve ağ geçidinin çıkışını birlikte izleyen küresel gözlemci zamanlamayla eşleştirme
+  yapabilir; istemcinin rastgele beklemesi bunu yalnızca bulanıklaştırır.
+- X-Wing ve `draft-ietf-hpke-pq` taslaktır; kod noktaları değişirse yapılandırma `mlkem768`'e alınabilir ya
+  da kütüphane güncellenir.
+- Aktarıcının IP başına sınırı, aynı IP'yi paylaşan seçmenleri (CGNAT, kurum ağı) birlikte sınırlar.

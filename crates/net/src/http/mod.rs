@@ -6,11 +6,13 @@
 //!   credentials on anonymous listeners, `no-store` and `nosniff` on every answer).
 //! - [`error`]: the error answer ([`zkv_api::ApiError`] with its status), fixed messages only.
 //! - [`limiter`]: per-address token buckets, in memory only.
+//! - [`peers`]: which addresses may send voter requests (the OHTTP gateway), and their limits.
 //! - [`parse_body`]: strict JSON parsing with the API version check.
 
 pub mod error;
 pub mod guard;
 pub mod limiter;
+pub mod peers;
 
 use serde::de::DeserializeOwned;
 

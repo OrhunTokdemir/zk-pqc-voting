@@ -9,7 +9,8 @@
 //!   request, no session and no cookie), its status, the administration's eligibility request and the
 //!   audit counts. The *anonymous* one, on another port, serves the eligibility tree and the permits; it
 //!   has no registration code, refuses requests that carry cookies or credentials, never resumes TLS
-//!   sessions and closes every connection after one request.
+//!   sessions and closes every connection after one request. Outside development permits are accepted
+//!   only from the OHTTP gateway's addresses (phase 6, [`zkv_net::http::peers`]).
 //! - **Nothing per request is recorded.** No log line names an address, identity, K or C_e; only
 //!   aggregate counters ([`counters`]). The permit table holds (election, C_e, permit) and nothing else.
 //! - **Every answer is signed** with e-Devlet's ML-DSA-65 key, and the device checks it
@@ -26,18 +27,23 @@ pub mod registration;
 // (crates/net, docs/decisions.md "Faz 5"); re-exported so the paths inside this crate stay the same.
 pub use zkv_net::http::{error, guard, parse_body};
 
+use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
+use zkv_net::http::peers::{Refusal, VoterAccess};
 use zkv_pq_crypto::mldsa::{PublicKey, SigningKey};
 
 use crate::accounts::Argon2Cost;
 use crate::counters::Counters;
+use crate::error::AppError;
 use crate::guard::{AllowedOrigins, GateState, Listener, OnRefused};
 use crate::limiter::Limiter;
 
@@ -82,6 +88,8 @@ pub struct AppState {
     pub proof_slots: Arc<Semaphore>,
     pub counters: Arc<Counters>,
     pub origins: AllowedOrigins,
+    /// Who may ask for permits (outside development: the OHTTP gateway only), and the two rate limits.
+    pub access: VoterAccess,
     pub clock: Clock,
 }
 
@@ -91,6 +99,7 @@ pub struct StateConfig {
     pub admin_key: PublicKey,
     pub argon2_cost: Argon2Cost,
     pub origins: AllowedOrigins,
+    pub access: VoterAccess,
     pub clock: Clock,
 }
 
@@ -116,6 +125,7 @@ impl AppState {
             proof_slots: Arc::new(Semaphore::new(PROOF_CONCURRENCY)),
             counters: Arc::new(Counters::default()),
             origins: config.origins,
+            access: config.access,
             clock: config.clock,
         }))
     }
@@ -144,6 +154,32 @@ fn on_refused(counters: &Arc<Counters>) -> OnRefused {
     Arc::new(move || Counters::bump(&counters.rejected_requests))
 }
 
+/// The permit endpoint: outside development only from the OHTTP gateway, which shares one high
+/// ceiling; direct peers (development) get the strict per-address limit (docs/decisions.md, "Faz 6").
+/// Before phase 6 permits had no address limit, only the proof-verification slots.
+async fn voter_access(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    match state.access.check(peer.ip(), Instant::now()) {
+        Ok(()) => next.run(request).await,
+        Err(Refusal::RateLimited(secs)) => {
+            Counters::bump(&state.counters.rate_limited);
+            AppError::rate_limited(secs).into_response()
+        }
+        Err(Refusal::NotFromGateway) => {
+            Counters::bump(&state.counters.rejected_requests);
+            AppError::new(
+                zkv_api::ErrorCode::Forbidden,
+                "permit requests are accepted only through the OHTTP relay",
+            )
+            .into_response()
+        }
+    }
+}
+
 /// The identified listener's routes.
 pub fn identified_router(state: Arc<AppState>) -> Router {
     let gate = GateState {
@@ -170,12 +206,18 @@ pub fn anonymous_router(state: Arc<AppState>) -> Router {
         origins: state.origins.clone(),
         on_refused: on_refused(&state.counters),
     };
+    let voter = Router::new()
+        .route("/v1/permits", post(permits::permit))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            voter_access,
+        ));
     Router::new()
         .route(
             "/v1/elections/{election_id}/eligibility",
             get(permits::eligibility_tree),
         )
-        .route("/v1/permits", post(permits::permit))
+        .merge(voter)
         .fallback(guard::not_found)
         .with_state(state)
         .layer(DefaultBodyLimit::max(ANONYMOUS_BODY_LIMIT))

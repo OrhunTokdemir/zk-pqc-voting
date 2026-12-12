@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! A small HTTP/1.1 GET client for service-to-service reads (the voting server fetching e-Devlet's
-//! eligibility tree, docs/decisions.md "Faz 5"). Same rules as the server side of this crate:
+//! A small HTTP/1.1 client for service-to-service calls: `GET` for reads (the voting server fetching
+//! e-Devlet's eligibility tree, docs/decisions.md "Faz 5") and `POST` for forwarding (the OHTTP relay to
+//! the gateway, the gateway to e-Devlet and the voting server, "Faz 6"). Same rules as the server side of
+//! this crate:
 //!
 //! - **Plain HTTP only to loopback.** An `http://` endpoint whose host resolves to any non-loopback
 //!   address is refused before a connection is made.
@@ -17,9 +19,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use http_body_util::{BodyExt as _, Empty, Limited};
+use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::Bytes;
-use hyper::{Request, StatusCode, header};
+use hyper::{Method, Request, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -129,7 +131,16 @@ pub fn client_config(trust_anchor_pem: &[u8]) -> Result<Arc<ClientConfig>, Error
     Ok(Arc::new(config))
 }
 
-/// A GET client for one peer.
+/// The answer to a `POST`.
+#[derive(Clone, Debug)]
+pub struct Reply {
+    pub status: StatusCode,
+    /// The `Content-Type` header, if present and valid text.
+    pub content_type: Option<String>,
+    pub body: Bytes,
+}
+
+/// A client for one peer.
 #[derive(Clone)]
 pub struct Client {
     endpoint: Endpoint,
@@ -164,15 +175,43 @@ impl Client {
 
     /// `GET path` (which must start with `/`): the status and the body, within the time and size limits.
     pub async fn get(&self, path: &str) -> Result<(StatusCode, Bytes), Error> {
+        let reply = self
+            .send(Method::GET, path, "application/json", None)
+            .await?;
+        Ok((reply.status, reply.body))
+    }
+
+    /// `POST path` with `body` of type `content_type`, within the time and size limits. Only the
+    /// `Host`, `Connection`, `Content-Type` and `Content-Length` headers are sent: nothing that could
+    /// identify the original sender of a forwarded request.
+    pub async fn post(&self, path: &str, content_type: &str, body: Bytes) -> Result<Reply, Error> {
+        self.send(Method::POST, path, content_type, Some(body))
+            .await
+    }
+
+    /// One exchange: for a `GET`, `media` is the `Accept` value; for a `POST`, the body's type.
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        media: &str,
+        body: Option<Bytes>,
+    ) -> Result<Reply, Error> {
         if !path.starts_with('/') {
             return Err(Error::Url("the path must start with '/'".into()));
         }
-        tokio::time::timeout(self.timeout, self.get_inner(path))
+        tokio::time::timeout(self.timeout, self.send_inner(method, path, media, body))
             .await
             .map_err(|_| Error::Http("timed out".into()))?
     }
 
-    async fn get_inner(&self, path: &str) -> Result<(StatusCode, Bytes), Error> {
+    async fn send_inner(
+        &self,
+        method: Method,
+        path: &str,
+        media: &str,
+        body: Option<Bytes>,
+    ) -> Result<Reply, Error> {
         let addrs: Vec<SocketAddr> =
             tokio::net::lookup_host((self.endpoint.host.as_str(), self.endpoint.port))
                 .await?
@@ -186,9 +225,10 @@ impl Client {
         {
             return Err(Error::PlaintextNonLoopback(*addr));
         }
+        let request = self.request(method, path, media, body)?;
         let tcp = connect_any(&addrs).await?;
         match &self.tls {
-            None => self.exchange(tcp, path).await,
+            None => self.exchange(tcp, request).await,
             Some(config) => {
                 let name = ServerName::try_from(self.endpoint.host.clone())
                     .map_err(|_| Error::Url("invalid TLS server name".into()))?;
@@ -196,13 +236,38 @@ impl Client {
                     .connect(name, tcp)
                     .await
                     .map_err(|e| Error::Http(format!("TLS handshake: {e}")))?;
-                self.exchange(tls, path).await
+                self.exchange(tls, request).await
             }
         }
     }
 
+    /// The request: a fixed, minimal set of headers.
+    fn request(
+        &self,
+        method: Method,
+        path: &str,
+        media: &str,
+        body: Option<Bytes>,
+    ) -> Result<Request<Full<Bytes>>, Error> {
+        let builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, self.endpoint.authority())
+            .header(header::CONNECTION, "close");
+        let request = match body {
+            None => builder
+                .header(header::ACCEPT, media)
+                .body(Full::new(Bytes::new())),
+            Some(body) => builder
+                .header(header::CONTENT_TYPE, media)
+                .header(header::CONTENT_LENGTH, body.len())
+                .body(Full::new(body)),
+        };
+        request.map_err(|e| Error::Http(e.to_string()))
+    }
+
     /// One request and its answer on an open connection.
-    async fn exchange<S>(&self, stream: S, path: &str) -> Result<(StatusCode, Bytes), Error>
+    async fn exchange<S>(&self, stream: S, request: Request<Full<Bytes>>) -> Result<Reply, Error>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -214,14 +279,13 @@ impl Client {
         tokio::spawn(async move {
             let _ = connection.await;
         });
-        let request = Request::get(path)
-            .header(header::HOST, self.endpoint.authority())
-            .header(header::CONNECTION, "close")
-            .header(header::ACCEPT, "application/json")
-            .body(Empty::<Bytes>::new())
-            .map_err(|e| Error::Http(e.to_string()))?;
         let response = sender.send_request(request).await.map_err(http_err)?;
         let status = response.status();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let body = Limited::new(response.into_body(), self.max_body)
             .collect()
             .await
@@ -233,7 +297,11 @@ impl Client {
                 }
             })?
             .to_bytes();
-        Ok((status, body))
+        Ok(Reply {
+            status,
+            content_type,
+            body,
+        })
     }
 }
 

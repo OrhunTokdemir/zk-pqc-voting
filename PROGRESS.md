@@ -23,7 +23,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 3 | Veritabanı ve iş kuyruğu | bitti (PR #9) |
 | 4 | e-Devlet mock | bitti (PR #10) |
 | 5 | Oylama sunucusu ve doğrulama işçisi | bitti (PR #13) |
-| 6 | Aktarıcı (OHTTP) | — |
+| 6 | Aktarıcı (OHTTP) | sürüyor (dal `faz-6-aktarici`) |
 | 7 | Zincir: sözleşmeler ve yazıcı | — |
 | 8 | Arweave yazıcı + devtool | — |
 | 9 | Seçmen uygulaması | — |
@@ -160,6 +160,33 @@ verilebilecek, kolay ayrılan işlerdir.
   - Admin panelinde katılım ve resmî olmayan sayım, başarısız işlerin yeniden kuyruğa alınması, admin
     CLI'ın bildirge ve kök uçlarını çağırması → Faz 10.
   - Anket → Faz 11 (issue #3). Sayaçların metrik olarak dışa açılması → Faz 12.
+
+## Faz 6 — Aktarıcı (OHTTP) (sürüyor; dal `faz-6-aktarici`)
+
+- [x] S6.1 ve faz başı soruları karar kaydında ("Faz 6": `hpke-rs` + libcrux; X-Wing varsayılan, ML-KEM-768
+      ayarla; ayrı ağ geçidi süreci + adres listesi; ayrı imzalı anahtar yapılandırması; 320 KiB / 16 KiB
+      dolgu; aktarıcıda IP başına 20/60; istemcide rastgele bekleme). Hibrit KEM istisnası `CLAUDE.md`'de.
+- [x] `crates/ohttp`: RFC 9458 çerçevesi, anahtar yapılandırması, sabit boyutlu ikili HTTP dolgusu, bekleme;
+      RFC 9458 Ek A vektörü, `ohttp` 0.8.0 ile çapraz test (X-Wing'in iki uygulaması), bit çevirme; wasm32.
+- [x] `core::statement::OhttpKeys` (admin imzalı) ve cihaz denetimi `zkv_api::ohttp::verify_ohttp_keys`.
+- [x] `crates/net`: `POST` istemcisi, `Listener::Oblivious`, ağ geçidi adres kuralı ve iki sınır
+      (`VoterAccess`).
+- [x] `services/relay-mock`: `relay-mock` (aktarıcı) ve `ohttp-gateway` (ağ geçidi, `print-key-config`).
+- [x] **Faz 4–5 devri:** dev dışında seçmen uçları (oylama sunucusunun dört ucu, e-Devlet izni) yalnızca ağ
+      geçidinden; hız sınırları gözden geçirildi (ağ geçidi 600/6.000, doğrudan 20/60; e-Devlet iznine adres
+      sınırı eklendi).
+- [x] Testler: aktarıcı (başlık/IP, içerik görmeme, boyut, hedef listesi, KEM değişimi, adres kuralları, hız
+      sınırı, 64 seçmenli tek makine mock oylaması), `make test-db` (ağ geçidi kuralı; gerçek ispatlarla
+      aktarıcı üzerinden taahhüt ve oy, fiş doğrulanır).
+- [x] Tek makinede yük ölçümü (`relay_load` örneği): sonuçlar [`docs/METRICS.md`](docs/METRICS.md).
+- Sonraki fazlara devredilenler:
+  - Gerçek ispatlarla aktarıcı üzerinden mock oylama (izin dahil), eşzamanlılığın RAM ve çekirdeğe göre
+    sınırlanması, sınırların yeniden gözden geçirilmesi → Faz 8 (devtool).
+  - Seçmen uygulamasında OHTTP istemcisi (WASM), gömülü admin anahtarıyla yapılandırma denetimi, rastgele
+    bekleme (0–10 s), 400'de yapılandırmayı yeniden çekme → Faz 9.
+  - Anahtar yapılandırmasını imzalayan admin aracı, panelde parmak izi → Faz 10.
+  - Aktarıcı üzerinden tek oy ispatı çekme (büyük yanıt sınıfı) → Faz 11.
+  - Aktarıcı ve ağ geçidi sayaçlarının metrik olarak dışa açılması → Faz 12.
 
 ## Bakım (fazlar arası)
 

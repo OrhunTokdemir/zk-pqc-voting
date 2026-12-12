@@ -1,7 +1,8 @@
 # Metrikler
 
 Her metriğin tanımı, birimi ve gizlilik notu. Canlı metrikler (Prometheus) ve deney raporları Faz 12'de
-eklenir; bu sayfa şimdilik çevrim dışı ölçümleri (Faz 2: ispatlar ve birleştirme) içerir.
+eklenir; bu sayfa şimdilik çevrim dışı ölçümleri (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı)
+içerir.
 
 ## Gizlilik kuralları
 
@@ -72,3 +73,29 @@ Tek makine, tek süreç; 21 tekrarın medyanı (WASM: 11).
 - Doğrulayıcının süresinin çoğu grup anahtarını devreden kendisinin türetmesidir (toplayıcıya güvenmemek
   için); ispatları doğrulamak milisaniyeler sürer.
 - Gerçek ağlarla uçtan uca deney raporları (kapanıştan sonuca toplam süre, maliyet) Faz 12 ve 14'te.
+
+## Faz 6 ölçümleri — OHTTP aktarıcı, tek makine (2026-12-12)
+
+Tek makineden otomatik mock oylamanın aktarıcı tarafındaki maliyeti (docs/decisions.md, "Faz 6"). Her
+seçmen bir cihazın beş isteğini gönderir: izin, taahhüt, taahhüt durumu, oy, oy durumu. İspatlar ölçülen
+boyutta yer tutuculardır (~122 KB, JSON içinde base64). İstekler dolgulanıp şifrelenir ve gerçek aktarıcı
+ile ağ geçidinden geçer. Hedefler hemen yanıt veren saplamalardır: ölçülen yalnızca OHTTP yolunun
+maliyetidir, ispat üretimi ve doğrulaması değil. Bütün seçmenler 127.0.0.1'den gelir; aktarıcının dev
+muafiyeti (`RELAY_RATE_EXEMPT_ADDRS`) açıktır.
+
+`cargo run --release -p zk-pqc-voting-relay-mock --example relay_load -- 1024 <eşzamanlılık>`; Intel Core
+i7-1165G7 (4 çekirdek, 8 iş parçacığı), 32 GB RAM; aktarıcı, ağ geçidi, saplamalar ve cihazlar tek süreçte.
+
+| Eşzamanlı seçmen | 1.024 seçmen, 5.120 istek | İstek/s | Hata | Tepe bellek (tüm süreç) |
+|---|---|---|---|---|
+| 1 | 14,4 s | 356 | 0 | 23 MiB |
+| 16 | 4,6 s | 1.115 | 0 | 73 MiB |
+| 64 | 3,9 s | 1.317 | 0 | 207 MiB |
+
+- Tel üzerindeki boyutlar sabittir: istek 328.823 B (X-Wing), yanıt 16.432 B.
+- Muafiyet olmadan (üretim ayarı: adres başına 20 anlık, dakikada 60) tek adresten 16 seçmenin 80
+  isteğinden 19'u geçti, 61'i 429 aldı. Tek makinede mock oylama yalnızca dev muafiyetiyle çalışır.
+- Sonuç: 1.024 seçmenlik bir oylamada OHTTP yolunun toplam maliyeti saniyeler düzeyindedir. Darboğaz
+  cihaz başına ispat üretimi ve sunucudaki doğrulamadır (Faz 2 ölçümleri); gerçek ispatlarla mock oylama
+  Faz 8'de devtool ile ölçülür.
+- Küçük sürüm (64 seçmen, 8 eşzamanlı) `services/relay-mock/tests/relay.rs`'de her testte çalışır.

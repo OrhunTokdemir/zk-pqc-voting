@@ -1,0 +1,31 @@
+[package]
+name = "zk-pqc-voting-ohttp"
+description = "Oblivious HTTP (RFC 9458) over post-quantum HPKE (X-Wing, ML-KEM-768): key configurations, request and response encapsulation, fixed-size padding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bhttp.workspace = true
+getrandom.workspace = true
+hpke-rs.workspace = true
+hpke-rs-crypto.workspace = true
+hpke-rs-libcrux.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+# In the browser (phase 9) randomness comes from the Web Crypto API.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[dev-dependencies]
+hex.workspace = true
+# The RFC author's implementation, for cross-tests only (docs/decisions.md, "Faz 6", S6.1). Its X-Wing comes
+# from RustCrypto's `x-wing` and `ml-kem` crates, independent of libcrux: two implementations must agree.
+ohttp = { version = "=0.8.0", default-features = false, features = ["client", "server", "rust-hpke"] }

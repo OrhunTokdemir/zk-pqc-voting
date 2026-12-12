@@ -50,7 +50,8 @@ Yapay zekâ kodlama araçları (Claude Code dahil) için kurallar. **Her oturumd
   metinleri Türkçe + İngilizce.
 - **Kriptografi:** eliptik eğri ve Groth16 yok. Hash (Poseidon2, SHA-256, SHA-3, BLAKE3), STARK (Plonky3),
   ML-DSA, ML-KEM. İstisnalar yalnızca dışarıdan gelenler: TLS sertifikaları, Ethereum hesapları (secp256k1),
-  Solana hesapları (Ed25519); bunlara güvenilmez, içerik ML-DSA ile imzalanır.
+  Solana hesapları (Ed25519); bunlara güvenilmez, içerik ML-DSA ile imzalanır. Bir istisna daha: hibrit
+  KEM'lerin klasik bileşeni (TLS X25519MLKEM768, OHTTP X-Wing); tek başına güvenilmez.
 - **Kendi kriptografini yazma.** Yalnızca `docs/decisions.md`'de onaylı kütüphaneler. RustCrypto `ml-dsa`
   kullanılmaz. Listede olmayan bir kriptografi kütüphanesi gerekirse sor.
 - Her faz kendi dalında; küçük commit'ler; faz bitince testler geçer, `PROGRESS.md` ve `docs/decisions.md`

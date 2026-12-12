@@ -20,8 +20,10 @@ pub const RECEIPT: &str = "zk-pqc-voting/v1/receipt";
 pub const RESULT: &str = "zk-pqc-voting/v1/result";
 /// Admin login challenge.
 pub const ADMIN_LOGIN: &str = "zk-pqc-voting/v1/admin-login";
+/// The OHTTP gateway's key configuration, signed by the administration (phase 6).
+pub const OHTTP_KEYS: &str = "zk-pqc-voting/v1/ohttp-keys";
 
-pub const ALL: [&str; 8] = [
+pub const ALL: [&str; 9] = [
     MANIFEST,
     REGISTRATION,
     ELIGIBILITY_ROOT,
@@ -30,6 +32,7 @@ pub const ALL: [&str; 8] = [
     RECEIPT,
     RESULT,
     ADMIN_LOGIN,
+    OHTTP_KEYS,
 ];
 
 #[cfg(test)]

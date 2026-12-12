@@ -22,6 +22,8 @@ serde.workspace = true
 zeroize.workspace = true
 zkv-core.workspace = true
 zkv-pq-crypto.workspace = true
+# Decoding the OHTTP key configuration in `ohttp::verify_ohttp_keys` (builds for wasm32 too).
+zkv-ohttp.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
