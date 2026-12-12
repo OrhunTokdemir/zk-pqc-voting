@@ -631,3 +631,46 @@ birbirine bağlayabilir.
 - **Sınır:** `git push --no-verify` kancayı atlar; kanca kazaya karşı bir ağdır, kasıta karşı değil. Son
   savunma GitHub tarafıdır: CI'daki tam geçmiş taraması ve repo ayarlarındaki secret scanning / push
   protection (bu ayarları proje sahibi yapar).
+
+---
+
+## CI bakımı — 2026-12-13
+
+### CI test özeti — soru (2026-12-13)
+- **Soru:** CI'da iş adları neyin denetlendiğini söylemiyor; proje sahibi bir fazı CI'dan okuyarak
+  değerlendiriyor. Testler CI'da nasıl açıklanmalı?
+- **Seçenekler:** (a) Faz 5'ten önce ayrı küçük dalda (`ci-test-ozeti`) otomatik özet + katalog ·
+  (b) Faz 5 içinde · (c) yalnızca iş adlarını uzatmak.
+- **Karar: (a).**
+  - **Otomatik özet:** her test işinin (`rust`, `db`, `wasm`, `node`, e2e `heavy`) sonunda, testler
+    kalsa da çalışan bir "Test summary" adımı `scripts/test-summary.mjs` ile işin özet sayfasına
+    (`$GITHUB_STEP_SUMMARY`) dosyaya göre gruplanmış bir tablo yazar: okunur test adı (`_` → boşluk),
+    ✅ / ❌ / ⏭️; kalan testi olan dosya açık gelir. Adlar testlerin kendisinden okunur, ayrı bir liste
+    tutulmaz. `cargo test` çıktısı `tee` ile günlüğe yazılır (adımlar `shell: bash` ile pipefail'li);
+    birim testlerin dosyası modül yolundan ve `cargo metadata`'dan bulunur. `node --test` dosya adı
+    vermediği için `scripts/test-reporter.mjs` raporlayıcısı `spec`'in yanında JSON satırları yazar
+    (yerelde `/dev/null`, CI'da `NODE_TEST_REPORT`).
+  - **Katalog:** `docs/TESTS.md` her test dosyasının neyi neden denetlediğini Türkçe anlatır; her girdinin
+    tek satırlık `**Özet:**`'i özet tablosunda dosyanın yanında görünür. `scripts/test/tests-catalog.test.mjs`
+    katalogda olmayan test dosyasında, artık olmayan dosya girdisinde ve Özet'siz girdide kırılır.
+  - **İş adı:** `db` işi e-Devlet mock testlerini de çalıştırdığından adı "PostgreSQL (migrations, job
+    queue, uniqueness, role separation, e-Devlet mock)" oldu. Dal koruması zorunlu kontrol adı
+    tanımlamadığı için (2026-12-13 itibarıyla korumasız) ad değişikliği bir şeyi bozmaz.
+- **Gerekçe:** Açıklama testlerin adından ve katalogdan gelir; katalog testle zorlandığı için kodun gerisinde
+  kalamaz. Faz 5'ten önce yapıldı ki yeni fazın testleri ilk günden kataloğa girsin.
+
+### Dependabot uyarıları — soru (2026-12-13)
+- **Durum:** Açık 62 uyarının (1 kritik, 36 yüksek, 22 orta, 3 düşük; tar, axios, ws, stream-json, glob,
+  @graphql-tools) hepsi `tools/arlocal/package-lock.json`'daydı. Ürün kodunda (Rust crate'leri, ana npm
+  çalışma alanı, servisler) uyarı yoktu.
+- **Seçenekler:** geldikçe düzelt · proje sonunda (Faz 15) toplu ele al.
+- **Karar:** **Yalnızca `tools/arlocal` uyarıları Faz 15'e (sürüm) ertelenir.**
+  - Ürün kodundaki her uyarı, geldiği fazın içinde düzeltilir; ertelenmez.
+  - Faz 15'te: ArLocal uyarıları giderilir (ArLocal'ın yeni sürümü olmayabilir; npm `overrides` denenir,
+    ArLocal duman testiyle doğrulanır). Dağıtılan `services/arweave-writer`'ın Turbo SDK zinciri (Faz 8)
+    de aynı adımda gözden geçirilir.
+  - Dependabot güvenlik güncellemeleri açık kalır; `tools/arlocal` için açtığı PR'lar sorulmadan
+    birleştirilmez (Faz 15'e kadar açık bırakılır ya da proje sahibinin kararıyla kapatılır).
+- **Gerekçe:** ArLocal dağıtılmayan, yalnızca yerel/CI test aracıdır (Faz 0 kararı), 127.0.0.1'e bağlanır
+  ve yalnızca kendi testlerimizin verisini işler. Rust bağımlılıkları CI'da `cargo-deny` (RustSec) ile
+  sürekli denetlenir.
