@@ -674,3 +674,44 @@ birbirine bağlayabilir.
 - **Gerekçe:** ArLocal dağıtılmayan, yalnızca yerel/CI test aracıdır (Faz 0 kararı), 127.0.0.1'e bağlanır
   ve yalnızca kendi testlerimizin verisini işler. Rust bağımlılıkları CI'da `cargo-deny` (RustSec) ile
   sürekli denetlenir.
+
+---
+
+## Faz 5 — 2026-12-12
+
+### Faz başı soruları — soru (2026-12-12)
+Hepsinde önerilen seçenek seçildi.
+- **S5.1 Reddedilen ispat gövdeleri** (kapanışta sil · denetim için sakla) → **kapanışta sil.** Oylama
+  kapanınca reddedilen taahhüt ve oy ispatlarının baytları silinir (`proof = NULL`); ret nedeni kalır.
+  Kabul edilen uygunluk ispatları (eligibility proofs) denetim kurumu için saklanır.
+- **S5.2 Ara sonuç gizliliği** (PoC'de kabul · ML-KEM ile şifreleme) → **PoC'de kabul.** Sunucu oyları
+  açık görür (oy, oy ispatının açık girdisi (public input)); bilinen sınır. Kullanıcı canlı sayım istedi;
+  ikinci soruda (katılım canlı, sonuç kapanışta · aday sayımı da canlı, yalnızca admin · herkese açık
+  canlı sayım) **katılım canlı, sonuç kapanışta** seçildi:
+  - Oylama sürerken admin yalnızca katılımı görür (alınan, doğrulanan, ret nedenleri).
+  - Aday başına sayım kapanış anında "resmî olmayan" olarak görünür; birleşik ispat (aggregate proof)
+    bitince resmîleşir. Gerçek seçimlerdeki gibi sonuçlar sandık kapandıktan sonra akar.
+  - Oy ispatları ve (N_e, oy) listesi Arweave kuyruğuna yalnızca kapanışta girer; oylama sürerken
+    herkese açık bir sayım yapılamaz.
+  - ML-KEM seçeneği reddedildi: oy, oy ispatının açık girdisi olduğu için canlı doğrulama ve fiş de
+    kapanışa kayardı.
+- **Admin geçidi, Faz 10'dan önce** (imza yetkidir: HTTP uçları · yalnızca CLI alt komutları · küçük
+  admin-api şimdi) → **imza yetkidir: HTTP uçları.** voting-server'da `POST /v1/elections` (admin imzalı
+  bildirge) ve `POST /v1/elections/{id}/voting-root` (admin imzalı oylama kökü). İkisi de
+  `ADMIN_MLDSA_PUBLIC_KEY_FILE` ile doğrulanır; aynı istek tekrar gelirse sonuç değişmez (idempotent).
+  e-Devlet'in uygunluk talebiyle aynı desen; Faz 10'daki admin CLI bunları çağırır.
+- **Oylama ağacı yayını** (yapraklar + e-Devlet izinleri · yalnızca yapraklar) → **izinlerle.** Her
+  yaprak (C_e) e-Devlet'in imzalı izniyle (permit) birlikte yayımlanır: admin kökü imzalamadan önce ve
+  herkes sonradan her C_e'nin e-Devlet onaylı olduğunu doğrulayabilir; sunucu ağaca sahte C_e sokamaz
+  (ballot stuffing). İzin yalnızca (oylama_id, C_e) üzerine ML-DSA imzasıdır, kimlik içermez. Maliyet:
+  yaprak başına ~3,3 KB; 1.024 yaprakta ~3,4 MB Arweave verisi.
+- **Durum sorgusu** (POST gövdesi · GET yolu) → **POST gövdesi.** `POST /v1/ballots/status` ve
+  `POST /v1/commitments/status`; N_e ve C_e hiçbir URL'de görünmez (erişim logları, vekil sunucular,
+  tarayıcı geçmişi, Referer). Faz 1'deki taslak yorum (`GET …/ballots/{nullifier}`) bu kararla değişti.
+- **Anket** (Faz 11'e ertele · şimdi, yalnızca N_e ile) → **Faz 11'e ertelendi.** Sorun: sonuç
+  yayımlanınca bütün N_e'ler Arweave'de herkese açık olur; yalnızca (oylama_id, N_e, cevap) isteyen bir
+  uçta herkes başkası adına cevap verebilir. Anket doğrulayıcıyla birlikte (Faz 11, issue #3) tasarlanır;
+  `poll_responses` tablosu kalır.
+- **Ortak HTTP kodu** (`crates/net`'e taşı · kopyala ve uyarla) → **taşı.** e-Devlet mock'taki istek
+  kapısı (gate), hata gövdesi, sıkı gövde ayrıştırma ve adres başına hız kovası (token bucket)
+  `crates/net`'e taşınır; iki servis aynı kodu kullanır. Kimlik başına bekleme e-Devlet'te kalır.
