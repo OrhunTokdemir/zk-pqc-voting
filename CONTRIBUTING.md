@@ -21,8 +21,8 @@ Bu, mesajın sonuna `Signed-off-by: Ad Soyad <e-posta>` satırını ekler.
 ## Kurallar
 
 - **Sırlar:** `.env`, `secrets/`, cüzdan, keystore ve JWK dosyaları asla commit edilmez. `make hooks`
-  çalıştırın: commit öncesi kanca gitleaks ile tarama yapar. Sırları koda, teste, loga ya da komut satırı
-  argümanına koymayın.
+  çalıştırın: gitleaks her commit'ten önce eklenen değişiklikleri, her push'tan önce de gönderilecek
+  commit'leri tarar. Sırları koda, teste, loga ya da komut satırı argümanına koymayın.
 - **Kriptografi:** Kendi kriptografinizi yazmayın. Eliptik eğri ve Groth16 kullanılmaz. Yeni bir kriptografi
   kütüphanesi önermeden önce bir issue açın; onaylı liste `docs/decisions.md`'dedir.
 - **Lisans başlığı:** Her kaynak dosya `SPDX-License-Identifier: MIT OR Apache-2.0` satırıyla başlar.

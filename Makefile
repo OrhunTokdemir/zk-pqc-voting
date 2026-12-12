@@ -19,7 +19,7 @@ help: ## List the targets
 
 # --- Setup ---------------------------------------------------------------------------------------------
 
-hooks: ## Use the repo's git hooks (commit-msg, pre-commit with gitleaks)
+hooks: ## Use the repo's git hooks (commit-msg; pre-commit and pre-push with gitleaks)
 	git config core.hooksPath scripts/git-hooks
 	@echo "git hooks: scripts/git-hooks"
 
