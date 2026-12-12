@@ -99,6 +99,45 @@ impl VoterAccess {
         }
     }
 
+    /// Admits one request that is not a voter request (the administration's `POST`s) from `peer`: the
+    /// strict per-address limit, whatever the address. `Err(seconds)` if over it.
+    pub fn check_direct(&self, peer: IpAddr, now: Instant) -> Result<(), u64> {
+        self.direct_limit.check(peer, now)
+    }
+
+    /// Reads the rule from configuration keys with the service's `prefix` (`VOTING`, `EDEVLET`):
+    /// `{prefix}_GATEWAY_ADDRS`, `{prefix}_GATEWAY_RATE_BURST`, `{prefix}_GATEWAY_RATE_PER_MINUTE`,
+    /// `{prefix}_RATE_BURST` and `{prefix}_RATE_PER_MINUTE`. `dev` (from `APP_ENV`) allows direct
+    /// requests; outside development an empty gateway list is refused, as it would refuse every voter.
+    pub fn from_settings(
+        get: impl Fn(&str) -> Option<String>,
+        prefix: &str,
+        dev: bool,
+    ) -> Result<Self, String> {
+        let number = |suffix: &str| -> Result<u32, String> {
+            let key = format!("{prefix}_{suffix}");
+            get(&key)
+                .ok_or_else(|| format!("{key}: not set"))?
+                .trim()
+                .parse()
+                .map_err(|_| format!("{key}: not a number"))
+        };
+        let gateways =
+            PeerAllowList::parse(&get(&format!("{prefix}_GATEWAY_ADDRS")).unwrap_or_default())
+                .map_err(|e| format!("{prefix}_GATEWAY_ADDRS: {e}"))?;
+        if gateways.is_empty() && !dev {
+            return Err(format!(
+                "{prefix}_GATEWAY_ADDRS: empty; outside development voter requests come only from the OHTTP gateway"
+            ));
+        }
+        let gateway_limit = RateLimit::new(
+            number("GATEWAY_RATE_BURST")?,
+            number("GATEWAY_RATE_PER_MINUTE")?,
+        )?;
+        let direct_limit = RateLimit::new(number("RATE_BURST")?, number("RATE_PER_MINUTE")?)?;
+        Ok(Self::new(gateways, dev, gateway_limit, direct_limit))
+    }
+
     /// Whether addresses outside the gateway list are accepted.
     pub fn allows_direct(&self) -> bool {
         self.allow_direct
@@ -170,5 +209,43 @@ mod tests {
         assert_eq!(dev.check(ip("192.0.2.1"), t0), Ok(()));
         dev.clear();
         assert_eq!(dev.check(ip("198.51.100.4"), t0), Ok(()));
+        // The administration's requests: the strict limit, even outside development.
+        assert_eq!(prod.check_direct(ip("198.51.100.4"), t0), Ok(()));
+        assert_eq!(prod.check_direct(ip("198.51.100.4"), t0), Ok(()));
+        assert_eq!(prod.check_direct(ip("198.51.100.4"), t0), Err(30));
+    }
+
+    #[test]
+    fn settings_are_read_and_checked() {
+        let settings = |addrs: &'static str| {
+            move |key: &str| -> Option<String> {
+                match key {
+                    "VOTING_GATEWAY_ADDRS" => Some(addrs.into()),
+                    "VOTING_GATEWAY_RATE_BURST" => Some("600".into()),
+                    "VOTING_GATEWAY_RATE_PER_MINUTE" => Some("6000".into()),
+                    "VOTING_RATE_BURST" => Some("20".into()),
+                    "VOTING_RATE_PER_MINUTE" => Some("60".into()),
+                    _ => None,
+                }
+            }
+        };
+        let a = VoterAccess::from_settings(settings("127.0.0.1"), "VOTING", false).unwrap();
+        assert!(!a.allows_direct());
+        assert!(
+            VoterAccess::from_settings(settings("127.0.0.1"), "VOTING", true)
+                .unwrap()
+                .allows_direct()
+        );
+        // Outside development an empty list would refuse every voter.
+        let e = VoterAccess::from_settings(settings(""), "VOTING", false)
+            .err()
+            .unwrap();
+        assert!(e.starts_with("VOTING_GATEWAY_ADDRS"), "{e}");
+        assert!(VoterAccess::from_settings(settings(""), "VOTING", true).is_ok());
+        assert!(VoterAccess::from_settings(settings("gateway.local"), "VOTING", true).is_err());
+        assert!(
+            VoterAccess::from_settings(settings("127.0.0.1"), "EDEVLET", true).is_err(),
+            "missing keys"
+        );
     }
 }

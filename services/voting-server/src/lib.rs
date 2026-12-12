@@ -4,10 +4,12 @@
 //! first and lets the verifier worker decide, serves the election, the voting tree and the states, and
 //! moves each election through its schedule.
 //!
-//! - **One anonymous listener.** Voter requests come through the relay (phase 6) and carry no identity:
-//!   requests with a `Cookie` or `Authorization` header are refused, TLS sessions are never resumed and
-//!   every connection serves one request ([`zkv_net::http::guard`]). The two administration endpoints
-//!   are authorized by the administration's ML-DSA signature on their content, not by who calls them.
+//! - **One anonymous listener.** Voter requests come through the OHTTP relay and gateway (phase 6) and
+//!   carry no identity: requests with a `Cookie` or `Authorization` header are refused, TLS sessions are
+//!   never resumed and every connection serves one request ([`zkv_net::http::guard`]). Outside
+//!   development the voter `POST`s are accepted only from the gateway's addresses
+//!   ([`zkv_net::http::peers`]). The two administration endpoints are authorized by the administration's
+//!   ML-DSA signature on their content, not by who calls them.
 //! - **Record first, decide afterwards** (task.md §3.5). A request passes cheap checks (body, phase and
 //!   time, permit signature, vote range, canonical proof bytes, limits on pending rows), is stored as
 //!   `pending` together with a verification job in one transaction, and the answer waits up to
@@ -45,7 +47,7 @@ use axum::routing::{get, post};
 use sqlx::PgPool;
 use zkv_core::ElectionId;
 use zkv_net::client::Client;
-use zkv_net::http::limiter::{AddressLimiter, RateLimit};
+use zkv_net::http::peers::{Refusal, VoterAccess};
 use zkv_pq_crypto::mldsa::PublicKey;
 
 use crate::decided::Decisions;
@@ -111,7 +113,8 @@ pub struct AppState {
     /// The administration's public key, trusted independently of any manifest.
     pub admin_key: PublicKey,
     pub origins: AllowedOrigins,
-    pub limiter: AddressLimiter,
+    /// Who may send voter requests, and the two rate limits.
+    pub access: VoterAccess,
     pub decisions: Decisions,
     /// e-Devlet's anonymous listener, where the eligibility trees are fetched.
     pub edevlet: Client,
@@ -127,7 +130,7 @@ pub struct StateConfig {
     pub server_key: PublicKey,
     pub admin_key: PublicKey,
     pub origins: AllowedOrigins,
-    pub rate_limit: RateLimit,
+    pub access: VoterAccess,
     pub edevlet: Client,
     pub clock: Clock,
     pub log: Log,
@@ -144,7 +147,7 @@ impl AppState {
             server_key: config.server_key,
             admin_key: config.admin_key,
             origins: config.origins,
-            limiter: AddressLimiter::new(config.rate_limit),
+            access: config.access,
             decisions,
             edevlet: config.edevlet,
             counters: Arc::new(Counters::default()),
@@ -188,16 +191,39 @@ fn on_refused(counters: &Arc<Counters>) -> OnRefused {
     Arc::new(move || Counters::bump(&counters.refused))
 }
 
-/// Per-address rate limit on every `POST` (the reads are cheap and cacheable). Behind the relay all
-/// voters share the relay's address; the limit is set for that (docs/decisions.md, "Faz 5").
-async fn rate_limit(
+/// The voter endpoints (commitments, ballots and their status): outside development only from the
+/// OHTTP gateway, which shares one high ceiling; direct peers (development) get the strict per-address
+/// limit (docs/decisions.md, "Faz 6").
+async fn voter_access(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    match state.access.check(peer.ip(), Instant::now()) {
+        Ok(()) => next.run(request).await,
+        Err(Refusal::RateLimited(secs)) => {
+            state.refuse(AppError::rate_limited(secs)).into_response()
+        }
+        Err(Refusal::NotFromGateway) => state
+            .refuse(AppError::new(
+                zkv_api::ErrorCode::Forbidden,
+                "voter requests are accepted only through the OHTTP relay",
+            ))
+            .into_response(),
+    }
+}
+
+/// The other endpoints: the administration's `POST`s get the strict per-address limit; the reads are
+/// cheap and cacheable and not limited.
+async fn direct_limit(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
     next: Next,
 ) -> Response {
     if request.method() == Method::POST
-        && let Err(secs) = state.limiter.check(peer.ip(), Instant::now())
+        && let Err(secs) = state.access.check_direct(peer.ip(), Instant::now())
     {
         return state.refuse(AppError::rate_limited(secs)).into_response();
     }
@@ -211,6 +237,15 @@ pub fn router(state: Arc<AppState>) -> Router {
         origins: state.origins.clone(),
         on_refused: on_refused(&state.counters),
     };
+    let voter = Router::new()
+        .route("/v1/commitments", post(commitments::submit))
+        .route("/v1/commitments/status", post(commitments::status))
+        .route("/v1/ballots", post(ballots::submit))
+        .route("/v1/ballots/status", post(ballots::status))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            voter_access,
+        ));
     Router::new()
         .route("/v1/elections", post(elections::publish))
         .route("/v1/elections/{election_id}", get(elections::info))
@@ -226,15 +261,12 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/v1/elections/{election_id}/voting-root",
             post(elections::voting_root),
         )
-        .route("/v1/commitments", post(commitments::submit))
-        .route("/v1/commitments/status", post(commitments::status))
-        .route("/v1/ballots", post(ballots::submit))
-        .route("/v1/ballots/status", post(ballots::status))
-        .fallback(guard::not_found)
-        .layer(axum::middleware::from_fn_with_state(
+        .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            rate_limit,
+            direct_limit,
         ))
+        .merge(voter)
+        .fallback(guard::not_found)
         .with_state(state)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn_with_state(gate, guard::gate))

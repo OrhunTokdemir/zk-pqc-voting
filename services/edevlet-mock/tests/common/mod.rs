@@ -27,6 +27,8 @@ use zkv_core::manifest::{
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_db::Database;
 use zkv_db::testing::TestDb;
+use zkv_net::http::limiter::RateLimit;
+use zkv_net::http::peers::{PeerAllowList, VoterAccess};
 use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
 
 pub const NEEDS_DB: &str = "PostgreSQL is not reachable: run `make db-up` (or use `make test-db`)";
@@ -56,7 +58,14 @@ pub struct Harness {
 }
 
 impl Harness {
+    /// A development-like harness: direct permit requests allowed, with a limit high enough not to
+    /// matter.
     pub async fn new() -> Self {
+        let high = RateLimit::new(10_000, 10_000).unwrap();
+        Self::with_access(VoterAccess::new(PeerAllowList::default(), true, high, high)).await
+    }
+
+    pub async fn with_access(access: VoterAccess) -> Self {
         let db = TestDb::new(Database::Edevlet).await.expect(NEEDS_DB);
         let clock = Arc::new(AtomicU64::new(CUTOFF - 3_600));
         let clock_reader = clock.clone();
@@ -70,6 +79,7 @@ impl Harness {
                 admin_key: admin.public_key().clone(),
                 argon2_cost: Argon2Cost::OWASP_MINIMUM,
                 origins: AllowedOrigins::parse(ORIGIN).unwrap(),
+                access,
                 clock: Arc::new(move || clock_reader.load(Ordering::SeqCst)),
             },
         )

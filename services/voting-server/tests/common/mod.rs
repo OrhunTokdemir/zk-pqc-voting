@@ -43,6 +43,7 @@ use zkv_db::Database;
 use zkv_db::testing::TestDb;
 use zkv_net::client::{Client, Endpoint};
 use zkv_net::http::limiter::RateLimit;
+use zkv_net::http::peers::{PeerAllowList, VoterAccess};
 use zkv_pq_crypto::mldsa::{Seed, SigningKey};
 use zkv_verifier_worker::Worker;
 
@@ -94,7 +95,19 @@ impl Harness {
         Self::with_rate_limit(RateLimit::new(10_000, 10_000).unwrap()).await
     }
 
+    /// A development-like harness: direct requests allowed, each address under `rate_limit`.
     pub async fn with_rate_limit(rate_limit: RateLimit) -> Self {
+        let high = RateLimit::new(10_000, 10_000).unwrap();
+        Self::with_access(VoterAccess::new(
+            PeerAllowList::default(),
+            true,
+            high,
+            rate_limit,
+        ))
+        .await
+    }
+
+    pub async fn with_access(access: VoterAccess) -> Self {
         let db = TestDb::new(Database::Voting).await.expect(NEEDS_DB);
         let clock = Arc::new(AtomicU64::new(CUTOFF - 3_600));
         let clock_reader = clock.clone();
@@ -135,7 +148,7 @@ impl Harness {
                 server_key: server.public_key().clone(),
                 admin_key: admin.public_key().clone(),
                 origins: AllowedOrigins::parse("http://127.0.0.1:3000").unwrap(),
-                rate_limit,
+                access,
                 edevlet: client,
                 clock: Arc::new(move || clock_reader.load(Ordering::SeqCst)),
                 log: sink(&logs),
@@ -294,8 +307,13 @@ pub fn peer(last: u8) -> SocketAddr {
 }
 
 /// Sends `request` (with the peer address attached) to the router.
-pub async fn send(h: &Harness, mut request: Request<Body>) -> Answer {
-    request.extensions_mut().insert(ConnectInfo(peer(1)));
+pub async fn send(h: &Harness, request: Request<Body>) -> Answer {
+    send_from(h, request, peer(1)).await
+}
+
+/// Sends `request` from the address `from`.
+pub async fn send_from(h: &Harness, mut request: Request<Body>, from: SocketAddr) -> Answer {
+    request.extensions_mut().insert(ConnectInfo(from));
     let response = h.router.clone().oneshot(request).await.unwrap();
     let (parts, body) = response.into_parts();
     Answer {

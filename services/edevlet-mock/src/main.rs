@@ -10,8 +10,10 @@
 //! Configuration comes from `.env.example` defaults overlaid by `.env` (crates/config). Keys used:
 //! `EDEVLET_BIND`, `EDEVLET_MOCK_PORT` (identified listener), `EDEVLET_ANON_PORT` (anonymous listener),
 //! `EDEVLET_ALLOWED_ORIGINS`, `EDEVLET_TLS_CERT_PATH` + `EDEVLET_TLS_KEY_FILE` (both or neither; required
-//! off loopback), `EDEVLET_MLDSA_SEED_FILE`, `ADMIN_MLDSA_PUBLIC_KEY_FILE`, `ARGON2_*`, and the database
-//! keys. Secret files are read with the 0600 check and never printed.
+//! off loopback), `EDEVLET_MLDSA_SEED_FILE`, `ADMIN_MLDSA_PUBLIC_KEY_FILE`, `ARGON2_*`,
+//! `EDEVLET_GATEWAY_ADDRS`, `EDEVLET_GATEWAY_RATE_BURST`, `EDEVLET_GATEWAY_RATE_PER_MINUTE`,
+//! `EDEVLET_RATE_BURST`, `EDEVLET_RATE_PER_MINUTE`, `APP_ENV`, and the database keys. Secret files are
+//! read with the 0600 check and never printed.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
@@ -23,6 +25,7 @@ use zk_pqc_voting_edevlet_mock::{
 };
 use zkv_config::Config;
 use zkv_db::Database;
+use zkv_net::http::peers::VoterAccess;
 use zkv_net::{Resumption, ServeOptions};
 use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
 
@@ -127,6 +130,12 @@ fn listener_options(config: &Config) -> Result<(ServeOptions, ServeOptions), Str
     ))
 }
 
+/// Who may ask for permits (outside development: the OHTTP gateway only) and the two rate limits.
+fn voter_access(config: &Config) -> Result<VoterAccess, String> {
+    let dev = config.get("APP_ENV") == Some("dev");
+    VoterAccess::from_settings(|key| config.get(key).map(str::to_owned), "EDEVLET", dev)
+}
+
 async fn serve(config: Config) -> Result<(), String> {
     let bind: IpAddr = config
         .require("EDEVLET_BIND")
@@ -152,6 +161,7 @@ async fn serve(config: Config) -> Result<(), String> {
             admin_key: admin_key(&config)?,
             argon2_cost: argon2_cost(&config)?,
             origins,
+            access: voter_access(&config)?,
             clock: system_clock(),
         },
     )

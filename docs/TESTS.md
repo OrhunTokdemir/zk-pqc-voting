@@ -387,6 +387,12 @@ Yanlış parola ile bilinmeyen kimlik dışarıdan ayırt edilemez. *İş:* Post
 Kimliksiz uç Cookie/Authorization başlığı kabul etmez; bir izin isteğinin hiçbir biti bozulmuşken izin
 verilmez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
 
+### `services/edevlet-mock/tests/gateway.rs`
+**Özet:** Dev dışında izin isteği yalnızca ağ geçidinin adresinden kabul ediliyor, doğrudan bağlanan cihaz 403 alıyor; uygunluk ağacı herkese açık; iki hız sınırı uygulanıyor.
+
+Faz 6'dan önce izin ucunda adres sınırı yoktu. *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve
+kimliksiz uçlar".
+
 ---
 
 ## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
@@ -427,12 +433,33 @@ N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1, S5.2.
 İmza ve ispat dışındaki her bit, onların içinde yayılmış örnekler çevrilir. Her sonuç ya kaydetmeden ret
 ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
 
+### `services/voting-server/tests/gateway.rs`
+**Özet:** Dev dışında seçmen uçları yalnızca ağ geçidine yanıt veriyor (doğrudan istemci 403); uçtan uca gerçek ispatlarla taahhüt ve oy aktarıcı ile ağ geçidi üzerinden gidiyor, fiş doğrulanıyor.
+
+Okuma uçları ve yönetimin uçları doğrudan erişilebilir kalır; ağ geçidinin ortak tavanı ve adres başına
+sıkı sınır ayrı ayrı sınanır. *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar".
+
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
 
 İşçi gerçek bir alt süreçtir; ikinci süreç bütün bekleyenleri bitirir: bir C_e bir kez kabul, her N_e'nin
 ilk geçerli oyu sayılır, fişler doğrulanır, kuyrukta iş kalmaz. Alt süreçlerin stderr'i hex ve base64
 olarak seçmen değeri için taranır. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+---
+
+## OHTTP aktarıcı ve ağ geçidi: `services/relay-mock`
+
+### `services/relay-mock/tests/relay.rs`
+**Özet:** Hedef cihazın IP'sini ve başlıklarını görmüyor; aktarıcı içeriği görmüyor; bütün istek ve yanıtlar aynı boyutta; ağ geçidi yalnızca seçmen uçlarını iletiyor; KEM değişimi; yalnızca aktarıcı ağ geçidini çağırabiliyor; aktarıcı adres başına sınırlıyor.
+
+Cihaz kendi geri döngü adresinden (127.0.0.7) bağlanır ve `X-Forwarded-For`, `Forwarded`, `Via`,
+`User-Agent` ile bir işaret başlığı gönderir; saplama (stub) hedef bunların hiçbirini görmez, eş adresi
+ağ geçidinindir. Aktarıcıdan geçen baytlarda isteğin ve yanıtın düz metindeki işaretleri yoktur. İzin,
+taahhüt, oy ve durum istekleri ile 40–5.000 baytlık yanıtlar tel üzerinde aynı uzunluktadır; gerçek en
+büyük istek (200 KB ispat ve imzalı izin) tek kovaya sığar. KEM ML-KEM-768'e geçince eski yapılandırmayla
+gelen istek reddedilir, yenisiyle geçer. Ağ geçidi imzasız, süresi geçmiş ya da başka anahtar için
+yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
 
 ---
 

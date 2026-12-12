@@ -8,8 +8,9 @@
 //!
 //! Configuration comes from `.env.example` defaults overlaid by `.env` (crates/config). Keys used:
 //! `VOTING_SERVER_BIND`, `VOTING_SERVER_PORT`, `VOTING_ALLOWED_ORIGINS`, `VOTING_SERVER_TLS_CERT_PATH` +
-//! `VOTING_SERVER_TLS_KEY_FILE` (both or neither; required off loopback), `VOTING_RATE_BURST`,
-//! `VOTING_RATE_PER_MINUTE`, `EDEVLET_ANON_URL` (+ `EDEVLET_ANON_CA_PATH` for https),
+//! `VOTING_SERVER_TLS_KEY_FILE` (both or neither; required off loopback), `VOTING_GATEWAY_ADDRS`,
+//! `VOTING_GATEWAY_RATE_BURST`, `VOTING_GATEWAY_RATE_PER_MINUTE`, `VOTING_RATE_BURST`,
+//! `VOTING_RATE_PER_MINUTE`, `APP_ENV`, `EDEVLET_ANON_URL` (+ `EDEVLET_ANON_CA_PATH` for https),
 //! `SERVER_MLDSA_SEED_FILE` (only the public key is derived here; the worker signs the receipts),
 //! `ADMIN_MLDSA_PUBLIC_KEY_FILE`, and the database keys. Secret files are read with the 0600 check and
 //! never printed.
@@ -24,7 +25,7 @@ use zk_pqc_voting_voting_server::{
 use zkv_config::Config;
 use zkv_db::Database;
 use zkv_net::client::{Client, Endpoint, Scheme, client_config};
-use zkv_net::http::limiter::RateLimit;
+use zkv_net::http::peers::VoterAccess;
 use zkv_net::{Resumption, ServeOptions};
 use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
 
@@ -131,18 +132,10 @@ fn edevlet_client(config: &Config) -> Result<Client, String> {
         .map_err(|e| format!("EDEVLET_ANON_URL: {e}"))
 }
 
-fn rate_limit(config: &Config) -> Result<RateLimit, String> {
-    let number = |key: &str| -> Result<u32, String> {
-        config
-            .require(key)
-            .map_err(message)?
-            .parse()
-            .map_err(|_| format!("{key}: not a number"))
-    };
-    RateLimit::new(
-        number("VOTING_RATE_BURST")?,
-        number("VOTING_RATE_PER_MINUTE")?,
-    )
+/// Who may send voter requests (outside development: the OHTTP gateway only) and the two rate limits.
+fn voter_access(config: &Config) -> Result<VoterAccess, String> {
+    let dev = config.get("APP_ENV") == Some("dev");
+    VoterAccess::from_settings(|key| config.get(key).map(str::to_owned), "VOTING", dev)
 }
 
 async fn serve(config: Config) -> Result<(), String> {
@@ -158,7 +151,7 @@ async fn serve(config: Config) -> Result<(), String> {
         server_key: server_key(&config)?,
         admin_key: admin_key(&config)?,
         origins,
-        rate_limit: rate_limit(&config)?,
+        access: voter_access(&config)?,
         edevlet: edevlet_client(&config)?,
         clock: system_clock(),
         log: stderr_log("voting-server"),
