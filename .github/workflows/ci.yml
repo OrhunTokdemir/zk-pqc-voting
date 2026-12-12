@@ -42,6 +42,28 @@ jobs:
       - name: test
         run: cargo test --workspace --locked
 
+  db:
+    name: PostgreSQL (migrations, job queue, uniqueness, role separation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # Random development passwords under secrets/dev/ (paths from .env.ci); they exist only on this
+      # runner and are never printed.
+      - name: Generate the development database passwords
+        run: node scripts/keys-dev.mjs
+      # Starts PostgreSQL from the same Compose file as `make db-up` locally, then runs the tests.
+      - name: Database tests
+        run: make test-db
+
   wasm:
     name: WebAssembly (both voter proofs in Node, through the worker's handler)
     runs-on: ubuntu-24.04
