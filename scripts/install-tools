@@ -3,9 +3,11 @@
 #
 # Installs the pinned gitleaks, actionlint, zizmor, cargo-deny and wasm-bindgen binaries (scripts/tool-versions) after checking
 # their SHA-256. Linux x86_64 only. No sudo: installs into $INSTALL_DIR (default ~/.local/bin).
+# Foundry (forge, anvil, cast) is installed only when asked for by name: locally it comes from foundryup.
 #
 #   scripts/install-tools                 # all five
 #   scripts/install-tools gitleaks        # just one
+#   scripts/install-tools foundry         # forge, anvil and cast from one archive
 #   INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools   # CI
 set -euo pipefail
 
@@ -38,6 +40,29 @@ install_one() {
   echo "install-tools: installed $name $want into $dest (sha256 verified)"
 }
 
+# install_foundry: one archive holds forge, cast, anvil, chisel and solar; only the first three are used.
+install_foundry() {
+  local tools=(forge anvil cast) t missing=0
+  for t in "${tools[@]}"; do
+    if ! { [[ -x "$dest/$t" ]] && "$dest/$t" --version 2>/dev/null | grep -qF "Version: $FOUNDRY_VERSION"; }; then
+      missing=1
+    fi
+  done
+  if [[ $missing -eq 0 ]]; then
+    echo "install-tools: foundry $FOUNDRY_VERSION already installed in $dest"
+    return
+  fi
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$work/foundry.tar.gz" \
+    "https://github.com/foundry-rs/foundry/releases/download/v${FOUNDRY_VERSION}/foundry_v${FOUNDRY_VERSION}_linux_amd64.tar.gz"
+  echo "$FOUNDRY_SHA256  $work/foundry.tar.gz" | sha256sum --check --quiet -
+  mkdir -p "$work/foundry"
+  tar -xzf "$work/foundry.tar.gz" -C "$work/foundry" "${tools[@]}"
+  for t in "${tools[@]}"; do
+    install -m 0755 "$work/foundry/$t" "$dest/$t"
+  done
+  echo "install-tools: installed foundry $FOUNDRY_VERSION (${tools[*]}) into $dest (sha256 verified)"
+}
+
 want=("$@")
 [[ ${#want[@]} -eq 0 ]] && want=(gitleaks actionlint zizmor cargo-deny wasm-bindgen)
 
@@ -63,8 +88,10 @@ for tool in "${want[@]}"; do
       install_one wasm-bindgen \
         "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
         "$WASM_BINDGEN_SHA256" "wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl/wasm-bindgen" "$WASM_BINDGEN_VERSION" ;;
+    foundry)
+      install_foundry ;;
     *)
-      echo "install-tools: unknown tool '$tool' (gitleaks | actionlint | zizmor | cargo-deny | wasm-bindgen)" >&2
+      echo "install-tools: unknown tool '$tool' (gitleaks | actionlint | zizmor | cargo-deny | wasm-bindgen | foundry)" >&2
       exit 1 ;;
   esac
 done
