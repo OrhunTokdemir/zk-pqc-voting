@@ -379,3 +379,121 @@ Tek tablolu toplu hesap da oy ispatının tek tablo hesabını birebir veriyor (
   `deny.toml` yalnızca sabitlenmiş Plonky3-recursion git kaynağına izin verir.
 - **Ölçümler:** `docs/METRICS.md` (tanım, birim, gizlilik notu, Faz 2 değerleri). Örnekler:
   `voter_metrics`, `aggregation_metrics`.
+
+---
+
+## Faz 3 — 2026-12-12
+
+### sqlx sorgu biçimi — soru (2026-12-12)
+- **Bağlam:** task.md derleme zamanında denetlenen sorgular (`query!`, `cargo sqlx prepare`) istiyordu.
+  sqlx 0.9.1 kaynağında doğrulandı:
+  - `query!` ailesi her derlemede crate dizininden workspace köküne kadar `.env`'i `dotenvy` ile açıp
+    ayrıştırıyor; kapatma ayarı yok (`sqlx-macros-core/src/query/metadata.rs`). Yalnızca `DATABASE_URL` ve
+    `SQLX_OFFLINE(_DIR)` alınıyor; derleme hatası satırı değil yalnızca yolu yazıyor. dotenvy'nin
+    ayrıştıramadığı bir `.env` satırı derlemeyi kırar.
+  - `sqlx-cli`, `--no-dotenv` verilmezse `.env`'in tamamını `cargo check`'in ortamına yüklüyor (her
+    bağımlılığın derleme betiği sırları görebilir) ve hatada satırı yazıyor.
+  - sqlx pgpass dosyasını (`PGPASSFILE`, 0600 denetimli) destekliyor.
+  İlk soruda makrolar için "satırı yazar" denmişti; yanlıştı, ikinci soruda düzeltildi.
+- **Seçenekler:** çalışma zamanı sorguları · `query!` + güvenli ayarlar (`SQLX_OFFLINE=true`, parolasız
+  `DATABASE_URL` + geçici pgpass, hep `--no-dotenv`, voting/edevlet sorguları ayrı crate'lerde, CI'da
+  sqlx-cli) · bunlara ek olarak sır dosyasının adını değiştirmek (kökte `.env` kalmaz).
+- **Karar: çalışma zamanı sorguları** (`sqlx::query`, `query_as`, `query_scalar`). Derleme `.env`'e hiç
+  dokunmaz; yeni araç, ayar ya da sır işleyen betik yok. `clippy.toml` `query!` ailesinin 12 makrosunu
+  yasaklar. Kural, aynı yol biçiminde bir yer tutucu crate ile repo dışında denendi: makrolar yakalanıyor,
+  `sqlx::query` fonksiyonu serbest. Clippy yapılandırmadaki yolların gerçek sqlx'te çözüldüğünü de doğruluyor.
+  `sqlx::migrate!` serbest; yalnızca göç klasörünü okur. **task.md'den sapma:** `.sqlx/` ve sqlx-cli yok.
+  Sorgular `make test-db` ile ve CI'daki `db` işinde gerçek PostgreSQL'e karşı sınanır.
+
+### SCRAM bağımlılıkları — soru (2026-12-12)
+- sqlx-postgres, PostgreSQL parola doğrulaması (SCRAM-SHA-256) için izin listesinde olmayan RustCrypto
+  crate'lerini çekiyor: `hmac 0.13`, `hkdf 0.13`, `md-5 0.11` (yalnızca sunucu MD5 isterse çalışır),
+  `stringprep`. Her Rust Postgres sürücüsü aynılarını çekiyor.
+- **Seçenekler:** kabul et · kabul etme (sürücü seçiminde dur).
+- **Karar: kabul.** Yalnızca veritabanı sürücüsünün geçişli bağımlılığı; protokolde ve proje kodunda
+  kullanılmaz. `deny.toml` değişmedi.
+
+### Compose — soru (2026-12-12)
+- **Seçenekler:** mevcut `deploy/docker-compose.yml` · testler için ayrı geçici Postgres · voting ve
+  edevlet için ayrı sunucular · kök dizinde compose dosyası.
+- **Karar: mevcut dosya yeterli.** Tek Postgres 18.7 konteyneri, iki veritabanı ve iki rol. Yerel
+  geliştirme, `make test-db` ve CI'daki `db` işi aynı dosyayı `scripts/dev db-up` ile kullanır. Compose
+  dosyası ve başlatma betikleri değişmedi (hacim sıfırlaması gerekmedi).
+
+### Teknik kararlar
+- **Sürümler:** `sqlx 0.9.1` (`runtime-tokio`, `postgres`, `migrate`, `macros`, `json`; TLS özelliği yok),
+  `tokio 1.54.2`. `Cargo.lock`'a yalnızca ekleme yapıldı (83 paket); mevcut sürümler değişmedi, devre
+  bağımlılıkları etkilenmedi. sqlx 0.9, dinamik SQL dizesini `AssertSqlSafe` olmadan reddediyor. Bu yalnızca
+  test şeması adlarında kullanılıyor; ad önce düz tanımlayıcı (`a-z0-9_`) olarak denetleniyor.
+- **Bağlantı:** yalnızca `127.0.0.1`, TLS yok (`PgSslMode::Disable`), parola SCRAM-SHA-256 ile
+  doğrulanıyor. Rol adları sabit (`voting`, `edevlet`; başlatma betiğiyle aynı). Parola
+  `*_DB_PASSWORD_FILE` dosyasından `Config::read_secret_file` ile okunuyor (0600 denetimi).
+  `new_without_pgpass` kullanıldığı için `~/.pgpass` okunmuyor. `PgConnectOptions`'ın `Debug` çıktısı
+  parolayı içerdiği için bu tür dışa açılmıyor ve yazdırılmıyor.
+- **Göçler:** `crates/db/migrations/{voting,edevlet}/`, ikiliye `sqlx::migrate!` ile gömülü. Her
+  veritabanının göçünü sahibi olan rol çalıştırıyor (süper kullanıcı gerekmiyor). Servisler göçleri
+  açılışta uyguluyor (Faz 4/5). Birleşmiş bir göç dosyası değiştirilmez (sqlx sağlama toplamı
+  (checksum) tutar); değişiklik yeni numaralı dosyayla yapılır.
+- **Şema:** durum ve neden alanları Postgres ENUM yerine `text + CHECK`. Node'da düz dize olarak okunuyor
+  ve değer eklemek tek satırlık göç. Bir birim test, CHECK listelerini `crates/api` enum adlarıyla
+  karşılaştırıyor.
+  - Boyutlar: özetler 32 B, oylama_id 28 B; imzalı nesneler kanonik postcard `bytea`.
+  - Tekillik kısmi benzersiz indekslerle sağlanıyor: `(oylama_id, C_e) WHERE state = 'accepted'` ve
+    `(oylama_id, N_e) WHERE state NOT IN ('pending','rejected')`. Bekleyen ve reddedilen tekrarlar
+    kaydedilebiliyor; geçersiz ispat `N_e`'yi tüketmiyor.
+  - Zaman damgası yalnızca `audit_log`, `admin_sessions` ve `wallets`'ta; IP/MAC sütunu yok. İkisi de
+    `information_schema` üzerinden testle denetleniyor.
+  - edevlet:
+    - `TEST-` dışı kimlik CHECK ile reddediliyor; parola alanı yalnızca Argon2id PHC dizesi kabul ediyor.
+    - Tek etkin K kısmi indeksle sağlanıyor; bir K hiçbir zaman ikinci kez kaydedilemiyor.
+    - `approvals` imzalı izni saklıyor: aynı C_e'ye aynı imza dönmeli, yeniden imzalamak bunu garanti
+      etmez. Kimlik, IP ve zaman yok.
+- **İş kuyruğu protokolü** (`crates/db/src/queue.rs`; Faz 8'de Node aynısını uygular):
+  - Alma: işlem (transaction) içinde `FOR UPDATE SKIP LOCKED`, ardından `SAVEPOINT`. Kilit iş boyunca
+    tutuluyor; işin yazımları aynı işlemde yapılıyor.
+  - Tamamlama: iş siliniyor ve işlem işleniyor (commit); işin yazımlarıyla birlikte görünür oluyor.
+  - Yeniden deneme (retry): savepoint'e geri dönülüyor, `attempts + 1`. `MAX_ATTEMPTS = 5` aşılınca iş
+    `failed` olarak işaretleniyor; silinmiyor, panelde görünüyor. `last_error` yalnızca düz bir kelime
+    (Rust ve CHECK ile denetleniyor).
+  - Uyandırma: tetikleyici, ekleme ve retry'da `NOTIFY zkv_jobs_<şema>` gönderiyor. `Waiter` dinleyiciyi
+    ayrı bir görevde çalıştırıp `tokio::sync::Notify` ile uyandırıyor (sqlx dinleyicisinin iptal
+    güvenliği (cancel safety) belgelenmemiş). Kaçan bildirimlere karşı 5 s yoklama yapılıyor; havuz
+    kapanınca görev bağlantıyı bırakıp duruyor.
+  - **Bilinen sınır:** çökme iş kaybettirmez, ama `attempts`'a da sayılmaz. Her seferinde işçiyi çökerten
+    bir iş sonsuza kadar yeniden denenir. Kira süresi (lease) için seçmen etkinliğini izleyen bir tabloya
+    zaman damgası gerekirdi; bu da gizlilik kuralına aykırı. Uzun işler (grup ispatı) bir bağlantı ve
+    açık bir işlem tutar; havuz buna göre boyutlandırılır.
+- **Testler:**
+  - Her test geliştirme veritabanında kendi `zkv_test_<pid>_<n>` şemasında çalışıyor (`search_path`) ve
+    `public`'e dokunmuyor. Paniğe giren testlerin şemaları sonraki çalıştırmada temizleniyor (yalnızca
+    süreci artık çalışmayanlarınki).
+  - DB testleri `#[ignore]`; `make test` Docker'sız kalıyor, `make test-db` Postgres'i başlatıp
+    çalıştırıyor ve `make ci-local` bunu da içeriyor.
+  - Çökme testi, test ikilisini alt süreç olarak çalıştırıp işi tutarken `SIGKILL` ile öldürüyor.
+  - CI: `ci.yml`'de yeni `db` işi. `keys-dev` o anda geçici parolalar üretiyor, ardından `make test-db`.
+
+### Ağ saldırganı değerlendirmesi — soru (2026-12-12)
+- **Soru:** Ortadaki adam (MITM) ya da paketleri dinleyen bir üçüncü taraf, istekleri çözüp ağaçlara sahte
+  taahhüt (commitment) sokabilir mi? Bu, Faz 3'te mi ele alınmalı?
+- **Karar:** Faz 3'te HTTP yok (veritabanı yalnızca `127.0.0.1`). Konu ilgili fazlarda ele alınır. Faz 4'ün
+  başında bu maddelerle kısa bir tehdit modeli tartışması yapılır.
+- **Tasarımın zaten engelledikleri:**
+  - K'nin değiştirilmesi: `RegistrationAck` K'yi ML-DSA imzasıyla döner. Cihaz K'yi karşılaştırır.
+  - C_e'nin değiştirilmesi ya da sahte C_e: 1. ispat s'yi gerektirir. Açık girdiler kök, oylama_id, C_e.
+  - Oyun değiştirilmesi: oy, 2. ispatın açık girdisi.
+  - Çalınan C_e ya da oyun önden gönderilmesi: tekillik indeksleri ve karar kuralı (geçersiz ispat
+    N_e'yi tüketmez).
+  - Sahte yaprak listesi: kökler imzalı. Sonuç yalnızca hizmet engelleme (DoS).
+- **Açık kalanlar ve fazları:**
+  1. Güven çapası (trust anchor): admin ML-DSA açık anahtarı seçmen uygulamasına gömülür ve bildirge
+     bununla doğrulanır (Faz 9). Gömülmezse MITM sahte bildirge ve sahte anahtarlar sunabilir.
+  2. Kayıt onayındaki K'nin otomatik denetimi (yalnızca gözle parmak izi değil); CSRF ve oturum testleri
+     (Faz 4).
+  3. Trafik analizi (zamanlama ve boyut ile IP ↔ C_e): dolgu (padding), rastgele bekleme, aktarıcı
+     (Faz 6). Aktarıcı ile ağ geçidinin işbirliği bilinen sınır (Faz 15).
+  4. Hizmet engelleme (DoS): aktarıcısız uçlarda hız sınırı, `pending` satır üst sınırı (Faz 5/6).
+  5. TLS sertifikaları EC: anahtar değişimi X25519MLKEM768 ile "şimdi kaydet, sonra çöz" saldırısına
+     dayanıklı, kimlik doğrulama klasik. İçerik ML-DSA imzalı. Bilinen sınır (Faz 15).
+  6. Postgres bağlantısı TLS'siz: tek makinede sorun yok. Veritabanı ayrı makineye taşınırsa TLS gerekir
+     (Faz 15'te sınır).
+  7. Bayt değiştirilmiş isteklerin reddedildiğini gösteren testler (Faz 5 ve 9).

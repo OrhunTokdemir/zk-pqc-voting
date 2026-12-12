@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor \
-        test test-rust test-node test-heavy lint fmt-check clippy wasm wasm-pkg wasm-test deny licenses \
+        test test-rust test-node test-db test-heavy lint fmt-check clippy wasm wasm-pkg wasm-test deny licenses \
         check-workflows ci-local
 
 help: ## List the targets
@@ -56,6 +56,12 @@ test-rust:
 test-node:
 	npm test
 
+# The database tests are #[ignore]d so that `make test` needs no Docker; each runs in its own schema of the
+# development database and leaves the data in `public` alone.
+test-db: ## PostgreSQL tests: migrations, job queue, uniqueness, role separation (starts Postgres)
+	scripts/dev db-up
+	cargo test --locked -p zk-pqc-voting-db -- --ignored
+
 test-heavy: ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
 	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -- --ignored --test-threads 1
 
@@ -99,7 +105,7 @@ check-workflows: ## Workflow rules (docs/decisions.md), actionlint, zizmor
 	@command -v zizmor >/dev/null || { echo "zizmor is not installed: make install-tools" >&2; exit 1; }
 	zizmor --offline --min-severity low .github
 
-ci-local: lint test wasm-test deny licenses check-workflows ## The CI checks, locally
+ci-local: lint test test-db wasm-test deny licenses check-workflows ## The CI checks, locally
 	@command -v gitleaks >/dev/null || { echo "gitleaks is not installed: make install-tools" >&2; exit 1; }
 	gitleaks git --redact --no-banner --log-level warn .
 	@echo "ci-local: all checks passed"

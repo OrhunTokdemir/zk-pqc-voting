@@ -61,7 +61,7 @@ services/   voting-server, verifier-worker, aggregator, edevlet-mock, relay-mock
 apps/       voter-web, admin-web, verifier-web, verifier-cli, devtool, setup-ui
 contracts/  Foundry sözleşmeleri
 deploy/     docker-compose (yalnızca PostgreSQL; isteğe bağlı metrik profili)
-docs/       karar kaydı ve belgeler
+docs/       karar kaydı ve belgeler (veritabanı şeması: docs/database.md)
 scripts/    geliştirme, denetim ve kurulum betikleri
 ```
 
@@ -76,6 +76,7 @@ make install-tools  # gitleaks, actionlint, zizmor (sabit sürüm, SHA-256 doğr
 make keys-dev       # geliştirme anahtarları ve veritabanı parolaları (secrets/dev/, 0600)
 make dev            # PostgreSQL (Docker) + Anvil + ArLocal; Ctrl+C hepsini kapatır
 make test           # testler
+make test-db        # PostgreSQL testleri (göçler, iş kuyruğu, erişim ayrımı; Postgres'i başlatır)
 make help           # bütün hedefler
 ```
 

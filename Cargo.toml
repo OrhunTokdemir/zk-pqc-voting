@@ -41,7 +41,9 @@ publish = false
 
 # Internal crates.
 zkv-core = { package = "zk-pqc-voting-core", path = "crates/core", default-features = false }
+zkv-config = { package = "zk-pqc-voting-config", path = "crates/config" }
 zkv-pq-crypto = { package = "zk-pqc-voting-pq-crypto", path = "crates/pq-crypto", default-features = false }
+zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
 
 zkv-circuits = { package = "zk-pqc-voting-circuits", path = "crates/circuits", default-features = false }
 
@@ -76,6 +78,12 @@ argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
 sha2 = { version = "0.11.3", default-features = false }
 sha3 = { version = "0.12.0", default-features = false }
 shake = { version = "0.1.0", default-features = false }
+
+# Database: runtime-checked queries only. The query!-family macros open the workspace's .env at compile
+# time, so clippy.toml disallows them (docs/decisions.md, phase 3). No TLS feature: Postgres listens on
+# 127.0.0.1 only.
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros", "json"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
 # Support.
 base64 = "0.23.1"
