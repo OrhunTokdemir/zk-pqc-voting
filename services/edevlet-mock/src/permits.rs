@@ -133,8 +133,7 @@ pub async fn permit(
     if proof_bytes.len() > zkv_circuits::stark::MAX_PROOF_BYTES {
         return Err(refused(AppError::bad_request("proof is too large")));
     }
-    let proof = zkv_circuits::stark::deserialize(&proof_bytes)
-        .filter(|p| zkv_circuits::stark::serialize(p) == proof_bytes)
+    let proof = zkv_circuits::stark::decode_canonical(&proof_bytes)
         .ok_or_else(|| refused(AppError::bad_request("proof is not valid")))?;
 
     let root: Signed<EligibilityRoot> =

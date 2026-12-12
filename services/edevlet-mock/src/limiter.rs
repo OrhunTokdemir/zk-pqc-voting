@@ -5,7 +5,8 @@
 //! that would allow both password guessing and a memory-cost denial of service.
 //!
 //! - **Per network address:** a token bucket ([`IP_BURST`] attempts, refilled at [`IP_PER_MINUTE`] per
-//!   minute). IPv6 addresses are grouped by /64, the block one client usually controls.
+//!   minute). IPv6 addresses are grouped by /64, the block one client usually controls. The bucket
+//!   itself is the shared `zkv_net::http::limiter::AddressLimiter` (the voting server uses it too).
 //! - **Per identity:** after [`FREE_FAILURES`] wrong passwords in a row, each further failure blocks the
 //!   identity for twice as long as the previous one (1 s, 2 s, 4 s, ... up to [`MAX_BLOCK`]). A correct
 //!   password clears the count; a quiet day ([`FAILURE_MEMORY`]) forgets it.
@@ -20,6 +21,8 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use zkv_net::http::limiter::{AddressLimiter, RateLimit};
+
 /// Attempts an address may make at once.
 pub const IP_BURST: f64 = 20.0;
 /// Sustained attempts per minute per address.
@@ -30,25 +33,8 @@ pub const FREE_FAILURES: u32 = 3;
 pub const MAX_BLOCK: Duration = Duration::from_secs(15 * 60);
 /// Failure counts older than this are forgotten.
 pub const FAILURE_MEMORY: Duration = Duration::from_secs(24 * 60 * 60);
-/// Above this many tracked entries, stale ones are pruned.
+/// Above this many tracked identities, stale ones are pruned.
 const PRUNE_ABOVE: usize = 100_000;
-
-/// The key an address is limited under: IPv4 as is, IPv6 by its /64 prefix.
-fn address_key(ip: IpAddr) -> IpAddr {
-    match ip {
-        IpAddr::V4(_) => ip,
-        IpAddr::V6(v6) => {
-            let mut segments = v6.segments();
-            segments[4..].fill(0);
-            IpAddr::V6(segments.into())
-        }
-    }
-}
-
-struct Bucket {
-    tokens: f64,
-    updated: Instant,
-}
 
 struct Failures {
     count: u32,
@@ -56,15 +42,21 @@ struct Failures {
     blocked_until: Instant,
 }
 
-#[derive(Default)]
-struct State {
-    addresses: HashMap<IpAddr, Bucket>,
-    identities: HashMap<String, Failures>,
+pub struct Limiter {
+    addresses: AddressLimiter,
+    identities: Mutex<HashMap<String, Failures>>,
 }
 
-#[derive(Default)]
-pub struct Limiter {
-    state: Mutex<State>,
+impl Default for Limiter {
+    fn default() -> Self {
+        Self {
+            addresses: AddressLimiter::new(RateLimit {
+                burst: IP_BURST,
+                per_minute: IP_PER_MINUTE,
+            }),
+            identities: Mutex::new(HashMap::new()),
+        }
+    }
 }
 
 /// Seconds until a refused attempt may be retried (at least 1).
@@ -80,41 +72,20 @@ impl Limiter {
         Self::default()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failures>> {
         // A panic while holding the lock leaves plain counters behind; they are still usable.
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.identities.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Takes one attempt from `ip`'s bucket. `Err(seconds)` if the bucket is empty.
     pub fn check_address(&self, ip: IpAddr, now: Instant) -> Result<(), u64> {
-        let mut state = self.lock();
-        if state.addresses.len() > PRUNE_ABOVE {
-            // A bucket that has had time to refill completely carries no information.
-            let full_after = Duration::from_secs_f64(IP_BURST / IP_PER_MINUTE * 60.0);
-            state
-                .addresses
-                .retain(|_, b| now.saturating_duration_since(b.updated) < full_after);
-        }
-        let bucket = state.addresses.entry(address_key(ip)).or_insert(Bucket {
-            tokens: IP_BURST,
-            updated: now,
-        });
-        let elapsed = now.saturating_duration_since(bucket.updated).as_secs_f64();
-        bucket.tokens = (bucket.tokens + elapsed * IP_PER_MINUTE / 60.0).min(IP_BURST);
-        bucket.updated = now;
-        if bucket.tokens >= 1.0 {
-            bucket.tokens -= 1.0;
-            Ok(())
-        } else {
-            let wait = (1.0 - bucket.tokens) * 60.0 / IP_PER_MINUTE;
-            Err(wait.ceil().max(1.0) as u64)
-        }
+        self.addresses.check(ip, now)
     }
 
     /// Whether `identity` may try a password now. `Err(seconds)` while it is blocked.
     pub fn check_identity(&self, identity: &str, now: Instant) -> Result<(), u64> {
-        let state = self.lock();
-        match state.identities.get(identity) {
+        let identities = self.lock();
+        match identities.get(identity) {
             Some(f) if f.blocked_until > now => Err(secs_until(now, f.blocked_until)),
             _ => Ok(()),
         }
@@ -123,20 +94,17 @@ impl Limiter {
     /// Records a wrong password for `identity` (also for identities that do not exist, so that the
     /// answers for existing and unknown identities look the same).
     pub fn record_failure(&self, identity: &str, now: Instant) {
-        let mut state = self.lock();
-        if state.identities.len() > PRUNE_ABOVE {
-            state.identities.retain(|_, f| {
+        let mut identities = self.lock();
+        if identities.len() > PRUNE_ABOVE {
+            identities.retain(|_, f| {
                 f.blocked_until > now || now.saturating_duration_since(f.last) < FAILURE_MEMORY
             });
         }
-        let f = state
-            .identities
-            .entry(identity.to_owned())
-            .or_insert(Failures {
-                count: 0,
-                last: now,
-                blocked_until: now,
-            });
+        let f = identities.entry(identity.to_owned()).or_insert(Failures {
+            count: 0,
+            last: now,
+            blocked_until: now,
+        });
         if now.saturating_duration_since(f.last) >= FAILURE_MEMORY {
             f.count = 0;
         }
@@ -152,14 +120,13 @@ impl Limiter {
 
     /// A correct password: the identity's failure count is cleared.
     pub fn record_success(&self, identity: &str) {
-        self.lock().identities.remove(identity);
+        self.lock().remove(identity);
     }
 
     /// Forgets every counter (tests that send many requests on purpose).
     pub fn clear(&self) {
-        let mut state = self.lock();
-        state.addresses.clear();
-        state.identities.clear();
+        self.addresses.clear();
+        self.lock().clear();
     }
 }
 
@@ -168,33 +135,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn address_bucket_refills() {
+    fn address_bucket_uses_the_edevlet_values() {
+        // The bucket itself is tested in crates/net; here: 20 at once, then 3 s for the next (20/min).
         let l = Limiter::new();
         let ip: IpAddr = "192.0.2.1".parse().unwrap();
         let t0 = Instant::now();
         for _ in 0..IP_BURST as usize {
             assert!(l.check_address(ip, t0).is_ok());
         }
-        let wait = l.check_address(ip, t0).unwrap_err();
-        assert_eq!(wait, 3, "one token at 20/min takes 3 s");
-        // Another address is not affected.
-        assert!(l.check_address("192.0.2.2".parse().unwrap(), t0).is_ok());
-        // After the wait one attempt is available again.
-        assert!(l.check_address(ip, t0 + Duration::from_secs(3)).is_ok());
-    }
-
-    #[test]
-    fn ipv6_is_grouped_by_64() {
-        let l = Limiter::new();
-        let t0 = Instant::now();
-        for i in 0..IP_BURST as u16 {
-            let ip = IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 0, 0, 0, i + 1));
-            assert!(l.check_address(ip, t0).is_ok());
-        }
-        let same_64 = IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0xdb8, 0, 1, 9, 9, 9, 9));
-        assert!(l.check_address(same_64, t0).is_err());
-        let other_64 = IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0xdb8, 0, 2, 0, 0, 0, 1));
-        assert!(l.check_address(other_64, t0).is_ok());
+        assert_eq!(l.check_address(ip, t0), Err(3));
+        l.clear();
+        assert!(l.check_address(ip, t0).is_ok());
     }
 
     #[test]

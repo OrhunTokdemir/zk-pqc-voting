@@ -32,7 +32,7 @@ zkv-circuits.workspace = true
 zkv-config.workspace = true
 zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-db.workspace = true
-zkv-net.workspace = true
+zkv-net = { workspace = true, features = ["sqlx"] }
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 
 [dev-dependencies]

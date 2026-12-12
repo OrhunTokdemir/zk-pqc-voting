@@ -171,7 +171,8 @@ sayılarla tutarlı kalmalı. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parame
 
 Hile yapan ispatlayıcı (cheating prover), kısıtları sağlamayan bir iz (trace) üzerinde çalıştırılarak
 modellenir. Her devre değeri devre dışı referansla (`zkv_core::derive`) karşılaştırılır; oynanmış ispat
-baytları da reddedilir. *İş:* Rust (~1 dk). *Karar:* Faz 2 kabul ölçütleri (PROGRESS.md).
+baytları da reddedilir. Servislerin ispat baytlarını aldığı tek kapı `decode_canonical` de burada sınanır
+(sondaki fazla bayt, kesik ya da aşırı büyük girdi reddedilir). *İş:* Rust (~1 dk). *Karar:* Faz 2 kabul ölçütleri (PROGRESS.md).
 
 ### `crates/circuits/tests/aggregation.rs`
 **Özet:** Bir grubun oy ispatlarının özyinelemeli birleştirilmesi: dürüst birleşim doğrulanıyor; çift N_e, geçersiz alt ispat, karışık oylama, yanlış sayı reddediliyor.
@@ -237,6 +238,34 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 
 *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar" (TLS ortak modülü).
 
+### `crates/net/src/client.rs`
+**Özet:** Servisler arası istemcinin uç adresi ayrıştırması: yalnızca `şema://ana-makine[:port]`; TLS ile şema uyumlu olmalı.
+
+Yol, sorgu ya da kullanıcı bilgisi içeren bir adres reddedilir: istemci yalnızca yapılandırılmış eşe gider.
+*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
+
+### `crates/net/src/http/guard.rs`
+**Özet:** CSRF katmanının parçaları: izinli Origin listesi ve JSON içerik türü.
+
+e-Devlet mock'tan taşındı; e-Devlet ve oylama sunucusu aynı kapıyı kullanır. *İş:* Rust. *Karar:* Faz 4,
+"Tehdit modeli"; Faz 5, "Ortak HTTP kodu".
+
+### `crates/net/src/http/limiter.rs`
+**Özet:** Adres başına hız kovası (token bucket) doluyor, IPv6 /64 ile gruplanıyor, sınırlar pozitif olmalı.
+
+Bellekte tutulur; adres hiçbir yere yazılmaz. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
+
+### `crates/net/src/http/mod.rs`
+**Özet:** Sıkı gövde ayrıştırma: bilinmeyen alan ve yanlış sürüm reddediliyor, hata iletisi girdiyi yankılamıyor.
+
+*İş:* Rust. *Karar:* Faz 4, "Bayt testleri ve istemci denetimleri".
+
+### `crates/net/tests/client.rs`
+**Özet:** Servisler arası GET istemcisi: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası.
+
+Oylama sunucusu uygunluk ağacını e-Devlet'ten bununla çeker; içerik ayrıca ML-DSA imzasıyla denetlenir.
+*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
+
 ### `crates/net/tests/tls.rs`
 **Özet:** Gerçek el sıkışma X25519MLKEM768 kullanıyor; TLS 1.2 reddediliyor; oturum devamı (resumption) kapatılabiliyor.
 
@@ -257,13 +286,10 @@ Oturum devamı, aynı istemcinin iki isteğini bağlayabilecek bir iz bırakır;
 
 Küçük sayılar tek tek seçmenleri belli edebilir. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
-### `services/edevlet-mock/src/guard.rs`
-**Özet:** CSRF katmanının parçaları: izinli Origin listesi ve JSON içerik türü.
-
-*İş:* Rust.
-
 ### `services/edevlet-mock/src/limiter.rs`
-**Özet:** Hız sınırı: adres kovası doluyor, IPv6 /64 ile gruplanıyor, kimlik başına bekleme artıyor ve üst sınırlı.
+**Özet:** Hız sınırı: adres kovası e-Devlet değerleriyle (20 / dakikada 20), kimlik başına bekleme artıyor ve üst sınırlı.
+
+Adres kovasının kendisi `crates/net/src/http/limiter.rs`'de sınanır.
 
 *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 

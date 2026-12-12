@@ -18,11 +18,13 @@
 pub mod accounts;
 pub mod counters;
 pub mod elections;
-pub mod error;
-pub mod guard;
 pub mod limiter;
 pub mod permits;
 pub mod registration;
+
+// The request gate, the error answer and strict body parsing are shared with the voting server
+// (crates/net, docs/decisions.md "Faz 5"); re-exported so the paths inside this crate stay the same.
+pub use zkv_net::http::{error, guard, parse_body};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,15 +32,13 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
-use serde::de::DeserializeOwned;
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 use zkv_pq_crypto::mldsa::{PublicKey, SigningKey};
 
 use crate::accounts::Argon2Cost;
 use crate::counters::Counters;
-use crate::error::{AppError, AppResult};
-use crate::guard::{AllowedOrigins, GateState, Listener};
+use crate::guard::{AllowedOrigins, GateState, Listener, OnRefused};
 use crate::limiter::Limiter;
 
 /// Largest body on the identified listener (a signed manifest is ~15 KiB of JSON).
@@ -138,12 +138,10 @@ fn hex_string(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Parses a JSON body strictly (the request types refuse unknown fields) and checks its API version.
-/// Every parse failure gets the same fixed answer: nothing of the input is echoed back.
-pub fn parse_body<T: DeserializeOwned>(body: &[u8], version: impl Fn(&T) -> u16) -> AppResult<T> {
-    let value: T = serde_json::from_slice(body).map_err(|_| AppError::malformed())?;
-    zkv_api::check_version(version(&value))?;
-    Ok(value)
+/// The gate's callback for refused requests: counts them, nothing else.
+fn on_refused(counters: &Arc<Counters>) -> OnRefused {
+    let counters = counters.clone();
+    Arc::new(move || Counters::bump(&counters.rejected_requests))
 }
 
 /// The identified listener's routes.
@@ -151,7 +149,7 @@ pub fn identified_router(state: Arc<AppState>) -> Router {
     let gate = GateState {
         listener: Listener::Identified,
         origins: state.origins.clone(),
-        counters: state.counters.clone(),
+        on_refused: on_refused(&state.counters),
     };
     Router::new()
         .route("/v1/registration", post(registration::register))
@@ -170,7 +168,7 @@ pub fn anonymous_router(state: Arc<AppState>) -> Router {
     let gate = GateState {
         listener: Listener::Anonymous,
         origins: state.origins.clone(),
-        counters: state.counters.clone(),
+        on_refused: on_refused(&state.counters),
     };
     Router::new()
         .route(

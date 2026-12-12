@@ -93,6 +93,8 @@ tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "
 # hyper (crates/net), so no TLS front end crate is needed.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query"] }
 hyper = { version = "1.13.1", default-features = false, features = ["server", "http1"] }
+# Collecting a response body with a size limit (crates/net client); already in the tree through axum.
+http-body-util = "0.1.5"
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio", "server", "http1"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
