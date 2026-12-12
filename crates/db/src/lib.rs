@@ -5,7 +5,8 @@
 //! There are two databases on one PostgreSQL server (`deploy/docker-compose.yml`), each owned by its
 //! own role ([`Database`]):
 //!
-//! - `voting`: elections, commitments, ballots, jobs, aggregation, results, survey, admin data.
+//! - `voting`: elections, commitments, ballots, jobs, aggregation, results, survey, admin data
+//!   ([`voting`] holds the aggregate queries the voting services share).
 //! - `edevlet`: the e-Devlet mock's accounts, registrations, eligibility trees and permits.
 //!
 //! The `voting` role cannot connect to the `edevlet` database and the other way round, so a bug or a
@@ -21,6 +22,7 @@ pub mod migrate;
 pub mod queue;
 #[doc(hidden)]
 pub mod testing;
+pub mod voting;
 
 pub use connect::{Database, connect};
 pub use migrate::migrate;

@@ -210,6 +210,11 @@ yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme den
 Başarısız denemenin hata türü veritabanına yazılır; istek verisi taşıyabilecek serbest bir ileti
 asla yazılmaz. *İş:* Rust.
 
+### `crates/db/src/voting.rs`
+**Özet:** Katılım sayıları durumlara ve ret nedenlerine doğru gruplanıyor.
+
+*İş:* Rust. *Karar:* Faz 5, S5.2.
+
 ### `crates/db/tests/access.rs`
 **Özet:** Erişim ayrımı: her rol yalnızca kendi veritabanına bağlanıyor ve kendine yetki veremiyor.
 
@@ -232,6 +237,14 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 **Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt.
 
 Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. *İş:* PostgreSQL.
+
+### `crates/db/tests/voting.rs`
+**Özet:** Sayılan oyun her zaman geçerli ispatı ve fişi var; takvim sıralı; karar bildirimi işlemle gidiyor; aday başına sayım kapanıştan önce yok.
+
+Göç `0002`'nin kısıtları: geçerliliği henüz bilinmeyen (`NULL`) bir ispatla oy sayılamaz (SQL'de `NULL`
+bir CHECK'i geçirdiği için açıkça sınanır). Bekleyen isteği uyandıran `NOTIFY` yalnızca iç satır numarasını
+taşır. Admin oylama sürerken yalnızca katılımı görür; aday başına sayım `counting` evresinde açılır ve
+yalnızca sayılan oyları içerir. *İş:* PostgreSQL. *Karar:* Faz 5, S5.2.
 
 ---
 

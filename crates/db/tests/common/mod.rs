@@ -66,9 +66,15 @@ pub fn digest(n: u8) -> Vec<u8> {
     d
 }
 
-/// Inserts an election row (the manifest bytes do not matter to the database).
+/// Inserts an election row: binds the id ($1) and the manifest bytes ($2); the schedule is in order
+/// (Unix seconds). A constant string: sqlx refuses SQL built at run time.
+pub const INSERT_ELECTION: &str = "INSERT INTO elections (election_id, manifest, registration_cutoff, \
+     preparation_start, preparation_end, voting_start, voting_end) \
+     VALUES ($1, $2, 100, 200, 300, 400, 500)";
+
+/// Inserts an election row (the manifest bytes and the schedule do not matter to these tests).
 pub async fn add_election(pool: &PgPool, id: &[u8]) {
-    sqlx::query("INSERT INTO elections (election_id, manifest) VALUES ($1, $2)")
+    sqlx::query(INSERT_ELECTION)
         .bind(id)
         .bind(&b"manifest"[..])
         .execute(pool)
