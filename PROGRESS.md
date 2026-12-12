@@ -112,8 +112,22 @@ verilebilecek, kolay ayrılan işlerdir.
 
 - [x] Tehdit modeli tartışması; kararlar karar kaydında ("Faz 4": oturumsuz kayıt, ayrı kimliksiz dinleyici,
       Origin + JSON, TLS ortak modülü, bayt testleri).
-- [ ] Göç: `sessions` kaldırılır, `elections` eklenir.
-- [ ] `crates/net`: rustls + X25519MLKEM768, TLS 1.3, loopback kuralı.
-- [ ] `crates/api`: oturumsuz istek türleri, sıkı ayrıştırma, istemci denetimleri (RegistrationAck, Permit).
-- [ ] `edevlet-mock`: kayıt ve durum (Argon2id, hız sınırı), uygunluk talebi ve kesim ağacı, izin ucu, sayılar.
-- [ ] Testler: TEST dışı kimlik, tek etkin K, hız sınırı, Origin/JSON, başlık reddi, bit çevirme, TLS.
+- [x] Göç `0002`: `sessions` kaldırıldı, `elections` eklendi (imzalı bildirge, kesim, sayılar).
+- [x] `crates/net`: rustls + aws-lc-rs, yalnızca TLS 1.3, X25519MLKEM768 öncelikli; loopback dışında TLS
+      zorunlu; kendi kabul döngüsü (el sıkışma ve başlık süre sınırı, isteğe bağlı keep-alive). Testler:
+      el sıkışma X25519MLKEM768, TLS 1.2 reddi, oturum devamının kapatılması.
+- [x] `crates/api`: oturumsuz istek türleri (`deny_unknown_fields`), küçük harfli hex, istemci denetimleri
+      `verify_registration_ack` ve `verify_permit`.
+- [x] `edevlet-mock`: iki dinleyici (kimlikli 8081, kimliksiz 8084). Kayıt ve durum (Argon2id, adres ve
+      kimlik hız sınırı, artan bekleme), uygunluk talebi (admin imzası), kesimde ağaç ve imzalı kök, izin
+      ucu (1. ispat, aynı C_e'ye aynı izin), sayılar (küçük hücreler gizli, izinler yalnızca toplam).
+- [x] Testler (`make test-db`, 11 test): TEST dışı kimlik, tek etkin K ve K'nin bir daha kullanılamaması,
+      hız sınırı, CSRF (Origin/JSON, CORS'ta credentials yok), sıkı ayrıştırma, anonim uçta
+      Cookie/Authorization reddi, bit çevirme (kayıt ve izin), kesim ve izin akışı.
+- [x] Duman testi: gerçek ikili, curl ile (404, 400 çerez, 401, 403 Origin'siz, `connection: close`).
+- Sonraki fazlara devredilenler:
+  - Uygunluk ağacını voting-server'ın çekip Arweave kuyruğuna koyması → Faz 5.
+  - Kimliksiz uçların yalnızca OHTTP ağ geçidinden kabul edilmesi (geliştirme dışı profiller) → Faz 6.
+  - İstemci kuralları (`credentials: 'omit'`, en az başlık, rastgele gecikme), e-Devlet anahtarının
+    uygulamaya gömülmesi → Faz 9.
+  - Sayaçların metrik olarak dışa açılması → Faz 12.

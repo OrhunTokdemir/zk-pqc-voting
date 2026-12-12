@@ -564,3 +564,47 @@ birbirine bağlayabilir.
   ağacı kurar ve imzalar.
 - **Test hesapları:** bir kütüphane fonksiyonu ve yalnızca geliştirme profilinde çalışan bir alt komut
   (`edevlet-mock create-test-accounts`). Faz 8'deki devtool aynı yolu kullanır.
+- **HTTP ve TLS kütüphaneleri:** `axum 0.8.9`, `hyper 1.13`, `hyper-util 0.1.22`, `rustls 0.23.49`
+  (yalnızca `aws_lc_rs` + `prefer-post-quantum` + `std`; `tls12` özelliği yok), `tokio-rustls 0.26.6`,
+  `tower 0.5.3`. Hepsi MIT ya da MIT/Apache/ISC. rustls'in en yeni sürümü `0.24.0-dev` (ön sürüm)
+  olduğu için kararlı 0.23 seçildi. TLS önyüz crate'i (`axum-server`) kullanılmadı: `rustls/tls12`'yi
+  zorunlu açıyor. Yerine `crates/net`'te kendi kabul döngümüz var. Bu döngü TLS el sıkışmasına ve
+  istek başlığına 10'ar saniye süre tanır, eş adresini yalnızca hız sınırı için `ConnectInfo` olarak
+  iletir ve istenirse keep-alive'ı kapatır. `rcgen` yalnızca testte kullanılır (öz imzalı sertifika). Kilit
+  dosyasında `ring` görünüyor ama hiçbir hedefte derlenmiyor (`cargo tree -i ring` boş).
+- **Anahtar değişimi grupları:** yalnızca X25519MLKEM768 (önce) ve X25519. Klasik istemci X25519'a
+  düşer. TLS 1.3 el sıkışması bütün konuşma dökümünü (transcript) imzaladığı için ortadaki adam istemciyi
+  zorla klasik gruba düşüremez (downgrade).
+- **Kimliksiz dinleyicide keep-alive kapalı:** her istek ayrı bağlantıda gelir. Bağlantının yeniden
+  kullanılması iki kimliksiz isteği birbirine bağlayamaz.
+- **Kanonik metin:** özetler (K, C_e, oylama_id) yalnızca küçük harfli hex kabul eder (`core::field`).
+  Aynı değerin büyük harfli yazımı reddedilir. İspat baytları çözülüp yeniden kodlanır ve baytlar aynı
+  olmalıdır (postcard sondaki fazla baytları sessizce yok sayıyordu).
+- **Yapılandırma anahtarları:** `EDEVLET_ANON_PORT=8084`, `EDEVLET_BIND`, `EDEVLET_ALLOWED_ORIGINS`,
+  `EDEVLET_TLS_CERT_PATH` (açık), `EDEVLET_TLS_KEY_FILE` (`[SIR]`, isteğe bağlı).
+  - Sertifika `_PATH` ile bitiyor, çünkü `_FILE` ile biten anahtarlar şemada sır dosyası sayılıyor.
+  - `doctor` TLS anahtarını isteğe bağlı sayıyor ve 32 bayt beklemiyor.
+  - `.env.ci`'ye aynı anahtarlar eklendi.
+- **Admin açık anahtarı (geliştirme):** `ADMIN_MLDSA_PUBLIC_KEY_FILE` henüz hiçbir araçla üretilmiyor.
+  Dosya yoksa ve `APP_ENV=dev` ise servis anahtarı geliştirme admin seed'inden türetir ve bunu yazar.
+  Gerçek kurulumda dosya zorunludur.
+- **Aynı bildirge:** aynı oylama için tekrar gelen talepte imzalı baytlar değil, bildirge içeriği
+  karşılaştırılır. ML-DSA imzası rastgeleleştirilmiştir (randomized): aynı bildirgenin iki imzası farklıdır.
+- **Hız sınırı değerleri:** adres başına 20 deneme, dakikada 20 dolum (IPv6 /64 olarak). Kimlik başına 3
+  ücretsiz hatalı parola; sonra 1, 2, 4, … saniye, en çok 15 dakika; doğru parola sayacı sıfırlar;
+  24 saat sessizlik sayacı unutturur. Aynı anda 4 Argon2 doğrulaması ve 2 ispat doğrulaması; boş yer
+  5 saniyede açılmazsa 503. Var olmayan kimlik sahte bir özetle doğrulanır, böylece yanıt süresi kimliğin
+  var olup olmadığını ele vermez.
+- **Bit çevirme testleri:**
+  - Kayıt isteğinin her bitine dokunulur. Sonuç ya 4xx'tir (veritabanı değişmez) ya da çevrilen bit K'yi
+    başka geçerli bir K'ye çevirmiştir. İkinci durumda istek o K için kabul edilir, ama cihazın ack
+    denetimi bunu yakalar. Sunucu tarafında bu ikinci durumu ayırt etmenin yolu yoktur; bütünlük TLS'e ve
+    cihaz denetimine dayanır.
+  - İzin isteğinde ispat dışındaki her bit, ispatın içinden de dağıtılmış ~49 konumda 3 bit çevrilir.
+    Toplam 1.000'in üzerinde istek gider; hepsi 4xx alır ve hiçbir izin saklanmaz.
+- **Bilinen sınırlar:**
+  - Kayıtlarda zaman damgası yok (gizlilik). Ağaç, kesimden en çok 5 saniye sonra o anda etkin olan
+    kayıtlardan kurulur.
+  - Gizlenen küçük hücreler, toplamdan çıkarma yoluyla tek gizli hücre kalırsa hesaplanabilir. Mock
+    verisinde kabul edildi; gerçek kullanımda tamamlayıcı gizleme (complementary suppression) gerekir.
+- **İzin tablosu:** `approvals` yalnızca oylama, C_e ve izni tutar; bir test sütunları denetler.
