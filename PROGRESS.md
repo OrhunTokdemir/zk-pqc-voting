@@ -22,7 +22,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 2 | Devreler (izin ispatı, oy ispatı, birleştirme, WASM) | bitti (PR #8) |
 | 3 | Veritabanı ve iş kuyruğu | bitti (PR #9) |
 | 4 | e-Devlet mock | bitti (PR #10) |
-| 5 | Oylama sunucusu ve doğrulama işçisi | — |
+| 5 | Oylama sunucusu ve doğrulama işçisi | bitti (PR #13) |
 | 6 | Aktarıcı (OHTTP) | — |
 | 7 | Zincir: sözleşmeler ve yazıcı | — |
 | 8 | Arweave yazıcı + devtool | — |
@@ -131,6 +131,35 @@ verilebilecek, kolay ayrılan işlerdir.
   - İstemci kuralları (`credentials: 'omit'`, en az başlık, rastgele gecikme), e-Devlet anahtarının
     uygulamaya gömülmesi → Faz 9.
   - Sayaçların metrik olarak dışa açılması → Faz 12.
+
+## Faz 5 — Oylama sunucusu ve doğrulama işçisi (bitti; PR #13)
+
+- [x] Faz başı soruları ve kararlar karar kaydında ("Faz 5": reddedilen ispatlar kapanışta silinir;
+      katılım canlı, aday sayımı kapanışta; admin geçidi imzalı HTTP uçları; oylama ağacı izinlerle; durum
+      sorgusu POST gövdesinde; anket Faz 11'e; ortak HTTP kodu `crates/net`'e).
+- [x] `crates/net`: e-Devlet'ten taşınan istek kapısı, hata gövdesi, sıkı ayrıştırma, adres kovası; küçük
+      GET istemcisi (düz HTTP yalnızca loopback, TLS'te güven çapası). `decode_canonical` (ispat baytları).
+- [x] `crates/api`: oylama istek türleri, fiş denetimi `verify_receipt`, oylama ağacı denetimi
+      `check_voting_tree` / `verify_voting_tree`, uygunluk ağacı denetimi `verify_eligibility_tree`.
+- [x] Göç `0002`: takvim, uygunluk yaprakları, `voting_trees`, `proof_valid`, karar bildirimi; paylaşılan
+      sorgular `turnout` ve `unofficial_tally` (kapanıştan önce `None`).
+- [x] `voting-server`: tek kimliksiz dinleyici; bildirge yayını ve imzalı oylama kökü (admin imzası yetki);
+      taahhüt ve oy uçları (ucuz ön kontroller, önce kaydet sonra doğrula, ≤1 s karar bekleme), durum
+      uçları; zamanlayıcı: **uygunluk ağacını e-Devlet'ten çekip doğrular ve Arweave kuyruğuna koyar (Faz 4
+      devri)**, oylama ağacını dondurur, oylamayı açar, kapanışta reddedilen ispatları siler ve sayılan
+      oyları Arweave kuyruğuna koyar.
+- [x] `verifier-worker`: izin, 1. ve 2. ispat doğrulaması; sıralı karar zinciri; sunucu imzalı fiş.
+- [x] Testler (`make test-db`): kabul ölçütleri (önce geçersiz sonra geçerli → geçerli sayılır; iki geçerli
+      → küçük sıra numarası, büyük önce doğrulansa da; `SIGKILL` sonrası bütün bekleyenler karara bağlanır;
+      loglarda N_e/C_e yok), bit çevirme, uygunluk ağacı bozulmaları, oylama ağacı ve kapanış.
+- Sonraki fazlara devredilenler:
+  - `verified → stored` (Arweave'e yüklenince) ve yükleme işlerinin yürütülmesi → Faz 8.
+  - Grup ve birleştirme işleri (`prove_group`, `merge_groups`), `counting → final` → birleştirici fazı.
+  - Kimliksiz uçların yalnızca aktarıcıdan kabul edilmesi, hız sınırı değerlerinin gözden geçirilmesi →
+    Faz 6.
+  - Admin panelinde katılım ve resmî olmayan sayım, başarısız işlerin yeniden kuyruğa alınması, admin
+    CLI'ın bildirge ve kök uçlarını çağırması → Faz 10.
+  - Anket → Faz 11 (issue #3). Sayaçların metrik olarak dışa açılması → Faz 12.
 
 ## Bakım (fazlar arası)
 
