@@ -284,3 +284,98 @@ Faz 2'nin "önce sor" soruları (S2.1–S2.4) ve Faz 10 imza çatışması Faz 1
 - İmzalı protokol iletileri (`core::statement`): kayıt onayı, uygunluk kökü, izin, oylama kökü, fiş, sonuç.
 - `crates/config`: `envfile.mjs` kurallarının Rust eşi; ortak fikstür `scripts/test/fixtures/envfile/cases.json`.
 - gitleaks: `Cargo.lock`'taki açık crate adı `libcrux-sha3` tam değer olarak izin listesinde.
+
+## Faz 2 — 2026-12-11
+
+### BabyBear⁵ birleştirme denemesi — sonuç (2026-12-12)
+"Varsayılan profil" kararının (1) zaman kutulu denemesi. Yalnızca kütüphane bileşenleri kullanıldı:
+`FriRecursionBackend::new_d5`, `Poseidon2Config::BABY_BEAR_D1_W16`, recursion'ın hiding MMCS hedefleri
+(`RecValHidingMmcs`, `HidingFriProofTargets`); yazılan kod yalnızca yapılandırma yapıştırıcısı ve upstream'deki
+`LiftPermToQuintic`'in ikiterimli eşi. Test: `crates/circuits/tests/bb5_trial.rs` (`make test-heavy`).
+- **Tanık düzeyinde çalışıyor:** dürüst BabyBear⁵ hiding oy ispatı devre içi doğrulayıcıyı sağlıyor; yanlış
+  açık girdi (FRI sorgu yolları geri kurulamıyor) ve başka seçmenin ispatı reddediliyor. B6'daki
+  `InvalidDimension` hatası bu kurulumda çıkmadı.
+- **Dış ispat kurulamıyor, iki kütüphane sınırı:** (a) hiding yolda bir özel girdi hiçbir ALU işlemine
+  girmiyor; batch ispatçı bunu reddediyor (`UnclaimedPrivateInput`). (b) Hiding olmayan BabyBear⁵ ispatında
+  bile 5. derece için denetlenmiş Statement tablosu kurulmuyor; durum geçişli birleştirme bu tabloya dayanıyor.
+  İkisini aşmak kütüphaneyi değiştirmeyi ya da devreye yeni işlem eklemeyi gerektiriyor → kararın durma koşulu.
+  Olumsuz testlerden "tekrar N_e" dış ispat olmadan sınanamadı.
+- **Sonuç: mevcut profil (BabyBear⁴) kalır.** Oy ve izin ispatının tahmini sağlamlığı **101,5 bit** (bağlayan
+  terim batch-combination) bilinen sınır olarak README'ye ve rapora yazıldı. Bir kanarya testi iki sınırı
+  doğruluyor: Plonky3-recursion yükseltilince (proje sahibinin onayıyla) test kırılırsa standart-128 yeniden
+  denenir.
+
+### Birleştirme ispatının güvenliği — bulgu (2026-12-12, karar kullanıcıda)
+Plonky3 `0.9.0-rc.2`'de batch-stark (çok tablolu ispat) için hesaplayıcı yok. `security::batch_estimate`
+aynı terimleri tablolar üzerinde birleşim sınırıyla (union bound) topluyor:
+- AIR bileşimi bütün tabloların kısıtlarıyla hesaplanıyor.
+- DEEP-ALI'de her tablonun hatası toplanıyor.
+- Toplu açılış ve düşük derece testi en uzun tablonun alanı ve bütün açılışlarla
+  (`p3_batch_stark::num_batched_openings`) hesaplanıyor.
+- LogUp terimi `N·(W+2)/|EF|` ile hesaplanıyor.
+
+Tablo biçimleri doğrulayıcının sabitlediği AIR'lerden okunuyor (`aggregate::table_shapes`). Bu biçimler
+gerçek grup ve birleştirme ispatlarının açılışlarıyla birebir uyuşuyor (`aggregation_security` örneği).
+Tek tablolu toplu hesap da oy ispatının tek tablo hesabını birebir veriyor (test).
+
+| İspat (ağaç derinliği 10) | Tahmini | Bağlayan terim | Kanıtlanabilir | Kuantum (sezgisel) |
+|---|---|---|---|---|
+| Oy ispatı (karşılaştırma) | 101,5 | batch-combination | 72,9 | 50,7 |
+| Grup, 2 oy | 94,2 | batch-combination | 75,0 | 47,1 |
+| Grup, 32 oy | **90,2** | batch-combination | 74,0 | 45,1 |
+| Birleştirme (iki 32'lik grup) | 93,2 | batch-combination | 74,8 | 46,6 |
+
+- **Birleştirme zincirinin en zayıf halkası 32'lik grup ispatı.** Tahmini modelde oy ispatından ~11 bit
+  (~2.500 kat) düşük. Kanıtlanabilir modelde fark yok (~73–75). Grubu yarıya indirmek yalnızca ~1 bit
+  kazandırıyor. Sahtecilik yalnızca toplayıcının (sunucu) işine yarar: dışarıdan grup ispatı gönderilemez.
+- **Parametre kaldıracı yok.** Sabitlenmiş recursion, özyinelemeli doğrulamada bağlayan terimin
+  grinding'ini (`batch_proof_of_work_bits`, `UnsupportedBatchPow`) ve lookup/OOD grinding'ini reddediyor.
+  Daha yüksek uzantı derecesi Faz 2 denemesinde kurulamadı.
+- **Etki doğrulama yoluna bağlı (kullanıcı, 2026-12-12).** Tasarımda birleşik ispat Ethereum'a kalıcı veri
+  olarak yazılıyor. Oy ispatları ise uçtan uca doğrulama için Arweave'e tek tek yazılıyor (Faz 8: `Kind`
+  "oy ispatı", `Proof-Id` = `N_e`; ayrıca bütün (`N_e`, oy) listesi). Bu yüzden ayrı bir önlem gerekmiyor.
+  - **Hafif yol:** yalnızca birleşik ispatı doğrulamak; sınır **90,2 bit**.
+  - **Tam yeniden sayım:** Arweave'deki her oy ispatını doğrulamak, `N_e` tekliğini ve sayımı kendisi
+    hesaplamak, birleşik ifadeyle karşılaştırmak. Birleştirme ispatına güvenmez; sınır oy ispatının
+    **101,5 biti**.
+  - **Ne zaman (kullanıcı, 2026-12-12: plandaki 1.024 oyluk deneme adımında):** tam yeniden sayım
+    `verifier-cli`'a Faz 12'deki `make bench-heavy` (1.024 oy) adımında eklenir ve orada ölçülür
+    (süre, indirme boyutu). Faz 11'de `verifier-cli`'ın ağdan okuması oy ispatlarını da Arweave'den
+    okuyabilecek biçimde kurulur. Faz 14'teki 1.024 oylu Sepolia + turbo-dev senaryosunda da çalıştırılır.
+- Recursion güncellenince (kanarya testi) yeniden değerlendirilir.
+- Ölçülmeyen: 1. düzeyden yukarıdaki birleştirme devreleri (birleştirme ispatlarını doğrulayanlar).
+
+### Teknik kararlar
+- **Satır programı:** her satır bir Poseidon2 permütasyonu (Plonky3 `Poseidon2Air`, BabyBear genişlik 16);
+  satır seçimi tek-sıcak kaydırma yazmacı, gizli s sabit sütun, Merkle seçici derece 3. İz yüksekliği 256
+  (kaynakla aynı; hiding PCS için `2·(sorgu + 4·2) ≤ iz`). Oy devresi derinlik 10'da kaynağın `VoterAir`'i
+  ile aynı biçimde (genişlik 327, 380 kısıt); izin devresi derinlik 16'da 334 / 409.
+- **Açık değer sırası:** izin `[kök 8, oylama_id 7, C_e 8]`; oy `[kök 8, oylama_id 7, N_e 8, oy 1]`.
+  Seçenek sayısı (2–256; boş oy dahil) AIR parametresidir: `Π_{c<seçenek}(oy − c) = 0`, açık değer olduğu
+  için derece 1. Doğrulayıcı ayrıca `oy < seçenek` denetler (alan indirgemesine karşı).
+- **Rastgelelik:** hiding tuzları `rand 0.10` `StdRng` (ChaCha12), tohum `getrandom` (WASM'da `wasm_js`);
+  iz, FRI ve rastgele kod sözcükleri ayrı tohumlar. Doğrulayıcı yapılandırması sabit tohumlu (hiç çekilmez).
+- **Birleştirme durumu:** `[anahtar 2, oylama kökü 8, oylama_id 7, sayım (seçenek), fiş birikimi 8]`, açık
+  ifade `[başlangıç, son, adet]`; `COUNT_BITS = 11`. Sayım, Lagrange göstergeleriyle
+  (`1[v=c] = w_c·Π_{j≠c}(v−j)`); fiş yaprağı `core`'daki düzen (`N_e ‖ oy ‖ 0⁵ ‖ FİŞ`). Grup en çok 32 oy.
+- **Ağır testler** (`#[ignore]`): birleştirme ve deneme testleri `make test-heavy` ile release derlemede;
+  CI'da ayrı `e2e.yml` işinde. `[profile.dev.package."*"] opt-level = 3` (bağımlılıklar debug'da da hızlı).
+- **Kaynaktaki `registry.rs`** taşınmadı: kayıt ve imzalı kökler `core::statement`'ta.
+- **WASM API:** `crates/wasm` iki ispatı üretir ve doğrular; ispattan önce imzalı kökü (e-Devlet ya da admin
+  ML-DSA anahtarıyla) WASM içinde doğrular, imza geçersizse ispat üretmez. Tek iş parçacığı, `simd128` yok
+  (tarayıcı uyumu); ML-DSA yalnızca doğrulama (libcrux). Web Worker iletisi `{id, op, args}` →
+  `{id, ok, result | error}`; işleyici (`js/handler.mjs`) hiç fırlatmaz. Paketler `wasm-bindgen 0.2.130`
+  (SHA-256 sabit) ile `nodejs` ve `web` hedeflerine; testler Node'da işleyici üzerinden. Gerçek tarayıcıda
+  Worker denemesi Faz 9'da.
+- **Sonuç klasörü (geçici):** `circuits::publish` toplayıcının çıktısını yerel bir klasöre yazar
+  (`manifest.bin`, `voting-root.bin`, `election.json`, `groups/`, `merges/`, `final.bin|json`); `verifier-cli`
+  bunu okur. Ethereum/Arweave'deki kesin yayın biçimi Faz 7, 8 ve 11'de belirlenir.
+- **`verifier-cli verify <klasör> [--admin-key <dosya>]`:** grup doğrulayıcı anahtarını devreden kendisi
+  türetir (toplayıcıya güvenmez), birleştirme anahtarlarını grup sayısından yeniden kurar. `--admin-key`
+  verilmezse bildirgedeki anahtar kullanılır ve SHA-256 parmak izi karşılaştırma için yazılır. Çıkış kodu 0
+  geçerli, 1 geçersiz, 2 kullanım/girdi hatası.
+- **CI:** `wasm` işi (Node testleri) `ci.yml`'de; ağır testler `e2e.yml`'de, yalnızca o iş akışında
+  `-C target-cpu=x86-64-v3` (AVX2; GitHub'ın x86 çalıştırıcılarında var, genel derlemeden ~4,5 kat hızlı).
+  `deny.toml` yalnızca sabitlenmiş Plonky3-recursion git kaynağına izin verir.
+- **Ölçümler:** `docs/METRICS.md` (tanım, birim, gizlilik notu, Faz 2 değerleri). Örnekler:
+  `voter_metrics`, `aggregation_metrics`.

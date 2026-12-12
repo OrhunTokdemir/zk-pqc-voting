@@ -5,6 +5,15 @@ Bu rapor, Faz 1'deki güvenlik hesabında tanımlanan üç ispat profilinin mali
 (`OrhunTokdemir/plonky3-test-with-wasm@90ee868`) yamalı bir kopyasında yapıldı. Bu repodaki kod
 değişmedi. **Karar (proje sahibi, 2026-12-11):** hedef standart-128; Faz 2'de BabyBear⁵ hiding birleştirme
 için zaman kutulu bir deneme yapılır, tutmazsa mevcut profil kalır (`docs/decisions.md`).
+**Sonuç (2026-12-12):** deneme tutmadı; mevcut profil kalır, 101,5 bit bilinen sınırdır. BabyBear⁵ hiding
+ispat devre içinde tanık düzeyinde doğrulanıyor, ama dış ispat iki kütüphane sınırında duruyor
+(`docs/decisions.md`, Faz 2; `crates/circuits/tests/bb5_trial.rs`).
+
+**Birleştirme ispatı (2026-12-12):** tablo biçimleriyle tam hesap yapıldı. 32'lik grup ispatı **90,2 bit**
+tahmini, 74,0 kanıtlanabilir; birleştirme ispatı 93,2 / 74,8. Yalnızca birleşik ispatı doğrulayan için
+en zayıf halka budur; Arweave'deki oy ispatlarından tam yeniden sayım 101,5 bite dayanır
+(`docs/decisions.md`, "Birleştirme ispatının güvenliği"; `cargo run --release -p zk-pqc-voting-circuits
+--example aggregation_security`).
 
 | Profil | Oy ispatı | Tahmini güvenlik | Kanıtlanabilir |
 |---|---|---|---|

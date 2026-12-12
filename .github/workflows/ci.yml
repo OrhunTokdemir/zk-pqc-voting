@@ -25,7 +25,7 @@ env:
 
 jobs:
   rust:
-    name: Rust (fmt, clippy, test, wasm)
+    name: Rust (fmt, clippy, test)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -41,8 +41,27 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: test
         run: cargo test --workspace --locked
-      - name: wasm32 build
-        run: cargo build --locked -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
+
+  wasm:
+    name: WebAssembly (both voter proofs in Node, through the worker's handler)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install pinned wasm-bindgen (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools wasm-bindgen
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build the wasm packages and run their tests
+        run: make wasm-test
 
   cargo-deny:
     name: cargo-deny (licenses, advisories, bans, sources)

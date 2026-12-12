@@ -14,3 +14,10 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+hex.workspace = true
+serde_json.workspace = true
+zkv-circuits = { workspace = true, features = ["aggregation"] }
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
