@@ -34,7 +34,8 @@ async fn add_commitment(
     .await
 }
 
-/// Inserts a ballot in `state` (with a reason when rejected) and returns its sequence number.
+/// Inserts a ballot in `state` (with a reason when rejected) and returns its sequence number. A counted
+/// ballot gets what the schema requires of one: a valid proof and a receipt.
 async fn add_ballot(
     pool: &PgPool,
     election: &[u8],
@@ -42,15 +43,19 @@ async fn add_ballot(
     state: &str,
 ) -> Result<i64, sqlx::Error> {
     let reason = (state == "rejected").then_some("invalid_proof");
+    let counted = !matches!(state, "pending" | "rejected");
     sqlx::query_scalar(
-        "INSERT INTO ballots (election_id, nullifier, vote, proof, state, reject_reason) \
-         VALUES ($1, $2, 1, $3, $4, $5) RETURNING seq",
+        "INSERT INTO ballots (election_id, nullifier, vote, proof, state, reject_reason, \
+                              proof_valid, receipt) \
+         VALUES ($1, $2, 1, $3, $4, $5, $6, $7) RETURNING seq",
     )
     .bind(election)
     .bind(nullifier)
     .bind(&b"proof"[..])
     .bind(state)
     .bind(reason)
+    .bind(counted.then_some(true))
+    .bind(counted.then_some(&b"receipt"[..]))
     .fetch_one(pool)
     .await
 }
@@ -103,10 +108,13 @@ async fn a_nullifier_is_counted_once_per_election() {
         assert_sql_state(add_ballot(&t.pool, &e1, &n, state).await, UNIQUE_VIOLATION);
     }
     assert_sql_state(
-        sqlx::query("UPDATE ballots SET state = 'verified' WHERE seq = $1")
-            .bind(later)
-            .execute(&t.pool)
-            .await,
+        sqlx::query(
+            "UPDATE ballots SET state = 'verified', proof_valid = true, receipt = 'r' \
+             WHERE seq = $1",
+        )
+        .bind(later)
+        .execute(&t.pool)
+        .await,
         UNIQUE_VIOLATION,
     );
     // The later ballot can still be rejected as a duplicate.

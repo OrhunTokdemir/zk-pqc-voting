@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Elections: publishing the manifest, reading it, the voting tree (draft and signed) and the
+//! administration's signed voting root.
+//!
+//! The two administration endpoints are authorized by the administration's ML-DSA signature on what
+//! they carry, checked with the admin key this server trusts on its own (`ADMIN_MLDSA_PUBLIC_KEY_FILE`),
+//! never with a key taken from the request. Sending the same content again changes nothing; different
+//! content for something already fixed is refused (409). ML-DSA signing is randomized, so "the same"
+//! compares what was signed, not the signature bytes.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use zkv_api::admin::PublishElectionRequest;
+use zkv_api::voting::{
+    ElectionInfo, ElectionPhase, VotingRootRequest, VotingTree, VotingTreeDraft,
+};
+use zkv_api::{API_VERSION, Ack, ErrorCode};
+use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
+use zkv_core::manifest::SignedManifest;
+use zkv_core::statement::VotingRoot;
+
+use crate::arweave::{self, Item};
+use crate::error::{AppError, AppResult};
+use crate::store::{self, Lock, db_time, parse_election_id, queue_error};
+use crate::{AppState, parse_body};
+
+/// `POST /v1/elections`: the administration's signed manifest. It must name this server's receipt key
+/// and arrive before the registration cutoff (the eligibility tree is fetched right after it).
+pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResult<Json<Ack>> {
+    let request: PublishElectionRequest =
+        parse_body(&body, |r: &PublishElectionRequest| r.v).map_err(|e| state.refuse(e))?;
+    let signed = request.manifest;
+    let manifest = signed.verify(&state.admin_key).map_err(|_| {
+        state.refuse(AppError::new(
+            ErrorCode::Forbidden,
+            "manifest is not signed by the administration or is invalid",
+        ))
+    })?;
+    if manifest.keys.server != state.server_key {
+        return Err(state.refuse(AppError::bad_request(
+            "manifest names another voting server key",
+        )));
+    }
+    let s = manifest.schedule;
+    if state.now() >= s.registration_cutoff {
+        return Err(state.refuse(AppError::wrong_phase("the registration cutoff has passed")));
+    }
+
+    let id = manifest.election_id;
+    let key = id.to_bytes().to_vec();
+    let bytes = signed
+        .to_canonical_bytes()
+        .map_err(|_| AppError::internal())?;
+    let mut tx = state.pool.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT INTO elections (election_id, manifest, registration_cutoff, preparation_start, \
+                                preparation_end, voting_start, voting_end) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (election_id) DO NOTHING",
+    )
+    .bind(&key)
+    .bind(&bytes)
+    .bind(db_time(s.registration_cutoff))
+    .bind(db_time(s.preparation_start))
+    .bind(db_time(s.preparation_end))
+    .bind(db_time(s.voting_start))
+    .bind(db_time(s.voting_end))
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        // Already published: the same manifest again is fine, another one is not.
+        let stored: Vec<u8> =
+            sqlx::query_scalar("SELECT manifest FROM elections WHERE election_id = $1")
+                .bind(&key)
+                .fetch_one(&mut *tx)
+                .await?;
+        let same = SignedManifest::from_canonical_bytes(&stored)
+            .is_ok_and(|stored| stored.manifest == signed.manifest);
+        if !same {
+            return Err(state.refuse(AppError::new(
+                ErrorCode::Conflict,
+                "another manifest was already published for this election",
+            )));
+        }
+        return Ok(Json(Ack::default()));
+    }
+
+    // The ballot's choices, for the admin panel's tallies (phase 10); the manifest stays the source.
+    for (idx, c) in manifest.candidates.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO candidates (election_id, idx, number, name, description) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(&key)
+        .bind(idx as i32)
+        .bind(i32::try_from(c.number).map_err(|_| AppError::internal())?)
+        .bind(&c.name)
+        .bind(&c.description)
+        .execute(&mut *tx)
+        .await?;
+    }
+    arweave::enqueue(&mut tx, Item::Manifest, &id, None)
+        .await
+        .map_err(queue_error)?;
+    tx.commit().await?;
+    state.log(&format!("election {}: manifest published", id.to_hex()));
+    Ok(Json(Ack::default()))
+}
+
+/// `GET /v1/elections/{election_id}`: the signed manifest and the current phase.
+pub async fn info(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<ElectionInfo>> {
+    let id = parse_election_id(&election_id)?;
+    let election = store::require(&state.pool, &id, Lock::None).await?;
+    Ok(Json(ElectionInfo {
+        v: API_VERSION,
+        manifest: election.signed,
+        phase: election.phase,
+    }))
+}
+
+/// The frozen tree of an election: the unsigned root and the leaves (32 bytes each, tree order).
+async fn frozen(state: &AppState, key: &[u8]) -> AppResult<Option<(VotingRoot, Vec<u8>)>> {
+    let row: Option<(Vec<u8>, Vec<u8>)> =
+        sqlx::query_as("SELECT draft, leaves FROM voting_trees WHERE election_id = $1")
+            .bind(key)
+            .fetch_optional(&state.pool)
+            .await?;
+    row.map(|(draft, leaves)| {
+        let draft = from_canonical_bytes(&draft).map_err(|_| AppError::internal())?;
+        Ok((draft, leaves))
+    })
+    .transpose()
+}
+
+/// `GET /v1/elections/{election_id}/voting-tree/draft`: what the administration checks
+/// (`zkv_api::voting::check_voting_tree`) and signs.
+pub async fn draft(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<VotingTreeDraft>> {
+    let id = parse_election_id(&election_id)?;
+    let election = store::require(&state.pool, &id, Lock::None).await?;
+    let Some((root, leaves)) = frozen(&state, &election.key()).await? else {
+        return Err(AppError::wrong_phase("the voting tree is not frozen yet"));
+    };
+    let leaves = store::leaves_with_permits(&state.pool, &election.key(), &leaves).await?;
+    Ok(Json(VotingTreeDraft {
+        v: API_VERSION,
+        root,
+        leaves,
+    }))
+}
+
+/// `POST /v1/elections/{election_id}/voting-root`: the administration's signature on exactly the
+/// frozen draft. Voting opens with it (at the manifest's voting start, or at once if that has passed).
+pub async fn voting_root(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+    body: Bytes,
+) -> AppResult<Json<Ack>> {
+    let id = parse_election_id(&election_id)?;
+    let request: VotingRootRequest =
+        parse_body(&body, |r: &VotingRootRequest| r.v).map_err(|e| state.refuse(e))?;
+    let root = request.root.verify(&state.admin_key).map_err(|_| {
+        state.refuse(AppError::new(
+            ErrorCode::Forbidden,
+            "voting root is not signed by the administration",
+        ))
+    })?;
+    if root.election_id != id {
+        return Err(state.refuse(AppError::bad_request("voting root is for another election")));
+    }
+
+    let mut tx = state.pool.begin().await?;
+    let election = store::require(&mut *tx, &id, Lock::Update).await?;
+    let draft: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT draft FROM voting_trees WHERE election_id = $1")
+            .bind(election.key())
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(draft) = draft else {
+        return Err(state.refuse(AppError::wrong_phase("the voting tree is not frozen yet")));
+    };
+    let draft: VotingRoot = from_canonical_bytes(&draft).map_err(|_| AppError::internal())?;
+    if &draft != root {
+        return Err(state.refuse(AppError::new(
+            ErrorCode::Conflict,
+            "voting root differs from the frozen voting tree",
+        )));
+    }
+    if election.voting_root.is_some() {
+        // Already handed in; it signed the same draft, so this is a repeat.
+        return Ok(Json(Ack::default()));
+    }
+    let bytes = to_canonical_bytes(&request.root).map_err(|_| AppError::internal())?;
+    sqlx::query("UPDATE elections SET voting_root = $2 WHERE election_id = $1")
+        .bind(election.key())
+        .bind(&bytes)
+        .execute(&mut *tx)
+        .await?;
+    arweave::enqueue(&mut tx, Item::VotingTree, &id, None)
+        .await
+        .map_err(queue_error)?;
+    tx.commit().await?;
+    state.log(&format!("election {}: voting root signed", id.to_hex()));
+    Ok(Json(Ack::default()))
+}
+
+/// `GET /v1/elections/{election_id}/voting-tree`: the signed root with every leaf and its permit.
+/// Devices check it with `zkv_api::voting::verify_voting_tree` and prove against it. Fixed once
+/// signed, so caches (and the relay) may keep it.
+pub async fn voting_tree(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Response> {
+    let id = parse_election_id(&election_id)?;
+    let election = store::require(&state.pool, &id, Lock::None).await?;
+    let key = election.key();
+    let (Some(root), Some((_, leaves))) = (election.voting_root, frozen(&state, &key).await?)
+    else {
+        return Err(AppError::wrong_phase("the voting tree is not signed yet"));
+    };
+    let leaves = store::leaves_with_permits(&state.pool, &key, &leaves).await?;
+    let mut response = Json(VotingTree {
+        v: API_VERSION,
+        root,
+        leaves,
+    })
+    .into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    Ok(response)
+}
+
+/// Whether `election` takes commitments now: its eligibility tree is in, it is in the preparation
+/// phase and inside the manifest's preparation window.
+pub fn accepts_commitments(election: &store::Election, now: u64) -> bool {
+    let s = election.manifest().schedule;
+    election.phase == ElectionPhase::Preparation
+        && election.eligibility_root.is_some()
+        && s.preparation_start <= now
+        && now < s.preparation_end
+}
+
+/// Whether `election` takes ballots now: voting is open (signed root) and inside the voting window.
+pub fn accepts_ballots(election: &store::Election, now: u64) -> bool {
+    let s = election.manifest().schedule;
+    election.phase == ElectionPhase::Voting
+        && election.voting_root.is_some()
+        && s.voting_start <= now
+        && now < s.voting_end
+}

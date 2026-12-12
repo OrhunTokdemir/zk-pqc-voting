@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Request gates of the two listeners (docs/decisions.md, "Faz 4"). They run before any handler.
+//! Request gates of the services' listeners (docs/decisions.md, "Faz 4"; shared since phase 5). They run
+//! before any handler.
 //!
-//! **Identified listener** (registration, status, the administration's eligibility request):
+//! **Identified listener** (e-Devlet: registration, status, the administration's eligibility request):
 //! - CSRF layer: a `POST` must carry an `Origin` from the allow list (no `Origin`, or another one: 403)
 //!   and `Content-Type: application/json` (a cross-site HTML form cannot send that).
 //! - CORS for the allowed origins without credentials: there are no cookies to send.
 //!
-//! **Anonymous listener** (eligibility tree, permits):
+//! **Anonymous listener** (e-Devlet: eligibility tree, permits; the whole voting server):
 //! - Any request with a `Cookie` or `Authorization` header is refused (400). A browser that attached
 //!   e-Devlet's (or the real e-Devlet's) cookies to a permit request would let the server link an
 //!   identity to a commitment C_e; the client must send these requests with `credentials: 'omit'`.
@@ -26,8 +27,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use zkv_api::ErrorCode;
 
-use crate::counters::Counters;
-use crate::error::AppError;
+use super::error::AppError;
 
 /// Origins allowed to call the service from a browser, e.g. `http://127.0.0.1:3000`.
 #[derive(Clone, Debug, Default)]
@@ -66,16 +66,20 @@ pub enum Listener {
     Anonymous,
 }
 
+/// Called once for every request the gate refuses, so that the service can count them (its own
+/// aggregate counter; nothing about the request is passed on).
+pub type OnRefused = Arc<dyn Fn() + Send + Sync>;
+
 /// State of the gate middleware.
 #[derive(Clone)]
 pub struct GateState {
     pub listener: Listener,
     pub origins: AllowedOrigins,
-    pub counters: Arc<Counters>,
+    pub on_refused: OnRefused,
 }
 
-fn refuse(counters: &Counters, code: ErrorCode, message: &str) -> Response {
-    Counters::bump(&counters.rejected_requests);
+fn refuse(on_refused: &OnRefused, code: ErrorCode, message: &str) -> Response {
+    on_refused();
     AppError::new(code, message).into_response()
 }
 
@@ -118,18 +122,20 @@ pub async fn gate(State(gate): State<GateState>, request: Request, next: Next) -
     let origin = match origin {
         None => None,
         Some(Ok(o)) => Some(o),
-        Some(Err(_)) => return refuse(&gate.counters, ErrorCode::Forbidden, "origin not allowed"),
+        Some(Err(_)) => {
+            return refuse(&gate.on_refused, ErrorCode::Forbidden, "origin not allowed");
+        }
     };
     let allowed = origin.as_deref().is_some_and(|o| gate.origins.contains(o));
     if origin.is_some() && !allowed {
-        return refuse(&gate.counters, ErrorCode::Forbidden, "origin not allowed");
+        return refuse(&gate.on_refused, ErrorCode::Forbidden, "origin not allowed");
     }
 
     if gate.listener == Listener::Anonymous
         && (headers.contains_key(header::COOKIE) || headers.contains_key(header::AUTHORIZATION))
     {
         return refuse(
-            &gate.counters,
+            &gate.on_refused,
             ErrorCode::BadRequest,
             "anonymous endpoints take no cookies or credentials",
         );
@@ -161,17 +167,21 @@ pub async fn gate(State(gate): State<GateState>, request: Request, next: Next) -
 
     if method == Method::POST {
         if gate.listener == Listener::Identified && !allowed {
-            return refuse(&gate.counters, ErrorCode::Forbidden, "origin not allowed");
+            return refuse(&gate.on_refused, ErrorCode::Forbidden, "origin not allowed");
         }
         if !is_json(headers) {
             return refuse(
-                &gate.counters,
+                &gate.on_refused,
                 ErrorCode::BadRequest,
                 "content type must be application/json",
             );
         }
     } else if method != Method::GET {
-        return refuse(&gate.counters, ErrorCode::BadRequest, "method not allowed");
+        return refuse(
+            &gate.on_refused,
+            ErrorCode::BadRequest,
+            "method not allowed",
+        );
     }
 
     let mut response = next.run(request).await;

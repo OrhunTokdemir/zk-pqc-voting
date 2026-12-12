@@ -278,3 +278,14 @@ pub fn deserialize(bytes: &[u8]) -> Option<Proof> {
 
 /// Largest proof the services accept (bytes); honest proofs are ~120 KiB.
 pub const MAX_PROOF_BYTES: usize = 512 * 1024;
+
+/// The proof these bytes encode, if they are exactly its canonical encoding: at most
+/// [`MAX_PROOF_BYTES`], decodable, and re-encoding gives the same bytes (no trailing bytes, no second
+/// spelling of the same proof). Every service and verifier checks proof bytes through this one
+/// function before [`verify_permit`] or [`verify_ballot`]. A decoded proof can still be invalid.
+pub fn decode_canonical(bytes: &[u8]) -> Option<Proof> {
+    if bytes.len() > MAX_PROOF_BYTES {
+        return None;
+    }
+    deserialize(bytes).filter(|p| serialize(p) == bytes)
+}

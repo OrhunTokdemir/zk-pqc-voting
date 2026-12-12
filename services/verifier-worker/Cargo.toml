@@ -14,3 +14,18 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+serde.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+# Proof 1 and proof 2 verification only; recursive aggregation is not needed here.
+zkv-circuits.workspace = true
+zkv-config.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-db.workspace = true
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[dev-dependencies]
+base64.workspace = true
+serde_json.workspace = true

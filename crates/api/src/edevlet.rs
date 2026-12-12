@@ -24,6 +24,7 @@ use zkv_core::manifest::SignedManifest;
 use zkv_core::statement::{EligibilityRoot, Permit, RegistrationAck, Signed};
 use zkv_core::{Commitment, ElectionId, EligibilityLeaf, RegistrationKey};
 
+pub use crate::ClientCheckError;
 use crate::ProofBytes;
 
 /// Longest accepted password, in bytes (Argon2id cost does not depend on it, but the body size does).
@@ -147,29 +148,6 @@ pub struct EligibilityCounts {
 /// Smallest count published per province or age band; smaller cells are hidden.
 pub const MIN_PUBLISHED_COUNT: u32 = 5;
 
-/// Why a device rejects an e-Devlet answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientCheckError {
-    /// The signature does not verify with e-Devlet's key.
-    BadSignature,
-    /// The signed K, C_e or election is not the one the device sent.
-    WrongValue,
-    /// The on-screen fingerprint does not match the signed K.
-    WrongFingerprint,
-}
-
-impl fmt::Display for ClientCheckError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::BadSignature => "e-Devlet signature is invalid",
-            Self::WrongValue => "e-Devlet signed a different value than the one sent",
-            Self::WrongFingerprint => "fingerprint does not match the signed key",
-        })
-    }
-}
-
-impl std::error::Error for ClientCheckError {}
-
 /// Device-side check of a registration answer: e-Devlet signed exactly the K this device derived, and
 /// the fingerprint shown to the voter is that K's. A man in the middle that swapped K fails here.
 #[cfg(any(feature = "aws-lc", feature = "libcrux"))]
@@ -187,6 +165,42 @@ pub fn verify_registration_ack(
     }
     if response.fingerprint != expected.fingerprint() {
         return Err(ClientCheckError::WrongFingerprint);
+    }
+    Ok(())
+}
+
+/// Check of a downloaded eligibility tree, by the voting server (which keeps and publishes it) and by
+/// devices (which prove against it): e-Devlet signed the root for this election at the manifest's
+/// `depth`, the leaves are as many as the signed count, strictly ascending (sorted, no repeats), and
+/// rebuilding the tree from them gives the signed root.
+#[cfg(any(feature = "aws-lc", feature = "libcrux"))]
+pub fn verify_eligibility_tree(
+    tree: &EligibilityTree,
+    edevlet_key: &zkv_pq_crypto::mldsa::PublicKey,
+    election_id: &ElectionId,
+    depth: u8,
+) -> Result<(), ClientCheckError> {
+    let root = tree
+        .root
+        .verify(edevlet_key)
+        .map_err(|_| ClientCheckError::BadSignature)?;
+    if &root.election_id != election_id || root.tree_depth != depth {
+        return Err(ClientCheckError::WrongValue);
+    }
+    if usize::try_from(root.leaf_count).ok() != Some(tree.leaves.len())
+        || tree
+            .leaves
+            .windows(2)
+            .any(|w| w[0].digest() >= w[1].digest())
+    {
+        return Err(ClientCheckError::WrongTree);
+    }
+    // `build_sorted` also refuses the zero digest (the padding value) and too many leaves.
+    let digests = tree.leaves.iter().map(|l| *l.digest()).collect();
+    let rebuilt = zkv_core::merkle::MerkleTree::build_sorted(digests, usize::from(depth))
+        .map_err(|_| ClientCheckError::WrongTree)?;
+    if rebuilt.root() != root.root {
+        return Err(ClientCheckError::WrongTree);
     }
     Ok(())
 }
@@ -362,5 +376,77 @@ mod tests {
             verify_permit(&altered, &public, &election, &mine),
             Err(ClientCheckError::BadSignature)
         );
+    }
+
+    #[cfg(feature = "aws-lc")]
+    #[test]
+    fn eligibility_tree_check() {
+        use zkv_core::merkle::MerkleTree;
+        let key = edevlet_key();
+        let public = key.public_key().clone();
+        let election = ElectionId::from_bytes(&[1; 28]).unwrap();
+        let depth = 3;
+        // A tree as e-Devlet builds it: sorted leaves, signed (election, root, count, depth).
+        let tree_of = |leaves: Vec<EligibilityLeaf>, count: u32, d: u8| {
+            let digests = leaves.iter().map(|l| *l.digest()).collect();
+            let root = MerkleTree::build_sorted(digests, usize::from(depth))
+                .unwrap()
+                .root();
+            EligibilityTree {
+                v: API_VERSION,
+                root: Signed::sign(
+                    EligibilityRoot {
+                        election_id: election,
+                        root,
+                        leaf_count: count,
+                        tree_depth: d,
+                    },
+                    &key,
+                )
+                .unwrap(),
+                leaves,
+            }
+        };
+        let mut leaves: Vec<EligibilityLeaf> = (1..=3)
+            .map(|b| secret(b).registration_key().eligibility_leaf(&election))
+            .collect();
+        leaves.sort_by_key(|l| *l.digest());
+
+        let good = tree_of(leaves.clone(), 3, depth);
+        assert_eq!(
+            verify_eligibility_tree(&good, &public, &election, depth),
+            Ok(())
+        );
+        // Signed by someone else, for another election, or for another depth.
+        let other_key = SigningKey::from_seed(&Seed::from_bytes([4; 32])).unwrap();
+        assert_eq!(
+            verify_eligibility_tree(&good, other_key.public_key(), &election, depth),
+            Err(ClientCheckError::BadSignature)
+        );
+        let other = ElectionId::from_bytes(&[2; 28]).unwrap();
+        assert_eq!(
+            verify_eligibility_tree(&good, &public, &other, depth),
+            Err(ClientCheckError::WrongValue)
+        );
+        assert_eq!(
+            verify_eligibility_tree(&tree_of(leaves.clone(), 3, 4), &public, &election, depth),
+            Err(ClientCheckError::WrongValue)
+        );
+        // A leaf dropped, swapped, repeated or replaced: the count, the order or the root disagrees.
+        let mut fewer = good.clone();
+        fewer.leaves.pop();
+        let mut swapped = good.clone();
+        swapped.leaves.swap(0, 1);
+        let mut repeated = good.clone();
+        repeated.leaves[1] = repeated.leaves[0];
+        let mut replaced = good.clone();
+        replaced.leaves[2] = secret(9).registration_key().eligibility_leaf(&election);
+        replaced.leaves.sort_by_key(|l| *l.digest());
+        for bad in [fewer, swapped, repeated, replaced] {
+            assert_eq!(
+                verify_eligibility_tree(&bad, &public, &election, depth),
+                Err(ClientCheckError::WrongTree)
+            );
+        }
     }
 }

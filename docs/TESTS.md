@@ -121,15 +121,22 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (admin girişi).
 
 ### `crates/api/src/edevlet.rs`
-**Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay ve izin denetimleri.
+**Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay, izin ve uygunluk ağacı denetimleri.
 
 İstemci, sunucunun döndürdüğü kayıt onayını ve izni kendisi doğrular (`verify_registration_ack`,
-`verify_permit`); ağdaki bir bit çevirme böyle yakalanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli".
+`verify_permit`); ağdaki bir bit çevirme böyle yakalanır. Uygunluk ağacı denetimi
+(`verify_eligibility_tree`) başka anahtarla imzalı, başka oylama ya da derinlik için, yaprağı eksik,
+yer değiştirmiş, tekrarlanmış ya da değiştirilmiş ağacı yakalar; oylama sunucusu ağacı e-Devlet'ten
+çekerken bunu kullanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli"; Faz 5.
 
 ### `crates/api/src/voting.rs`
-**Özet:** Oy pusulası gidip dönüyor; oy durumları yalnızca ileri gidiyor.
+**Özet:** Oy istekleri gidip dönüyor, bilinmeyen alan reddediliyor; fiş ve oylama ağacı denetimi sahte ya da eksik olanı yakalıyor.
 
-*İş:* Rust.
+Cihaz fişte kendi N_e'sini ve oyunu, sunucunun imzasını ve fiş yaprağının tutarlılığını denetler. Oylama
+ağacı denetimi her yaprağın e-Devlet izniyle (permit) geldiğini, sıralı ve tekil olduğunu, kökün
+yapraklardan yeniden kurulabildiğini gösterir: sunucunun ağaca kendi C_e'sini sokması (ballot stuffing)
+yakalanır. Veritabanındaki durum ve neden adları serde adlarıyla aynı. *İş:* Rust. *Karar:* Faz 5,
+"Oylama ağacı yayını".
 
 ### `crates/config/src/lib.rs`
 **Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da `.env` hiç açılmıyor.
@@ -171,7 +178,8 @@ sayılarla tutarlı kalmalı. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parame
 
 Hile yapan ispatlayıcı (cheating prover), kısıtları sağlamayan bir iz (trace) üzerinde çalıştırılarak
 modellenir. Her devre değeri devre dışı referansla (`zkv_core::derive`) karşılaştırılır; oynanmış ispat
-baytları da reddedilir. *İş:* Rust (~1 dk). *Karar:* Faz 2 kabul ölçütleri (PROGRESS.md).
+baytları da reddedilir. Servislerin ispat baytlarını aldığı tek kapı `decode_canonical` de burada sınanır
+(sondaki fazla bayt, kesik ya da aşırı büyük girdi reddedilir). *İş:* Rust (~1 dk). *Karar:* Faz 2 kabul ölçütleri (PROGRESS.md).
 
 ### `crates/circuits/tests/aggregation.rs`
 **Özet:** Bir grubun oy ispatlarının özyinelemeli birleştirilmesi: dürüst birleşim doğrulanıyor; çift N_e, geçersiz alt ispat, karışık oylama, yanlış sayı reddediliyor.
@@ -205,6 +213,11 @@ yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme den
 Başarısız denemenin hata türü veritabanına yazılır; istek verisi taşıyabilecek serbest bir ileti
 asla yazılmaz. *İş:* Rust.
 
+### `crates/db/src/voting.rs`
+**Özet:** Katılım sayıları durumlara ve ret nedenlerine doğru gruplanıyor.
+
+*İş:* Rust. *Karar:* Faz 5, S5.2.
+
 ### `crates/db/tests/access.rs`
 **Özet:** Erişim ayrımı: her rol yalnızca kendi veritabanına bağlanıyor ve kendine yetki veremiyor.
 
@@ -228,6 +241,14 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 
 Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. *İş:* PostgreSQL.
 
+### `crates/db/tests/voting.rs`
+**Özet:** Sayılan oyun her zaman geçerli ispatı ve fişi var; takvim sıralı; karar bildirimi işlemle gidiyor; aday başına sayım kapanıştan önce yok.
+
+Göç `0002`'nin kısıtları: geçerliliği henüz bilinmeyen (`NULL`) bir ispatla oy sayılamaz (SQL'de `NULL`
+bir CHECK'i geçirdiği için açıkça sınanır). Bekleyen isteği uyandıran `NOTIFY` yalnızca iç satır numarasını
+taşır. Admin oylama sürerken yalnızca katılımı görür; aday başına sayım `counting` evresinde açılır ve
+yalnızca sayılan oyları içerir. *İş:* PostgreSQL. *Karar:* Faz 5, S5.2.
+
 ---
 
 ## Ağ ve TLS: `crates/net`
@@ -236,6 +257,34 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 **Özet:** Şifresiz HTTP yalnızca loopback'te; kuantum sonrası grup öncelikli; bozuk PEM içeriği yankılanmadan reddediliyor.
 
 *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar" (TLS ortak modülü).
+
+### `crates/net/src/client.rs`
+**Özet:** Servisler arası istemcinin uç adresi ayrıştırması: yalnızca `şema://ana-makine[:port]`; TLS ile şema uyumlu olmalı.
+
+Yol, sorgu ya da kullanıcı bilgisi içeren bir adres reddedilir: istemci yalnızca yapılandırılmış eşe gider.
+*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
+
+### `crates/net/src/http/guard.rs`
+**Özet:** CSRF katmanının parçaları: izinli Origin listesi ve JSON içerik türü.
+
+e-Devlet mock'tan taşındı; e-Devlet ve oylama sunucusu aynı kapıyı kullanır. *İş:* Rust. *Karar:* Faz 4,
+"Tehdit modeli"; Faz 5, "Ortak HTTP kodu".
+
+### `crates/net/src/http/limiter.rs`
+**Özet:** Adres başına hız kovası (token bucket) doluyor, IPv6 /64 ile gruplanıyor, sınırlar pozitif olmalı.
+
+Bellekte tutulur; adres hiçbir yere yazılmaz. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
+
+### `crates/net/src/http/mod.rs`
+**Özet:** Sıkı gövde ayrıştırma: bilinmeyen alan ve yanlış sürüm reddediliyor, hata iletisi girdiyi yankılamıyor.
+
+*İş:* Rust. *Karar:* Faz 4, "Bayt testleri ve istemci denetimleri".
+
+### `crates/net/tests/client.rs`
+**Özet:** Servisler arası GET istemcisi: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası.
+
+Oylama sunucusu uygunluk ağacını e-Devlet'ten bununla çeker; içerik ayrıca ML-DSA imzasıyla denetlenir.
+*İş:* Rust. *Karar:* Faz 5, "Teknik kararlar".
 
 ### `crates/net/tests/tls.rs`
 **Özet:** Gerçek el sıkışma X25519MLKEM768 kullanıyor; TLS 1.2 reddediliyor; oturum devamı (resumption) kapatılabiliyor.
@@ -257,13 +306,10 @@ Oturum devamı, aynı istemcinin iki isteğini bağlayabilecek bir iz bırakır;
 
 Küçük sayılar tek tek seçmenleri belli edebilir. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
-### `services/edevlet-mock/src/guard.rs`
-**Özet:** CSRF katmanının parçaları: izinli Origin listesi ve JSON içerik türü.
-
-*İş:* Rust.
-
 ### `services/edevlet-mock/src/limiter.rs`
-**Özet:** Hız sınırı: adres kovası doluyor, IPv6 /64 ile gruplanıyor, kimlik başına bekleme artıyor ve üst sınırlı.
+**Özet:** Hız sınırı: adres kovası e-Devlet değerleriyle (20 / dakikada 20), kimlik başına bekleme artıyor ve üst sınırlı.
+
+Adres kovasının kendisi `crates/net/src/http/limiter.rs`'de sınanır.
 
 *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
@@ -277,6 +323,53 @@ Yanlış parola ile bilinmeyen kimlik dışarıdan ayırt edilemez. *İş:* Post
 
 Kimliksiz uç Cookie/Authorization başlığı kabul etmez; bir izin isteğinin hiçbir biti bozulmuşken izin
 verilmez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
+
+---
+
+## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
+
+### `services/voting-server/src/arweave.rs`
+**Özet:** Arweave yükleme işinin yükü yalnızca başvuru taşıyor: öğe adı, oylama kimliği, gerekiyorsa sıra numarası.
+
+İş yükü seçmen verisi taşımaz; yükleyici (Faz 8) baytları veritabanından okur. *İş:* Rust.
+*Karar:* Faz 5, S5.2.
+
+### `services/voting-server/tests/elections.rs`
+**Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; uç kuralları ve hız sınırı.
+
+Faz 4'ten devreden iş: oylama sunucusu e-Devlet'in ağacını kesimden sonra çeker; sahte imzalı, yaprağı
+değiştirilmiş ya da eksik, başka derinlikli ağaç saklanmaz, her sorun bir kez loglanır. Bekleyen bir
+taahhüt ağacın dondurulmasını bekletir; admin'in kökü taslakla birebir aynı olmalıdır; yayımlanan ağaçta
+her yaprak e-Devlet izniyle doğrulanır (ballot stuffing'e karşı). Kimliksiz dinleyici Cookie/Authorization
+ve yabancı Origin kabul etmez; POST'lar adres başına sınırlıdır. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+### `services/voting-server/tests/commitments.rs`
+**Özet:** Taahhüt gerçek uygunluk ispatıyla bir kez kabul ediliyor; ucuz denetimler kaydetmeden reddediyor; geçersiz ispat geçerliyi engellemiyor; aynı anda iki kopyadan biri kabul.
+
+Bozuk izin, sonda fazladan baytlı ya da çöp ispat hiç kaydedilmez; başka seçmenin ispatı kaydedilip
+`invalid_proof` ile reddedilir. Bekleyen sınırı aşılınca cevap "meşgul"dür. Durum, C_e URL'de değil
+gövdede sorulur. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+### `services/voting-server/tests/ballots.rs`
+**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
+
+Sıralı karar kuralı (task.md §3.5) gerçek oy ispatları ve gerçek işçiyle sınanır: işçi bir işi
+atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Kapanışta reddedilen ispatlar silinir
+(S5.1), sayılan oylar Arweave kuyruğuna girer ve aday başına sayım ancak o zaman görünür (S5.2). Loglarda
+N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1, S5.2.
+
+### `services/voting-server/tests/tampering.rs`
+**Özet:** Bit çevrilmiş taahhüt ve oy istekleri asla kabul edilmiyor ya da sayılmıyor; bozulmamış istek sonra çalışıyor.
+
+İmza ve ispat dışındaki her bit, onların içinde yayılmış örnekler çevrilir. Her sonuç ya kaydetmeden ret
+ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+### `services/verifier-worker/tests/crash.rs`
+**Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
+
+İşçi gerçek bir alt süreçtir; ikinci süreç bütün bekleyenleri bitirir: bir C_e bir kez kabul, her N_e'nin
+ilk geçerli oyu sayılır, fişler doğrulanır, kuyrukta iş kalmaz. Alt süreçlerin stderr'i hex ve base64
+olarak seçmen değeri için taranır. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 ---
 

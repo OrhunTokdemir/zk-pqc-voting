@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The error answer of every endpoint: the shared [`ApiError`] body with its HTTP status. Messages are
-//! fixed texts; they never repeat request data (identity, K, C_e) or internal error details.
+//! fixed texts; they never repeat request data (identity, K, C_e, N_e) or internal error details.
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -72,6 +72,7 @@ impl From<ApiError> for AppError {
 
 /// Database errors become a plain internal error; the details stay on the server side (and are not
 /// logged either, since they could quote a value).
+#[cfg(feature = "sqlx")]
 impl From<sqlx::Error> for AppError {
     fn from(_: sqlx::Error) -> Self {
         Self::internal()

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Ballots: (N_e, vote) with the ballot proof (proof 2), while voting is open.
+//!
+//! Cheap checks first, nothing recorded if one fails: strict body; election known and voting open; vote
+//! one of the manifest's choices; N_e not counted yet (409: the device asks for its receipt with
+//! `/v1/ballots/status`); proof bytes a canonical proof; pending limits. Then the ballot is recorded as
+//! `pending` with a sequence number and a `verify_ballot` job, and the worker decides by the sequential
+//! rule (task.md §3.5): among the ballots with the same N_e, the valid one with the smallest sequence
+//! number counts, whichever verification finishes first; an invalid proof does not use N_e up.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::State;
+use serde_json::json;
+use zkv_api::voting::{BallotRequest, BallotResponse, BallotState, BallotStatusRequest};
+use zkv_api::{API_VERSION, ErrorCode};
+use zkv_core::codec::from_canonical_bytes;
+use zkv_db::JobKind;
+
+use crate::elections::accepts_ballots;
+use crate::error::{AppError, AppResult};
+use crate::store::{self, Lock, queue_error};
+use crate::{
+    AppState, Counters, DECISION_WAIT, MAX_PENDING_PER_ELECTION, MAX_PENDING_PER_VALUE, parse_body,
+};
+
+const CLOSED: &str = "ballots are accepted only while voting is open";
+
+/// A ballot row as the answer shows it.
+fn answer(
+    state: &str,
+    reason: Option<&str>,
+    receipt: Option<Vec<u8>>,
+) -> AppResult<BallotResponse> {
+    Ok(BallotResponse {
+        v: API_VERSION,
+        state: BallotState::from_row(state, reason).ok_or_else(AppError::internal)?,
+        receipt: receipt
+            .map(|r| from_canonical_bytes(&r))
+            .transpose()
+            .map_err(|_| AppError::internal())?,
+    })
+}
+
+/// `POST /v1/ballots`.
+pub async fn submit(
+    State(state): State<Arc<AppState>>,
+    body: Bytes,
+) -> AppResult<Json<BallotResponse>> {
+    let request: BallotRequest =
+        parse_body(&body, |r: &BallotRequest| r.v).map_err(|e| state.refuse(e))?;
+    let id = request.election_id;
+    let election = store::require(&state.pool, &id, Lock::None).await?;
+    if !accepts_ballots(&election, state.now()) {
+        return Err(state.refuse(AppError::wrong_phase(CLOSED)));
+    }
+    if !election.manifest().is_valid_vote(request.vote) {
+        return Err(state.refuse(AppError::bad_request("vote is not one of the choices")));
+    }
+    let key = election.key();
+    let n = request.nullifier.digest().to_bytes().to_vec();
+    let counted: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ballots WHERE election_id = $1 AND nullifier = $2 \
+                        AND state NOT IN ('pending', 'rejected'))",
+    )
+    .bind(&key)
+    .bind(&n)
+    .fetch_one(&state.pool)
+    .await?;
+    if counted {
+        return Err(state.refuse(AppError::new(
+            ErrorCode::Conflict,
+            "a ballot with this nullifier was already counted",
+        )));
+    }
+    if zkv_circuits::stark::decode_canonical(&request.proof.0).is_none() {
+        return Err(state.refuse(AppError::bad_request("proof is not valid")));
+    }
+    let (all, same): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE nullifier = $2) FROM ballots \
+         WHERE election_id = $1 AND state = 'pending'",
+    )
+    .bind(&key)
+    .bind(&n)
+    .fetch_one(&state.pool)
+    .await?;
+    if all >= MAX_PENDING_PER_ELECTION || same >= MAX_PENDING_PER_VALUE {
+        return Err(state.refuse(AppError::unavailable()));
+    }
+
+    // Record it under a share lock on the election, so closing cannot happen in between.
+    let mut tx = state.pool.begin().await?;
+    let election = store::require(&mut *tx, &id, Lock::Share).await?;
+    if !accepts_ballots(&election, state.now()) {
+        return Err(state.refuse(AppError::wrong_phase(CLOSED)));
+    }
+    // The vote is below the manifest's choice count (at most 256), so it fits.
+    let vote = i32::try_from(request.vote.0).map_err(|_| AppError::internal())?;
+    let seq: i64 = sqlx::query_scalar(
+        "INSERT INTO ballots (election_id, nullifier, vote, proof) VALUES ($1, $2, $3, $4) \
+         RETURNING seq",
+    )
+    .bind(&key)
+    .bind(&n)
+    .bind(vote)
+    .bind(&request.proof.0)
+    .fetch_one(&mut *tx)
+    .await?;
+    zkv_db::enqueue(&mut *tx, JobKind::VerifyBallot, &json!({ "seq": seq }))
+        .await
+        .map_err(queue_error)?;
+    let ticket = state.decisions.register("ballots", seq);
+    tx.commit().await?;
+    Counters::bump(&state.counters.ballots_recorded);
+
+    ticket.wait(DECISION_WAIT).await;
+    let (s, reason, receipt): (String, Option<String>, Option<Vec<u8>>) =
+        sqlx::query_as("SELECT state, reject_reason, receipt FROM ballots WHERE seq = $1")
+            .bind(seq)
+            .fetch_one(&state.pool)
+            .await?;
+    Ok(Json(answer(&s, reason.as_deref(), receipt)?))
+}
+
+/// `POST /v1/ballots/status`: the counted ballot with its receipt if there is one, else a pending one,
+/// else the latest rejection; 404 if this N_e never voted in the election.
+pub async fn status(
+    State(state): State<Arc<AppState>>,
+    body: Bytes,
+) -> AppResult<Json<BallotResponse>> {
+    let request: BallotStatusRequest =
+        parse_body(&body, |r: &BallotStatusRequest| r.v).map_err(|e| state.refuse(e))?;
+    let row: Option<(String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT state, reject_reason, receipt FROM ballots WHERE election_id = $1 AND nullifier = $2 \
+         ORDER BY state NOT IN ('pending', 'rejected') DESC, state = 'pending' DESC, seq DESC LIMIT 1",
+    )
+    .bind(request.election_id.to_bytes().as_slice())
+    .bind(request.nullifier.digest().to_bytes().as_slice())
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((s, reason, receipt)) = row else {
+        return Err(AppError::not_found());
+    };
+    Ok(Json(answer(&s, reason.as_deref(), receipt)?))
+}

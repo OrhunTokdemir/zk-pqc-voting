@@ -20,8 +20,8 @@ use zk_pqc_voting_circuits::ballot::{BallotAir, BallotPublic, BallotWitness, pv 
 use zk_pqc_voting_circuits::permit::{PermitAir, PermitPublic, PermitWitness};
 use zk_pqc_voting_circuits::rows::row_outputs;
 use zk_pqc_voting_circuits::stark::{
-    BallotInput, PermitInput, Proof, deserialize, prove_ballot, prove_permit, prover_config,
-    serialize, verify_ballot, verify_permit,
+    BallotInput, MAX_PROOF_BYTES, PermitInput, Proof, decode_canonical, deserialize, prove_ballot,
+    prove_permit, prover_config, serialize, verify_ballot, verify_permit,
 };
 use zkv_core::derive::{Nullifier, Secret};
 use zkv_core::election::{ElectionId, Vote};
@@ -243,7 +243,7 @@ fn honest_proofs_verify_and_round_trip() {
     assert_eq!(public.commitment, s.commitment(&e.id));
     assert_eq!(verify_permit(&p, &public, 3), Ok(()));
     let bytes = serialize(&p);
-    assert!(bytes.len() < zk_pqc_voting_circuits::stark::MAX_PROOF_BYTES);
+    assert!(bytes.len() < MAX_PROOF_BYTES);
     assert_eq!(
         verify_permit(&deserialize(&bytes).unwrap(), &public, 3),
         Ok(())
@@ -259,6 +259,28 @@ fn honest_proofs_verify_and_round_trip() {
     );
     assert_eq!(BallotPublic::from_fields(&public.to_fields()), Some(public));
     assert!(deserialize(&bytes[..bytes.len() / 2]).is_none());
+}
+
+#[test]
+fn only_canonical_proof_bytes_decode() {
+    // The services accept proof bytes only through `decode_canonical`: one spelling per proof.
+    let e = Election::new(3, 3);
+    let (b, public) = ballot(&e, &e.voters[0], 1);
+    let bytes = serialize(&b);
+    let decoded = decode_canonical(&bytes).expect("honest bytes are canonical");
+    assert_eq!(verify_ballot(&decoded, &public, 3, CHOICES), Ok(()));
+
+    // postcard ignores trailing bytes; the canonical check does not.
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    assert!(
+        deserialize(&trailing).is_some(),
+        "plain decoding accepts it"
+    );
+    assert!(decode_canonical(&trailing).is_none());
+    // Truncated or oversized input is refused.
+    assert!(decode_canonical(&bytes[..bytes.len() - 1]).is_none());
+    assert!(decode_canonical(&vec![0; MAX_PROOF_BYTES + 1]).is_none());
 }
 
 #[test]

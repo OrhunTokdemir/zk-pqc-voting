@@ -649,7 +649,8 @@ birbirine bağlayabilir.
     tutulmaz. `cargo test` çıktısı `tee` ile günlüğe yazılır (adımlar `shell: bash` ile pipefail'li);
     birim testlerin dosyası modül yolundan ve `cargo metadata`'dan bulunur. `node --test` dosya adı
     vermediği için `scripts/test-reporter.mjs` raporlayıcısı `spec`'in yanında JSON satırları yazar
-    (yerelde `/dev/null`, CI'da `NODE_TEST_REPORT`).
+    (yerelde geçici klasörde bir dosya, CI'da `NODE_TEST_REPORT`; Faz 5'te `/dev/null`'dan çevrildi,
+    çünkü Node 24 hedefe `fsync` çağırıyor ve `/dev/null` bunu reddediyor).
   - **Katalog:** `docs/TESTS.md` her test dosyasının neyi neden denetlediğini Türkçe anlatır; her girdinin
     tek satırlık `**Özet:**`'i özet tablosunda dosyanın yanında görünür. `scripts/test/tests-catalog.test.mjs`
     katalogda olmayan test dosyasında, artık olmayan dosya girdisinde ve Özet'siz girdide kırılır.
@@ -674,3 +675,131 @@ birbirine bağlayabilir.
 - **Gerekçe:** ArLocal dağıtılmayan, yalnızca yerel/CI test aracıdır (Faz 0 kararı), 127.0.0.1'e bağlanır
   ve yalnızca kendi testlerimizin verisini işler. Rust bağımlılıkları CI'da `cargo-deny` (RustSec) ile
   sürekli denetlenir.
+
+---
+
+## Faz 5 — 2026-12-12
+
+### Faz başı soruları — soru (2026-12-12)
+Hepsinde önerilen seçenek seçildi.
+- **S5.1 Reddedilen ispat gövdeleri** (kapanışta sil · denetim için sakla) → **kapanışta sil.** Oylama
+  kapanınca reddedilen taahhüt ve oy ispatlarının baytları silinir (`proof = NULL`); ret nedeni kalır.
+  Kabul edilen uygunluk ispatları (eligibility proofs) denetim kurumu için saklanır.
+- **S5.2 Ara sonuç gizliliği** (PoC'de kabul · ML-KEM ile şifreleme) → **PoC'de kabul.** Sunucu oyları
+  açık görür (oy, oy ispatının açık girdisi (public input)); bilinen sınır. Kullanıcı canlı sayım istedi;
+  ikinci soruda (katılım canlı, sonuç kapanışta · aday sayımı da canlı, yalnızca admin · herkese açık
+  canlı sayım) **katılım canlı, sonuç kapanışta** seçildi:
+  - Oylama sürerken admin yalnızca katılımı görür (alınan, doğrulanan, ret nedenleri).
+  - Aday başına sayım kapanış anında "resmî olmayan" olarak görünür; birleşik ispat (aggregate proof)
+    bitince resmîleşir. Gerçek seçimlerdeki gibi sonuçlar sandık kapandıktan sonra akar.
+  - Oy ispatları ve (N_e, oy) listesi Arweave kuyruğuna yalnızca kapanışta girer; oylama sürerken
+    herkese açık bir sayım yapılamaz.
+  - ML-KEM seçeneği reddedildi: oy, oy ispatının açık girdisi olduğu için canlı doğrulama ve fiş de
+    kapanışa kayardı.
+- **Admin geçidi, Faz 10'dan önce** (imza yetkidir: HTTP uçları · yalnızca CLI alt komutları · küçük
+  admin-api şimdi) → **imza yetkidir: HTTP uçları.** voting-server'da `POST /v1/elections` (admin imzalı
+  bildirge) ve `POST /v1/elections/{id}/voting-root` (admin imzalı oylama kökü). İkisi de
+  `ADMIN_MLDSA_PUBLIC_KEY_FILE` ile doğrulanır; aynı istek tekrar gelirse sonuç değişmez (idempotent).
+  e-Devlet'in uygunluk talebiyle aynı desen; Faz 10'daki admin CLI bunları çağırır.
+- **Oylama ağacı yayını** (yapraklar + e-Devlet izinleri · yalnızca yapraklar) → **izinlerle.** Her
+  yaprak (C_e) e-Devlet'in imzalı izniyle (permit) birlikte yayımlanır: admin kökü imzalamadan önce ve
+  herkes sonradan her C_e'nin e-Devlet onaylı olduğunu doğrulayabilir; sunucu ağaca sahte C_e sokamaz
+  (ballot stuffing). İzin yalnızca (oylama_id, C_e) üzerine ML-DSA imzasıdır, kimlik içermez. Maliyet:
+  yaprak başına ~3,3 KB; 1.024 yaprakta ~3,4 MB Arweave verisi.
+- **Durum sorgusu** (POST gövdesi · GET yolu) → **POST gövdesi.** `POST /v1/ballots/status` ve
+  `POST /v1/commitments/status`; N_e ve C_e hiçbir URL'de görünmez (erişim logları, vekil sunucular,
+  tarayıcı geçmişi, Referer). Faz 1'deki taslak yorum (`GET …/ballots/{nullifier}`) bu kararla değişti.
+- **Anket** (Faz 11'e ertele · şimdi, yalnızca N_e ile) → **Faz 11'e ertelendi.** Sorun: sonuç
+  yayımlanınca bütün N_e'ler Arweave'de herkese açık olur; yalnızca (oylama_id, N_e, cevap) isteyen bir
+  uçta herkes başkası adına cevap verebilir. Anket doğrulayıcıyla birlikte (Faz 11, issue #3) tasarlanır;
+  `poll_responses` tablosu kalır.
+- **Ortak HTTP kodu** (`crates/net`'e taşı · kopyala ve uyarla) → **taşı.** e-Devlet mock'taki istek
+  kapısı (gate), hata gövdesi, sıkı gövde ayrıştırma ve adres başına hız kovası (token bucket)
+  `crates/net`'e taşınır; iki servis aynı kodu kullanır. Kimlik başına bekleme e-Devlet'te kalır.
+
+### Teknik kararlar
+- **Ortak HTTP kodu:** e-Devlet mock'taki istek kapısı (gate), hata gövdesi, sıkı gövde ayrıştırma ve adres
+  kovası (token bucket) `crates/net/src/http/`'ye taşındı. Reddedilen istek, servisin kendi sayacını
+  artıran bir geri çağırmayla (`OnRefused`) bildirilir. e-Devlet'in davranışı değişmedi (`make test-db`).
+- **HTTP istemcisi:** `crates/net/src/client.rs`, hyper'ın istemcisi ve `http-body-util 0.1.5` ile küçük
+  bir GET istemcisi: süre sınırı, gövde üst sınırı, her istekte yeni bağlantı. Düz HTTP yalnızca loopback
+  adrese gider; ad çözülünce bütün adresler bağlanmadan önce denetlenir. `https://` için PEM güven çapası
+  (trust anchor) dosyası verilir; rustls, yalnızca TLS 1.3, X25519MLKEM768 öncelikli.
+  - **Düzeltme:** plan "yeni crate yok" diyordu. hyper'ın `client` özelliği kilit dosyasına iki küçük MIT
+    crate ekledi: `want` ve `try-lock 0.2.5`. İkisi de izin listesinde; `cargo deny` denetler.
+- **Kanonik ispat baytları:** `zkv_circuits::stark::decode_canonical`. postcard sondaki fazla baytları
+  kabul ettiği için çözülen ispat yeniden kodlanır ve baytlar aynı olmalıdır; böylece bir ispatın tek
+  yazılışı vardır. e-Devlet, oylama sunucusu ve işçi ispat baytlarını yalnızca bununla çözer. Devre ve
+  AIR değişmedi.
+- **Göç `0002_voting_server.sql`** (0001'e dokunulmadı):
+  - `elections`'a bildirgenin açık takvimi (Unix saniye) ve e-Devlet'ten çekilen uygunluk yaprakları
+    eklendi. Takvim her seçmen için aynıdır; bir seçmenin ne zaman bir şey yaptığını tutmaz. Zamanlayıcı
+    süresi gelen seçimleri düz SQL ile bulur.
+  - `voting_trees`: dondurulan oylama ağacının yaprakları (kabul edilen C_e, sıralı, dolgusuz) ve admin'in
+    imzalayacağı imzasız kök (kanonik `VotingRoot` baytları). Bir kez yazılır.
+  - `ballots.proof_valid`: doğrulama ile karar ayrıldı. CHECK: sayılan oyun ispatı geçerlidir ve fişi
+    vardır; bekleyen ya da reddedilen oyun fişi yoktur. `proof_valid IS TRUE` yazıldı, çünkü SQL'de
+    `NULL` sonuçlu bir CHECK geçer.
+  - Satır `pending`'den çıkınca tetikleyici `NOTIFY zkv_decided_<şema>` gönderir; yük yalnızca iç satır
+    numarasıdır ve sistem dışına çıkmaz. Bekleyen satır sayımı için kısmi indeksler.
+- **Evreler:** `registration` → (kesimden sonra ağaç çekilip doğrulanınca) `preparation` → (imzalı kök
+  geldiyse ve oylama başladıysa) `voting` → (oylama bitti ve bekleyen oy yoksa) `counting`. Kök geç
+  gelirse oylama geç açılır, bitiş değişmez. Zamanlayıcı 2 saniyede bir çalışır; her adım seçim satırını
+  `FOR UPDATE` ile kilitleyip koşulunu işlem içinde yeniden denetler, birden çok süreçte güvenlidir.
+- **Kayıt ile dondurma ve kapanış yarışı:** taahhüt ya da oy kaydeden istek seçim satırına `FOR SHARE`
+  alır ve evreyi işlem içinde yeniden denetler. Dondurma ve kapanış `FOR UPDATE` alır, bekleyen satır
+  kalmadığını yeniden sayar. Böylece dondurulmuş ağaca sonradan taahhüt, kapanmış seçime sonradan oy
+  giremez.
+- **Karar zinciri (decision chain):** işçi ispatı kilit almadan önce doğrular (yavaş kısım, satıra
+  dokunmaz). Sonra (oylama, N_e) danışma kilidi (advisory lock, `hashtextextended`) altında `proof_valid`'i
+  yazar ve o N_e'nin bekleyen oylarını sıra numarasıyla karara bağlar:
+  - geçersiz ispat hemen `invalid_proof` ile reddedilir; N_e'yi tüketmez;
+  - geçerli ispat, kendinden küçük numaralı doğrulanmamış bir oy varsa bekler; yoksa ilk geçerli oy
+    `verified` olur ve sunucu imzalı fişini alır, sonrakiler `duplicate` olur.
+  Hangi doğrulama önce biterse bitsin küçük numaralı geçerli oy sayılır. Taahhütte de (oylama, C_e)
+  kilidi vardır; aynı C_e'nin ikinci kabulü `duplicate` olur. Veritabanının benzersiz indeksleri (Faz 3)
+  son savunmadır.
+- **Cevap bekleme:** taahhüt ve oy cevabı işçinin kararını en çok 1 saniye bekler, sonra satırı bir kez
+  okur. Tek bir arka plan görevi `zkv_decided_<şema>`'yı dinler; istek beklemeye işlemini commit
+  etmeden önce kaydolur, böylece karar dinlenmeden gelemez. Bağlantı koparsa bütün bekleyenler uyandırılır.
+- **Ucuz ön kontroller** (hiçbiri bir şey kaydetmez): sıkı gövde ve sürüm; seçim, evre ve zaman penceresi;
+  taahhütte iznin bildirgedeki e-Devlet anahtarıyla imzası; oyda `vote < choice_count`; ispat baytları
+  kanonik. Aynı C_e zaten kabul edildiyse yeni satır açılmadan `accepted` döner. Sayılmış bir N_e ile
+  gelen oy 409 alır; cihaz fişini durum ucundan alır. Bekleyen üst sınırı: oylama başına 2.048, aynı C_e
+  ya da N_e için 4; aşılırsa 503.
+- **İşçi:** `VERIFIER_CONCURRENCY` görev (varsayılan 4), hepsi tek bir kuyruk bekleyicisini (Waiter)
+  paylaşır; havuz görev sayısı + 2 bağlantı. İspat doğrulaması `spawn_blocking`'de. Hata türleri sabit
+  kelimelerdir (`db_error`, `bad_row`, `bad_payload`, `wrong_server_key`). Bildirgedeki `keys.server`
+  işçinin anahtarı değilse fiş imzalanmaz, iş yeniden denenir: cihazın doğrulayamayacağı bir fiş hiç
+  fiş olmamasından kötüdür.
+- **Sunucu anahtarı:** oylama sunucusu `SERVER_MLDSA_SEED_FILE`'dan yalnızca açık anahtarı türetir; fişi
+  işçi imzalar. Yayımlanan bildirgenin `keys.server`'ı bu anahtar olmalıdır (değilse 400).
+- **Arweave iş yükü (payload):** yalnızca başvuru: `{"item": …, "election_id": "<hex>"[, "seq": n]}`.
+  Öğeler: `manifest` (yayında), `eligibility_tree` (ağaç doğrulanınca), `voting_tree` (kök imzalanınca),
+  `ballot_proof` (kapanışta, sayılan her oy için) ve `ballot_list` (kapanışta). Baytlar ve etiketler
+  Faz 8'de yükleyicinin işidir.
+- **Hız sınırı:** yalnızca POST'larda, adres başına; varsayılan anlık 600, dakikada 6.000 dolum. Aktarıcı
+  (relay) arkasında bütün seçmenler aktarıcının adresinden geldiği için değerler yüksektir; Faz 6'da
+  gözden geçirilir. GET'ler sınırsızdır; oylama ağacı imzalandıktan sonra değişmez önbellek başlığıyla
+  sunulur.
+- **Loglar:** servisler logu enjekte edilebilen bir yazıcıya (sink) basar. Satırlar sabit metin ve açık
+  oylama_id'dir; tekrar eden bir sorun seçim başına bir kez yazılır. Testler logları ve işçinin stderr'ini
+  N_e, C_e, uygunluk yaprağı ve ispat baytları için hex ve base64 olarak tarar.
+- **Yapılandırma anahtarları:** `VOTING_SERVER_BIND`, `VOTING_ALLOWED_ORIGINS`,
+  `VOTING_SERVER_TLS_CERT_PATH` + `VOTING_SERVER_TLS_KEY_FILE` ([SIR], isteğe bağlı; `make doctor`'da da
+  isteğe bağlı), `VOTING_RATE_BURST`, `VOTING_RATE_PER_MINUTE`, `EDEVLET_ANON_URL`, `EDEVLET_ANON_CA_PATH`,
+  `VERIFIER_CONCURRENCY`.
+- **Testler:** bit çevirme testleri e-Devlet'teki desenle yazıldı: imza ve ispat dışındaki her bit,
+  onların içinde yayılmış konumlar; her biri 1.000'in üzerinde istek. Hiçbir bozuk istek kabul edilmez ya
+  da sayılmaz. Çökme testinde işçi gerçek bir alt süreçtir; ilk karardan hemen sonra `SIGKILL` ile
+  öldürülür, ikinci süreç bütün işleri kurala göre bitirir.
+- **Bilinen sınırlar:**
+  - Sunucu oyları açık görür (S5.2, PoC sınırı).
+  - Fiş zorlamaya (coercion) dayanıklı değildir: seçmen fişini başkasına gösterebilir.
+  - Bir doğrulama işi veritabanı hatasıyla `MAX_ATTEMPTS` kez başarısız olursa `failed` olur ve satır
+    `pending` kalır; kapanış onu bekler. Başarısız işleri gösterip yeniden kuyruğa almak admin panelinin
+    işidir (Faz 10).
+  - Bekleyen üst sınırının sayımı kayıtla aynı işlemde değildir; eşzamanlı isteklerle sınır biraz
+    aşılabilir. Sınırın amacı kuyruğu kabaca bağlamaktır.
+  - Admin kökü imzalamazsa seçim `preparation`'da kalır, oylama açılmaz.
+  - Sayaçlar henüz dışa açılmıyor (Faz 12).

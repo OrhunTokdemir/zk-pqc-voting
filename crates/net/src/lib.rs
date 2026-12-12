@@ -13,6 +13,11 @@
 //!   [`ConnectInfo`] (used only for in-memory rate limits, never stored or logged), bounds the time a
 //!   client may take for the TLS handshake and the request header (slow-client protection), and can
 //!   turn keep-alive off so that two requests never share a connection.
+//! - [`http`] holds what the services' handlers share (request gate, error answer, rate limit, strict
+//!   body parsing); [`client`] is a small GET client for service-to-service reads, under the same rules.
+
+pub mod client;
+pub mod http;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -40,7 +45,7 @@ pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// Errors of this crate. Messages never contain key material.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("refusing plain HTTP on non-loopback address {0}: configure a TLS certificate and key")]
+    #[error("refusing plain HTTP with non-loopback address {0}: use TLS")]
     PlaintextNonLoopback(SocketAddr),
     #[error("TLS certificate: {0}")]
     Certificate(String),
@@ -48,8 +53,14 @@ pub enum Error {
     PrivateKey(String),
     #[error("TLS configuration: {0}")]
     Tls(#[from] rustls::Error),
-    #[error("listener: {0}")]
+    #[error("network: {0}")]
     Io(#[from] std::io::Error),
+    #[error("endpoint: {0}")]
+    Url(String),
+    #[error("HTTP: {0}")]
+    Http(String),
+    #[error("response body larger than {0} bytes")]
+    BodyTooLarge(usize),
 }
 
 /// Whether TLS session resumption is offered. A listener for anonymous requests turns it off: a

@@ -31,6 +31,7 @@ erDiagram
     elections ||--o{ groups : "birleştirme ağacı"
     elections ||--o| results : "sonuç"
     elections ||--o{ poll_responses : "anket"
+    elections ||--o| voting_trees : "dondurulan oylama ağacı"
 ```
 
 `jobs`, `admin_sessions`, `audit_log` ve `wallets` bağımsız tablolardır.
@@ -42,7 +43,18 @@ erDiagram
 | `manifest` | bytea | admin imzalı bildirge; yayından sonra değişmez |
 | `phase` | text | `registration` → `preparation` → `voting` → `counting` → `final` |
 | `eligibility_root` | bytea? | e-Devlet imzalı uygunluk kökü (kayıt kesiminden sonra) |
+| `eligibility_leaves` | bytea? | uygunluk yaprakları, 32'şer bayt, sıralı, dolgusuz; kökle birlikte yazılır |
 | `voting_root` | bytea? | admin imzalı oylama kökü (ağaç dondurulunca) |
+| `registration_cutoff`, `preparation_start`, `preparation_end`, `voting_start`, `voting_end` | bigint | bildirgenin açık takvimi (Unix saniye; göç 0002); seçmen eylemi zamanı değil |
+
+### voting_trees
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id` | bytea | birincil anahtar |
+| `draft` | bytea | admin'in imzalayacağı imzasız kök (kanonik `VotingRoot`) |
+| `leaves` | bytea | kabul edilen C_e'ler, ağaç sırasıyla, 32'şer bayt, dolgusuz |
+
+Hazırlık bitip bekleyen taahhüt kalmayınca bir kez yazılır, değişmez (göç 0002).
 
 ### candidates
 | Alan | Tür | Not |
@@ -75,10 +87,14 @@ Tekrarlar ve geçersizler `pending`/`rejected` olarak yanında durabilir.
 | `proof` | bytea? | 2. ispat; reddedilenlerinki kapanışta silinir |
 | `state` | text | `pending` → `verified` → `stored` → `grouped` → `final`, ya da `rejected` |
 | `reject_reason` | text? | `invalid_proof`, `wrong_root`, `wrong_election`, `invalid_vote`, `duplicate`, `election_closed`, `malformed` |
-| `receipt` | bytea? | sunucu imzalı fiş |
+| `receipt` | bytea? | sunucu imzalı fiş; yalnızca sayılan oyda |
+| `proof_valid` | bool? | ispat doğrulandı mı (`NULL`: henüz değil); karar zinciri bunu okur (göç 0002) |
 
 **Tekillik:** `(election_id, nullifier) WHERE state NOT IN ('pending','rejected')`. Bir N_e en fazla
-bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez.
+bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez. Sayılan oyun ispatı geçerli ve fişi vardır (CHECK).
+
+**Karar bildirimi:** bir taahhüt ya da oy `pending`'den çıkınca `NOTIFY zkv_decided_<şema>`
+(`commitments:<id>` / `ballots:<seq>`) gönderilir; oylama sunucusu bekleyen isteği böyle uyandırır.
 
 ### groups
 | Alan | Tür | Not |

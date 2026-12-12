@@ -265,8 +265,9 @@ async fn an_error_kind_must_be_a_plain_word() {
 
 /// The job's own work: here, inserting a row through the job's transaction.
 async fn write(job: &mut zk_pqc_voting_db::Job) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO elections (election_id, manifest) VALUES ($1, 'x')")
+    sqlx::query(common::INSERT_ELECTION)
         .bind(election_id(1))
+        .bind(&b"x"[..])
         .execute(job.conn())
         .await
         .map(|_| ())

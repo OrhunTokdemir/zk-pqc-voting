@@ -150,6 +150,36 @@ impl<'de> Deserialize<'de> for ProofBytes {
     }
 }
 
+/// Why a device (or the administration's tool) rejects a signed answer: the `verify_*` functions of
+/// [`edevlet`] and [`voting`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientCheckError {
+    /// A signature does not verify with the expected key.
+    BadSignature,
+    /// The signed K, C_e, N_e, vote or election is not the one the device sent or expected.
+    WrongValue,
+    /// The on-screen fingerprint does not match the signed K.
+    WrongFingerprint,
+    /// A signed value the answer must carry is missing (e.g. a verified ballot without its receipt).
+    Missing,
+    /// A published tree does not match its signed root (order, duplicates, count, depth or root).
+    WrongTree,
+}
+
+impl fmt::Display for ClientCheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::BadSignature => "signature is invalid",
+            Self::WrongValue => "a different value than the one sent was signed",
+            Self::WrongFingerprint => "fingerprint does not match the signed key",
+            Self::Missing => "the answer carries no signed value",
+            Self::WrongTree => "the tree does not match its signed root",
+        })
+    }
+}
+
+impl std::error::Error for ClientCheckError {}
+
 /// Answer of an endpoint that only acknowledges.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ack {

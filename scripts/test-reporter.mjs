@@ -7,7 +7,8 @@
 // It runs next to `spec`, never instead of it (see package.json and the Makefile):
 //   node --test --test-reporter=spec --test-reporter-destination=stdout \
 //               --test-reporter=./scripts/test-reporter.mjs --test-reporter-destination=<file> ...
-// Locally the destination is /dev/null; CI sets NODE_TEST_REPORT to a file under $RUNNER_TEMP.
+// Locally the destination is a file in the temporary directory (Node fsyncs it, which /dev/null refuses);
+// CI sets NODE_TEST_REPORT to a file under $RUNNER_TEMP.
 
 import { relative, resolve } from 'node:path';
 
