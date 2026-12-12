@@ -108,6 +108,14 @@ pub enum CommitmentRejection {
 }
 
 impl CommitmentRejection {
+    pub const ALL: [Self; 5] = [
+        Self::BadPermit,
+        Self::InvalidProof,
+        Self::WrongRoot,
+        Self::Duplicate,
+        Self::Malformed,
+    ];
+
     /// The name stored in the database (`commitments.reject_reason`).
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -116,6 +124,23 @@ impl CommitmentRejection {
             Self::WrongRoot => "wrong_root",
             Self::Duplicate => "duplicate",
             Self::Malformed => "malformed",
+        }
+    }
+
+    /// The reason with this database name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.as_str() == name)
+    }
+}
+
+impl CommitmentState {
+    /// The state of a database row (`commitments.state`, `commitments.reject_reason`).
+    pub fn from_row(state: &str, reason: Option<&str>) -> Option<Self> {
+        match (state, reason) {
+            ("pending", None) => Some(Self::Pending),
+            ("accepted", None) => Some(Self::Accepted),
+            ("rejected", Some(r)) => CommitmentRejection::from_name(r).map(Self::Rejected),
+            _ => None,
         }
     }
 }
@@ -214,6 +239,19 @@ impl BallotState {
         )
     }
 
+    /// The state of a database row (`ballots.state`, `ballots.reject_reason`).
+    pub fn from_row(state: &str, reason: Option<&str>) -> Option<Self> {
+        match (state, reason) {
+            ("pending", None) => Some(Self::Pending),
+            ("verified", None) => Some(Self::Verified),
+            ("stored", None) => Some(Self::Stored),
+            ("grouped", None) => Some(Self::Grouped),
+            ("final", None) => Some(Self::Final),
+            ("rejected", Some(r)) => BallotRejection::from_name(r).map(Self::Rejected),
+            _ => None,
+        }
+    }
+
     /// Whether the ballot counts (verified or any later state).
     pub fn is_counted(self) -> bool {
         matches!(
@@ -237,6 +275,21 @@ pub enum BallotRejection {
 }
 
 impl BallotRejection {
+    pub const ALL: [Self; 7] = [
+        Self::InvalidProof,
+        Self::WrongRoot,
+        Self::WrongElection,
+        Self::InvalidVote,
+        Self::Duplicate,
+        Self::ElectionClosed,
+        Self::Malformed,
+    ];
+
+    /// The reason with this database name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.as_str() == name)
+    }
+
     /// The name stored in the database (`ballots.reject_reason`).
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -401,26 +454,34 @@ mod tests {
     #[test]
     fn database_names_match_serde_names() {
         // The CHECK lists of the migrations use these names; serde writes the same ones.
-        for r in [
-            BallotRejection::InvalidProof,
-            BallotRejection::WrongRoot,
-            BallotRejection::WrongElection,
-            BallotRejection::InvalidVote,
-            BallotRejection::Duplicate,
-            BallotRejection::ElectionClosed,
-            BallotRejection::Malformed,
-        ] {
+        for r in BallotRejection::ALL {
             assert_eq!(serde_json::to_value(r).unwrap(), r.as_str());
+            assert_eq!(BallotRejection::from_name(r.as_str()), Some(r));
+            assert_eq!(
+                BallotState::from_row("rejected", Some(r.as_str())),
+                Some(BallotState::Rejected(r))
+            );
         }
-        for r in [
-            CommitmentRejection::BadPermit,
-            CommitmentRejection::InvalidProof,
-            CommitmentRejection::WrongRoot,
-            CommitmentRejection::Duplicate,
-            CommitmentRejection::Malformed,
-        ] {
+        for r in CommitmentRejection::ALL {
             assert_eq!(serde_json::to_value(r).unwrap(), r.as_str());
+            assert_eq!(CommitmentRejection::from_name(r.as_str()), Some(r));
+            assert_eq!(
+                CommitmentState::from_row("rejected", Some(r.as_str())),
+                Some(CommitmentState::Rejected(r))
+            );
         }
+        // Row states: a reason exactly when rejected, as the CHECK of the migration says.
+        assert_eq!(
+            BallotState::from_row("stored", None),
+            Some(BallotState::Stored)
+        );
+        assert_eq!(BallotState::from_row("verified", Some("duplicate")), None);
+        assert_eq!(BallotState::from_row("rejected", None), None);
+        assert_eq!(
+            CommitmentState::from_row("accepted", None),
+            Some(CommitmentState::Accepted)
+        );
+        assert_eq!(CommitmentState::from_row("verified", None), None);
         for name in ["registration", "preparation", "voting", "counting", "final"] {
             let phase = ElectionPhase::from_name(name).unwrap();
             assert_eq!(phase.as_str(), name);

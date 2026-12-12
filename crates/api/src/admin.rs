@@ -28,8 +28,10 @@ pub struct AdminLoginRequest {
     pub signature: Signature,
 }
 
-/// `POST /v1/admin/elections`: publish a signed manifest.
+/// Publishing a signed manifest: the voting server's `POST /v1/elections` (phase 5; the signature is the
+/// authorization) and, from phase 10, the admin API's `POST /v1/admin/elections`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PublishElectionRequest {
     pub v: u16,
     pub manifest: SignedManifest,
