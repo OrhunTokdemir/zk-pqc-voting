@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // Git hooks: commit-msg rejects AI co-author / "Generated with Claude" lines; pre-commit runs gitleaks on the
-// staged changes and refuses to run without it.
+// staged changes and pre-push on the commits to push; both refuse to run without gitleaks.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,6 +14,7 @@ import { ROOT } from './helpers.mjs';
 
 const COMMIT_MSG = join(ROOT, 'scripts', 'git-hooks', 'commit-msg');
 const PRE_COMMIT = join(ROOT, 'scripts', 'git-hooks', 'pre-commit');
+const PRE_PUSH = join(ROOT, 'scripts', 'git-hooks', 'pre-push');
 
 function commitMsg(message) {
   const dir = mkdtempSync(join(tmpdir(), 'zkv-hook-'));
@@ -56,6 +57,12 @@ test('pre-commit refuses to run without gitleaks', () => {
   assert.match(r.stderr, /gitleaks is not installed/);
 });
 
+test('pre-push refuses to run without gitleaks', () => {
+  const r = spawnSync(PRE_PUSH, ['origin', 'x'], { cwd: ROOT, input: '', encoding: 'utf8', env: { ...process.env, PATH: '/usr/bin:/bin' } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /gitleaks is not installed/);
+});
+
 const hasGitleaks = spawnSync('gitleaks', ['version'], { encoding: 'utf8' }).status === 0;
 
 test('pre-commit blocks a staged secret and passes a clean change', { skip: !hasGitleaks && 'gitleaks not installed' }, (t) => {
@@ -75,4 +82,60 @@ test('pre-commit blocks a staged secret and passes a clean change', { skip: !has
   const r = spawnSync(PRE_COMMIT, [], { cwd: repo, encoding: 'utf8' });
   assert.notEqual(r.status, 0, 'a staged secret must be blocked');
   assert.ok(!`${r.stdout}${r.stderr}`.includes(fake), 'gitleaks output must be redacted');
+});
+
+/** A token in the GitHub personal-access-token format, generated now (never a real one). */
+function fakeToken() {
+  const alnum = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  return `ghp_${[...randomBytes(36)].map((b) => alnum[b % alnum.length]).join('')}`;
+}
+
+test('pre-push scans only the commits to push and blocks a secret among them', { skip: !hasGitleaks && 'gitleaks not installed' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'zkv-push-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, 'work');
+  const out = (...a) => {
+    const r = spawnSync('git', a, { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  // A bare "remote" and a clone; no hooks are installed in either, so commits and pushes here are unscanned.
+  assert.equal(spawnSync('git', ['init', '-q', '--bare', join(dir, 'remote.git')]).status, 0);
+  assert.equal(spawnSync('git', ['clone', '-q', join(dir, 'remote.git'), repo]).status, 0);
+  out('config', 'user.email', 'test@example.com');
+  out('config', 'user.name', 'Test');
+  out('checkout', '-q', '-b', 'main');
+  const commit = (file, text) => {
+    writeFileSync(join(repo, file), text);
+    out('add', file);
+    out('commit', '-q', '-m', `add ${file}`);
+    return out('rev-parse', 'HEAD');
+  };
+  const prePush = (lines) => spawnSync(PRE_PUSH, ['origin', join(dir, 'remote.git')], { cwd: repo, input: lines, encoding: 'utf8' });
+  const ZERO = '0'.repeat(40);
+
+  // An old secret that is already on the remote (pushed without the hook)...
+  const base = commit('clean.txt', 'nothing to see here\n');
+  const old = fakeToken();
+  const leaked = commit('old.txt', `token = "${old}"\n`);
+  out('push', '-q', 'origin', 'main');
+
+  // ...is not scanned again: a clean commit on a new branch passes, and so does the next push to main.
+  out('checkout', '-q', '-b', 'faz-x');
+  const clean = commit('more.txt', 'still nothing\n');
+  assert.equal(prePush(`refs/heads/faz-x ${clean} refs/heads/faz-x ${ZERO}\n`).status, 0, 'new branch, clean commits');
+  assert.equal(prePush(`refs/heads/faz-x ${clean} refs/heads/main ${leaked}\n`).status, 0, 'existing branch, clean range');
+
+  // A secret in a commit to push is blocked (new branch and existing branch), and not printed.
+  const fresh = fakeToken();
+  const bad = commit('config.txt', `token = "${fresh}"\n`);
+  for (const line of [`refs/heads/faz-x ${bad} refs/heads/faz-x ${ZERO}\n`, `refs/heads/faz-x ${bad} refs/heads/main ${leaked}\n`]) {
+    const r = prePush(line);
+    assert.notEqual(r.status, 0, `must block: ${line}`);
+    // Blocked by a finding, not by an error in the hook.
+    assert.match(r.stderr, /leaks found/);
+    assert.ok(!`${r.stdout}${r.stderr}`.includes(fresh), 'gitleaks output must be redacted');
+  }
+  // Deleting a remote branch pushes nothing and passes.
+  assert.equal(prePush(`(delete) ${ZERO} refs/heads/old ${base}\n`).status, 0, 'branch deletion');
 });

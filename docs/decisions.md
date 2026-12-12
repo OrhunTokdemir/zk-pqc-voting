@@ -608,3 +608,26 @@ birbirine bağlayabilir.
   - Gizlenen küçük hücreler, toplamdan çıkarma yoluyla tek gizli hücre kalırsa hesaplanabilir. Mock
     verisinde kabul edildi; gerçek kullanımda tamamlayıcı gizleme (complementary suppression) gerekir.
 - **İzin tablosu:** `approvals` yalnızca oylama, C_e ve izni tutar; bir test sütunları denetler.
+
+---
+
+## Güvenlik bakımı — 2026-12-13
+
+### pre-push sır taraması — soru (2026-12-13)
+- **Soru:** gitleaks yalnızca commit'ten önce mi çalışıyor, push'tan önce de çalışmalı mı?
+- **Durum:** `pre-commit` her commit'te eklenen değişiklikleri tarıyordu. Şunlar taranmıyordu:
+  `git commit --no-verify` ile yapılan commit'ler, rebase ve cherry-pick ile yeniden yazılanlar, kancalar
+  kurulmadan önce ya da başka makinede yapılanlar. Faz dallarına PR açılmadan push edildiği için CI'ın
+  tam geçmiş taraması da ancak PR açılınca çalışıyordu. Repo herkese açık; push edilmiş bir sır geri
+  alınamaz, yalnızca değiştirilebilir.
+- **Seçenekler:** ekle · ekleme (CI ve pre-commit yeterli).
+- **Karar: ekle** (kullanıcı, PR #10'dan sonra ayrı dalda). `scripts/git-hooks/pre-push`:
+  - Git'in verdiği her ref için yalnızca gönderilecek commit'leri tarar: var olan dalda
+    `uzak..yerel`, yeni dalda `yerel --not --remotes=<uzak>`. Silme işlemleri atlanır.
+  - Bulguyu `--redact` ile gösterir, sırrın kendisini basmaz. gitleaks kurulu değilse push'u durdurur.
+  - `make hooks` ile kurulur (`core.hooksPath`). Testler `scripts/test/hooks.test.mjs`'de: uzakta zaten
+    olan eski bir sır yeniden taranmaz; gönderilecek sır hem yeni hem var olan dalda engellenir; silme
+    geçer.
+- **Sınır:** `git push --no-verify` kancayı atlar; kanca kazaya karşı bir ağdır, kasıta karşı değil. Son
+  savunma GitHub tarafıdır: CI'daki tam geçmiş taraması ve repo ayarlarındaki secret scanning / push
+  protection (bu ayarları proje sahibi yapar).

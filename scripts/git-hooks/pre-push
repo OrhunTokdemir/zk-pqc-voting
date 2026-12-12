@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Scans the commits about to be pushed for secrets with gitleaks. The repository is public: a pushed
+# secret cannot be taken back, only rotated. pre-commit already scans each commit as it is made; this
+# hook also covers commits that skipped it (`git commit --no-verify`, rebases and cherry-picks, commits
+# made before `make hooks` or on another machine).
+#
+# Not a barrier against intent: `git push --no-verify` skips it. CI scans the full history on every pull
+# request and push to main.
+#
+# Install with `make hooks`. The gitleaks version is pinned in scripts/tool-versions.
+set -euo pipefail
+
+remote="${1:?usage: pre-push <remote> <url> (refs on stdin)}"
+zero="0000000000000000000000000000000000000000"
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-push: gitleaks is not installed; the secret scan cannot run." >&2
+  echo "          Install the pinned version (make install-tools), then push again." >&2
+  exit 1
+fi
+
+# Git writes one line per ref to push: <local ref> <local sha> <remote ref> <remote sha>.
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  # Deleting a remote branch pushes nothing.
+  if [[ "$local_sha" == "$zero" || "$local_sha" =~ ^0+$ ]]; then
+    continue
+  fi
+  if [[ "$remote_sha" =~ ^0+$ ]] || ! git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+    # A new branch (or a remote tip we do not have): the commits no branch of this remote has yet.
+    range="$local_sha --not --remotes=$remote"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  # --redact: a finding never prints the secret itself.
+  if ! gitleaks git --log-opts="$range" --redact --no-banner --log-level warn .; then
+    echo "pre-push: gitleaks found a possible secret in the commits to push; nothing was pushed." >&2
+    echo "          Remove it from those commits (and rotate it if it is real), then push again." >&2
+    exit 1
+  fi
+done
