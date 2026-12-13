@@ -7,7 +7,7 @@ verilebilecek, kolay ayrılan işlerdir.
 
 | Taş | İçerik | Fazlar | Durum |
 |---|---|---|---|
-| M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | bitti (PR #16) |
+| M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | sürüyor (yerelde yeşil; PR bekliyor) |
 | M2 | Arayüzler: seçmen, admin, doğrulama, sonuç, kurulum | 9–11, 13 | — |
 | M3 | Gerçek ağ ölçümleri: Sepolia + turbo-dev, 64/256/1.024 oy | 12, 14 | — |
 | M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | — |
@@ -25,7 +25,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 5 | Oylama sunucusu ve doğrulama işçisi | bitti (PR #13) |
 | 6 | Aktarıcı (OHTTP) | bitti (PR #14) |
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
-| 8 | Arweave yazıcı + devtool | bitti (PR #16) |
+| 8 | Arweave yazıcı + devtool | sürüyor (dal `faz-8-arweave-devtool`) |
 | 9 | Seçmen uygulaması | — |
 | 10 | Admin API ve paneli | — |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
@@ -218,7 +218,7 @@ verilebilecek, kolay ayrılan işlerdir.
     ayrıca sorulur).
   - Ana ağ runbook'u (komut ve tahmini maliyet; yalnızca proje sahibi çalıştırır) → Faz 15.
 
-## Faz 8 — Arweave yazıcı + devtool (bitti; PR #16)
+## Faz 8 — Arweave yazıcı + devtool (sürüyor; dal `faz-8-arweave-devtool`)
 
 - [x] Sorular karar kaydında ("Faz 8": etiketler ve Kind değerleri, parça + index biçimi (zstd yok),
       kanonik (N_e, oy) listesi, tek `aggregate` işi, indirilebilir rapor, `.env.e2e` katmanı, turbo-dev
@@ -248,7 +248,16 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Tek makinede hız sınırları (karar kaydı, 2026-12-14): e-Devlet kaydına da yalnızca dev'de geçerli adres
       muafiyeti (`EDEVLET_RATE_EXEMPT_ADDRS`); aktarıcı muafiyetiyle 1.024 sahte seçmen aktarıcı üzerinden.
       Aynı N_e'li oylar: önce varan geçerli oy sayılır; 409 yalnızca ispatı doğrulanmış bir oy sayıldıysa.
-- [x] **M1:** yerel uçtan uca tam oylama (Anvil + ArLocal, doğrulama) yeşil.
+- [x] Çok iş parçacıklı ispat (Plonky3 `parallel`, yalnızca yerel derlemeler): 1.024 oyun birleştirmesi
+      38,5 → 14,3 dk ([`docs/METRICS.md`](docs/METRICS.md)).
+- [x] **M1:** yerel uçtan uca tam oylama (Anvil + ArLocal, doğrulama) yerelde yeşil; CI'da PR ile denetlenecek.
+- [ ] **Kalanlar (henüz yapılmadı):**
+  - 1.024 sahte seçmenli uçtan uca koşu, çok iş parçacıklı ispatla (~40 dk; yüklemenin ~33 dk'sı ArLocal):
+    `make e2e ARGS="--voters 1024 --group-size 32 --invalid 1% --double 1% --race 1% --wrong-root 1% --unsigned 1%"`;
+    rapor `reports/2026-12-..-devtool-1024-oy/`'ye, sonuçlar METRICS'e.
+  - Seçmen ispatlarının çok iş parçacıklı ölçümü (`voter_metrics`, bir de `RAYON_NUM_THREADS=1` ile).
+  - `make test-heavy` (AVX2) sonucunun okunması; yeni bağımlılıklar (rayon) için `make deny` ve `make licenses`.
+  - Push, PR #16, CI (ci.yml, guard.yml, e2e.yml) yeşil; sonra bu bölüm ve tablo "bitti (PR #16)".
 - [x] Kullanım belgeleri: [`apps/devtool`](apps/devtool/README.md),
       [`services/aggregator`](services/aggregator/README.md),
       [`services/arweave-writer`](services/arweave-writer/README.md).
