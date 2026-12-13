@@ -65,4 +65,5 @@ test('.env.e2e: known keys only, no secret, dev profile on anvil + arlocal, own 
 test('.env.ci: not the dev profile (the single-machine conveniences stay off)', () => {
   assert.equal(ci.get('APP_ENV'), 'ci');
   assert.equal(ci.get('RELAY_RATE_EXEMPT_ADDRS'), '');
+  assert.equal(ci.get('EDEVLET_RATE_EXEMPT_ADDRS'), '');
 });

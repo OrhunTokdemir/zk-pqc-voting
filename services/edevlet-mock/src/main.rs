@@ -12,7 +12,8 @@
 //! `EDEVLET_ALLOWED_ORIGINS`, `EDEVLET_TLS_CERT_PATH` + `EDEVLET_TLS_KEY_FILE` (both or neither; required
 //! off loopback), `EDEVLET_MLDSA_SEED_FILE`, `ADMIN_MLDSA_PUBLIC_KEY_FILE`, `ARGON2_*`,
 //! `EDEVLET_GATEWAY_ADDRS`, `EDEVLET_GATEWAY_RATE_BURST`, `EDEVLET_GATEWAY_RATE_PER_MINUTE`,
-//! `EDEVLET_RATE_BURST`, `EDEVLET_RATE_PER_MINUTE`, `APP_ENV`, and the database keys. Secret files are
+//! `EDEVLET_RATE_BURST`, `EDEVLET_RATE_PER_MINUTE`, `EDEVLET_RATE_EXEMPT_ADDRS` (development only),
+//! `APP_ENV`, and the database keys. Secret files are
 //! read with the 0600 check and never printed.
 
 use std::net::{IpAddr, SocketAddr};
@@ -20,6 +21,7 @@ use std::path::Path;
 
 use zk_pqc_voting_edevlet_mock::accounts::{Argon2Cost, TestAccount, create_test_account};
 use zk_pqc_voting_edevlet_mock::guard::AllowedOrigins;
+use zk_pqc_voting_edevlet_mock::limiter::exempt_addresses;
 use zk_pqc_voting_edevlet_mock::{
     AppState, StateConfig, anonymous_router, elections, identified_router, system_clock,
 };
@@ -147,6 +149,16 @@ async fn serve(config: Config) -> Result<(), String> {
     let anonymous_addr = SocketAddr::new(bind, port("EDEVLET_ANON_PORT")?);
     let origins = AllowedOrigins::parse(config.get("EDEVLET_ALLOWED_ORIGINS").unwrap_or(""))?;
     let (identified_options, anonymous_options) = listener_options(&config)?;
+    // Refused (the service does not start) when set outside development.
+    let rate_exempt = exempt_addresses(
+        config.get("EDEVLET_RATE_EXEMPT_ADDRS"),
+        config.get("APP_ENV") == Some("dev"),
+    )?;
+    if !rate_exempt.is_empty() {
+        eprintln!(
+            "edevlet-mock: development: some addresses are exempt from the registration limit"
+        );
+    }
 
     let pool = zkv_db::connect(&config, Database::Edevlet, 8)
         .await
@@ -163,6 +175,7 @@ async fn serve(config: Config) -> Result<(), String> {
             origins,
             access: voter_access(&config)?,
             clock: system_clock(),
+            rate_exempt,
         },
     )
     .await?;
