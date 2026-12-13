@@ -12,6 +12,10 @@
 //!
 //! Run: `cd contracts && forge build`, then `cargo run --release -p zk-pqc-voting-chain --example chain_gas`.
 //! Prints a Markdown table; costs are at 1 gwei (multiply by the gas price in gwei).
+//!
+//! Other proof sizes (e.g. the aggregate proof of a measured 1,024-vote election, phase 8) are given as
+//! `name=bytes` arguments; they replace the phase 2 sizes:
+//! `cargo run --release -p zk-pqc-voting-chain --example chain_gas -- "1024 votes, 32 groups merged=412345"`.
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +41,25 @@ alloy::sol! {
 /// The aggregate proofs measured in phase 2 (docs/METRICS.md).
 const PROOFS: [(&str, usize); 2] = [("merged (2 groups)", 361_446), ("single group", 428_950)];
 const VOTERS: [usize; 2] = [64, 1_024];
+
+/// The proof sizes to write: the `name=bytes` arguments, or [`PROOFS`] when there are none. A malformed
+/// argument stops the example with exit code 2 before any Anvil starts.
+fn proof_sizes() -> Vec<(String, usize)> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return PROOFS.iter().map(|&(n, l)| (n.to_owned(), l)).collect();
+    }
+    args.iter()
+        .map(|a| {
+            a.split_once('=')
+                .and_then(|(name, bytes)| Some((name.to_owned(), bytes.trim().parse().ok()?)))
+                .unwrap_or_else(|| {
+                    eprintln!("chain_gas: {a:?}: expected name=bytes");
+                    std::process::exit(2);
+                })
+        })
+        .collect()
+}
 
 fn noise(len: usize, seed: u64) -> Vec<u8> {
     let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
@@ -140,12 +163,13 @@ async fn event_only(chain: &Chain, out: &Path, list: &[[u8; 32]], policy: &Polic
 async fn main() {
     let out: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/out");
     let policy = Policy::unlimited(EthProfile::Anvil);
+    let proofs = proof_sizes();
     let mut rows = Vec::new();
     for fork in [Fork::Osaka, Fork::Amsterdam] {
         let (_anvil, chain, c) = node(fork).await;
-        for (name, len) in PROOFS {
+        for (name, len) in &proofs {
             let id = ElectionId::random().unwrap();
-            let bytes = packet(id, len);
+            let bytes = packet(id, *len);
             let n = bytes.len();
             let plan = writer::plan_packet(&chain, &c, &id, bytes).await.unwrap();
             let spent = writer::write_packet(&chain, &c, plan, &policy)
