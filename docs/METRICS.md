@@ -106,7 +106,8 @@ Bir oylamanın zincire yazdıkları: sonuç paketi (SSTORE2 parçaları + `Proof
 (`NullifierRegistry`). Ölçüm yerel Anvil'lerde yapılır (Anvil 1.10.1, blok gas sınırı 60 M); para
 harcanmaz, ağa çıkılmaz. Paketteki ispat baytları Faz 2'de ölçülen boyuttadır (birleşik ispat 361.446 B,
 tek grup ispatı 428.950 B) ve rastgeledir: gas yalnızca bayt sayısına ve sıfır olmayan baytlara bağlıdır.
-N_e sayısı mock oylama boyutlarıdır (64 ve 1.024); gerçek seçmen yoktur.
+N_e sayısı ölçüm için seçilen oylama boyutlarıdır (64 ve 1.024); ölçümler sahte seçmenlerle yapılır, sistem
+gerçek seçmenler içindir.
 
 `cd contracts && forge build`, sonra `cargo run -p zk-pqc-voting-chain --example chain_gas`.
 
