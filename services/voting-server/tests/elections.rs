@@ -136,7 +136,7 @@ async fn the_eligibility_tree_is_fetched_only_when_it_verifies() {
             .await,
         3 * 32
     );
-    assert_eq!(h.arweave_items().await, ["manifest", "eligibility_tree"]);
+    assert_eq!(h.arweave_items().await, ["manifest", "eligibility-tree"]);
 
     // Each problem is logged once, with the election id only.
     let logs = h.logs();
@@ -259,8 +259,12 @@ async fn the_voting_tree_is_frozen_signed_and_published() {
     .unwrap();
     assert_eq!(
         h.arweave_items().await,
-        ["manifest", "eligibility_tree", "voting_tree"]
+        ["manifest", "eligibility-tree", "voting-tree"]
     );
+    // The published voting tree is the one devices get, in canonical bytes.
+    let published = h.arweave_payloads("voting-tree").await;
+    let published: VotingTree = zkv_core::codec::from_canonical_bytes(&published[0].1).unwrap();
+    assert_eq!(published, tree);
 
     // Voting opens at the manifest's start, not before.
     assert_eq!(h.tick().await.opened, 0);

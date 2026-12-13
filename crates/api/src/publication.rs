@@ -208,7 +208,7 @@ impl BallotList {
         election_id: ElectionId,
         mut entries: Vec<BallotEntry>,
     ) -> Result<Self, PublicationError> {
-        entries.sort_by(|a, b| a.nullifier.cmp(&b.nullifier));
+        entries.sort_by_key(|e| e.nullifier);
         let list = Self {
             v: API_VERSION,
             election_id,

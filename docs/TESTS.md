@@ -144,6 +144,15 @@ Başka anahtarla imzalanmış (ör. kendi anahtarını sunan bir aktarıcı), im
 süresi geçmiş ya da iki KEM içeren yapılandırma reddedilir. *İş:* Rust. *Karar:* Faz 6, "Ağ geçidi
 anahtar yapılandırması".
 
+
+### `crates/api/src/publication.rs`
+**Özet:** Arweave öğeleri: (N_e, oy) listesi kesin artan ve tekrarsız, kanonik olmayan bayt reddediliyor; index alanları birbiriyle tutarlı; etiket adları Node yazıcısıyla aynı.
+
+Liste imzasızdır ve kendi kendini doğrular; bu yüzden sırası ve kanonikliği okurken denetlenir. Index'te
+boyutlar toplanmalı, parça 100.000 baytı aşmamalı, `Proof-Id` yalnızca oy ispatında olmalı. Etiket ve tür
+adları `crates/api/fixtures/publication.json` üzerinden Node yazıcısıyla paylaşılır. *İş:* Rust.
+*Karar:* Faz 8, "Etiketler ve Kind değerleri", "Öğe biçimi", "(N_e, oy) listesi".
+
 ### `crates/api/src/voting.rs`
 **Özet:** Oy istekleri gidip dönüyor, bilinmeyen alan reddediliyor; fiş ve oylama ağacı denetimi sahte ya da eksik olanı yakalıyor.
 
@@ -154,10 +163,12 @@ yakalanır. Veritabanındaki durum ve neden adları serde adlarıyla aynı. *İ�
 "Oylama ağacı yayını".
 
 ### `crates/config/src/lib.rs`
-**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da `.env` hiç açılmıyor.
+**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da ve e2e katmanında `.env` hiç açılmıyor.
 
 Rust ve Node aynı `.env` kurallarını uygulamalı (`scripts/test/fixtures/envfile/cases.json`); sır alanları
-yalnızca dosya yolu olarak okunur. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar".
+yalnızca dosya yolu olarak okunur. `ZKV_CONFIG=e2e` repodaki açık `.env.e2e`'yi seçer, yalnızca anvil ve
+arlocal'ı kabul eder; bilinmeyen katman adı hatadır. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar";
+Faz 8, "e2e ayarları".
 
 ---
 
@@ -222,6 +233,14 @@ yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme den
 
 *İş:* Rust.
 
+
+### `crates/db/src/connect.rs`
+**Özet:** Şema adı ayardan geliyor ve yalnızca düz tanımlayıcı olabiliyor; şema sıfırlama `public`'i ve dev dışını reddediyor.
+
+Uçtan uca test kendi `e2e` şemasını sıfırlar; geliştirme verisi (`public`) ve dev dışı ortamlar bu komuta
+kapalıdır. Şema adı SQL'e yapıştırıldığı için tırnak, büyük harf ve ayırıcı reddedilir. *İş:* Rust.
+*Karar:* Faz 8, "e2e ayarları".
+
 ### `crates/db/src/queue.rs`
 **Özet:** İş kuyruğu hata türleri düz sözcük; tür adları gidip dönüyor.
 
@@ -252,9 +271,11 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 İşin yazımları işle birlikte onaylanır ya da geri alınır. *İş:* PostgreSQL. *Karar:* Faz 3, "Teknik kararlar".
 
 ### `crates/db/tests/uniqueness.rs`
-**Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt.
+**Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt, Arweave öğesi bir kez var.
 
-Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. *İş:* PostgreSQL.
+Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. Arweave
+öğesi oylama ve tür başına (oy ispatında N_e başına) bir kez bulunur; yüklenmeden baytı silinemez, index ve
+parça kimlikleri birlikte yazılır. *İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri".
 
 ### `crates/db/tests/voting.rs`
 **Özet:** Sayılan oyun her zaman geçerli ispatı ve fişi var; takvim sıralı; karar bildirimi işlemle gidiyor; aday başına sayım kapanıştan önce yok.
@@ -406,10 +427,10 @@ kimliksiz uçlar".
 ## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
 
 ### `services/voting-server/src/arweave.rs`
-**Özet:** Arweave yükleme işinin yükü yalnızca başvuru taşıyor: öğe adı, oylama kimliği, gerekiyorsa sıra numarası.
+**Özet:** Arweave yükleme işinin yükü yalnızca `arweave_items` satırının numarasını taşıyor.
 
-İş yükü seçmen verisi taşımaz; yükleyici (Faz 8) baytları veritabanından okur. *İş:* Rust.
-*Karar:* Faz 5, S5.2.
+İş yükü seçmen verisi taşımaz; baytları Rust hazırlayıp `arweave_items`'a yazar, yazıcı oradan okur.
+*İş:* Rust. *Karar:* Faz 5, S5.2; Faz 8, "Kuyruk işleri".
 
 ### `services/voting-server/tests/elections.rs`
 **Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; uç kuralları ve hız sınırı.
@@ -432,8 +453,9 @@ gövdede sorulur. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 Sıralı karar kuralı (task.md §3.5) gerçek oy ispatları ve gerçek işçiyle sınanır: işçi bir işi
 atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Kapanışta reddedilen ispatlar silinir
-(S5.1), sayılan oylar Arweave kuyruğuna girer ve aday başına sayım ancak o zaman görünür (S5.2). Loglarda
-N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1, S5.2.
+(S5.1), sayılan oylar Arweave kuyruğuna N_e sırasıyla (oy verme sırasıyla değil) girer ve aday başına
+sayım ancak o zaman görünür (S5.2). Loglarda N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1,
+S5.2; Faz 8, "Etiketler ve Kind değerleri".
 
 ### `services/voting-server/tests/tampering.rs`
 **Özet:** Bit çevrilmiş taahhüt ve oy istekleri asla kabul edilmiyor ya da sayılmıyor; bozulmamış istek sonra çalışıyor.
@@ -446,6 +468,15 @@ ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 Okuma uçları ve yönetimin uçları doğrudan erişilebilir kalır; ağ geçidinin ortak tavanı ve adres başına
 sıkı sınır ayrı ayrı sınanır. *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar".
+
+
+### `services/voting-server/tests/result.rs`
+**Özet:** Birleştirme her oy ispatı ve liste Arweave'e çıkınca bir kez kuyruğa giriyor; admin tam olarak birleştirilen sonucu imzalıyor; oylama zincir ve Arweave bitince `final` oluyor.
+
+Sonuç imzalanmadan önce tam yeniden sayımın verisi Arweave'de olmalıdır. Başka anahtarla, başka oylama
+için ya da değiştirilmiş sayımla imzalanmış sonuç reddedilir; aynı sonucun tekrarı bir şey değiştirmez ve
+zincir yazımı bir kez kuyruğa girer. Birleştirici, zincir ve Arweave adımları SQL ile taklit edilir.
+*İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.

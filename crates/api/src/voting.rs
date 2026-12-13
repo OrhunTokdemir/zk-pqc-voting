@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 use zkv_core::manifest::SignedManifest;
-use zkv_core::statement::{Permit, Receipt, Signed, VotingRoot};
+use zkv_core::statement::{ElectionResult, Permit, Receipt, Signed, VotingRoot};
 use zkv_core::{Commitment, ElectionId, Nullifier, Vote};
 
 #[cfg(any(feature = "aws-lc", feature = "libcrux"))]
@@ -191,6 +191,25 @@ pub struct VotingTree {
     pub root: Signed<VotingRoot>,
     /// Sorted by commitment, without padding.
     pub leaves: Vec<VotingLeaf>,
+}
+
+/// `GET /v1/elections/{election_id}/result/draft`: the result the aggregator proved, before the
+/// administration signs it. The administration's tool checks it against the aggregator's result folder
+/// (verifier-cli: every proof, the receipt commitment) before signing (docs/decisions.md, "Faz 8").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultDraft {
+    pub v: u16,
+    pub result: ElectionResult,
+}
+
+/// `POST /v1/elections/{election_id}/result`: the administration's signature on exactly the draft. The
+/// result is then written to Ethereum (`chain_write` job) and published on Arweave.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultRequest {
+    pub v: u16,
+    pub result: Signed<ElectionResult>,
 }
 
 /// `POST /v1/ballots` (relay).

@@ -1,62 +1,68 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Arweave upload jobs (`arweave_upload`, taken by arweave-writer in phase 8).
+//! What this server publishes on Arweave (docs/decisions.md, "Faz 8"; formats in
+//! `zkv_api::publication`).
 //!
-//! The payload only names what to upload; the writer reads the bytes from the database and builds the
-//! data item and its tags (phase 8). It is JSON like
-//! `{"item": "ballot_proof", "election_id": "<hex>", "seq": 42}`:
+//! [`publish`] writes an item's canonical bytes into `arweave_items` and enqueues an `arweave_upload`
+//! job that names the row (`{"item": <id>}`), in the caller's transaction, so the item exists exactly
+//! when the state it publishes is committed. arweave-writer (Node) only splits, signs and uploads the
+//! bytes; it never builds them.
 //!
-//! | item | when | what the writer reads |
+//! | Kind | Published when | By |
 //! |---|---|---|
-//! | `manifest` | the manifest is published | `elections.manifest` |
-//! | `eligibility_tree` | the tree is fetched and checked | `elections.eligibility_root`, `eligibility_leaves` |
-//! | `voting_tree` | the administration signed the root | `elections.voting_root`, `voting_trees.leaves`, the permits |
-//! | `ballot_proof` (+ `seq`) | at closing, one per counted ballot | `ballots` row `seq` |
-//! | `ballot_list` | at closing | every counted (N_e, vote) of the election |
+//! | `manifest` | the manifest is accepted | [`crate::elections::publish`] |
+//! | `eligibility-tree` | e-Devlet's tree is fetched and checked | the scheduler |
+//! | `voting-tree` | the administration signed the root | [`crate::elections::voting_root`] |
+//! | `ballot-proof` (one per counted ballot), `ballot-list` | the election closes | the scheduler |
+//! | `aggregate-proof` | the result is on Ethereum | the aggregator's `chain_write` job |
 //!
-//! Ballots enter the queue only at closing (docs/decisions.md, "Faz 5", S5.2): while voting runs, no
-//! public count can be made from Arweave.
+//! Ballot proofs are inserted at closing in N_e order (S5.2: no public count while voting runs), so
+//! neither the rows' ids nor the upload order follow the order in which people voted.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
-use zkv_core::ElectionId;
+use zkv_api::publication::Kind;
+use zkv_core::{ElectionId, Nullifier};
 
-/// What to upload.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Item {
-    Manifest,
-    EligibilityTree,
-    VotingTree,
-    BallotProof,
-    BallotList,
-}
-
-/// The job payload.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// The `arweave_upload` job payload: the `arweave_items` row to upload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Upload {
-    pub item: Item,
-    /// Lowercase hex.
-    pub election_id: String,
-    /// The ballot's sequence number, for [`Item::BallotProof`] only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub seq: Option<i64>,
+    pub item: i64,
 }
 
-/// Adds an upload job through `conn` (normally the transaction that made the item final).
-pub async fn enqueue(
+/// Stores `bytes` as the `kind` item of `election` (`proof_id`: the ballot's N_e, for ballot proofs
+/// only) and enqueues its upload, through `conn` (normally the transaction that made the item final).
+///
+/// Publishing the same item again changes nothing and returns `None`: the row exists once
+/// (`arweave_items_once`), and so does its job.
+pub async fn publish(
     conn: &mut PgConnection,
-    item: Item,
-    election_id: &ElectionId,
-    seq: Option<i64>,
-) -> Result<(), zkv_db::Error> {
-    let upload = Upload {
-        item,
-        election_id: election_id.to_hex(),
-        seq,
-    };
-    zkv_db::enqueue(&mut *conn, zkv_db::JobKind::ArweaveUpload, &upload).await?;
-    Ok(())
+    election: &ElectionId,
+    kind: Kind,
+    proof_id: Option<&Nullifier>,
+    bytes: &[u8],
+) -> Result<Option<i64>, zkv_db::Error> {
+    if kind.has_proof_id() != proof_id.is_some() || bytes.is_empty() {
+        return Err(zkv_db::Error::Invalid(
+            "an Arweave item has a proof id exactly when it is a ballot proof, and some bytes",
+        ));
+    }
+    let id: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO arweave_items (election_id, kind, proof_id, payload, sha256) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING id",
+    )
+    .bind(election.to_bytes().as_slice())
+    .bind(kind.tag())
+    .bind(proof_id.map(|n| n.0.to_bytes().to_vec()))
+    .bind(bytes)
+    .bind(Sha256::digest(bytes).as_slice())
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(item) = id {
+        zkv_db::enqueue(&mut *conn, zkv_db::JobKind::ArweaveUpload, &Upload { item }).await?;
+    }
+    Ok(id)
 }
 
 #[cfg(test)]
@@ -64,25 +70,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn payloads() {
-        let e = ElectionId::from_bytes(&[1; 28]).unwrap();
-        let u = Upload {
-            item: Item::BallotProof,
-            election_id: e.to_hex(),
-            seq: Some(7),
-        };
+    fn payload_names_the_row_only() {
         assert_eq!(
-            serde_json::to_value(&u).unwrap(),
-            serde_json::json!({"item": "ballot_proof", "election_id": e.to_hex(), "seq": 7})
-        );
-        let u = Upload {
-            item: Item::EligibilityTree,
-            election_id: e.to_hex(),
-            seq: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&u).unwrap(),
-            serde_json::json!({"item": "eligibility_tree", "election_id": e.to_hex()})
+            serde_json::to_value(Upload { item: 7 }).unwrap(),
+            serde_json::json!({"item": 7})
         );
     }
 }
