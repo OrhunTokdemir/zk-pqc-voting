@@ -1396,3 +1396,65 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   çalışır). `e2e` işi sırayla `make test-aggregator`, `make test-arweave` ve `make e2e`'yi çalıştırır; her
   birinin sonuçları iş özetinde görünür (`scripts/test-summary.mjs` `devtool` biçimi), rapor artifact olarak
   30 gün kalır.
+
+### Tek makinede hız sınırları — soru (2026-12-14)
+- **Bağlam:** 64 sahte seçmenli koşuda e-Devlet kaydı 152 s sürdü: kayıt ve kayıt durumu (parola
+  denetleyen uçlar, Argon2id) adres başına anlık 20, dakikada 20 deneme kabul eder; tek makineden bütün
+  sahte seçmenler 127.0.0.1'den gelir. 1.024 seçmende yalnızca kayıt ~50 dk sürerdi ve devtool'un yeniden
+  deneme sınırını (12 deneme, ~3,5 dk) aşardı.
+- **Seçenekler:** yalnızca dev'de muafiyet (önerilen) · `.env.e2e`'de sınırı yükseltmek · devtool'un
+  kendini yavaşlatması.
+- **Karar (kullanıcı):** yalnızca dev'de muafiyet: `EDEVLET_RATE_EXEMPT_ADDRS`, aktarıcıdaki
+  `RELAY_RATE_EXEMPT_ADDRS`'nin aynısı. Kullanıcı ekledi: gerçek bir oylamada 1.024 kişinin aynı IP'den
+  gelmesi beklenmez; mock denemelerde bu sınır olmasın.
+  - Muafiyet yalnızca adres kovasını atlar; kimlik başına yanlış parola beklemesi ve aynı anda en çok 4
+    Argon2 denetimi kalır.
+  - `APP_ENV=dev` dışında liste doluysa e-Devlet mock açılmaz (birim testi). `.env.example` ve `.env.e2e`'de
+    `127.0.0.1,::1`, `.env.ci`'de boş (`APP_ENV=ci`).
+  - Gerçek seçmenlerde: mobil operatörlerin ortak IP'si (CGNAT) arkasındaki seçmenler aynı kovayı paylaşır;
+    kayıt günlere yayıldığı için bu sınır bugün sorun değildir (Faz 6 bilinen sınırı).
+- **Aktarıcı (relay):** kullanıcı kararı: tek makineden 1.024 sahte seçmen, aynı IP'den bile olsa, mock
+  oylamada aktarıcı üzerinden oy verebilmelidir; muafiyetle yapılır. Muafiyetsiz 64 ve 1.024 koşuları
+  yapılmaz: aktarıcının IP başına sınırı (anlık 20, dakikada 60) seçmen başına ölçülen istek sayısıyla
+  hazırlık penceresine sığmaz; hesap `docs/METRICS.md`'de ("Faz 8 ölçümleri").
+
+### Aynı N_e'li oylar, rastgele bekleme ve 409 — soru (2026-12-14)
+- **Kullanıcının sorusu:** Rastgele bekleme oyların sunucuya varış sırasını karıştırıyorsa, sıra numarasıyla
+  karar veren kural aynı N_e'li iki oyu yarıştırmaz mı? Çift oyu akıllı sözleşmeler engelliyor; bunu HTTP
+  isteklerine bırakmak sözleşmenin güvenilirliğini azaltır mı? Sonradan gelen oyu ispatını doğrulamadan
+  elemek hata değil mi?
+- **Yanıt (kod ve testlerle doğrulandı):**
+  - Rastgele bekleme seçmenin cihazındadır (Faz 6, "Zamanlama"); aktarıcı istekleri bekletmez, karıştırmaz.
+    Amacı gizliliktir (IP ile isteğin zamanını eşleştirmeyi bulanıklaştırmak), sıralama değil.
+  - Aynı N_e'yi yalnızca s'yi bilen üretir (N_e = H(s ‖ oylama ‖ 4)); yarış yalnızca bir seçmenin kendi
+    oyları arasındadır (yeniden gönderme, iki cihaz, çalınmış s). Farklı seçmenler hiç yarışmaz; sıra
+    numarası hiçbir yerde yayımlanmaz (Arweave'e N_e sırasıyla yazılır).
+  - Çift sayımı ispat ve sözleşme engeller: birleşik ispat N_e'lerin bütün gruplar boyunca kesin artan
+    olduğunu kanıtlar ve her oyun ispatını kendi içinde doğrular; `NullifierRegistry` sırasız ya da tekrar
+    eden N_e'yi geri çevirir (`NotAscending`, `Duplicate`). Kötü niyetli bir sunucu da bir N_e'yi iki kez ya da
+    geçersiz bir oyu saydıramaz. Sunucunun işi, aynı seçmenin birden çok oyundan hangisinin listeye
+    gireceğini seçmektir; aynı N_e'yi iki kez içeren listenin ispatı üretilemeyeceği için bu seçim
+    birleştirmeden önce yapılmak zorundadır. Sözleşme tek tek oyları görmez (her oy ispatı ~120 KB).
+    Sunucu başka bir oyu seçerse seçmenin imzalı fişi yayımlanan listeyle uyuşmaz (devtool'un "her seçmenin
+    oyu listede" denetimi).
+  - Kural "önce varan geçerli oy sayılır"dır, çünkü fiş verildiği anda kesinleşir.
+- **409 için karar (kullanıcı):** sonradan gelen aynı N_e'li oyları elemeden önce, ilk gelenin ispatı
+  doğrulanmış olmalı; yoksa ilk geldi diye kabul edilen oyun ispatı geçersiz olabilir.
+  - Kod bunu zaten sağlar: 409 yalnızca ispatı doğrulanıp geçerli bulunmuş ve sayılmış (`verified` ya da
+    sonrası) bir oy varken verilir. `pending` (henüz doğrulanmamış) ya da `rejected` (geçersiz ispat) bir oy
+    409'a yol açmaz; yeni oy kaydedilir ve işçi aynı N_e'li oyları sıra numarasıyla, hepsi doğrulandıktan
+    sonra karara bağlar. Geçersiz ispat N_e'yi harcamaz.
+  - Testler (`services/voting-server/tests/ballots.rs`): geçersiz oydan sonra geçerli oy sayılır; ilk oy
+    beklerken ikincisi 409 almaz; ilk (geçersiz) oy ikinciden sonra doğrulansa da geçerli olan sayılır.
+  - `ballots.rs`'nin belgesine bu koşul açıkça yazıldı; davranış değişmedi.
+- **Aynı N_e'li iki geçerli oy için karar (kullanıcı):** önce varan sayılır + eşzamanlı test. devtool'a
+  `--race P` enjeksiyonu: bir sahte seçmen aynı N_e ile iki farklı oyu aynı anda, her biri 0–50 ms rastgele
+  beklemeyle aktarıcı üzerinden gönderir. Bekleme bir karardan (onlarca ms) kısadır: çoğu kez iki oy birlikte
+  beklemededir ve işçinin sıralı kuralı karar verir (`duplicate`), kimi zaman ilki sayılmışken ikincisi
+  varır (409); ilk denemede 0–1 s ile hep 409 yolu görüldü. Denetim: tam biri sayılır, diğeri `duplicate` (ya da ilki çoktan
+  sayıldıysa 409) ile reddedilir; beklenen sayım o seçmen için cihazın aldığı imzalı fişteki oyu sayar.
+  - Durum ucu N_e'ye göre yanıt verir: kaybeden oyun cihazı kazananın fişini görür; devtool bunu "ikinci oy
+    reddedildi" olarak sayar (seçmen uygulamasında aynı durum "bu N_e ile başka bir oy sayıldı" uyarısıdır,
+    Faz 9).
+  - Enjeksiyon paylarının üst sınırı %50'den %75'e çıktı: imzasız taahhüt dışındaki her enjeksiyonda seçmen
+    yine bir oyla sayılır; `make e2e` 8 seçmenle beş enjeksiyonu birer kez çalıştırır.

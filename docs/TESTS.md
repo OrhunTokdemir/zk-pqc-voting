@@ -409,7 +409,7 @@ KEM değişince eski yapılandırmayla gelen istek "bilinmeyen anahtar" alır. *
 Küçük sayılar tek tek seçmenleri belli edebilir. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
 ### `services/edevlet-mock/src/limiter.rs`
-**Özet:** Hız sınırı: adres kovası e-Devlet değerleriyle (20 / dakikada 20), kimlik başına bekleme artıyor ve üst sınırlı.
+**Özet:** Hız sınırı: adres kovası e-Devlet değerleriyle (20 / dakikada 20), kimlik başına bekleme artıyor ve üst sınırlı; geliştirme muafiyeti yalnızca adres kovasını atlıyor (kimlik beklemesi kalıyor) ve APP_ENV=dev dışında reddediliyor.
 
 Adres kovasının kendisi `crates/net/src/http/limiter.rs`'de sınanır.
 
@@ -693,7 +693,7 @@ Tek makinede 1.024 sahte seçmen belleği tüketmemeli ve aktarıcıyı kendi ke
 Raporun sayıları bunlardan gelir. *İş:* Rust.
 
 ### `apps/devtool/src/scenario.rs`
-**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki bir ana ağ profili de reddediliyor.
+**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar (aynı anda iki oy dahil) her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki bir ana ağ profili de reddediliyor.
 
 Beklenen sayım (`expected.json`) ispatlanan sayımla karşılaştırılır; bu yüzden atamanın kendisi
 sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".
@@ -709,10 +709,11 @@ Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir. *İş:
 `CI=true` ile `.env.ci` okunur; `.env` hiç açılmaz. *İş:* Rust.
 
 ### `scripts/e2e`
-**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı ve her sahte seçmenin oyu listede.
+**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, aynı anda gönderilen iki oydan tam biri sayılıyor, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı ve her sahte seçmenin oyu listede.
 
 Bir seçmen başka oy için ispat, bir seçmen yanlış oylama kökü, bir seçmen ikinci oy, bir seçmen imzasız
-taahhüt gönderir; hepsi reddedilir, sonra doğrusu sayılır (imzasız taahhüdün sahibi oy vermez). Sonuç
+taahhüt gönderir; hepsi reddedilir, sonra doğrusu sayılır (imzasız taahhüdün sahibi oy vermez). Bir seçmen de
+aynı N_e ile iki farklı oyu aynı anda gönderir: önce varan sayılır, diğeri reddedilir. Sonuç
 yönetim adına verifier-cli ile denetlenip imzalanır. Yalnızca `.env.e2e`'nin açık değerleri ve
 `make keys-dev` anahtarları kullanılır. Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
 değil; denetimleri CI özetinde bu başlık altında görünür. *İş:* Uçtan uca (`make e2e`, e2e.yml `e2e`).

@@ -6,7 +6,8 @@
 //! → voting root signed → ballots (with the chosen injections) → closing → aggregation → result
 //! checked and signed → Ethereum and Arweave → final. Then the end checks:
 //!
-//! 1. the proven tally is the tally the fake voters cast (`expected.json`), and the result's counts
+//! 1. the proven tally is the tally the fake voters cast (`expected.json`; for a voter who sent two
+//!    ballots at the same time, the vote of the receipt their device got), and the result's counts
 //!    are the trees' and the counted ballots';
 //! 2. the packet read back from the chain is the aggregator's folder's, byte for byte;
 //! 3. every item on ArLocal, found by the publisher and tags, joined and digest-checked, is exactly
@@ -75,7 +76,7 @@ pub struct RunSummary {
     pub group_size: u16,
     pub tree_depth: u8,
     pub machine: Machine,
-    /// How many voters carried each injection (`invalid`, `wrong_root`, `double`, `unsigned`).
+    /// How many voters carried each injection (`invalid`, `wrong_root`, `double`, `race`, `unsigned`).
     pub injections: BTreeMap<String, usize>,
     /// The run's timeline.
     pub phases: Vec<PhaseSpan>,
@@ -163,7 +164,9 @@ impl RunSummary {
 pub struct Assignment {
     pub unsigned: Vec<usize>,
     pub ballots: Vec<(usize, BallotPlan)>,
-    /// What the proven tally must be: every voting voter ends with one counted ballot.
+    /// What the proven tally must be: every voting voter ends with one counted ballot. A race voter
+    /// ([`BallotPlan::Race`]) is counted here with its `a` vote; the scenario moves that count to `b`
+    /// when the `b` ballot reached the server first (the receipt says which one counted).
     pub expected: Vec<u32>,
 }
 
@@ -203,8 +206,9 @@ pub fn apportion(total: usize, weights: &[f64]) -> Vec<usize> {
 /// - every other voter casts one counted vote; their votes follow `weights` (largest remainder) and are
 ///   dealt round-robin over the choices;
 /// - the first voters (in that order) carry the ballot injections: an invalid proof, then a wrong root,
-///   then a second ballot; the rest vote honestly. A refused injection is followed by the correct ballot,
-///   so the expected tally counts each voter once.
+///   then a second ballot after the first counted, then two ballots at the same time (a race); the rest
+///   vote honestly. A refused injection is followed by the correct ballot, and of a race's two ballots
+///   exactly one counts, so the expected tally counts each voter once.
 pub fn assign(n: usize, choices: u32, weights: &[f64], inj: Injections) -> Assignment {
     let unsigned_n = share_count(n, inj.unsigned).min(n);
     let voting = n - unsigned_n;
@@ -220,10 +224,11 @@ pub fn assign(n: usize, choices: u32, weights: &[f64], inj: Injections) -> Assig
             }
         }
     }
-    let (invalid, wrong, double) = (
+    let (invalid, wrong, double, race) = (
         share_count(n, inj.invalid),
         share_count(n, inj.wrong_root),
         share_count(n, inj.double),
+        share_count(n, inj.race),
     );
     // The "other" vote of an injection: the next choice, wrapping around.
     let next = |v: Vote| Vote((v.0 + 1) % choices);
@@ -243,6 +248,8 @@ pub fn assign(n: usize, choices: u32, weights: &[f64], inj: Injections) -> Assig
                     first: v,
                     second: next(v),
                 }
+            } else if i < invalid + wrong + double + race {
+                BallotPlan::Race { a: v, b: next(v) }
             } else {
                 BallotPlan::Honest(v)
             };
@@ -530,6 +537,13 @@ pub async fn full(
                 plan.ballots
                     .iter()
                     .filter(|b| matches!(b.1, BallotPlan::Double { .. }))
+                    .count(),
+            ),
+            (
+                "race",
+                plan.ballots
+                    .iter()
+                    .filter(|b| matches!(b.1, BallotPlan::Race { .. }))
                     .count(),
             ),
             ("unsigned", plan.unsigned.len()),
@@ -876,6 +890,10 @@ pub async fn full(
     clock.phase("oylar");
     let mut counted: Vec<(zkv_core::Nullifier, Vote, [u8; 32])> = Vec::new();
     let mut injected_counted = 0usize;
+    // The expected tally, with each race counted by the ballot that won it (see `Assignment::expected`),
+    // and how many races each ballot (a, b) won.
+    let mut expected = plan.expected.clone();
+    let mut race_wins = [0usize; 2];
     {
         let mut tasks = JoinSet::new();
         for &(i, ballot_plan) in &plan.ballots {
@@ -901,6 +919,33 @@ pub async fn full(
                 BallotPlan::InvalidProof { proved, .. } => (1, proved),
                 BallotPlan::WrongRoot(v) => (1, v),
                 BallotPlan::Double { first, .. } => (0, first),
+                // A race: whichever ballot reached the server first counts and the other is
+                // refused. Its receipt (checked by the device) says which one; a second counted
+                // ballot would be one N_e counted twice, which fails the injection check below.
+                BallotPlan::Race { a, b } => {
+                    let mut winner = None;
+                    for (k, o) in outcomes.iter().enumerate() {
+                        match o {
+                            BallotOutcome::Counted { item_sha256 } if winner.is_none() => {
+                                winner = Some((k, *item_sha256));
+                            }
+                            BallotOutcome::Counted { .. } => injected_counted += 1,
+                            BallotOutcome::Refused(code) => {
+                                *summary.ballot_refusals.entry(code.clone()).or_default() += 1;
+                            }
+                        }
+                    }
+                    let (k, item_sha256) =
+                        winner.ok_or("both ballots of a race were refused: one must count")?;
+                    let vote = if k == 0 { a } else { b };
+                    if k == 1 {
+                        expected[a.0 as usize] -= 1;
+                        expected[b.0 as usize] += 1;
+                    }
+                    race_wins[k] += 1;
+                    counted.push((nullifier, vote, item_sha256));
+                    continue;
+                }
             };
             for (k, o) in outcomes.iter().enumerate() {
                 match o {
@@ -919,8 +964,9 @@ pub async fn full(
         }
     }
     summary.ballots_counted = counted.len();
-    // Each injected ballot must have been refused (one per invalid, wrong-root and double voter).
-    let injected: usize = ["invalid", "wrong_root", "double"]
+    summary.expected_tally = expected.clone();
+    // Each injected ballot must have been refused (one per invalid, wrong-root, double and race voter).
+    let injected: usize = ["invalid", "wrong_root", "double", "race"]
         .iter()
         .map(|k| summary.injections.get(*k).copied().unwrap_or(0))
         .sum();
@@ -930,6 +976,17 @@ pub async fn full(
         injected_counted == 0 && refused == injected,
         format!("{injected} gönderildi, {refused} reddedildi"),
     );
+    let races = summary.injections.get("race").copied().unwrap_or(0);
+    if races > 0 {
+        summary.check(
+            "aynı anda gönderilen iki oydan tam biri sayıldı",
+            race_wins[0] + race_wins[1] == races && injected_counted == 0,
+            format!(
+                "{races} seçmen; önce varan sayıldı: a oyu {}, b oyu {} kez",
+                race_wins[0], race_wins[1]
+            ),
+        );
+    }
     // Ascending N_e: the order of the published ballot list and of the receipt groups.
     counted.sort_by_key(|c| c.0);
 
@@ -964,11 +1021,8 @@ pub async fn full(
     summary.proven_tally = result.tally.clone();
     summary.check(
         "ispatlanan sayım beklenen sayıma eşit",
-        result.tally == plan.expected,
-        format!(
-            "beklenen {:?}, ispatlanan {:?}",
-            plan.expected, result.tally
-        ),
+        result.tally == expected,
+        format!("beklenen {:?}, ispatlanan {:?}", expected, result.tally),
     );
     summary.check(
         "sonuçtaki sayılar ağaçlara ve sayılan oylara eşit",
@@ -1237,6 +1291,7 @@ mod tests {
         let inj = Injections {
             invalid: 0.125,
             double: 0.125,
+            race: 0.125,
             wrong_root: 0.125,
             unsigned: 0.125,
         };
@@ -1262,18 +1317,26 @@ mod tests {
                 second: Vote(0)
             }
         );
+        assert_eq!(
+            plans[3],
+            BallotPlan::Race {
+                a: Vote(0),
+                b: Vote(1)
+            }
+        );
         assert!(
-            plans[3..]
+            plans[4..]
                 .iter()
                 .all(|p| matches!(p, BallotPlan::Honest(_)))
         );
-        // The tally counts each voter's counted vote once.
+        // The tally counts each voter's counted vote once (a race by its `a` vote).
         let mut tally = [0u32; 3];
         for p in &plans {
             let v = match *p {
                 BallotPlan::Honest(v) | BallotPlan::WrongRoot(v) => v,
                 BallotPlan::InvalidProof { proved, .. } => proved,
                 BallotPlan::Double { first, .. } => first,
+                BallotPlan::Race { a, .. } => a,
             };
             tally[v.0 as usize] += 1;
         }

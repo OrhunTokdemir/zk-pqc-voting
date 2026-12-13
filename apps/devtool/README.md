@@ -35,7 +35,7 @@ Yalnızca `.env.e2e`'nin açık değerleri kullanılır; `.env` hiç açılmaz. 
 
 ```bash
 make e2e ARGS="--voters 64 --group-size 32"
-make e2e ARGS="--voters 1024 --group-size 32 --invalid 1% --double 1%"
+make e2e ARGS="--voters 1024 --group-size 32 --invalid 1% --double 1% --race 1%"
 ```
 
 AVX2'li bir makinede ispatlar yaklaşık beş kat hızlıdır: `RUSTFLAGS="-C target-cpu=x86-64-v3" make e2e`
@@ -62,6 +62,7 @@ target/release/devtool report data/devtool/runs/<oylama-hex>    # report.html'i 
 | `--invalid P` | başka bir oy için ispatlı oy gönderenlerin payı |
 | `--wrong-root P` | oylama kökü olmayan bir köke karşı ispat gönderenlerin payı |
 | `--double P` | ilk oyu sayıldıktan sonra ikinci oy gönderenlerin payı |
+| `--race P` | aynı N_e ile iki farklı oyu aynı anda (her biri 0–50 ms rastgele beklemeyle) gönderenlerin payı |
 | `--unsigned P` | e-Devlet imzası olmayan taahhüt gönderenlerin payı (bunlar oy vermez) |
 | `--concurrency K` | aynı anda ispat sayısı (varsayılan: çekirdek ve boş belleğe göre) |
 | `--jitter S` | her cihazın isteklerinden önce 0–S saniye rastgele bekleme (varsayılan 0) |
@@ -70,8 +71,14 @@ target/release/devtool report data/devtool/runs/<oylama-hex>    # report.html'i 
 | `--arweave arlocal\|turbo-dev` | Arweave profili; yazıcının ayarıyla aynı olmalı |
 | `--out DIR` | koşu klasörü (varsayılan `data/devtool/runs/<oylama-hex>`) |
 
-Paylar `0.02` ya da `2%` biçiminde yazılır; toplamları en çok %50 olabilir. Reddedilen enjeksiyonlardan sonra
+Paylar `0.02` ya da `2%` biçiminde yazılır; toplamları en çok %75 olabilir. Reddedilen enjeksiyonlardan sonra
 o seçmen doğru oyunu gönderir; böylece beklenen sayım, oy veren her sahte seçmeni bir kez sayar.
+
+Aynı anda gönderilen iki oyda (`--race`) sunucuya **önce varan** geçerli oy sayılır, diğeri `duplicate`
+(ya da ilki çoktan sayıldıysa 409) ile reddedilir. Hangisinin önce varacağı rastgele beklemeye bağlıdır; bu
+yüzden beklenen sayım o seçmen için cihazın aldığı, sunucu imzalı fişteki oyu sayar (sonuçtan bağımsız).
+Bir seçmenin iki kez sayılmasını her durumda birleşik ispat (N_e'ler kesin artan) ve zincirdeki
+`NullifierRegistry` engeller.
 
 ## Ne denetlenir
 
@@ -85,7 +92,8 @@ Koşunun sonunda, her biri `summary.json`'a ad, sonuç ve ayrıntıyla yazılır
 - yayımlanan listeden kurulan fiş taahhüdü (receipt commitment) imzalı sonuçtakiyle aynı;
 - her sahte seçmenin (N_e, oy) çifti listede.
 
-Koşu sırasında ayrıca her enjeksiyonun reddedildiği ve her doğru isteğin kabul edildiği denetlenir. Sonuç,
+Koşu sırasında ayrıca her enjeksiyonun reddedildiği, aynı anda gönderilen iki oydan tam birinin sayıldığı ve
+her doğru isteğin kabul edildiği denetlenir. Sonuç,
 yönetim adına imzalanmadan önce verifier-cli ile doğrulanır.
 
 ## Çıktılar
@@ -112,8 +120,9 @@ reddedilen profil ya da geliştirme dışında istenen bir kolaylık.
 - Tek makine kolaylıkları (aktarıcısız gönderim, beklemesiz istekler, `TEST-` hesapları) yalnızca
   `APP_ENV=dev`'de açıktır; başka her profilde devtool çalışmaz. Üretim profilleri gerçek seçmenler için
   tasarlanan sınırları korur.
-- Aktarıcının hız sınırı muafiyeti (`RELAY_RATE_EXEMPT_ADDRS`) yalnızca geliştirmede ve yalnızca bu makinenin
-  adresi içindir.
+- Hız sınırı muafiyetleri (aktarıcıda `RELAY_RATE_EXEMPT_ADDRS`, e-Devlet kaydında
+  `EDEVLET_RATE_EXEMPT_ADDRS`) yalnızca geliştirmede ve yalnızca bu makinenin adresi içindir; başka bir
+  profilde doluysa servis açılmaz.
 - **turbo-dev** yalnızca proje sahibinin kendi denemesidir: `make e2e-turbo-dev`, `.env`'deki Solana devnet
   anahtarıyla; önce yazıcının `preflight`'ını gösterir ve terminalde "turbo-dev" yazılmasını ister. Veri
   yaklaşık üç gün kalır; ücretsiz katman cüzdan başına 100 MiB'tır (1.024 oyluk bir oylama bunu aşar).

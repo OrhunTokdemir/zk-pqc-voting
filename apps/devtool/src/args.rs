@@ -27,6 +27,7 @@ pub const USAGE: &str = "usage:
       --group-size G           the manifest's ballots per group proof, 2-32 (default 32)
       --invalid P              share of voters who send a ballot whose proof is for another vote
       --double P               share of voters who send a second ballot after the first counted
+      --race P                 share of voters who send two different ballots at the same time
       --wrong-root P           share of voters who prove against a voting root that is not the election's
       --unsigned P             share of voters who send a commitment without e-Devlet's signature
       --jitter S               random wait of up to S seconds before a device's requests (default 0)
@@ -77,6 +78,9 @@ pub struct Injections {
     pub invalid: f64,
     /// A second ballot with the same N_e after the first counted (refused: conflict).
     pub double: f64,
+    /// Two different ballots with the same N_e at the same time: the first to arrive counts, the other
+    /// is refused (`duplicate`, or conflict).
+    pub race: f64,
     /// A ballot proved against a root that is not the election's voting root (refused).
     pub wrong_root: f64,
     /// A commitment with a permit e-Devlet did not sign (refused at once, before any proof check).
@@ -84,11 +88,15 @@ pub struct Injections {
 }
 
 impl Injections {
-    /// All shares together (at most one half: a run is mostly honest voters).
+    /// All shares together (at most [`MAX_INJECTED`]: every injected voter but an unsigned one still
+    /// ends with one counted ballot, and at least a quarter of the voters stay plain honest voters).
     pub fn total(&self) -> f64 {
-        self.invalid + self.double + self.wrong_root + self.unsigned
+        self.invalid + self.double + self.race + self.wrong_root + self.unsigned
     }
 }
+
+/// Largest share of voters that carry an injection.
+pub const MAX_INJECTED: f64 = 0.75;
 
 /// Most fake voters in one run: the deepest supported tree (2^10).
 pub const MAX_VOTERS: usize = 1024;
@@ -145,6 +153,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
             }
             "--invalid" => s.injections.invalid = share(flag, value)?,
             "--double" => s.injections.double = share(flag, value)?,
+            "--race" => s.injections.race = share(flag, value)?,
             "--wrong-root" => s.injections.wrong_root = share(flag, value)?,
             "--unsigned" => s.injections.unsigned = share(flag, value)?,
             "--jitter" => {
@@ -161,8 +170,8 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     if s.voters == 0 {
         return Err("--voters is required".into());
     }
-    if s.injections.total() > 0.5 {
-        return Err("the injected shares add up to more than half of the voters".into());
+    if s.injections.total() > MAX_INJECTED {
+        return Err("the injected shares add up to more than three quarters of the voters".into());
     }
     if let Some(d) = &s.distribution
         && d.len() != s.candidates + 1
@@ -309,13 +318,14 @@ mod tests {
     fn options_are_read_exactly() {
         let s = scenario(
             "--voters 64 --direct --concurrency 4 --distribution 3,1,0 --invalid 2% --double 0.01 \
-             --wrong-root 1% --unsigned 1% --group-size 4 --jitter 1.5 --out x",
+             --race 3% --wrong-root 1% --unsigned 1% --group-size 4 --jitter 1.5 --out x",
         )
         .unwrap();
         assert_eq!((s.voters, s.direct, s.concurrency), (64, true, Some(4)));
         assert_eq!(s.distribution, Some(vec![0.75, 0.25, 0.0]));
         assert!((s.injections.invalid - 0.02).abs() < 1e-12);
         assert!((s.injections.double - 0.01).abs() < 1e-12);
+        assert!((s.injections.race - 0.03).abs() < 1e-12);
         assert_eq!((s.group_size, s.jitter_secs), (4, 1.5));
         assert_eq!(s.out, Some(PathBuf::from("x")));
         assert_eq!(
@@ -336,7 +346,7 @@ mod tests {
             "--voters 8 --group-size 6",
             "--voters 8 --group-size 64",
             "--voters 8 --invalid 120%",
-            "--voters 8 --invalid 30% --double 30%",
+            "--voters 8 --invalid 40% --double 20% --race 20%",
             "--voters 8 --distribution 1,1",
             "--voters 8 --distribution 1,-1,1",
             "--voters 8 --candidates 9",

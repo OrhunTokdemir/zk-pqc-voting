@@ -564,6 +564,7 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
         ("invalid", "Başka oy için ispat"),
         ("wrong_root", "Yanlış oylama kökü"),
         ("double", "İkinci oy (aynı N_e)"),
+        ("race", "Aynı anda iki oy (aynı N_e)"),
         ("unsigned", "İmzasız taahhüt"),
     ];
     for (k, label) in names {

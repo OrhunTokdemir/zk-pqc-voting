@@ -206,7 +206,7 @@ echo "e2e: every service is up; logs in $logs/"
 run="data/e2e/run"
 rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html"
 args=("$@")
-(( ${#args[@]} )) || args=(--voters 8 --group-size 4 --invalid 12.5% --double 12.5% --wrong-root 12.5% --unsigned 12.5%)
+(( ${#args[@]} )) || args=(--voters 8 --group-size 4 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
 setsid "$bin/devtool" scenario full --out "$root/$run" "${args[@]}" < /dev/null &
 devtool=$!
 

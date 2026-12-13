@@ -147,7 +147,21 @@ pub enum BallotPlan {
         first: Vote,
         second: Vote,
     },
+    /// Two valid ballots with the same N_e and different votes, sent at the same time, each after its
+    /// own random wait (up to [`RACE_SPREAD`]): the server counts the one that reached it first and
+    /// refuses the other (`duplicate`, or `conflict` if the first was already counted). Which one wins
+    /// depends on the arrival order, so the expected tally takes the vote from the receipt.
+    Race {
+        a: Vote,
+        b: Vote,
+    },
 }
+
+/// Longest extra random wait before each ballot of a [`BallotPlan::Race`], also when `--jitter` is 0,
+/// so that either ballot can arrive first. It is shorter than a decision (tens of milliseconds) on
+/// purpose: often both ballots are pending together and the worker's sequential rule decides
+/// (`duplicate`); otherwise the first is already counted when the second arrives (409). A run sees both.
+pub const RACE_SPREAD: f64 = 0.05;
 
 async fn jitter(secs: f64) {
     if secs > 0.0 {
@@ -362,11 +376,17 @@ async fn ballot_proof(
 }
 
 /// Sends one ballot and waits for its decision; a counted ballot's receipt is checked.
+///
+/// `rival` is the vote of another ballot with the same N_e sent at the same time ([`BallotPlan::Race`]).
+/// The status endpoint answers per N_e, not per ballot: when the rival counted, the status shows the
+/// rival's receipt, and this ballot is reported as the refused duplicate it is. Without a rival, a
+/// receipt for another vote is an error.
 async fn cast(
     c: &Ctx,
     nullifier: Nullifier,
     vote: Vote,
     proof: Vec<u8>,
+    rival: Option<Vote>,
 ) -> Result<BallotOutcome, String> {
     let id = c.election;
     c.timings.size(Size::BallotProof, proof.len());
@@ -420,10 +440,22 @@ async fn cast(
     match response.state {
         BallotState::Rejected(r) => Ok(BallotOutcome::Refused(r.as_str().to_owned())),
         s if s.is_counted() => {
-            verify_receipt(&response, &c.server_key, &id, &nullifier, vote)
-                .map_err(|e| format!("receipt: {e}"))?;
-            c.timings.add(Stage::BallotDecision, started.elapsed());
-            Ok(BallotOutcome::Counted { item_sha256 })
+            match verify_receipt(&response, &c.server_key, &id, &nullifier, vote) {
+                Ok(()) => {
+                    c.timings.add(Stage::BallotDecision, started.elapsed());
+                    Ok(BallotOutcome::Counted { item_sha256 })
+                }
+                // The rival ballot of the same N_e counted (its receipt, signed by the server):
+                // this one lost the race.
+                Err(_)
+                    if rival.is_some_and(|r| {
+                        verify_receipt(&response, &c.server_key, &id, &nullifier, r).is_ok()
+                    }) =>
+                {
+                    Ok(BallotOutcome::Refused("duplicate".into()))
+                }
+                Err(e) => Err(format!("receipt: {e}")),
+            }
         }
         s => Err(format!("ballot: unexpected state {s:?}")),
     }
@@ -442,27 +474,40 @@ pub async fn vote(
     match plan {
         BallotPlan::Honest(vote) => {
             let proof = ballot_proof(c, v, tree, vote).await?;
-            Ok(vec![cast(c, nullifier, vote, proof).await?])
+            Ok(vec![cast(c, nullifier, vote, proof, None).await?])
         }
         // A refused ballot does not use N_e up: the device then sends a correct one, which counts.
         BallotPlan::InvalidProof { proved, sent } => {
             let proof = ballot_proof(c, v, tree, proved).await?;
-            let bad = cast(c, nullifier, sent, proof).await?;
+            let bad = cast(c, nullifier, sent, proof, None).await?;
             let proof = ballot_proof(c, v, tree, proved).await?;
-            Ok(vec![bad, cast(c, nullifier, proved, proof).await?])
+            Ok(vec![bad, cast(c, nullifier, proved, proof, None).await?])
         }
         BallotPlan::WrongRoot(vote) => {
             let proof = ballot_proof(c, v, other_root, vote).await?;
-            let bad = cast(c, nullifier, vote, proof).await?;
+            let bad = cast(c, nullifier, vote, proof, None).await?;
             let proof = ballot_proof(c, v, tree, vote).await?;
-            Ok(vec![bad, cast(c, nullifier, vote, proof).await?])
+            Ok(vec![bad, cast(c, nullifier, vote, proof, None).await?])
         }
+        // Sequential: the second ballot is sent after the first was decided, so it meets the 409.
         BallotPlan::Double { first, second } => {
             let proof = ballot_proof(c, v, tree, first).await?;
-            let a = cast(c, nullifier, first, proof).await?;
+            let a = cast(c, nullifier, first, proof, None).await?;
             let proof = ballot_proof(c, v, tree, second).await?;
-            let b = cast(c, nullifier, second, proof).await?;
+            let b = cast(c, nullifier, second, proof, None).await?;
             Ok(vec![a, b])
+        }
+        // Concurrent: both proofs first, then both ballots at once, each after its own random wait, so
+        // both can be pending together and either can reach the server first.
+        BallotPlan::Race { a, b } => {
+            let proof_a = ballot_proof(c, v, tree, a).await?;
+            let proof_b = ballot_proof(c, v, tree, b).await?;
+            let send = |vote: Vote, proof: Vec<u8>, rival: Vote| async move {
+                jitter(RACE_SPREAD).await;
+                cast(c, nullifier, vote, proof, Some(rival)).await
+            };
+            let (oa, ob) = tokio::join!(send(a, proof_a, b), send(b, proof_b, a));
+            Ok(vec![oa?, ob?])
         }
     }
 }
