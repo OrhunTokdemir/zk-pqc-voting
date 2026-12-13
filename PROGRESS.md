@@ -256,7 +256,8 @@ verilebilecek, kolay ayrılan işlerdir.
     `make e2e ARGS="--voters 1024 --group-size 32 --invalid 1% --double 1% --race 1% --wrong-root 1% --unsigned 1%"`;
     rapor `reports/2026-12-..-devtool-1024-oy/`'ye, sonuçlar METRICS'e.
   - Seçmen ispatlarının çok iş parçacıklı ölçümü (`voter_metrics`, bir de `RAYON_NUM_THREADS=1` ile).
-  - `make test-heavy` (AVX2) sonucunun okunması; yeni bağımlılıklar (rayon) için `make deny` ve `make licenses`.
+  - Yeni bağımlılıklar (rayon) için `make deny` ve `make licenses`. (`make test-heavy` AVX2 ile çok iş parçacıklı
+    ispatla geçti, 2026-12-14.)
   - Push, PR #16, CI (ci.yml, guard.yml, e2e.yml) yeşil; sonra bu bölüm ve tablo "bitti (PR #16)".
 - [x] Kullanım belgeleri: [`apps/devtool`](apps/devtool/README.md),
       [`services/aggregator`](services/aggregator/README.md),
