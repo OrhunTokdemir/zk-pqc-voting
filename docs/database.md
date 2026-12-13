@@ -49,6 +49,7 @@ erDiagram
 | `eligibility_leaves` | bytea? | uygunluk yaprakları, 32'şer bayt, sıralı, dolgusuz; kökle birlikte yazılır |
 | `voting_root` | bytea? | admin imzalı oylama kökü (ağaç dondurulunca) |
 | `registration_cutoff`, `preparation_start`, `preparation_end`, `voting_start`, `voting_end` | bigint | bildirgenin açık takvimi (Unix saniye; göç 0002); seçmen eylemi zamanı değil |
+| `arweave_profile`, `arweave_publisher` | text? | bildirgedeki Arweave profili ve yayıncının Solana adresi (göç 0003); arweave-writer başka profille ya da başka anahtarla yüklemez |
 
 ### voting_trees
 | Alan | Tür | Not |

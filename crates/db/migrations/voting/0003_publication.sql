@@ -49,3 +49,13 @@ CREATE INDEX arweave_items_pending ON arweave_items (election_id) WHERE index_id
 --    POST /v1/elections/{id}/result (`signed_result`); the `chain_write` job records the packet on Ethereum
 --    and sets `chain_done`. The election is final once that is set and every item is on Arweave.
 ALTER TABLE results ADD COLUMN chain_done boolean NOT NULL DEFAULT false;
+
+-- 4. Where an election is published on Arweave, copied from its manifest at publication (like the schedule
+--    columns of 0002): arweave-writer does not decode the manifest, and with these it refuses to upload under
+--    another network profile or another key than the manifest names. Items signed by another key would not
+--    be found: readers look them up by the manifest's publisher. NULL only for elections published before
+--    this migration, which the writer refuses.
+ALTER TABLE elections
+    ADD COLUMN arweave_profile   text CHECK (arweave_profile IN ('arlocal', 'turbo-dev', 'arweave-mainnet')),
+    -- Base58 Solana address (32 bytes: 32 to 44 characters of the Bitcoin alphabet).
+    ADD COLUMN arweave_publisher text CHECK (arweave_publisher ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$');

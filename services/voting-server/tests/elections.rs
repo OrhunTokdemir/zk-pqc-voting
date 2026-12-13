@@ -71,6 +71,17 @@ async fn a_manifest_is_published_once_by_the_administration() {
     assert_eq!(h.count("SELECT count(*) FROM elections").await, 1);
     assert_eq!(h.count("SELECT count(*) FROM candidates").await, 2);
     assert_eq!(h.arweave_items().await, ["manifest"]);
+    // Where and as whom arweave-writer must upload, copied from the manifest.
+    let (profile, publisher): (String, String) =
+        sqlx::query_as("SELECT arweave_profile, arweave_publisher FROM elections")
+            .fetch_one(&h.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(profile, "arlocal");
+    assert_eq!(
+        publisher,
+        zkv_core::manifest::SolanaAddress([7; 32]).to_base58()
+    );
     let info: ElectionInfo = send(&h, get(&format!("/v1/elections/{}", election().to_hex())))
         .await
         .json();

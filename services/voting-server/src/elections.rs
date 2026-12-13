@@ -62,8 +62,9 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
     let mut tx = state.pool.begin().await?;
     let inserted = sqlx::query(
         "INSERT INTO elections (election_id, manifest, registration_cutoff, preparation_start, \
-                                preparation_end, voting_start, voting_end) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (election_id) DO NOTHING",
+                                preparation_end, voting_start, voting_end, arweave_profile, \
+                                arweave_publisher) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (election_id) DO NOTHING",
     )
     .bind(&key)
     .bind(&bytes)
@@ -72,6 +73,9 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
     .bind(db_time(s.preparation_end))
     .bind(db_time(s.voting_start))
     .bind(db_time(s.voting_end))
+    // For arweave-writer, which checks that it uploads where and as whom the manifest says.
+    .bind(manifest.arweave.profile.as_str())
+    .bind(manifest.arweave.publisher.to_base58())
     .execute(&mut *tx)
     .await?
     .rows_affected();
