@@ -8,7 +8,8 @@
 // - Never touches .env. Never prints a value.
 // - Never overwrites silently: files are created with O_EXCL; for an existing file it asks on a terminal and,
 //   without a terminal (CI, pipes), keeps it.
-// - ML-DSA seeds (FIPS 204 ξ) and the OHTTP gateway key are 32 random bytes; passwords are 32 random bytes,
+// - ML-DSA seeds (FIPS 204 ξ), the OHTTP gateway key and the development Solana (Ed25519) seed are 32 random
+//   bytes; passwords are 32 random bytes,
 //   base64url (43 characters, no newline). The admin public key (.pub) is derived in phase 1, when the ML-DSA
 //   library is added.
 // - A Postgres password only takes effect when the data volume is first created; after changing it,
@@ -32,6 +33,8 @@ export const TARGETS = [
   ['SERVER_MLDSA_SEED_FILE', 'seed32'],
   ['DEV_ADMIN_MLDSA_SEED_FILE', 'seed32'],
   ['OHTTP_GATEWAY_KEY_FILE', 'seed32'],
+  // Ed25519 seed of the development Arweave publisher (arweave-writer on ArLocal); not a real Solana account.
+  ['DEV_SOLANA_SEED_FILE', 'seed32'],
 ];
 
 function material(kind) {
