@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from './helpers.mjs';
@@ -18,17 +18,24 @@ import { parseCatalog } from '../test-summary.mjs';
 // files of this repository and are not listed by git ls-files).
 const RUST_TEST_ATTR = /#\[(\w+::)*test\b/;
 
+/**
+ * Not test files by name, but their results appear in a CI summary under their path, so they have an entry:
+ * `scripts/e2e` (the end checks of `make e2e`, see scripts/test-summary.mjs `devtool`).
+ */
+const RUNS = ['scripts/e2e'];
+
 /** The repo's test files, from git (tracked and new, not ignored): paths relative to the repo root. */
 function testFiles() {
   const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.rs', '*.test.mjs', '*.test.js', '*.t.sol'], { cwd: ROOT, encoding: 'utf8' });
-  return out.split('\0').filter(Boolean).filter((f) => {
+  const files = out.split('\0').filter(Boolean).filter((f) => {
     if (!f.endsWith('.rs')) return true;
     try {
       return RUST_TEST_ATTR.test(readFileSync(join(ROOT, f), 'utf8'));
     } catch {
       return false; // deleted in the working tree but still in the index
     }
-  }).sort();
+  });
+  return [...files, ...RUNS.filter((f) => existsSync(join(ROOT, f)))].sort();
 }
 
 const catalog = parseCatalog(readFileSync(join(ROOT, 'docs/TESTS.md'), 'utf8'));

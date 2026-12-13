@@ -36,7 +36,11 @@
       "Bash(docker-compose config*)",
       "Bash(docker inspect *)",
       "Bash(gh secret *)",
-      "Bash(gh variable set *)"
+      "Bash(gh variable set *)",
+      "Bash(make e2e-turbo-dev*)",
+      "Bash(scripts/e2e --turbo-dev*)",
+      "Bash(./scripts/e2e --turbo-dev*)",
+      "Bash(node services/arweave-writer/src/main.mjs preflight*)"
     ],
     "ask": [
       "Bash(git push)",

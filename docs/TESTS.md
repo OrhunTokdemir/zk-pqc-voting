@@ -6,14 +6,16 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
 
 - **Kural:** test içeren her dosya (`#[test]`, `#[tokio::test]` … içeren `.rs`, her `*.test.mjs`, her `*.t.sol`) burada
   `` ### `yol` `` başlığı ve bir `**Özet:**` satırıyla yer alır. Eksik ya da artık var olmayan bir dosya
-  `scripts/test/tests-catalog.test.mjs` testini, dolayısıyla CI'ın `node` işini kırar.
+  `scripts/test/tests-catalog.test.mjs` testini, dolayısıyla CI'ın `node` işini kırar. Tek istisna
+  `scripts/e2e`: test dosyası değildir, ama denetimleri CI özetinde bir dosya gibi görünür.
 - **İşler:** *Rust* = `cargo test --workspace` (ci.yml `rust`); *PostgreSQL* = `#[ignore]` işaretli
   veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
   testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
   `npm test` (ci.yml `node`); *Foundry* = `make forge-test`, *Zincir* = `#[ignore]` işaretli Anvil
   testleri, `make test-chain` (ikisi de ci.yml `foundry`); *Arweave* = PostgreSQL ve kendi başlattığı
   ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`); *Birleştirici* = PostgreSQL ve Anvil ile
-  birleştiricinin kuyruk döngüsü, release derlemesiyle, `make test-aggregator` (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
+  birleştiricinin kuyruk döngüsü, release derlemesiyle, `make test-aggregator` (e2e.yml `e2e`); *Uçtan uca* =
+  `make e2e`, sahte seçmenlerle bütün bir oylama (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
   Node işinde Arweave testi "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
@@ -331,7 +333,7 @@ kimliksizliğini sessizce kaybetmesini önler. *İş:* Rust. *Karar:* Faz 6, "A�
 *İş:* Rust. *Karar:* Faz 4, "Bayt testleri ve istemci denetimleri".
 
 ### `crates/net/tests/client.rs`
-**Özet:** Servisler arası istemci: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası, POST'ta yalnızca en az başlık.
+**Özet:** Servisler arası istemci: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası, POST'ta yalnızca en az başlık (web uygulamasının yerine geçen istemci, ör. devtool, yalnızca sabit bir `Origin` ekleyebiliyor).
 
 Oylama sunucusu uygunluk ağacını e-Devlet'ten bununla çeker; içerik ayrıca ML-DSA imzasıyla denetlenir.
 Aktarıcı ve ağ geçidi istekleri POST ile iletir; gönderilen başlıklar asıl göndereni ele vermez.
@@ -609,7 +611,7 @@ Doğrulayıcı, imzalı bildirgedeki kurum adresinin kayıtlarını, bildirgedek
 tam olarak bunlara yazmalı. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
 
 ### `services/aggregator/src/worker.rs`
-**Özet:** Birleştirme planı: birden çok grup her zaman birleştiriliyor (merge), grup boyutu ayarla sınırlanıyor; sıfır oy ve birleştirmeye yetmeyen bellek sabit hata kelimesiyle reddediliyor; sonuç klasörü bütün olarak değişiyor.
+**Özet:** Birleştirme planı: birden çok grup her zaman birleştiriliyor (merge), grup boyutu ayarla sınırlanıyor; sıfır oy ve birleştirmeye yetmeyen bellek sabit hata kelimesiyle reddediliyor; sonuç klasörü bütün olarak değişiyor; döngünün ayarları repodaki `.env.ci` ve `.env.e2e` katmanlarından okunabiliyor.
 
 Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gider. *İş:* Rust. *Karar:* Faz 8,
 "Birleştirici döngüsü".
@@ -660,6 +662,61 @@ Foundry. *Karar:* Faz 7, S7.2.
 **Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor; her türlü oynanmış sonuç reddediliyor.
 
 Uçtan uca: 3 oy, 2'lik gruplar, birleştirme; sonra klasördeki her parça tek tek bozulur. *İş:* Ağır.
+
+---
+
+## Sahte seçmenlerle uçtan uca: `apps/devtool`, `scripts/e2e`
+
+Sistem gerçek seçmenler içindir; testler ve ölçümler devtool'un ürettiği sahte seçmenlerle tek makineden
+yapılır. Sahte seçmenin cihazı, seçmen uygulamasının isteklerini, ispatlarını ve denetimlerini kullanır;
+varsayılan olarak aktarıcı (OHTTP relay) üzerinden gider.
+
+### `apps/devtool/src/args.rs`
+**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2), sepolia Faz 14'e kalıyor; seçenekler tam okunuyor, yazım hataları ve sınır dışı değerler reddediliyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
+
+Kolaylıklar: aktarıcısız gönderim (`--direct`), beklemesiz istekler ve `TEST-` hesapları. Üretim
+profilleri gerçek seçmenler için tasarlanan sınırları korur. *İş:* Rust. *Karar:* Faz 8, "devtool".
+
+### `apps/devtool/src/store.rs`
+**Özet:** Sahte seçmen sırlarının klasörü 0700, dosyaları 0600; bir seçmen kaydı Debug çıktısında hiçbir değerini göstermiyor.
+
+Sırlar yalnızca git dışındaki `data/` altında kalır; raporlara ve loglara girmez. *İş:* Rust.
+
+### `apps/devtool/src/limits.rs`
+**Özet:** Aynı anda ispat sayısı çekirdeğe ve boş belleğe göre sınırlanıyor (en az 1, istenen sayı da bu sınırı aşamıyor); aynı anda istek sayısı aktarıcının sınırının altında.
+
+Tek makinede 1.024 sahte seçmen belleği tüketmemeli ve aktarıcıyı kendi kendine reddettirmemeli. *İş:* Rust.
+
+### `apps/devtool/src/stats.rs`
+**Özet:** Yüzdelikler (p50, p90, p99) en yakın sıra yöntemiyle; histogram her değeri bir kez sayıyor; aşama adları gidiş-dönüşte korunuyor.
+
+Raporun sayıları bunlardan gelir. *İş:* Rust.
+
+### `apps/devtool/src/scenario.rs`
+**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki bir ana ağ profili de reddediliyor.
+
+Beklenen sayım (`expected.json`) ispatlanan sayımla karşılaştırılır; bu yüzden atamanın kendisi
+sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".
+
+### `apps/devtool/src/report.rs`
+**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
+
+Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir. *İş:* Rust. *Karar:* Faz 8, "devtool".
+
+### `apps/devtool/tests/cli.rs`
+**Özet:** `devtool` programı hiçbir servise dokunmadan reddediyor: ana ağ profilleri ve sepolia çıkış kodu 2; geliştirme dışında (CI ayarları) aktarıcısız gönderim ve `TEST-` hesapları çıkış kodu 2; kullanım hataları çıkış kodu 2.
+
+`CI=true` ile `.env.ci` okunur; `.env` hiç açılmaz. *İş:* Rust.
+
+### `scripts/e2e`
+**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı ve her sahte seçmenin oyu listede.
+
+Bir seçmen başka oy için ispat, bir seçmen yanlış oylama kökü, bir seçmen ikinci oy, bir seçmen imzasız
+taahhüt gönderir; hepsi reddedilir, sonra doğrusu sayılır (imzasız taahhüdün sahibi oy vermez). Sonuç
+yönetim adına verifier-cli ile denetlenip imzalanır. Yalnızca `.env.e2e`'nin açık değerleri ve
+`make keys-dev` anahtarları kullanılır. Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
+değil; denetimleri CI özetinde bu başlık altında görünür. *İş:* Uçtan uca (`make e2e`, e2e.yml `e2e`).
+*Karar:* Faz 8, "devtool".
 
 ---
 

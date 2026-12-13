@@ -54,6 +54,9 @@ CLAUDE.local.md
 # Çalışma verisi (sahte seçmen sırları, veritabanı dökümleri, ispat çıktıları)
 # -----------------------------------------------------------------------------
 data/
+# make e2e'nin son koşusunun raporu (CI'da artifact olarak yüklenir; yayımlanan ölçüm raporları reports/'ın
+# başka klasörlerindedir ve commit edilir)
+reports/e2e/
 *.dump
 post-processing*/
 

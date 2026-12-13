@@ -10,6 +10,7 @@
 //   node scripts/test-summary.mjs --title "Rust tests" cargo <cargo test log>
 //   node scripts/test-summary.mjs --title "Node tests" node  <jsonl from scripts/test-reporter.mjs>
 //   node scripts/test-summary.mjs --title "Contracts" forge <output of `forge test --json`, run in contracts/>
+//   node scripts/test-summary.mjs --title "End to end" devtool <summary.json of a devtool run (make e2e)>
 // The Markdown goes to stdout; CI appends it to $GITHUB_STEP_SUMMARY. The exit code is 0 even when tests
 // failed: the test step itself fails the job, this step only explains it.
 
@@ -183,6 +184,27 @@ export function parseForge(text, dir = 'contracts') {
   return records;
 }
 
+// --- devtool summary.json (make e2e) ----------------------------------------------------------------
+
+/**
+ * The end checks of a devtool run (`summary.json`, written by `scripts/e2e`): one record per check, under
+ * the file `scripts/e2e` (its docs/TESTS.md entry says what the run checks). Anything else gives no records.
+ */
+export function parseDevtool(text, file = 'scripts/e2e') {
+  let summary;
+  try {
+    summary = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(summary?.checks)) return [];
+  return summary.checks.map((c) => ({
+    file,
+    name: c.detail ? `${c.name} (${c.detail})` : String(c.name),
+    status: c.ok === true ? 'pass' : 'fail',
+  }));
+}
+
 // --- docs/TESTS.md -----------------------------------------------------------------------------------
 
 /** Map of test file → its one-line "**Özet:**" in the catalog. */
@@ -262,12 +284,12 @@ function main(argv) {
     else args.push(argv[i]);
   }
   const [format, input] = args;
-  if (!['cargo', 'node', 'forge'].includes(format) || !input) {
-    console.error('usage: test-summary.mjs [--title T] cargo|node|forge <file>');
+  if (!['cargo', 'node', 'forge', 'devtool'].includes(format) || !input) {
+    console.error('usage: test-summary.mjs [--title T] cargo|node|forge|devtool <file>');
     process.exit(2);
   }
   const text = existsSync(input) ? readFileSync(input, 'utf8') : '';
-  const parse = { cargo: (t) => parseCargo(t, loadPackages()), node: parseNode, forge: parseForge }[format];
+  const parse = { cargo: (t) => parseCargo(t, loadPackages()), node: parseNode, forge: parseForge, devtool: (t) => parseDevtool(t) }[format];
   const records = parse(text);
   const catalogPath = join(ROOT, CATALOG);
   const catalog = existsSync(catalogPath) ? parseCatalog(readFileSync(catalogPath, 'utf8')) : new Map();

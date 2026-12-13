@@ -7659,6 +7659,27 @@ dependencies = [
 [[package]]
 name = "zk-pqc-voting-devtool"
 version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "zk-pqc-voting-aggregator",
+ "zk-pqc-voting-api",
+ "zk-pqc-voting-chain",
+ "zk-pqc-voting-circuits",
+ "zk-pqc-voting-config",
+ "zk-pqc-voting-core",
+ "zk-pqc-voting-db",
+ "zk-pqc-voting-edevlet-mock",
+ "zk-pqc-voting-net",
+ "zk-pqc-voting-ohttp",
+ "zk-pqc-voting-pq-crypto",
+ "zk-pqc-voting-verifier-cli",
+]
 
 [[package]]
 name = "zk-pqc-voting-edevlet-mock"

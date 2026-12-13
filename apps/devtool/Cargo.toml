@@ -14,3 +14,28 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+# SHA-256 of the Arweave items read back from ArLocal.
+sha2.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["process", "signal"] }
+# `aggregator chain read`: the packet read back from the chain.
+zk-pqc-voting-aggregator = { path = "../../services/aggregator" }
+# The mock's test accounts (development only): the fake voters' TEST- identities.
+zk-pqc-voting-edevlet-mock = { path = "../../services/edevlet-mock" }
+# The administration's check of the aggregator's result folder before signing.
+zk-pqc-voting-verifier-cli = { path = "../verifier-cli" }
+zkv-api = { workspace = true, features = ["aws-lc"] }
+zkv-chain.workspace = true
+zkv-circuits = { workspace = true, features = ["aggregation"] }
+zkv-config.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-db.workspace = true
+zkv-net.workspace = true
+zkv-ohttp.workspace = true
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }

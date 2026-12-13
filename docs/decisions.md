@@ -1332,7 +1332,7 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   `circuits::election::options_for_budget` ile seçilir. Grup boyutu ayrıca `AGGREGATOR_GROUP_SIZE`'ı ve
   bildirgedeki `group_size`'ı aşmaz (verifier-cli bunu denetler). Birden çok grup her zaman birleştirilir:
   zincire tek bir son ispat gider; bütçe birleştirmeye yetmezse iş `memory_budget` ile geri konur.
-- **Sonuç klasörü** `AGGREGATOR_RESULTS_DIR/<oylama hex>/`: `circuits::publish` düzeni ve sıralı
+- **Sonuç klasörü** `AGGREGATOR_RESULTS_PATH/<oylama hex>/`: `circuits::publish` düzeni ve sıralı
   `nullifiers.bin`; imzadan sonra `result.bin` eklenir. Klasör önce geçici bir adla yazılır, sonra adı
   değiştirilir; yarıda kalan bir iş eski klasörü bozmaz. Yönetim imzalamadan önce bu klasörü verifier-cli ile
   doğrular.
@@ -1352,3 +1352,47 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   - Bildirgede `group_size = 1` desteklenmez (`group_size_unsupported`): bir grup en az 2 yuvadır.
   - `aggregate` işi ispat sürerken işlemini (transaction) açık tutar (1.024 oyda dakikalar); yalnızca kendi iş
     satırını kilitler.
+
+### devtool ve `make e2e` — teknik (2026-12-13)
+- **Komutlar sadeleşti:** planlanan `voters create`, `commit` ve `vote` ayrı komutlar olmadı; hepsi
+  `devtool scenario full`'un adımlarıdır. `devtool report <klasör>` raporu `summary.json` ve `timings.csv`'den
+  yeniden kurar. Ayrı komutlar bir koşunun yarısını başka bir süreçte sürdürmeyi gerektirirdi; ölçümler ve
+  e2e için bütün akış yeterli.
+- **Sahte seçmen cihazı** seçmen uygulamasının yaptığını yapar: e-Devlet'e kayıt (doğrudan, kimlikli dinleyici),
+  izin ispatı ve izin, taahhüt, oy ispatı ve oy, durum yoklaması; istemci denetimleri `zkv_api`'nin
+  (`verify_registration_ack`, `verify_permit`, `verify_eligibility_tree`, `verify_voting_tree`,
+  `verify_receipt`, `verify_ohttp_keys`). Seçmen istekleri varsayılan olarak aktarıcı (OHTTP relay)
+  üzerinden gider; açık okumalar (oylama bilgisi, ağaçlar, taslak) doğrudandır.
+- **Yönetim** (geliştirme admin seed'iyle) bildirgeyi önce e-Devlet'e, sonra oylama sunucusuna gönderir;
+  oylama ağacını `check_voting_tree` ile ve kabul edilen her taahhüdün içinde olduğunu denetleyerek kökü
+  imzalar; sonucu imzalamadan önce birleştiricinin klasörünü verifier-cli ile doğrular ve taslağın ispatın
+  ifadesiyle aynı olduğuna bakar.
+- **Enjeksiyonlar** (pay olarak): başka oy için ispat, yanlış oylama kökü, ikinci oy (aynı N_e), imzasız
+  taahhüt. İlk üçünde reddedilen oydan sonra doğrusu gönderilir, böylece beklenen sayım her oy veren sahte
+  seçmeni bir kez sayar; imzasız taahhüdün sahibi oy vermez. Oylar dağılıma en büyük kalan yöntemiyle
+  bölünür ve seçeneklere sırayla dağıtılır.
+- **Takvim** makinede ölçülen bir izin ispatının süresinden ve ispat eşzamanlılığından hesaplanır (kesim
+  şimdi + 15 s; hazırlık ve oylama pencereleri işin üç katı + 30 s). Ağaç derinliği seçmen sayısından bir
+  düzey fazladır (en çok 10).
+- **Son denetimler** (her biri `summary.json`'da ad, sonuç, ayrıntı): ispatlanan sayım = beklenen; sonuçtaki
+  sayılar ağaçlara ve sayılan oylara eşit; Anvil'den geri okunan paket klasördekiyle bayt bayt aynı; ArLocal'da
+  yayıncı ve etiketlerle bulunan öğeler beklenen kümeyle tam aynı (bildirge, iki ağaç, her sayılan oyun
+  ispatı, oy listesi, birleşik paket; ne eksik ne fazla); yayımlanan listeden kurulan fiş taahhüdü imzalı
+  sonuçtakiyle aynı; her sahte seçmenin (N_e, oy) çifti listede. turbo-dev'de Arweave'den geri okuma yapılmaz
+  (ar.io ağ geçidi TLS ister; Faz 14), fiş taahhüdü koşunun kendi listesinden denetlenir.
+- **Rapor** tek dosyalık `report.html`: satır içi CSS ve SVG, betik yok; değerler fareyle üzerine gelince SVG
+  `<title>` ile görünür ve her grafiğin aynı sayıları gösteren bir tablosu vardır. Renkler açık ve koyu temada
+  ayrı seçilir. `timings.csv` yalnızca (aşama, ms) satırlarıdır ve sıralıdır: olayların sırası kalmaz.
+- **Sahte seçmen sırları** (`voters.json`) koşu klasöründe kalır (`data/` git dışı; klasör 0700, dosya 0600);
+  `make e2e` CI artifact'ı olarak yalnızca `reports/e2e/`'ye kopyalanan dört açık dosyayı yükler.
+- **`scripts/e2e`** bütün servisleri release ikilileriyle kendi süreç gruplarında başlatır; devtool sürerken bir
+  servis çıkarsa koşu durdurulur ve servis loglarının sonu yazdırılır. Çıkış kodu devtool'unkidir. Postgres
+  kapsayıcısı açık kalır (öteki veritabanı hedefleri gibi). Anvil her koşuda yeni başlar ve açık test
+  anahtarıyla dağıtılan sözleşmelerin adresleri her seferinde aynıdır (`contracts/deployments/31337.json`).
+- **`make e2e-turbo-dev`** yalnızca sahibin: `.env` (ARWEAVE_PROFILE=turbo-dev, ETH anvil, APP_ENV=dev, şemalar
+  `public` değil), önce yazıcının `preflight`'ı, sonra terminalde "turbo-dev" yazılması. CI'da çalışmaz;
+  `.claude/settings.json` yapay zekâ araçlarına bu hedefi ve `preflight`'ı yasaklar.
+- **e2e.yml** artık servis, sözleşme ve betik değişikliklerinde de tetiklenir (ağır testler de bu yollarda
+  çalışır). `e2e` işi sırayla `make test-aggregator`, `make test-arweave` ve `make e2e`'yi çalıştırır; her
+  birinin sonuçları iş özetinde görünür (`scripts/test-summary.mjs` `devtool` biçimi), rapor artifact olarak
+  30 gün kalır.
