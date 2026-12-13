@@ -5,8 +5,12 @@
 // Rules (see CLAUDE.md §1):
 // - This module returns values to its callers but never prints them; error messages carry the file name,
 //   the line number and the key, never a value.
-// - In CI (CI=true or GITHUB_ACTIONS=true) `.env` is never opened: values come from `.env.ci`, and only the
-//   `anvil` and `arlocal` profiles are accepted.
+// - Which file overlays the `.env.example` defaults (the "layer"):
+//     ZKV_CONFIG=e2e → `.env.e2e`, the end-to-end test's public settings (`make e2e`), locally and in CI;
+//     otherwise in CI (CI=true or GITHUB_ACTIONS=true) → `.env.ci`;
+//     otherwise → `.env` when it exists.
+//   Any other ZKV_CONFIG value is an error. With `.env.ci` and `.env.e2e`, `.env` is never opened and only the
+//   `anvil` and `arlocal` profiles are accepted. Same rules as crates/config (shared test cases).
 // - Which keys are secret is read from the `[SIR]` markers in `.env.example`: a comment block that contains
 //   `[SIR]` marks the KEY= lines that directly follow it.
 
@@ -23,6 +27,19 @@ export class EnvFileError extends Error {
 /** True when running under CI (GitHub Actions sets both). */
 export function isCI(env = process.env) {
   return env.CI === 'true' || env.GITHUB_ACTIONS === 'true';
+}
+
+/**
+ * The overlay layer the environment selects.
+ * @returns {{file:'.env'|'.env.ci'|'.env.e2e', locked:boolean, label:string}}
+ */
+export function layer(env = process.env) {
+  const name = env.ZKV_CONFIG ?? '';
+  if (name === 'e2e') return { file: '.env.e2e', locked: true, label: 'e2e' };
+  // The value is not echoed: an error message never carries a value.
+  if (name !== '') throw new EnvFileError("ZKV_CONFIG: unknown layer (only 'e2e' is defined)");
+  if (isCI(env)) return { file: '.env.ci', locked: true, label: 'CI' };
+  return { file: '.env', locked: false, label: '' };
 }
 
 /**
@@ -97,27 +114,27 @@ export function parseSchema(exampleText) {
 }
 
 /**
- * Loads the configuration for the repo scripts.
- * - CI: `.env.example` defaults overlaid with `.env.ci`; `.env` is never opened; only anvil/arlocal.
- * - Otherwise: defaults overlaid with `.env` when it exists.
- * @returns {{source:'.env'|'.env.ci'|'.env.example', values:Map<string,string>, schema:ReturnType<typeof parseSchema>}}
+ * Loads the configuration for the repo scripts: the `.env.example` defaults overlaid with the file of the
+ * selected layer (see `layer`). With a locked layer (CI, e2e) `.env` is never opened and only anvil/arlocal
+ * are accepted.
+ * @returns {{source:'.env'|'.env.ci'|'.env.e2e'|'.env.example', values:Map<string,string>, schema:ReturnType<typeof parseSchema>}}
  */
 export function loadConfig({ root, env = process.env } = {}) {
   const examplePath = join(root, '.env.example');
   const schema = parseSchema(readFileSync(examplePath, 'utf8'));
   const values = new Map([...schema.values()].map((s) => [s.key, s.example]));
   let source = '.env.example';
-  const overlayName = isCI(env) ? '.env.ci' : '.env';
+  const { file: overlayName, locked, label } = layer(env);
   const overlayPath = join(root, overlayName);
   if (existsSync(overlayPath)) {
     for (const [k, v] of parseEnv(readFileSync(overlayPath, 'utf8'), overlayName)) values.set(k, v);
     source = overlayName;
-  } else if (isCI(env)) {
-    throw new EnvFileError('CI: .env.ci is missing');
+  } else if (locked) {
+    throw new EnvFileError(`${label}: ${overlayName} is missing`);
   }
-  if (isCI(env)) {
+  if (locked) {
     for (const [key, allowed] of [['ETH_PROFILE', 'anvil'], ['ARWEAVE_PROFILE', 'arlocal']]) {
-      if (values.get(key) !== allowed) throw new EnvFileError(`CI: ${key} may only be '${allowed}'`);
+      if (values.get(key) !== allowed) throw new EnvFileError(`${label}: ${key} may only be '${allowed}'`);
     }
   }
   return { source, values, schema };

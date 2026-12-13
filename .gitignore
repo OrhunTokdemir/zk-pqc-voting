@@ -18,6 +18,7 @@
 *.env
 !.env.example
 !.env.ci
+!.env.e2e
 .envrc
 
 # Anahtar, seed ve parola dosyaları (make keys-dev bunları secrets/ altına üretir)

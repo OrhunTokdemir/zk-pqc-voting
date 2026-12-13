@@ -24,7 +24,7 @@ pub mod queue;
 pub mod testing;
 pub mod voting;
 
-pub use connect::{Database, connect};
+pub use connect::{Database, configured_schema, connect, reset_schema};
 pub use migrate::migrate;
 pub use queue::{Job, JobId, JobKind, Retry, Waiter, enqueue, next_job, take};
 

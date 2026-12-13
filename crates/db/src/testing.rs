@@ -20,7 +20,7 @@ use sqlx::{Connection, PgConnection, PgPool};
 use tokio::sync::OnceCell;
 use zkv_config::Config;
 
-use crate::connect::connect_options;
+use crate::connect::{connect_options, is_plain_identifier, schema_statement};
 use crate::{Database, Result, migrate};
 
 /// Every test schema's name starts with this.
@@ -126,26 +126,9 @@ impl TestDb {
     }
 }
 
-/// `<verb> "<schema>" <rest>`. SQL has no bind parameters for names, so the schema name is pasted into
-/// the statement; it is checked to be a plain identifier first (lowercase letters, digits, `_`), which
-/// cannot close the quotes or add a statement. sqlx refuses such a dynamic string unless it is wrapped in
-/// `AssertSqlSafe`, which records that it was checked.
-fn schema_statement(verb: &str, schema: &str, rest: &str) -> Result<sqlx::AssertSqlSafe<String>> {
-    if !is_plain_identifier(schema) {
-        return Err(crate::Error::Invalid(
-            "test schema name is not a plain identifier",
-        ));
-    }
-    Ok(sqlx::AssertSqlSafe(format!("{verb} \"{schema}\" {rest}")))
-}
-
-/// 1 to 63 characters (PostgreSQL's name limit) of `a-z`, `0-9`, `_`.
-fn is_plain_identifier(name: &str) -> bool {
-    (1..=63).contains(&name.len())
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-}
+// `schema_statement` (crate::connect) pastes a schema name into SQL: SQL has no bind parameters for
+// names, so the name is checked to be a plain identifier first (lowercase letters, digits, `_`), which
+// cannot close the quotes or add a statement.
 
 /// Connection options for `db` whose `search_path` is only `schema`: unqualified table names (all of
 /// ours) resolve there, and new tables are created there.
