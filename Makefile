@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
+        test test-rust test-node test-db test-heavy test-chain test-arweave forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -98,6 +98,12 @@ test-db: disk-check ## PostgreSQL tests: migrations, job queue, uniqueness, role
 test-chain: disk-check ## Chain: write/read back on local Anvils, resume, budget and mainnet guards, fork preview (needs Foundry)
 	cd contracts && forge build
 	cargo test --locked -p zk-pqc-voting-chain --test anvil -p zk-pqc-voting-aggregator --test chain_cli -- --ignored
+
+# The writer's test starts its own ArLocal on a free port (tools/arlocal must be installed:
+# npm --prefix tools/arlocal ci --allow-git=all) and works in its own schema of the voting database.
+test-arweave: ## Arweave writer on Postgres + its own ArLocal: byte-identical read-back, one upload per job, tampering refused
+	scripts/dev db-up
+	ZKV_TEST_ARWEAVE=1 node --test services/arweave-writer/test/arlocal.integration.test.mjs
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test

@@ -11,8 +11,9 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
   veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
   testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
   `npm test` (ci.yml `node`); *Foundry* = `make forge-test`, *Zincir* = `#[ignore]` işaretli Anvil
-  testleri, `make test-chain` (ikisi de ci.yml `foundry`). Rust işinde PostgreSQL ve
-  ağır testler "atlandı" görünür; asıl işlerinde çalışırlar.
+  testleri, `make test-chain` (ikisi de ci.yml `foundry`); *Arweave* = PostgreSQL ve kendi başlattığı
+  ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
+  Node işinde Arweave testi "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
 
@@ -502,6 +503,45 @@ yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
 
 ---
 
+## Arweave yazıcı: `services/arweave-writer`
+
+### `services/arweave-writer/test/format.test.mjs`
+**Özet:** Öğe biçimi: parça sayısı ve boyutları, index'in Rust'la aynı denetimi, birleştirmede her özetin denetlenmesi; etiketlerde zaman ve sıra yok.
+
+Ortak fikstür (`crates/api/fixtures/publication.json`) iki tarafın sabitlerini bağlar. Bir parçada çevrilen
+bit, yer değiştirmiş ya da eksik parça, değiştirilmiş bütün özeti birleştirmede reddedilir. `Proof-Id`
+yalnızca oy ispatındadır. *İş:* Node. *Karar:* Faz 8, "Öğe biçimi", "Etiketler ve Kind değerleri".
+
+### `services/arweave-writer/test/config.test.mjs`
+**Özet:** Profil uçları sabit; başka ağ geçidi, döngü dışı ArLocal ve CI/e2e'de arlocal dışı profil reddediliyor; sır dosyası 600 olmalı; ana ağ koruması ve komut satırı.
+
+Okuma ağ geçidi yalnızca aynı profilin listesindeki adrese değişebilir (benzer görünen alan adı da
+reddedilir). arweave-mainnet bütçesiz kapalıdır ve terminalde onay olmadan açılmaz. Testler gerçek `.env`'i
+açmaz: geçici kopyalar ya da `ZKV_CONFIG=e2e` kullanılır. *İş:* Node. *Karar:* Faz 8, "e2e ayarları"; CLAUDE.md §2.
+
+### `services/arweave-writer/test/signer.test.mjs`
+**Özet:** Yayıncı anahtarı RFC 8032 vektörüyle doğru; bozuk cüzdan anahtarı yankılanmadan reddediliyor; aynı öğe hep aynı veri öğesi kimliklerini veriyor.
+
+Belirlenimci kimlikler tekrar yüklemeyi zararsız kılar. Her veri öğesi geçerli bir ANS-104 öğesidir (imza
+türü 4, çapasız), owner'ı yayıncının anahtarıdır; index'teki kimliklerle parçalar öğeyi yeniden kurar.
+*İş:* Node. *Karar:* Faz 8, "Etiketler ve Kind değerleri" (yayıncı).
+
+### `services/arweave-writer/test/turbo.test.mjs`
+**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor.
+
+Gerçek ağa ve krediye dokunmaz. Yeniden denemeden önce Turbo'nun öğeyi almış olup olmadığına bakılır (iki kez
+ücret alınmasın). Yalnızca 429, 5xx ve ağ hataları yeniden denenir; URL ya da kimlik içindeki rakamlar
+durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1.
+
+### `services/arweave-writer/test/arlocal.integration.test.mjs`
+**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; bozuk yük ve yanlış yayıncı reddediliyor.
+
+Öğe owner ve etiketlerle GraphQL'den bulunur; yüklenen oy ispatının oyu `stored` olur. Saklanan yükte çevrilen
+bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Test
+kendi şemasında çalışır ve kendi ArLocal'ını başlatır. *İş:* Arweave. *Karar:* Faz 8, "Kuyruk işleri".
+
+---
+
 ## Zincir istemcisi: `crates/chain`
 
 Sonuç paketini ve N_e listesini Ethereum'a yazan, geri okuyup denetleyen katman. Anvil testleri gerçek
@@ -670,9 +710,9 @@ Rust yükleyicisiyle aynı ortak fikstürleri geçer (`crates/config/src/lib.rs`
 *İş:* Node.
 
 ### `scripts/test/licenses.test.mjs`
-**Özet:** npm lisans izin listesi: SPDX ifadeleri; GPL yalnızca arweave-writer zincirinden erişilebiliyorsa kabul.
+**Özet:** npm lisans izin listesi: SPDX ifadeleri; GPL yalnızca arweave-writer zincirinden erişilebiliyorsa kabul; lisans alanı olmayan iki paket için onaylı değerler.
 
-*İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi).
+*İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi); Faz 8, "Lisanslar ve sürümler".
 
 ### `scripts/test/test-summary.test.mjs`
 **Özet:** CI test özeti: cargo, node ve forge çıktısındaki testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.

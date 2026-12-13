@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyzeLock, checkPolicy, licenseAllowed, resolveDep, run } from '../licenses.mjs';
+import { OVERRIDES, analyzeLock, checkPolicy, licenseAllowed, resolveDep, run } from '../licenses.mjs';
 import { ROOT } from './helpers.mjs';
 
 test('licenseAllowed handles SPDX OR / AND expressions', () => {
@@ -55,6 +55,15 @@ test('a missing license field is a violation', () => {
   const l = structuredClone(lock);
   delete l.packages['node_modules/shared'].license;
   assert.match(checkPolicy(analyzeLock(l).packages).join('\n'), /shared@1\.0\.0: no license field/);
+});
+
+test('the approved overrides: what the two unlabelled Turbo SDK packages\' LICENSE files say', () => {
+  assert.deepEqual(OVERRIDES, { 'arweave-stream-tx': 'GPL-3.0-only', 'text-encoding-utf-8': 'Unlicense' });
+  // A GPL override still counts as GPL: allowed only behind arweave-writer.
+  const l = structuredClone(lock);
+  l.packages['node_modules/arweave-stream-tx'] = { version: '1.1.0' };
+  l.packages['apps/web'].dependencies['arweave-stream-tx'] = '1';
+  assert.match(checkPolicy(analyzeLock(l).packages).join('\n'), /arweave-stream-tx@1\.1\.0: GPL-3\.0-only \(used by .*apps\/web/);
 });
 
 test('the repository passes the license check', () => {

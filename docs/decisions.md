@@ -1285,3 +1285,41 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   - `make keys-dev` ArLocal'daki yayıncı imzası için bir geliştirme Solana (Ed25519) seed'i üretir
     (`DEV_SOLANA_SEED_FILE`, yalnızca dev); gerçek `SOLANA_PRIVATE_KEY` testlerde hiç kullanılmaz.
   - Turbo SDK zinciri Faz 15'teki güvenlik gözden geçirmesine eklenir (Dependabot kararı).
+
+### Teknik kararlar (2026-12-13)
+- **Yayın türleri `crates/api/src/publication.rs`'te.** Plan `crates/core` diyordu; uygunluk ve oylama ağacı
+  türleri ve denetimleri zaten `crates/api`'de olduğu için yayın öğeleri de oraya kondu (wasm32'ye derlenir).
+- **`groups` tablosu kaldırıldı (göç 0003).** Birleştirme tek `aggregate` işidir; grup ve birleştirme ispatları
+  doğrulayıcının okuduğu sonuç klasörüne yazılır. Tabloda hiç satır yoktu.
+- **Bildirgenin Arweave profili ve yayıncısı `elections` satırına kopyalanır** (`arweave_profile`,
+  `arweave_publisher`; göç 0003). Yazıcı bildirgeyi çözmez; bu sütunlarla başka profille ya da başka anahtarla
+  yüklemeyi reddeder (`wrong_profile`, `wrong_publisher`). Başka anahtarla imzalanmış öğeleri okuyucular
+  bulamazdı.
+- **Tekrar yükleme kimlikle önlenir.** Veri öğeleri çapasız imzalanır; Ed25519 belirlenimci olduğu için aynı
+  bayt ve etiketler aynı kimliği verir. Yazıcı her veri öğesinden önce kimliğin orada olup olmadığını sorar
+  (ArLocal: GraphQL `ids`; Turbo: `/tx/<id>/status`). Plandaki owner + etiketle GraphQL araması bu yüzden
+  gerekmedi; okuyucular (devtool, doğrulayıcı) öğeleri yine owner + etiketle bulur.
+- **Owner adresi** `base64url(SHA-256(Solana açık anahtarı))`; ArLocal 1.1.66 ve ar.io aynı hesaplar
+  (ArLocal'da denendi).
+- **ArLocal'a gönderim:** her veri öğesi kendi ANS-104 paketinde, bellekte üretilen geçici bir Arweave
+  anahtarıyla imzalı katman-1 işlemi olarak gönderilir ve blok çıkarılır. arbundles'ın `bundleAndSignData`'sı
+  baytlardan okunan öğeyi yeniden imzalamaya çalıştığı için paket baytları doğrudan kurulur (öğe imzası önce
+  doğrulanır).
+- **Turbo yüklemesi yazıcıda yeniden denenir.** SDK akış (stream) olarak gönderilen isteği yeniden denemez;
+  yazıcı 429, 5xx ve ağ hatalarında yeni bir akışla yeniden dener, önce Turbo'nun öğeyi almış olup olmadığına
+  bakar (iki kez ücret alınmasın).
+- **Ücretli yükleme durdurur.** Turbo bir yükleme için kredi düşerse yazıcı işi kaydeder ve durur (çıkış 3).
+  `--allow-paid` yalnızca turbo-dev'de (devnet kredisi) kabul edilir; arweave-mainnet'te yazıcı ücretli
+  yükleme yapmaz.
+- **Yüklenen öğenin baytları silinmez.** devtool geri okuduğunu veritabanıyla karşılaştırır ve turbo-dev veriyi
+  ~3 günde siler. 1.024 oyda bu ~120 MB'lık bir kopya demektir; gerekirse sonraki bir fazda budanır (şema
+  buna izin verir).
+- **npm `overrides` (kök `package.json`):** Turbo SDK zincirindeki uyarıların aynı ana sürümde yaması olanlar
+  zorlandı: `ws` 7.5.15 / 8.23.2, `secp256k1` 5.0.1, `elliptic` 6.6.1, `jayson` 5.1.0 (uuid@8 ve stream-json
+  bağımlılığını bırakır; `@solana/web3.js`'in kullandığı `lib/client/browser` aynı). 25 uyarı 17'ye indi
+  (13 düşük, 4 yüksek). Kalanların yaması yok: `bigint-buffer` (yalnızca SPL token yolunda; yazıcı token
+  işlemi yapmaz) ve `elliptic`'in düşük düzeyli "riskli ilkel" uyarısı (yalnızca ECDSA imzalayıcılarında;
+  yazıcı Ed25519 kullanır). İkisi Faz 15'teki gözden geçirmeye kalır.
+- **Lisans OVERRIDES iki girdi:** `arweave-stream-tx` → GPL-3.0-only, `text-encoding-utf-8` → Unlicense.
+  Onaylanan `eyes` → MIT gerekmedi: `jayson` 5 ile ağaçtan çıktı.
+- **ESLint** artık `services/` altındaki Node kodunu da denetler (yalnızca arweave-writer Node'dur).

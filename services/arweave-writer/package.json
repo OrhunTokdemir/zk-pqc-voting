@@ -2,7 +2,21 @@
   "name": "@zk-pqc-voting/arweave-writer",
   "version": "0.1.0",
   "private": true,
-  "description": "Arweave writer (Turbo SDK): uploads queued items in order. Phase 8. Its distributed bundle is GPL-3.0 as a whole (see README).",
+  "description": "Arweave writer: uploads the voting database's queued items (chunks + index, signed by the publisher's Solana key) to ArLocal or Turbo. Its distributed bundle is GPL-3.0 as a whole (see README).",
   "license": "MIT OR Apache-2.0",
-  "type": "module"
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.mjs run",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@ardrive/turbo-sdk": "2.2.0",
+    "@dha-team/arbundles": "1.2.0",
+    "arweave": "1.15.7",
+    "bs58": "5.0.0",
+    "pg": "8.23.1"
+  }
 }

@@ -28,8 +28,17 @@ export const ALLOWED = new Set([
 export const COPYLEFT = new Set(['GPL-3.0-only', 'GPL-3.0-or-later', 'LGPL-3.0-only', 'LGPL-3.0-or-later']);
 export const GPL_WORKSPACES = new Set(['services/arweave-writer']);
 
-/** Packages whose package.json has no license field: what their own LICENSE file says. Ask before adding. */
-export const OVERRIDES = {};
+/**
+ * Packages whose package.json has no license field: what their own LICENSE file says. Ask before adding.
+ * Approved 2026-12-13 (docs/decisions.md, "Faz 8", "Lisanslar ve sürümler"); both only in the Turbo SDK chain
+ * of services/arweave-writer.
+ */
+export const OVERRIDES = {
+  // LICENSE: GNU GPL version 3 (reachable only from arweave-writer, where GPL is allowed).
+  'arweave-stream-tx': 'GPL-3.0-only',
+  // LICENSE.md: "free and unencumbered software released into the public domain" (the Unlicense text).
+  'text-encoding-utf-8': 'Unlicense',
+};
 
 const ALIASES = { 'GPL-3.0': 'GPL-3.0-only', 'LGPL-3.0': 'LGPL-3.0-only', 'Apache 2.0': 'Apache-2.0', Apache2: 'Apache-2.0' };
 const normalize = (l) => ALIASES[l] ?? l;
