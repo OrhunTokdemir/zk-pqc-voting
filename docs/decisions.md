@@ -1323,3 +1323,32 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
 - **Lisans OVERRIDES iki girdi:** `arweave-stream-tx` → GPL-3.0-only, `text-encoding-utf-8` → Unlicense.
   Onaylanan `eyes` → MIT gerekmedi: `jayson` 5 ile ağaçtan çıktı.
 - **ESLint** artık `services/` altındaki Node kodunu da denetler (yalnızca arweave-writer Node'dur).
+
+### Birleştirici döngüsü — teknik (2026-12-13)
+- **`aggregator run`** kuyruktan `aggregate` ve `chain_write` işlerini birer birer alır: bir birleştirme
+  makinenin çekirdeklerini ve belleğinin çoğunu kullanır.
+- **Bellek ve grup boyutu.** Bütçe `AGGREGATOR_MEMORY_BUDGET_GB` ile iş başladığında boşta olan bellek
+  (`MemAvailable`) arasından küçük olanıdır; grup boyutu, aynı anda ispatlanan grup sayısı ve birleştirme
+  `circuits::election::options_for_budget` ile seçilir. Grup boyutu ayrıca `AGGREGATOR_GROUP_SIZE`'ı ve
+  bildirgedeki `group_size`'ı aşmaz (verifier-cli bunu denetler). Birden çok grup her zaman birleştirilir:
+  zincire tek bir son ispat gider; bütçe birleştirmeye yetmezse iş `memory_budget` ile geri konur.
+- **Sonuç klasörü** `AGGREGATOR_RESULTS_DIR/<oylama hex>/`: `circuits::publish` düzeni ve sıralı
+  `nullifiers.bin`; imzadan sonra `result.bin` eklenir. Klasör önce geçici bir adla yazılır, sonra adı
+  değiştirilir; yarıda kalan bir iş eski klasörü bozmaz. Yönetim imzalamadan önce bu klasörü verifier-cli ile
+  doğrular.
+- **`results` satırı:** `eligible` = uygunluk kökünün `leaf_count`'u, `commitments` = oylama kökünün
+  `leaf_count`'u, `valid_ballots` = sayılan oy sayısı; sayım ve fiş taahhüdü (receipt commitment) ispatın
+  ifadesinden (statement) alınır.
+- **`chain_write`** klasöre `result.bin`'i yazar ve `aggregator chain write --network anvil <klasör>` ile aynı
+  kodu çağırır (bütün denetimler, geri okuma). Sonra aynı paketi `aggregate-proof` öğesi olarak Arweave
+  kuyruğuna koyar ve `results.chain_done`'ı işaretler. Döngü yalnızca `anvil`'e yazar; Sepolia (Faz 14) ve
+  ana ağ (sahibin kendi komutu) `network_not_allowed` ile reddedilir.
+- **Ortak yayın yardımcısı** `zkv_db::arweave::publish`: oylama sunucusu ve birleştirici aynı kodla
+  `arweave_items` satırı ve yükleme işi yazar.
+- **Test:** `make test-aggregator` (release; PostgreSQL ve Anvil), e2e.yml'nin `e2e` işinde çalışır.
+- **Bilinen sınırlar:**
+  - Hiç sayılan oy yoksa ispatlanacak bir şey yoktur; iş `no_ballots` ile geri konur ve oylama sonuçlanmaz.
+    Sıfır oylu bir oylamanın sonucu sonraki bir fazda ele alınır.
+  - Bildirgede `group_size = 1` desteklenmez (`group_size_unsupported`): bir grup en az 2 yuvadır.
+  - `aggregate` işi ispat sürerken işlemini (transaction) açık tutar (1.024 oyda dakikalar); yalnızca kendi iş
+    satırını kilitler.

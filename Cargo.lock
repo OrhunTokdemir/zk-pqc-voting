@@ -7533,13 +7533,18 @@ name = "zk-pqc-voting-aggregator"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "serde",
  "serde_json",
+ "sqlx",
  "tokio",
+ "zk-pqc-voting-api",
  "zk-pqc-voting-chain",
  "zk-pqc-voting-circuits",
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
+ "zk-pqc-voting-db",
  "zk-pqc-voting-pq-crypto",
+ "zk-pqc-voting-verifier-cli",
 ]
 
 [[package]]
@@ -7642,11 +7647,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "thiserror",
  "tokio",
  "zk-pqc-voting-api",
  "zk-pqc-voting-config",
+ "zk-pqc-voting-core",
 ]
 
 [[package]]
@@ -7789,7 +7796,6 @@ dependencies = [
  "base64 0.23.1",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "sqlx",
  "tokio",
  "tower",

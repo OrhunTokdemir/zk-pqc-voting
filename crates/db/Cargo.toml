@@ -14,10 +14,12 @@ workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# SHA-256 of the Arweave items (`arweave::publish`).
+sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-zkv-config.workspace = true
-
-[dev-dependencies]
+# The item kinds and value types of `arweave::publish`, shared by the voting server and the aggregator.
 zkv-api.workspace = true
+zkv-config.workspace = true
+zkv-core.workspace = true

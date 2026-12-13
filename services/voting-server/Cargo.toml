@@ -29,8 +29,6 @@ zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-db.workspace = true
 zkv-net = { workspace = true, features = ["sqlx"] }
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
-# SHA-256 of each published Arweave item (`arweave_items.sha256`).
-sha2.workspace = true
 
 [dev-dependencies]
 base64.workspace = true

@@ -1,0 +1,498 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The aggregator's queue loop (`aggregator run`, docs/decisions.md, "Faz 8", "Kuyruk işleri").
+//!
+//! Two job kinds, one at a time (an aggregation uses the machine's cores and most of its memory):
+//!
+//! - **`aggregate {"election_id": hex}`**, queued by the voting server's scheduler once the election is
+//!   closed and every counted ballot's proof and the (N_e, vote) list are on Arweave. It proves the
+//!   groups and merges them ([`zkv_circuits::election::aggregate_election`], on a blocking thread),
+//!   writes the result folder (`<AGGREGATOR_RESULTS_DIR>/<election hex>/`: the layout of
+//!   [`zkv_circuits::publish`] plus `nullifiers.bin`), records the unsigned result in `results` and
+//!   marks the ballots `grouped`. The administration then checks the folder (verifier-cli) and signs the
+//!   result through the voting server.
+//! - **`chain_write {"election_id": hex}`**, queued when the administration's signature arrives. It writes
+//!   the signed result as `result.bin` into the folder, sends the folder to Ethereum with exactly the code
+//!   of `aggregator chain write` ([`crate::chain_cmd`]: every check, then read back and compare), queues
+//!   the packet as the `aggregate-proof` Arweave item, and sets `results.chain_done`.
+//!
+//! In this loop only the `anvil` profile writes to a chain: Sepolia belongs to phase 14's trial runs and
+//! mainnet to the project owner's own command (`aggregator chain write --network mainnet`).
+//!
+//! Both jobs can run again after a crash: the folder is written to a temporary name and renamed, the
+//! result row and the Arweave item exist once, and the chain write sends only what the chain lacks.
+//! **Known limit:** the `aggregate` job keeps its transaction open while it proves (minutes for 1,024
+//! ballots); it locks only its own job row.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use sqlx::{PgConnection, PgPool};
+use zkv_api::publication::Kind;
+use zkv_chain::guard::NoTerminal;
+use zkv_chain::{Flags, Settings};
+use zkv_circuits::ballot::{Ballot, ElectionShape};
+use zkv_circuits::election::{
+    Options, Plan, aggregate_election, options_for_budget, parallel_for_budget,
+};
+use zkv_circuits::publish::save_result;
+use zkv_core::codec::from_canonical_bytes;
+use zkv_core::manifest::SignedManifest;
+use zkv_core::profile::EthProfile;
+use zkv_core::statement::{EligibilityRoot, Signed, VotingRoot};
+use zkv_core::{ElectionId, Nullifier, Vote};
+use zkv_db::{Job, JobKind, Waiter};
+
+use crate::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
+
+/// The job kinds this loop takes.
+pub const KINDS: [JobKind; 2] = [JobKind::Aggregate, JobKind::ChainWrite];
+
+/// The payload of both jobs (the same type the voting server enqueues them with).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElectionJob {
+    pub election_id: String,
+}
+
+/// What the loop needs.
+pub struct Worker {
+    pub pool: PgPool,
+    /// Chain settings (crates/chain), for the `chain_write` job.
+    pub settings: Settings,
+    /// The Ethereum profile of this deployment (`ETH_PROFILE`); only `anvil` is written from the loop.
+    pub eth_profile: EthProfile,
+    pub paths: Paths,
+    /// `AGGREGATOR_RESULTS_DIR`: one folder per election.
+    pub results_dir: PathBuf,
+    /// `AGGREGATOR_MEMORY_BUDGET_GB`; the free memory caps it further when a job starts.
+    pub memory_budget_gb: f64,
+    /// log2 of `AGGREGATOR_GROUP_SIZE`: the largest group the configuration allows (the manifest's
+    /// `group_size` caps it further, per election).
+    pub max_group_depth: usize,
+    /// Where progress lines go (never an N_e, a vote or a proof).
+    pub log: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+/// Progress lines on stderr, prefixed with the program name.
+pub fn stderr_log() -> Arc<dyn Fn(&str) + Send + Sync> {
+    Arc::new(|line: &str| eprintln!("aggregator: {line}"))
+}
+
+/// Why a job did not finish: a fixed word for `jobs.last_error`.
+#[derive(Debug)]
+struct Failure(&'static str);
+
+impl From<sqlx::Error> for Failure {
+    fn from(_: sqlx::Error) -> Self {
+        Self("db_error")
+    }
+}
+
+impl From<zkv_db::Error> for Failure {
+    fn from(_: zkv_db::Error) -> Self {
+        Self("db_error")
+    }
+}
+
+/// Takes jobs one at a time until the process ends.
+pub async fn run(worker: Arc<Worker>) -> Result<(), zkv_db::Error> {
+    let waiter = Waiter::new(&worker.pool).await?;
+    loop {
+        match zkv_db::next_job(&worker.pool, &waiter, &KINDS).await {
+            Ok(job) => handle(&worker, job).await,
+            Err(_) => {
+                (worker.log)("taking a job failed (database); retrying");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        }
+    }
+}
+
+/// Takes one job if there is one and finishes it; `Ok(false)` when the queue has none. For tests.
+pub async fn process_one(worker: &Worker) -> Result<bool, zkv_db::Error> {
+    match zkv_db::take(&worker.pool, &KINDS).await? {
+        Some(job) => {
+            handle(worker, job).await;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// Finishes `job`: completes it, or puts it back with an error kind.
+pub async fn handle(worker: &Worker, mut job: Job) {
+    let kind = job.kind();
+    let result = match job.payload::<ElectionJob>() {
+        Ok(p) => match ElectionId::from_hex(&p.election_id) {
+            Ok(id) => match kind {
+                JobKind::Aggregate => aggregate(worker, job.conn(), &id).await,
+                JobKind::ChainWrite => chain_write(worker, job.conn(), &id).await,
+                _ => Err(Failure("wrong_kind")),
+            },
+            Err(_) => Err(Failure("bad_payload")),
+        },
+        Err(_) => Err(Failure("bad_payload")),
+    };
+    let finished = match result {
+        Ok(()) => job.complete().await,
+        Err(Failure(why)) => {
+            (worker.log)(&format!("{kind}: {why}; the job is retried"));
+            job.retry(why).await.map(drop)
+        }
+    };
+    if finished.is_err() {
+        // The transaction is rolled back with the connection: the job is taken again later.
+        (worker.log)(&format!("{kind}: finishing the job failed (database)"));
+    }
+}
+
+/// The memory budget for one aggregation: the configured budget, capped by what the system has free
+/// now (`MemAvailable`, Linux), so a busy machine is not pushed into swap.
+pub fn memory_budget_gb(configured: f64) -> f64 {
+    match available_memory_gb() {
+        Some(free) => configured.min(free),
+        None => configured,
+    }
+}
+
+fn available_memory_gb() -> Option<f64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kib: f64 = info
+        .lines()
+        .find_map(|l| l.strip_prefix("MemAvailable:"))?
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse()
+        .ok()?;
+    Some(kib / (1024.0 * 1024.0))
+}
+
+/// The aggregation options for `turnout` ballots: group size, groups proven at once and merging, from
+/// the memory budget, the cores and the configured largest group. More than one group needs a merge
+/// (the chain holds one final proof), so a budget too small to merge is an error.
+pub fn plan_options(
+    budget_gb: f64,
+    turnout: usize,
+    cores: usize,
+    max_group_depth: usize,
+) -> Result<(Plan, Options), &'static str> {
+    let (depth, _, can_merge) = options_for_budget(budget_gb, turnout, cores);
+    let max_group_depth = depth.min(max_group_depth);
+    let plan = Plan::new(turnout, max_group_depth).map_err(|_| "no_ballots")?;
+    if plan.groups > 1 && !can_merge {
+        return Err("memory_budget");
+    }
+    let options = Options {
+        max_group_depth,
+        parallel: parallel_for_budget(budget_gb, &plan, cores),
+        merge: plan.groups > 1,
+        skip_prechecks: false,
+    };
+    Ok((plan, options))
+}
+
+fn hex_dir(worker: &Worker, id: &ElectionId) -> PathBuf {
+    worker.results_dir.join(id.to_hex())
+}
+
+/// Replaces `dir` by a folder that `fill` writes under a temporary name first: a crash leaves either
+/// the old folder or the new one, never half of one.
+fn write_folder(dir: &Path, fill: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    let parent = dir.parent().ok_or("results folder has no parent")?;
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("results folder name")?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let tmp = parent.join(format!(".{name}.tmp"));
+    if tmp.exists() {
+        std::fs::remove_dir_all(&tmp).map_err(|e| e.to_string())?;
+    }
+    fill(&tmp)?;
+    if dir.exists() {
+        std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&tmp, dir).map_err(|e| e.to_string())
+}
+
+/// Writes `bytes` to `path` through a temporary file and a rename.
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+type ElectionRow = (String, Vec<u8>, Option<Vec<u8>>, Option<Vec<u8>>);
+
+/// The `aggregate` job (module docs).
+async fn aggregate(
+    worker: &Worker,
+    conn: &mut PgConnection,
+    id: &ElectionId,
+) -> Result<(), Failure> {
+    let key = id.to_bytes().to_vec();
+    let already: Option<i32> = sqlx::query_scalar("SELECT 1 FROM results WHERE election_id = $1")
+        .bind(&key)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if already.is_some() {
+        return Ok(()); // aggregated before (a repeated job)
+    }
+    let row: Option<ElectionRow> = sqlx::query_as(
+        "SELECT phase, manifest, eligibility_root, voting_root FROM elections WHERE election_id = $1",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((phase, manifest_bytes, Some(eligibility_bytes), Some(voting_root_bytes))) = row
+    else {
+        return Err(Failure("no_election"));
+    };
+    if phase != "counting" {
+        return Err(Failure("wrong_phase"));
+    }
+    let manifest = SignedManifest::from_canonical_bytes(&manifest_bytes)
+        .map_err(|_| Failure("bad_row"))?
+        .manifest;
+    let eligibility: Signed<EligibilityRoot> =
+        from_canonical_bytes(&eligibility_bytes).map_err(|_| Failure("bad_row"))?;
+    let voting_root: Signed<VotingRoot> =
+        from_canonical_bytes(&voting_root_bytes).map_err(|_| Failure("bad_row"))?;
+
+    // Every counted ballot must be on Arweave (the scheduler queues this job only then).
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ballots WHERE election_id = $1 AND state = 'verified'",
+    )
+    .bind(&key)
+    .fetch_one(&mut *conn)
+    .await?;
+    if pending > 0 {
+        return Err(Failure("not_uploaded"));
+    }
+    let rows: Vec<(Vec<u8>, i32, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT nullifier, vote, proof FROM ballots WHERE election_id = $1 AND state = 'stored'",
+    )
+    .bind(&key)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut ballots = Vec::with_capacity(rows.len());
+    for (nullifier, vote, proof) in rows {
+        ballots.push(Ballot {
+            nullifier: Nullifier(
+                zkv_core::Digest::from_bytes(&nullifier).map_err(|_| Failure("bad_row"))?,
+            ),
+            vote: Vote(u32::try_from(vote).map_err(|_| Failure("bad_row"))?),
+            proof: proof.ok_or(Failure("bad_row"))?,
+        });
+    }
+    // Zero ballots: there is nothing to prove (known limit, docs/decisions.md "Faz 8").
+    let turnout = ballots.len();
+    // Groups never exceed the manifest's group size (verifier-cli checks it) nor this deployment's.
+    let manifest_depth = manifest.group_size.trailing_zeros() as usize;
+    if manifest_depth == 0 {
+        return Err(Failure("group_size_unsupported")); // groups have at least 2 slots
+    }
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let budget = memory_budget_gb(worker.memory_budget_gb);
+    let (plan, options) = plan_options(
+        budget,
+        turnout,
+        cores,
+        worker.max_group_depth.min(manifest_depth),
+    )
+    .map_err(Failure)?;
+    (worker.log)(&format!(
+        "aggregate {}: {turnout} ballots, {} group(s) of {} slots, {} at once{}, budget {budget:.1} GB",
+        id.to_hex(),
+        plan.groups,
+        plan.slots(),
+        options.parallel,
+        if options.merge { ", merged" } else { "" },
+    ));
+
+    let shape = ElectionShape {
+        voting_root: voting_root.statement.root,
+        election_id: *id,
+        tree_depth: usize::from(manifest.tree_depth),
+        choices: manifest.choice_count(),
+    };
+    // The N_e in ascending order, for nullifiers.bin (the chain sorts them anyway).
+    let mut nullifiers: Vec<Nullifier> = ballots.iter().map(|b| b.nullifier).collect();
+    nullifiers.sort();
+    let started = Instant::now();
+    let agg = tokio::task::spawn_blocking(move || {
+        aggregate_election(&ballots, &shape, &options, &|_| {})
+    })
+    .await
+    .map_err(|_| Failure("aggregation_panicked"))?
+    .map_err(|_| Failure("aggregation_failed"))?;
+
+    let dir = hex_dir(worker, id);
+    write_folder(&dir, |tmp| {
+        save_result(tmp, &manifest_bytes, &voting_root_bytes, &agg)?;
+        let list: Vec<u8> = nullifiers.iter().flat_map(|n| n.0.to_bytes()).collect();
+        std::fs::write(tmp.join(NULLIFIERS), list).map_err(|e| e.to_string())
+    })
+    .map_err(|e| {
+        (worker.log)(&format!("result folder: {e}"));
+        Failure("result_folder")
+    })?;
+
+    let tally: Vec<i32> = agg
+        .statement
+        .tally()
+        .into_iter()
+        .map(i32::try_from)
+        .collect::<Result<_, _>>()
+        .map_err(|_| Failure("bad_tally"))?;
+    let count = |n: u32| i32::try_from(n).map_err(|_| Failure("bad_count"));
+    sqlx::query(
+        "INSERT INTO results (election_id, tally, eligible, commitments, valid_ballots, \
+                              receipt_commitment) VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(&key)
+    .bind(&tally)
+    .bind(count(eligibility.statement.leaf_count)?)
+    .bind(count(voting_root.statement.leaf_count)?)
+    .bind(i32::try_from(turnout).map_err(|_| Failure("bad_count"))?)
+    .bind(agg.statement.receipt_commitment().to_bytes().as_slice())
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE ballots SET state = 'grouped' WHERE election_id = $1 AND state = 'stored'")
+        .bind(&key)
+        .execute(&mut *conn)
+        .await?;
+    (worker.log)(&format!(
+        "aggregate {}: done in {:.1} s, folder {}",
+        id.to_hex(),
+        started.elapsed().as_secs_f64(),
+        dir.display()
+    ));
+    Ok(())
+}
+
+/// The `chain_write` job (module docs).
+async fn chain_write(
+    worker: &Worker,
+    conn: &mut PgConnection,
+    id: &ElectionId,
+) -> Result<(), Failure> {
+    let key = id.to_bytes().to_vec();
+    let row: Option<(Option<Vec<u8>>, bool)> =
+        sqlx::query_as("SELECT signed_result, chain_done FROM results WHERE election_id = $1")
+            .bind(&key)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((signed, done)) = row else {
+        return Err(Failure("not_aggregated"));
+    };
+    if done {
+        return Ok(()); // written before (a repeated job)
+    }
+    let signed = signed.ok_or(Failure("not_signed"))?;
+    if worker.eth_profile != EthProfile::Anvil {
+        // Sepolia: phase 14's trial runs; mainnet: the owner's own command. Never from this loop.
+        return Err(Failure("network_not_allowed"));
+    }
+    let dir = hex_dir(worker, id);
+    if !dir.is_dir() {
+        return Err(Failure("no_result_folder"));
+    }
+    write_file(&dir.join(SIGNED_RESULT), &signed).map_err(|e| {
+        (worker.log)(&format!("result.bin: {e}"));
+        Failure("result_folder")
+    })?;
+
+    // Exactly `aggregator chain write --network anvil <folder>`: the same checks, the same read-back.
+    let mut out = Vec::new();
+    let cmd = Command::Write {
+        network: EthProfile::Anvil,
+        flags: Flags {
+            yes: true,
+            ..Flags::default()
+        },
+        dir: dir.clone(),
+    };
+    let written = chain_cmd::run(
+        cmd,
+        &worker.settings,
+        &worker.paths,
+        &mut NoTerminal,
+        &mut out,
+    )
+    .await;
+    for line in String::from_utf8_lossy(&out).lines() {
+        (worker.log)(&format!("chain_write {}: {line}", id.to_hex()));
+    }
+    if let Err(e) = written {
+        (worker.log)(&format!("chain_write {}: {e}", id.to_hex()));
+        return Err(Failure("chain_write_failed"));
+    }
+
+    // The packet the chain now holds is the aggregate-proof item on Arweave.
+    let folder = chain_cmd::load_folder(&dir).map_err(|_| Failure("result_folder"))?;
+    zkv_db::arweave::publish(conn, id, Kind::AggregateProof, None, &folder.packet).await?;
+    sqlx::query("UPDATE results SET chain_done = true WHERE election_id = $1")
+        .bind(&key)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_merge_whenever_there_are_several_groups() {
+        // 8 ballots fit one group: no merge.
+        let (plan, o) = plan_options(12.0, 8, 8, 5).unwrap();
+        assert_eq!((plan.groups, o.merge), (1, false));
+        // 1,024 ballots in groups of 32: merged, several at once.
+        let (plan, o) = plan_options(12.0, 1024, 8, 5).unwrap();
+        assert_eq!((plan.groups, plan.slots(), o.merge), (32, 32, true));
+        assert!(o.parallel >= 1);
+        // The configured group size caps the plan.
+        let (plan, _) = plan_options(64.0, 1024, 8, 3).unwrap();
+        assert_eq!(plan.slots(), 8);
+        // No ballots, or no memory to merge several groups: errors with fixed words.
+        assert_eq!(plan_options(12.0, 0, 8, 5).unwrap_err(), "no_ballots");
+        assert_eq!(plan_options(2.0, 1024, 8, 5).unwrap_err(), "memory_budget");
+    }
+
+    #[test]
+    fn the_folder_is_replaced_whole() {
+        let root = std::env::temp_dir().join(format!("zkv-agg-folder-{}", std::process::id()));
+        let dir = root.join("e");
+        write_folder(&dir, |t| {
+            std::fs::create_dir_all(t).unwrap();
+            std::fs::write(t.join("a"), b"1").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        // A failing second write leaves the first folder as it was.
+        assert!(write_folder(&dir, |_| Err("boom".into())).is_err());
+        assert_eq!(std::fs::read(dir.join("a")).unwrap(), b"1");
+        write_folder(&dir, |t| {
+            std::fs::create_dir_all(t).unwrap();
+            std::fs::write(t.join("b"), b"2").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert!(!dir.join("a").exists() && dir.join("b").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn payload_is_the_election_id_in_hex() {
+        let id = ElectionId::from_bytes(&[1; 28]).unwrap();
+        let p = ElectionJob {
+            election_id: id.to_hex(),
+        };
+        assert_eq!(
+            serde_json::to_value(&p).unwrap(),
+            serde_json::json!({"election_id": "01".repeat(28)})
+        );
+    }
+}

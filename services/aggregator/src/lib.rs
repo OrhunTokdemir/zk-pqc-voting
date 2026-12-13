@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Groups, recursive aggregation and on-chain publication.
+//! Recursive aggregation of an election and its publication.
 //!
-//! Phase 7 brings the publication on Ethereum ([`chain_cmd`]); the aggregation loop over the job queue
-//! (`aggregate`, `chain_write` jobs) comes in phase 8 and calls the same code.
+//! - [`worker`]: the job queue loop (`aggregator run`): the `aggregate` job proves the groups and the
+//!   merge and writes the result folder; the `chain_write` job publishes the signed result on Ethereum
+//!   and queues the aggregate proof for Arweave.
+//! - [`chain_cmd`]: `aggregator chain …`, the operator's commands for the same Ethereum publication
+//!   (write, read back, preview); the loop calls the same code.
 
 pub mod chain_cmd;
+pub mod worker;

@@ -1,0 +1,668 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The aggregator's queue loop (`aggregator run`) on PostgreSQL and a local Anvil (`make test-aggregator`,
+//! release build): an election of 8 fake voters with real ballot proofs is aggregated (two groups and a
+//! merge), the result folder verifies with verifier-cli, the administration's signature is written to the
+//! chain and read back byte for byte, and the packet is queued as the aggregate-proof Arweave item. Each
+//! job run twice changes nothing; the refusals (wrong phase, no ballots, a ballot not yet on Arweave, no
+//! signature, a network other than anvil) leave a fixed error word on the job. Tests and measurements use
+//! fake voters; only Anvil's public test keys and fixed test seeds are used.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use alloy::node_bindings::{Anvil, AnvilInstance};
+use alloy::signers::local::PrivateKeySigner;
+use sqlx::PgPool;
+use zk_pqc_voting_aggregator::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
+use zk_pqc_voting_aggregator::worker::{self, ElectionJob, Worker};
+use zk_pqc_voting_verifier_cli::verify_result;
+use zkv_api::publication::Kind;
+use zkv_chain::guard::NoTerminal;
+use zkv_chain::secret::Secret as ChainSecret;
+use zkv_chain::{Chain, Contracts, Fork, Settings, contracts};
+use zkv_circuits::stark::{BallotInput, prove_ballot, serialize};
+use zkv_core::codec::to_canonical_bytes;
+use zkv_core::derive::Secret;
+use zkv_core::election::{ElectionId, Vote};
+use zkv_core::field::Digest;
+use zkv_core::manifest::{
+    ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, Manifest,
+    ManifestKeys, NamedAddress, Schedule, SolanaAddress, VoterCriteria,
+};
+use zkv_core::merkle::MerkleTree;
+use zkv_core::profile::{ArweaveProfile, EthProfile};
+use zkv_core::statement::{ElectionResult, EligibilityRoot, Signed, VotingRoot};
+use zkv_db::testing::TestDb;
+use zkv_db::{Database, JobKind};
+use zkv_pq_crypto::mldsa::{Seed, SigningKey};
+
+use zkv_chain::alloy;
+
+/// Anvil's public test key #0 (not a secret; .env.example).
+const ANVIL_KEY: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+/// Tree depth of the test elections: 8 voters at most.
+const DEPTH: u8 = 3;
+/// Two candidates and the blank vote.
+const CHOICES: u32 = 3;
+
+fn key(b: u8) -> SigningKey {
+    SigningKey::from_seed(&Seed::from_bytes([b; 32])).unwrap()
+}
+
+/// Anvil's public test account #0, the institution in these manifests.
+fn institution() -> EthAddress {
+    "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+        .parse()
+        .unwrap()
+}
+
+fn settings(rpc: &str) -> Settings {
+    let map: std::collections::BTreeMap<&str, &str> = [
+        ("ETH_PROFILE", "anvil"),
+        ("ANVIL_RPC_URL", rpc),
+        ("ANVIL_PRIVATE_KEY", ANVIL_KEY),
+        ("ANVIL_HARDFORK", "osaka"),
+        ("SEPOLIA_BUDGET_ETH", "0.1"),
+        ("SEPOLIA_MAX_GAS_GWEI", "10"),
+        ("MAINNET_BUDGET_ETH", "0"),
+        ("MAINNET_MAX_GAS_GWEI", "0"),
+        ("NULLIFIER_MODE", "batch"),
+    ]
+    .into_iter()
+    .collect();
+    Settings::from_lookup(false, |k| map.get(k).map(|v| (*v).to_owned())).unwrap()
+}
+
+/// A local chain with the contracts deployed, and the deployments file the chain commands read.
+struct ChainEnv {
+    _anvil: AnvilInstance,
+    settings: Settings,
+    paths: Paths,
+    contracts: Contracts,
+}
+
+async fn chain_env(root: &Path) -> ChainEnv {
+    let anvil = Anvil::new()
+        .args(["--hardfork", "osaka", "--gas-limit", "60000000"])
+        .try_spawn()
+        .expect("anvil (scripts/install-tools foundry)");
+    let signer: PrivateKeySigner = anvil.keys()[0].clone().into();
+    let chain = Chain::connect_with(
+        &ChainSecret::new(anvil.endpoint()),
+        31_337,
+        Fork::Osaka,
+        Some(signer),
+    )
+    .await
+    .unwrap();
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/out");
+    let c = contracts::deploy_all(&chain, &out).await.unwrap();
+    let deployments = root.join("deployments");
+    std::fs::create_dir_all(&deployments).unwrap();
+    let mut json = serde_json::json!({ "block": c.from_block, "chain_id": 31_337 });
+    for (name, a) in c.named() {
+        json[name] = serde_json::Value::String(a.to_string());
+    }
+    std::fs::write(deployments.join("31337.json"), json.to_string()).unwrap();
+    ChainEnv {
+        settings: settings(&anvil.endpoint()),
+        paths: Paths {
+            deployments,
+            artifacts: out,
+        },
+        contracts: c,
+        _anvil: anvil,
+    }
+}
+
+/// One election as the voting server stores it at closing: e-Devlet's eligibility root, the
+/// administration's voting root, and the voters (fake voters, fixed seeds) who committed.
+struct Election {
+    id: ElectionId,
+    voters: Vec<Secret>,
+    voting: MerkleTree,
+    manifest: Vec<u8>,
+    eligibility_root: Vec<u8>,
+    eligibility_leaves: Vec<u8>,
+    voting_root: Vec<u8>,
+    admin: SigningKey,
+}
+
+impl Election {
+    fn new(n: u8, group_size: u16, contracts: Option<&Contracts>) -> Self {
+        let id = ElectionId::random().unwrap();
+        let admin = key(2);
+        let voters: Vec<Secret> = (0..n).map(|i| Secret::from_bytes([40 + i; 32])).collect();
+        let leaves: Vec<Digest> = voters
+            .iter()
+            .map(|s| s.registration_key().eligibility_leaf(&id).0)
+            .collect();
+        let eligibility = MerkleTree::build_sorted(leaves.clone(), DEPTH.into()).unwrap();
+        let commitments = voters.iter().map(|s| s.commitment(&id).0).collect();
+        let voting = MerkleTree::build_sorted(commitments, DEPTH.into()).unwrap();
+        let manifest = manifest(id, &admin, group_size, contracts);
+        let eligibility_root = Signed::sign(
+            EligibilityRoot {
+                election_id: id,
+                root: eligibility.root(),
+                leaf_count: n.into(),
+                tree_depth: DEPTH,
+            },
+            &key(1),
+        )
+        .unwrap();
+        let voting_root = Signed::sign(
+            VotingRoot {
+                election_id: id,
+                root: voting.root(),
+                leaf_count: n.into(),
+                tree_depth: DEPTH,
+            },
+            &admin,
+        )
+        .unwrap();
+        Self {
+            id,
+            voters,
+            voting,
+            manifest: manifest.sign(&admin).unwrap().to_canonical_bytes().unwrap(),
+            eligibility_root: to_canonical_bytes(&eligibility_root).unwrap(),
+            eligibility_leaves: leaves.iter().flat_map(|d| d.to_bytes()).collect(),
+            voting_root: to_canonical_bytes(&voting_root).unwrap(),
+            admin,
+        }
+    }
+
+    /// Voter `i`'s ballot for `vote`: (N_e bytes, proof bytes).
+    fn ballot(&self, i: usize, vote: Vote) -> (Vec<u8>, Vec<u8>) {
+        let s = &self.voters[i];
+        let path = self
+            .voting
+            .path(self.voting.position(&s.commitment(&self.id).0).unwrap())
+            .unwrap();
+        let (proof, public) = prove_ballot(&BallotInput {
+            secret: s,
+            election_id: &self.id,
+            path: &path,
+            voting_root: self.voting.root(),
+            vote,
+            choices: CHOICES,
+        })
+        .unwrap();
+        (public.nullifier.0.to_bytes().to_vec(), serialize(&proof))
+    }
+
+    fn hex(&self) -> String {
+        self.id.to_hex()
+    }
+
+    fn key(&self) -> Vec<u8> {
+        self.id.to_bytes().to_vec()
+    }
+
+    /// Writes the election row in `phase`.
+    async fn insert(&self, pool: &PgPool, phase: &str) {
+        let m = zkv_core::manifest::SignedManifest::from_canonical_bytes(&self.manifest)
+            .unwrap()
+            .manifest;
+        let s = &m.schedule;
+        sqlx::query(
+            "INSERT INTO elections (election_id, manifest, phase, eligibility_root, eligibility_leaves, \
+             voting_root, registration_cutoff, preparation_start, preparation_end, voting_start, \
+             voting_end, arweave_profile, arweave_publisher) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'arlocal', $12)",
+        )
+        .bind(self.key())
+        .bind(&self.manifest)
+        .bind(phase)
+        .bind(&self.eligibility_root)
+        .bind(&self.eligibility_leaves)
+        .bind(&self.voting_root)
+        .bind(s.registration_cutoff as i64)
+        .bind(s.preparation_start as i64)
+        .bind(s.preparation_end as i64)
+        .bind(s.voting_start as i64)
+        .bind(s.voting_end as i64)
+        .bind(m.arweave.publisher.to_base58())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+/// A manifest for the local chain (`contracts`: the deployed addresses, or placeholders).
+fn manifest(
+    id: ElectionId,
+    admin: &SigningKey,
+    group_size: u16,
+    contracts: Option<&Contracts>,
+) -> Manifest {
+    let contracts = contracts.map_or_else(Vec::new, |c| {
+        c.named()
+            .into_iter()
+            .map(|(name, a)| NamedAddress {
+                name: name.into(),
+                address: EthAddress(a.0.0),
+            })
+            .collect()
+    });
+    Manifest {
+        format_version: FORMAT_VERSION,
+        election_id: id,
+        name: "Birleştirici testi".into(),
+        candidates: vec![
+            Candidate {
+                number: 1,
+                name: "Aday A".into(),
+                description: String::new(),
+            },
+            Candidate {
+                number: 2,
+                name: "Aday B".into(),
+                description: String::new(),
+            },
+        ],
+        blank_vote: true,
+        voter_criteria: VoterCriteria {
+            min_age: 18,
+            max_age: None,
+            provinces: vec![6],
+        },
+        schedule: Schedule {
+            registration_cutoff: 1_800_000_000,
+            preparation_start: 1_800_000_000,
+            preparation_end: 1_800_086_400,
+            voting_start: 1_800_086_400,
+            voting_end: 1_800_172_800,
+        },
+        tree_depth: DEPTH,
+        group_size,
+        ethereum: EthereumSettings {
+            profile: EthProfile::Anvil,
+            chain_id: 31_337,
+            contracts,
+            institution_address: institution(),
+        },
+        arweave: ArweaveSettings {
+            profile: ArweaveProfile::Arlocal,
+            publisher: SolanaAddress([7; 32]),
+        },
+        keys: ManifestKeys {
+            e_devlet: key(1).public_key().clone(),
+            admin: admin.public_key().clone(),
+            server: key(3).public_key().clone(),
+        },
+    }
+}
+
+/// Stores a counted ballot in `state` (`verified`: not yet on Arweave; `stored`: on Arweave).
+async fn insert_ballot(
+    pool: &PgPool,
+    e: &Election,
+    nullifier: &[u8],
+    vote: u32,
+    proof: &[u8],
+    state: &str,
+) {
+    sqlx::query(
+        "INSERT INTO ballots (election_id, nullifier, vote, proof, state, proof_valid, receipt) \
+         VALUES ($1, $2, $3, $4, $5, true, $6)",
+    )
+    .bind(e.key())
+    .bind(nullifier)
+    .bind(vote as i32)
+    .bind(proof)
+    .bind(state)
+    .bind(b"receipt".as_slice())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Collects the worker's log lines.
+type Lines = Arc<Mutex<Vec<String>>>;
+
+fn worker(
+    pool: &PgPool,
+    settings: Settings,
+    paths: Paths,
+    root: &Path,
+    profile: EthProfile,
+) -> (Worker, Lines) {
+    let lines: Lines = Arc::default();
+    let sink = lines.clone();
+    let w = Worker {
+        pool: pool.clone(),
+        settings,
+        eth_profile: profile,
+        paths,
+        results_dir: root.join("results"),
+        memory_budget_gb: 12.0,
+        max_group_depth: 5,
+        log: Arc::new(move |l: &str| sink.lock().unwrap().push(l.to_owned())),
+    };
+    (w, lines)
+}
+
+async fn enqueue(pool: &PgPool, kind: JobKind, e: &Election) {
+    zkv_db::enqueue(
+        pool,
+        kind,
+        &ElectionJob {
+            election_id: e.hex(),
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// Runs the one queued job; returns its error word if it was put back (and removes it), or `None` if
+/// it completed.
+async fn run_one(w: &Worker) -> Option<String> {
+    assert!(worker::process_one(w).await.unwrap(), "a job was queued");
+    let left: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT last_error FROM jobs WHERE kind IN ('aggregate', 'chain_write')")
+            .fetch_optional(&w.pool)
+            .await
+            .unwrap();
+    sqlx::query("DELETE FROM jobs WHERE kind IN ('aggregate', 'chain_write')")
+        .execute(&w.pool)
+        .await
+        .unwrap();
+    left.map(|(e,)| e.expect("a put-back job names its error"))
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("zkv-agg-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (make test-aggregator)"]
+async fn refusals_leave_a_fixed_word_and_change_nothing() {
+    let db = TestDb::new(Database::Voting).await.unwrap();
+    let root = scratch("refusals");
+    let paths = Paths::in_repo(&root);
+    let (w, lines) = worker(
+        &db.pool,
+        settings("http://127.0.0.1:9"),
+        paths.clone(),
+        &root,
+        EthProfile::Anvil,
+    );
+
+    // Still voting: not aggregated.
+    let voting = Election::new(2, 2, None);
+    voting.insert(&db.pool, "voting").await;
+    enqueue(&db.pool, JobKind::Aggregate, &voting).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("wrong_phase"));
+
+    // Closed without a counted ballot: nothing to prove (known limit).
+    let empty = Election::new(2, 2, None);
+    empty.insert(&db.pool, "counting").await;
+    enqueue(&db.pool, JobKind::Aggregate, &empty).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("no_ballots"));
+
+    // A counted ballot whose proof is not on Arweave yet holds the aggregation back.
+    let waiting = Election::new(2, 2, None);
+    waiting.insert(&db.pool, "counting").await;
+    insert_ballot(&db.pool, &waiting, &[9; 32], 0, b"proof", "verified").await;
+    enqueue(&db.pool, JobKind::Aggregate, &waiting).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("not_uploaded"));
+
+    // An unknown election, and a payload that is not one.
+    enqueue(&db.pool, JobKind::Aggregate, &Election::new(1, 2, None)).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("no_election"));
+    zkv_db::enqueue(
+        &db.pool,
+        JobKind::ChainWrite,
+        &serde_json::json!({"election_id": "zz"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(run_one(&w).await.as_deref(), Some("bad_payload"));
+
+    // chain_write: not aggregated, then aggregated but not signed, then signed but not on anvil.
+    enqueue(&db.pool, JobKind::ChainWrite, &empty).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("not_aggregated"));
+    sqlx::query(
+        "INSERT INTO results (election_id, tally, eligible, commitments, valid_ballots, receipt_commitment) \
+         VALUES ($1, '{1,0,0}', 2, 2, 1, $2)",
+    )
+    .bind(empty.key())
+    .bind([0u8; 32].as_slice())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    enqueue(&db.pool, JobKind::ChainWrite, &empty).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("not_signed"));
+    sqlx::query("UPDATE results SET signed_result = 'x' WHERE election_id = $1")
+        .bind(empty.key())
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    for profile in [
+        EthProfile::Sepolia,
+        EthProfile::Mainnet,
+        EthProfile::AnvilFork,
+    ] {
+        let (other, _) = worker(
+            &db.pool,
+            settings("http://127.0.0.1:9"),
+            paths.clone(),
+            &root,
+            profile,
+        );
+        enqueue(&db.pool, JobKind::ChainWrite, &empty).await;
+        assert_eq!(
+            run_one(&other).await.as_deref(),
+            Some("network_not_allowed"),
+            "{profile:?}"
+        );
+    }
+
+    // None of this wrote a result, a folder or an Arweave item.
+    let results: i64 = sqlx::query_scalar("SELECT count(*) FROM results WHERE chain_done")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    let items: i64 = sqlx::query_scalar("SELECT count(*) FROM arweave_items")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!((results, items), (0, 0));
+    assert!(!root.join("results").exists());
+    assert!(
+        lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("wrong_phase"))
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+    db.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "heavy: needs PostgreSQL, anvil and forge build (make test-aggregator)"]
+async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
+    let db = TestDb::new(Database::Voting).await.unwrap();
+    let root = scratch("anvil");
+    let chain = chain_env(&root).await;
+    let (w, lines) = worker(
+        &db.pool,
+        chain.settings.clone(),
+        chain.paths.clone(),
+        &root,
+        EthProfile::Anvil,
+    );
+
+    // 8 fake voters, groups of 4: two group proofs and a merge. Votes 0,1,2,0,1,2,0,1 → [3, 3, 2].
+    let e = Election::new(8, 4, Some(&chain.contracts));
+    e.insert(&db.pool, "counting").await;
+    let mut nullifiers = Vec::new();
+    for i in 0..8 {
+        let vote = (i as u32) % CHOICES;
+        let (n, proof) = e.ballot(i, Vote(vote));
+        insert_ballot(&db.pool, &e, &n, vote, &proof, "stored").await;
+        nullifiers.push(n);
+    }
+    // A rejected ballot is not counted (and has no proof any more).
+    sqlx::query(
+        "INSERT INTO ballots (election_id, nullifier, vote, state, reject_reason) \
+         VALUES ($1, $2, 0, 'rejected', 'invalid_proof')",
+    )
+    .bind(e.key())
+    .bind([3u8; 32].as_slice())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    // aggregate: the folder, the result row, the ballots grouped.
+    enqueue(&db.pool, JobKind::Aggregate, &e).await;
+    assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+    let dir = root.join("results").join(e.hex());
+    let report = verify_result(&dir, Some(e.admin.public_key()), &mut |_| {}).unwrap();
+    assert!(report.valid(), "{:?}", report.checks);
+    assert_eq!(report.statement.as_ref().unwrap().tally(), vec![3, 3, 2]);
+    let election: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("election.json")).unwrap()).unwrap();
+    assert_eq!(
+        (election["groups"].as_u64(), election["merged"].is_null()),
+        (Some(2), false)
+    );
+    nullifiers.sort_by_key(|n| Digest::from_bytes(n).unwrap());
+    assert_eq!(
+        std::fs::read(dir.join(NULLIFIERS)).unwrap(),
+        nullifiers.concat()
+    );
+
+    type Row = (Vec<i32>, i32, i32, i32, Vec<u8>);
+    let (tally, eligible, commitments, valid, receipt): Row = sqlx::query_as(
+        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment FROM results \
+         WHERE election_id = $1",
+    )
+    .bind(e.key())
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (tally.clone(), eligible, commitments, valid),
+        (vec![3, 3, 2], 8, 8, 8)
+    );
+    assert_eq!(
+        receipt,
+        report
+            .statement
+            .as_ref()
+            .unwrap()
+            .receipt_commitment()
+            .to_bytes()
+    );
+    let grouped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ballots WHERE election_id = $1 AND state = 'grouped'",
+    )
+    .bind(e.key())
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(grouped, 8);
+
+    // The same job again changes nothing (the folder stays as verified).
+    let before = std::fs::read(dir.join("final.bin")).unwrap();
+    enqueue(&db.pool, JobKind::Aggregate, &e).await;
+    assert_eq!(run_one(&w).await, None);
+    assert_eq!(std::fs::read(dir.join("final.bin")).unwrap(), before);
+
+    // The administration signs exactly this result (through the voting server in the system).
+    let result = ElectionResult {
+        election_id: e.id,
+        tally: tally.iter().map(|&t| t as u32).collect(),
+        eligible: 8,
+        commitments: 8,
+        valid_ballots: 8,
+        receipt_commitment: Digest::from_bytes(&receipt).unwrap(),
+    };
+    let signed = to_canonical_bytes(&Signed::sign(result, &e.admin).unwrap()).unwrap();
+    sqlx::query("UPDATE results SET signed_result = $2 WHERE election_id = $1")
+        .bind(e.key())
+        .bind(&signed)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    // chain_write: on Anvil, read back identical; the packet queued for Arweave; chain_done.
+    enqueue(&db.pool, JobKind::ChainWrite, &e).await;
+    assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+    assert_eq!(std::fs::read(dir.join(SIGNED_RESULT)).unwrap(), signed);
+    assert!(
+        lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("read back: identical")),
+        "{:?}",
+        lines.lock().unwrap()
+    );
+    let packet = chain_cmd::load_folder(&dir).unwrap().packet;
+    let file = root.join("packet.bin");
+    let mut out = Vec::new();
+    chain_cmd::run(
+        Command::Read {
+            network: EthProfile::Anvil,
+            writer: institution().to_hex(),
+            election: e.hex(),
+            out: Some(file.clone()),
+        },
+        &chain.settings,
+        &chain.paths,
+        &mut NoTerminal,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), packet);
+    let (kind, payload): (String, Vec<u8>) =
+        sqlx::query_as("SELECT kind, payload FROM arweave_items WHERE election_id = $1")
+            .bind(e.key())
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (kind.as_str(), payload),
+        (Kind::AggregateProof.tag(), packet)
+    );
+    let uploads: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM jobs WHERE kind = 'arweave_upload'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    let done: bool = sqlx::query_scalar("SELECT chain_done FROM results WHERE election_id = $1")
+        .bind(e.key())
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!((uploads, done), (1, true));
+
+    // Again: nothing sent, no second item or upload job.
+    enqueue(&db.pool, JobKind::ChainWrite, &e).await;
+    assert_eq!(run_one(&w).await, None);
+    let again: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM arweave_items), (SELECT count(*) FROM jobs WHERE kind = 'arweave_upload')",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(again, (1, 1));
+
+    // The log never shows an N_e.
+    let log = lines.lock().unwrap().join("\n");
+    for n in &nullifiers {
+        assert!(!log.contains(&hex::encode(n)), "an N_e in the log");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+    db.cleanup().await.unwrap();
+}

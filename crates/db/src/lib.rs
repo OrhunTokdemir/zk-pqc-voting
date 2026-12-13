@@ -17,6 +17,7 @@
 //! `clippy.toml` forbids them; the integration tests in `tests/` run every query against a real
 //! PostgreSQL instead (docs/decisions.md, phase 3).
 
+pub mod arweave;
 pub mod connect;
 pub mod migrate;
 pub mod queue;

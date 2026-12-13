@@ -12,7 +12,8 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
   testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
   `npm test` (ci.yml `node`); *Foundry* = `make forge-test`, *Zincir* = `#[ignore]` işaretli Anvil
   testleri, `make test-chain` (ikisi de ci.yml `foundry`); *Arweave* = PostgreSQL ve kendi başlattığı
-  ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
+  ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`); *Birleştirici* = PostgreSQL ve Anvil ile
+  birleştiricinin kuyruk döngüsü, release derlemesiyle, `make test-aggregator` (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
   Node işinde Arweave testi "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
@@ -235,6 +236,12 @@ yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme den
 *İş:* Rust.
 
 
+### `crates/db/src/arweave.rs`
+**Özet:** Arweave yükleme işinin yükü yalnızca `arweave_items` satırının numarasını taşıyor.
+
+İş yükü seçmen verisi taşımaz; baytları Rust hazırlayıp `arweave_items`'a yazar, yazıcı oradan okur. Oylama
+sunucusu ve birleştirici aynı yardımcıyı kullanır. *İş:* Rust. *Karar:* Faz 5, S5.2; Faz 8, "Kuyruk işleri".
+
 ### `crates/db/src/connect.rs`
 **Özet:** Şema adı ayardan geliyor ve yalnızca düz tanımlayıcı olabiliyor; şema sıfırlama `public`'i ve dev dışını reddediyor.
 
@@ -427,12 +434,6 @@ kimliksiz uçlar".
 
 ## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
 
-### `services/voting-server/src/arweave.rs`
-**Özet:** Arweave yükleme işinin yükü yalnızca `arweave_items` satırının numarasını taşıyor.
-
-İş yükü seçmen verisi taşımaz; baytları Rust hazırlayıp `arweave_items`'a yazar, yazıcı oradan okur.
-*İş:* Rust. *Karar:* Faz 5, S5.2; Faz 8, "Kuyruk işleri".
-
 ### `services/voting-server/tests/elections.rs`
 **Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; uç kuralları ve hız sınırı.
 
@@ -606,6 +607,19 @@ Bir yazım hatası bir sınırı sessizce düşürmemeli. *İş:* Rust.
 
 Doğrulayıcı, imzalı bildirgedeki kurum adresinin kayıtlarını, bildirgedeki sözleşmelerde okur; yazıcı da
 tam olarak bunlara yazmalı. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
+
+### `services/aggregator/src/worker.rs`
+**Özet:** Birleştirme planı: birden çok grup her zaman birleştiriliyor (merge), grup boyutu ayarla sınırlanıyor; sıfır oy ve birleştirmeye yetmeyen bellek sabit hata kelimesiyle reddediliyor; sonuç klasörü bütün olarak değişiyor.
+
+Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gider. *İş:* Rust. *Karar:* Faz 8,
+"Birleştirici döngüsü".
+
+### `services/aggregator/tests/worker.rs`
+**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor ve paket Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; yanlış aşama, sıfır oy, Arweave'e yüklenmemiş oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
+
+Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
+tohumları (seed) kullanılır. Loglarda hiçbir N_e görünmez. *İş:* Birleştirici (`make test-aggregator`,
+release). *Karar:* Faz 8, "Birleştirici döngüsü".
 
 ---
 
