@@ -1161,3 +1161,127 @@ Araştırma (crates.io, crate kaynakları, RustSec, IETF datatracker; 2026-12-12
   Arweave'den) okunur.
 - Anvil'in Amsterdam kuralları Anvil'in uygulamasıdır; gerçek Sepolia ölçümü Faz 14'tedir.
 - RUSTSEC-2026-0387 istisnası alloy güncellenene kadar sürer.
+
+---
+
+## Faz 8 — 2026-12-13
+
+Arweave yazıcı (`services/arweave-writer`), birleştiricinin kuyruk döngüsü ve devtool. Sistem gerçek seçmenler
+içindir; testler ve ölçümler devtool'un ürettiği sahte seçmenlerle (8, 64, 1.024) yapılır, çünkü bu boyutta
+gerçek katılımcı bulunamıyor. Tek makinede çalışmak için gereken kolaylıklar (hız sınırı muafiyeti, kısa
+bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
+
+### Araştırma (2026-12-13)
+- **Turbo SDK:** `@ardrive/turbo-sdk` 2.2.0 (Apache-2.0, npm'deki en yeni sürüm). Bağımlılık kapanışı 258 paket:
+  228 MIT, 12 Apache-2.0, 7 ISC, 4 BSD-3-Clause, 1 BSD-2-Clause, 1 0BSD, 1 Unlicense ve lisans alanı boş 3 paket.
+  GPL-3.0 yalnızca `arweave-stream-tx` (`@dha-team/arbundles` üzerinden), LGPL-3.0 yalnızca `rpc-websockets`
+  (`@solana/web3.js` üzerinden); ikisine de yalnızca `services/arweave-writer`'dan ulaşılır (Bölüm 3.10 kuralı).
+  Lisans alanı boş paketlerin kendi LICENSE dosyaları: `arweave-stream-tx` GPL-3.0 metni, `eyes` MIT metni,
+  `text-encoding-utf-8` The Unlicense. Kaynak: `arweave-proof-storage-test@7aa3249`'un kilit dosyası ve kurulu
+  paketleri.
+- **zstd:** Node 24.21'in yerleşik `zlib.zstdCompressSync` / `zstdDecompressSync` işlevleri uyarısız çalışıyor;
+  yazıcı için ek kütüphane gerekmez. Ancak kaynak repoda zstd-19 STARK ispatlarını yalnızca ~%5 küçültmüş
+  (121,7 KB → 115,6 KB); özetler ve ML-DSA imzaları rastgele olduğu için sıkışmaz. Sıkıştırılan her şeyi
+  doğrulayıcı da (Faz 11, tarayıcıdaki WASM dahil) açmak zorunda kalırdı.
+- **ArLocal:** 1.1.66 npm'deki en yeni sürüm (2024-03). ANS-104 paketlerini (`Bundle-Format: binary`,
+  `Bundle-Version: 2.0.0`) açıp içindeki öğeleri ayrı işlem olarak dizinliyor. İçindeki `arbundles` 0.6.23 imza
+  türü 4'ü ("solana", Ed25519) tanıyor. `owner_address = base64url(SHA-256(owner))`, ar.io ağ geçitleriyle
+  aynı. Paket açılırken öğelerin imzası doğrulanmıyor (aşağıda, bilinen sınırlar).
+- **turbo-dev uçları** (docs.ar.io, "Testnet Sandbox" ve "Uploading & Credits", 2026-12-13'te okundu):
+  yükleme `https://upload.services.ar-io.dev`, ödeme `https://payment.services.ar-io.dev`, okuma
+  `https://ar-io.dev`. Veri Arweave ana ağına hiç yazılmaz ve ~3 gün sonra silinir. Ücretsiz katman öğe başına
+  ≤5 MiB, cüzdan başına (ve /24 IP bloğu başına) ömür boyu 100 MiB. Solana devnet ile ödeme belirteci
+  `solana`; imzalayıcı `HexSolanaSigner` (base58 gizli anahtar).
+- **arweave-mainnet uçları:** yükleme `https://upload.ardrive.io` (kaynak repo), okuma `https://arweave.net`;
+  ücretsiz katman öğe başına ≤105 KiB.
+
+### Kaynak repodan alınanlar — teknik
+- `src/lib/common.mjs` → `services/arweave-writer/src/format.mjs` (parçalama, index, SHA-256, doğrulamalı
+  birleştirme), zstd çıkarıldı. `src/cli/upload.mjs` ve `src/cli/arlocal-test.mjs`'in yükleme ve ArLocal
+  yolları, kaynaktaki yeniden deneme (retry) mantığı uyarlandı.
+- `envfile.mjs` ve `licenses.mjs` Faz 0'da zaten alınmıştı (`scripts/lib/envfile.mjs`, `scripts/licenses.mjs`).
+- `batch.mjs` alınmadı: her oy ispatı ayrı bir öğedir (Faz 2 kararı: `Proof-Id = N_e`) ve sıkıştırma yok.
+
+### Etiketler ve Kind değerleri — soru (2026-12-13)
+- **Seçenekler:** önerilen etiketler · daha az etiket (parça bilgisi yalnızca index'te) · Türkçe Kind değerleri.
+  Kullanıcı konuya aşina olmadığını söyledi; sade anlatımla yeniden soruldu.
+- **Karar: önerilen etiketler.** Her öğede `App-Name: zk-pqc-voting`, `Format: zk-pqc-voting-item/v1`,
+  `Election-Id: <56 hex>`, `Kind`; oy ispatında ayrıca `Proof-Id: <N_e, 64 hex>`; parça ve index öğelerinde
+  `Type: chunk|index`, `Chunk-Index`, `Chunk-Count`, `Sha256`. `Kind` değerleri İngilizce kebab-case:
+  `manifest`, `eligibility-tree`, `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof`.
+- **Gizlilik:** hiçbir etiket zaman, sıra numarası ya da IP taşımaz. Oy ispatları kuyruğa **N_e sırasıyla**
+  girer; Faz 5'te sıra numarası (`seq`) sırasıyla giriyorlardı, bu da yükleme sırasıyla oy verme sırasını
+  Arweave'e sızdırırdı.
+- **Yayıncı:** öğeler bildirgedeki `arweave.publisher` Solana anahtarıyla imzalanır (ANS-104 owner).
+  Doğrulayıcı öğeleri bu adrese göre süzer. Owner yalnızca bir süzgeçtir: güven ML-DSA imzalarından (bildirge,
+  kökler, sonuç) ve ispatlardan gelir.
+
+### Öğe biçimi — soru (2026-12-13)
+- **Seçenekler:** parça + index, zstd yok (önerilen) · kaynak biçim (zstd + parça + index) · tek öğe.
+- **Karar: parça + index, zstd yok.** Her mantıksal öğenin kanonik baytları ≤100.000 B parçalara bölünür; her
+  parça bir veri öğesidir (data item). Bir JSON index öğesi parça kimliklerini, her parçanın ve bütünün
+  SHA-256'sını tutar. Biçim her profilde aynıdır, ana ağda ücretsiz katmana sığar, doğrulayıcıya zstd çözücü
+  gerekmez. `Format` etiketi ileride sıkıştırma eklemeye izin verir.
+
+### (N_e, oy) listesi — soru (2026-12-13)
+- **Seçenekler:** kanonik postcard (önerilen) · sabit genişlikli ikili · JSON.
+- **Karar: kanonik postcard**, `core::publication::BallotList { election_id, entries }`, N_e'ye göre kesin
+  artan. Liste imzasızdır ve kendi kendini doğrular: doğrulayıcı fiş taahhüdünü (receipt commitment) listeden
+  yeniden hesaplayıp admin imzalı sonuç ve birleşik ispatla (aggregate proof), N_e'leri zincirdeki SHA-256
+  zinciriyle karşılaştırır. Seçmen kendi kaydını yerelde arar.
+
+### Kuyruk işleri — soru (2026-12-13)
+- **Seçenekler:** tek `aggregate` işi (önerilen) · grup başına iş (`prove_group`, `merge_groups`) · toplama
+  yüklemeyle paralel.
+- **Karar: tek `aggregate` işi.**
+  - Göç `0003`: iş türleri `verify_commitment`, `verify_ballot`, `arweave_upload`, `aggregate`, `chain_write`.
+    Hiç kullanılmamış `prove_group` ve `merge_groups` kalkar.
+  - Kapanışta oy ispatları ve liste Arweave kuyruğuna girer. Her oy ispatı yüklenince oy `verified → stored`
+    olur. Hepsi yüklenince zamanlayıcı `aggregate` işini koyar. Birleştirici sonuç klasörünü (`nullifiers.bin`
+    dahil) ve imzasız sonucu yazar, oylar `grouped` olur. Durum sırası `pending → verified → stored → grouped
+    → final` korunur ve sonuç imzalanmadan önce tam yeniden sayımın verisi Arweave'dedir.
+  - Admin sonucu, Faz 5'in "imza yetkidir" deseniyle imzalar: `GET /v1/elections/{id}/result/draft` ve
+    `POST /v1/elections/{id}/result`. Bu, `chain_write` işini koyar. İş, `aggregator chain write` ile aynı kodu
+    çağırır, klasöre `result.bin`'i yazar ve birleşik ispat öğesini Arweave kuyruğuna koyar. Zincir ve Arweave
+    bitince oylama `final` olur.
+  - Yükleme işi yeni `arweave_items` satırına başvurur: baytları Rust hazırlar, Node yalnızca yükler.
+
+### devtool çıktısı — soru (2026-12-13)
+- **Seçenekler:** JSON özet + ekran (önerilen) · JSON + Markdown rapor · yalnızca ekran.
+- **Karar: JSON özet + ekran, ek olarak indirilebilir rapor** (kullanıcı: 1.024 oy gibi büyük koşularda
+  histogramlar, grafikler ve tablolarla genel değerler; önerilere açık).
+  - Her koşunun klasörüne `summary.json`, `expected.json`, `timings.csv` ve tek dosyalık `report.html` yazılır.
+  - `report.html` satır içi CSS ve SVG grafikler içerir; JS ve CDN yoktur, tarayıcıdan PDF'e basılabilir.
+  - Raporda seçmen değeri (s, K, N_e, C_e, IP) bulunmaz.
+  - Faz 12'nin raporları aynı `summary.json`'u okur.
+
+### e2e ayarları — soru (2026-12-13)
+- **Sorun:** CI'da yükleyici yalnızca `.env.ci`'yi açar ve orada `APP_ENV=ci` yazılıdır. `TEST-` hesap açma,
+  aktarıcı muafiyeti ve geliştirme admin imzası ise yalnızca `APP_ENV=dev`'de çalışır. Yerelde de kullanıcının
+  `.env`'i (ör. turbo-dev profili) e2e'yi etkilememeli.
+- **Seçenekler:** ayrı `.env.e2e` (önerilen) · `.env.ci`'de `APP_ENV=dev`.
+- **Karar: ayrı `.env.e2e`.**
+  - Dosya yalnızca açık değerler içerir. Yükleyici onu `ZKV_CONFIG=e2e` ile seçer, yerelde de CI'da da.
+  - `.env` hiç açılmaz, anvil/arlocal profil kilidi geçerlidir.
+  - `.env.ci` `APP_ENV=ci` olarak kalır.
+  - Dev dışı profillerde kolaylıkların kapalı olduğu ayrıca test edilir.
+
+### S8.1 Turbo test servisi — soru (2026-12-13)
+- **Seçenekler:** şimdilik hayır, Faz 14 (önerilen) · küçük duman testi · 8 seçmenli oylama.
+- **Karar: bu fazda Claude turbo-dev'e yükleme yapmaz ve `make doctor` çalıştırmaz.**
+  - turbo-dev kod yolu tam yazılır ve sahte bir Turbo sunucusuyla test edilir.
+  - Kullanıcı ekledi: kendi Solana devnet anahtarıyla elle mock oylama yapabilmeli, böylece devnet
+    belirteçlerini Claude harcamaz. Bunun için `make e2e-turbo-dev` var: önce tahmini öğe ve bayt sayısını,
+    ücretsiz katmanı ve krediyi gösterir, terminalde "turbo-dev" yazılmasını ister. Yapay zekâ araçları için
+    `.claude/settings.json`'da `deny` listesindedir.
+
+### Lisanslar ve sürümler — soru (2026-12-13)
+- **Seçenekler:** onay (önerilen) · Turbo SDK yerine yalnızca `@dha-team/arbundles` + düz HTTP.
+- **Karar: onay.**
+  - Turbo SDK 2.2.0 tam sürümle sabitlenir.
+  - `scripts/licenses.mjs` OVERRIDES: `arweave-stream-tx` → GPL-3.0-only, `eyes` → MIT, `text-encoding-utf-8`
+    → Unlicense.
+  - ArLocal 1.1.66'da kalır.
+  - `make keys-dev` ArLocal'daki yayıncı imzası için bir geliştirme Solana (Ed25519) seed'i üretir
+    (`DEV_SOLANA_SEED_FILE`, yalnızca dev); gerçek `SOLANA_PRIVATE_KEY` testlerde hiç kullanılmaz.
+  - Turbo SDK zinciri Faz 15'teki güvenlik gözden geçirmesine eklenir (Dependabot kararı).
