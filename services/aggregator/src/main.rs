@@ -8,7 +8,7 @@
 //! aggregator chain …             publish a result folder on Ethereum by hand (see `aggregator chain`)
 //! ```
 //!
-//! Keys used by `run`: `AGGREGATOR_MEMORY_BUDGET_GB`, `AGGREGATOR_GROUP_SIZE`, `AGGREGATOR_RESULTS_DIR`,
+//! Keys used by `run`: `AGGREGATOR_MEMORY_BUDGET_GB`, `AGGREGATOR_GROUP_SIZE`, `AGGREGATOR_RESULTS_PATH`,
 //! `ETH_PROFILE` (the loop writes to `anvil` only) and the database and chain keys.
 //!
 //! Exit code 0 = done, 1 = refused or failed, 2 = usage error.
@@ -27,26 +27,10 @@ const RUN_USAGE: &str = "usage:
   aggregator run
   aggregator chain …";
 
-/// The loop's settings from the configuration; errors name the key, never a value.
+/// The loop: its settings from the configuration (worker.rs, tested against the committed layers), and a
+/// voting database pool with the migrations applied.
 async fn worker(config: &Config, root: &std::path::Path) -> Result<Worker, String> {
-    let msg = |e: zkv_config::ConfigError| e.message().to_owned();
-    let budget: f64 = config
-        .require("AGGREGATOR_MEMORY_BUDGET_GB")
-        .map_err(msg)?
-        .parse()
-        .ok()
-        .filter(|g: &f64| g.is_finite() && *g >= 1.0)
-        .ok_or("AGGREGATOR_MEMORY_BUDGET_GB: a number of GB, at least 1")?;
-    let group_size: usize = config
-        .require("AGGREGATOR_GROUP_SIZE")
-        .map_err(msg)?
-        .parse()
-        .ok()
-        .filter(|n: &usize| n.is_power_of_two() && (2..=32).contains(n))
-        .ok_or("AGGREGATOR_GROUP_SIZE: a power of two from 2 to 32")?;
-    let settings = Settings::from_config(config).map_err(|e| e.to_string())?;
-    let eth_profile = config.eth_profile().map_err(msg)?;
-    let results_dir = config.path("AGGREGATOR_RESULTS_DIR").map_err(msg)?;
+    let s = worker::LoopSettings::from_config(config)?;
     // One connection for the running job, one for the queue waiter, one spare.
     let pool = zkv_db::connect(config, Database::Voting, 3)
         .await
@@ -56,12 +40,12 @@ async fn worker(config: &Config, root: &std::path::Path) -> Result<Worker, Strin
         .map_err(|e| e.to_string())?;
     Ok(Worker {
         pool,
-        settings,
-        eth_profile,
+        settings: s.settings,
+        eth_profile: s.eth_profile,
         paths: Paths::in_repo(root),
-        results_dir,
-        memory_budget_gb: budget,
-        max_group_depth: group_size.trailing_zeros() as usize,
+        results_dir: s.results_dir,
+        memory_budget_gb: s.memory_budget_gb,
+        max_group_depth: s.max_group_depth,
         log: worker::stderr_log(),
     })
 }

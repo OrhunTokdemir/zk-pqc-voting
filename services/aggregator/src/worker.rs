@@ -7,7 +7,7 @@
 //! - **`aggregate {"election_id": hex}`**, queued by the voting server's scheduler once the election is
 //!   closed and every counted ballot's proof and the (N_e, vote) list are on Arweave. It proves the
 //!   groups and merges them ([`zkv_circuits::election::aggregate_election`], on a blocking thread),
-//!   writes the result folder (`<AGGREGATOR_RESULTS_DIR>/<election hex>/`: the layout of
+//!   writes the result folder (`<AGGREGATOR_RESULTS_PATH>/<election hex>/`: the layout of
 //!   [`zkv_circuits::publish`] plus `nullifiers.bin`), records the unsigned result in `results` and
 //!   marks the ballots `grouped`. The administration then checks the folder (verifier-cli) and signs the
 //!   result through the voting server.
@@ -56,6 +56,46 @@ pub struct ElectionJob {
     pub election_id: String,
 }
 
+/// The loop's settings from the configuration (`aggregator run`); errors name the key, never a value.
+pub struct LoopSettings {
+    pub settings: Settings,
+    pub eth_profile: EthProfile,
+    pub results_dir: PathBuf,
+    pub memory_budget_gb: f64,
+    pub max_group_depth: usize,
+}
+
+impl LoopSettings {
+    /// Reads `AGGREGATOR_MEMORY_BUDGET_GB` (a number of GB, at least 1), `AGGREGATOR_GROUP_SIZE` (a power
+    /// of two from 2 to 32), `AGGREGATOR_RESULTS_PATH` (a path, relative to the repository root), the
+    /// Ethereum profile and the chain settings.
+    pub fn from_config(config: &zkv_config::Config) -> Result<Self, String> {
+        let msg = |e: zkv_config::ConfigError| e.message().to_owned();
+        let memory_budget_gb: f64 = config
+            .require("AGGREGATOR_MEMORY_BUDGET_GB")
+            .map_err(msg)?
+            .parse()
+            .ok()
+            .filter(|g: &f64| g.is_finite() && *g >= 1.0)
+            .ok_or("AGGREGATOR_MEMORY_BUDGET_GB: a number of GB, at least 1")?;
+        let group_size: usize = config
+            .require("AGGREGATOR_GROUP_SIZE")
+            .map_err(msg)?
+            .parse()
+            .ok()
+            .filter(|n: &usize| n.is_power_of_two() && (2..=32).contains(n))
+            .ok_or("AGGREGATOR_GROUP_SIZE: a power of two from 2 to 32")?;
+        Ok(Self {
+            settings: Settings::from_config(config).map_err(|e| e.to_string())?,
+            eth_profile: config.eth_profile().map_err(msg)?,
+            results_dir: config.path("AGGREGATOR_RESULTS_PATH").map_err(msg)?,
+            memory_budget_gb,
+            // The group size as a tree depth: 32 → 5.
+            max_group_depth: group_size.trailing_zeros() as usize,
+        })
+    }
+}
+
 /// What the loop needs.
 pub struct Worker {
     pub pool: PgPool,
@@ -64,7 +104,7 @@ pub struct Worker {
     /// The Ethereum profile of this deployment (`ETH_PROFILE`); only `anvil` is written from the loop.
     pub eth_profile: EthProfile,
     pub paths: Paths,
-    /// `AGGREGATOR_RESULTS_DIR`: one folder per election.
+    /// `AGGREGATOR_RESULTS_PATH`: one folder per election.
     pub results_dir: PathBuf,
     /// `AGGREGATOR_MEMORY_BUDGET_GB`; the free memory caps it further when a job starts.
     pub memory_budget_gb: f64,
@@ -445,6 +485,21 @@ async fn chain_write(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The committed, public layers (`.env.ci`, `.env.e2e`) give the loop usable settings; `make e2e`
+    /// starts `aggregator run` with the second. (A key the loader does not take as a path would stop
+    /// the service at start, which no other test reaches.)
+    #[test]
+    fn the_loop_reads_its_settings_from_the_committed_layers() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for layer in [zkv_config::Layer::Ci, zkv_config::Layer::E2e] {
+            let config = zkv_config::load_layer(&root, layer).unwrap();
+            let s = LoopSettings::from_config(&config).unwrap_or_else(|e| panic!("{layer:?}: {e}"));
+            assert_eq!(s.eth_profile, EthProfile::Anvil);
+            assert!(s.results_dir.is_absolute(), "{layer:?}");
+            assert!(s.memory_budget_gb >= 1.0 && (1..=5).contains(&s.max_group_depth));
+        }
+    }
 
     #[test]
     fn options_merge_whenever_there_are_several_groups() {
