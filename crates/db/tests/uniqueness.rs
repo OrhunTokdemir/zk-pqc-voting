@@ -2,7 +2,7 @@
 
 //! Uniqueness and validity rules the database enforces on its own, behind the services' checks:
 //! a C_e is accepted once per election, an N_e is counted once per election, a voter has one active K,
-//! only TEST- identities exist in the mock.
+//! only TEST- identities exist in the mock, an Arweave item exists once.
 
 mod common;
 
@@ -332,5 +332,120 @@ async fn a_permit_is_stored_once_per_commitment() {
     add_permit().await.unwrap();
     // The same C_e gets the stored permit back; it is never stored twice.
     assert_sql_state(add_permit().await, UNIQUE_VIOLATION);
+    t.cleanup().await.unwrap();
+}
+
+/// Inserts an `arweave_items` row (not uploaded yet) and returns its id.
+async fn add_item(
+    pool: &PgPool,
+    election: &[u8],
+    kind: &str,
+    proof_id: Option<&[u8]>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO arweave_items (election_id, kind, proof_id, payload, sha256) \
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    )
+    .bind(election)
+    .bind(kind)
+    .bind(proof_id)
+    .bind(&b"bytes"[..])
+    .bind(digest(9))
+    .fetch_one(pool)
+    .await
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn an_arweave_item_exists_once() {
+    let t = test_db(Database::Voting).await;
+    let (e1, e2) = (election_id(1), election_id(2));
+    add_election(&t.pool, &e1).await;
+    add_election(&t.pool, &e2).await;
+
+    // One manifest (or list, tree, aggregate proof) per election; another election has its own.
+    add_item(&t.pool, &e1, "manifest", None).await.unwrap();
+    add_item(&t.pool, &e2, "manifest", None).await.unwrap();
+    assert_sql_state(
+        add_item(&t.pool, &e1, "manifest", None).await,
+        UNIQUE_VIOLATION,
+    );
+    // One ballot proof per N_e; a ballot proof needs its N_e, nothing else has one.
+    let (n1, n2) = (digest(1), digest(2));
+    add_item(&t.pool, &e1, "ballot-proof", Some(&n1))
+        .await
+        .unwrap();
+    add_item(&t.pool, &e1, "ballot-proof", Some(&n2))
+        .await
+        .unwrap();
+    assert_sql_state(
+        add_item(&t.pool, &e1, "ballot-proof", Some(&n1)).await,
+        UNIQUE_VIOLATION,
+    );
+    assert_sql_state(
+        add_item(&t.pool, &e1, "ballot-proof", None).await,
+        CHECK_VIOLATION,
+    );
+    assert_sql_state(
+        add_item(&t.pool, &e1, "ballot-list", Some(&n1)).await,
+        CHECK_VIOLATION,
+    );
+    // Unknown kinds and items of unknown elections are refused.
+    assert_sql_state(
+        add_item(&t.pool, &e1, "receipt", None).await,
+        CHECK_VIOLATION,
+    );
+    assert_sql_state(
+        add_item(&t.pool, &election_id(3), "manifest", None).await,
+        FOREIGN_KEY_VIOLATION,
+    );
+    t.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn an_uploaded_item_records_its_ids_together_and_may_drop_its_bytes() {
+    let t = test_db(Database::Voting).await;
+    let e = election_id(1);
+    add_election(&t.pool, &e).await;
+    let id = add_item(&t.pool, &e, "ballot-list", None).await.unwrap();
+    let upload = |index: Option<String>, chunks: Option<Vec<String>>, payload: bool| {
+        let pool = t.pool.clone();
+        async move {
+            sqlx::query(
+                "UPDATE arweave_items SET index_id = $2, chunk_ids = $3, \
+                 payload = CASE WHEN $4 THEN payload END WHERE id = $1",
+            )
+            .bind(id)
+            .bind(index)
+            .bind(chunks)
+            .bind(payload)
+            .execute(&pool)
+            .await
+        }
+    };
+    let good = "A".repeat(43);
+    // The bytes cannot go before the item is on Arweave.
+    assert_sql_state(upload(None, None, false).await, CHECK_VIOLATION);
+    // The index id and the chunk ids come together, well formed.
+    assert_sql_state(
+        upload(Some("x".into()), Some(vec![good.clone()]), true).await,
+        CHECK_VIOLATION,
+    );
+    assert_sql_state(
+        upload(Some(good.clone()), None, true).await,
+        CHECK_VIOLATION,
+    );
+    assert_sql_state(
+        upload(Some(good.clone()), Some(vec![]), true).await,
+        CHECK_VIOLATION,
+    );
+    upload(Some(good.clone()), Some(vec![good.clone()]), true)
+        .await
+        .unwrap();
+    // Once uploaded, the bytes may be cleared (the digest stays).
+    upload(Some(good.clone()), Some(vec![good]), false)
+        .await
+        .unwrap();
     t.cleanup().await.unwrap();
 }

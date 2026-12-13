@@ -73,12 +73,12 @@ async fn the_expected_tables_exist() {
         tables(&t.pool).await,
         set(&[
             "admin_sessions",
+            "arweave_items",
             "audit_log",
             "ballots",
             "candidates",
             "commitments",
             "elections",
-            "groups",
             "jobs",
             "poll_responses",
             "results",

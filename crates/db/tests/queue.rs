@@ -141,7 +141,7 @@ async fn crash_child() {
 #[ignore = "needs PostgreSQL: make test-db"]
 async fn a_crashed_worker_loses_no_job() {
     let t = test_db(Database::Voting).await;
-    let id = enqueue(&t.pool, JobKind::ProveGroup, &json!({"group": 0}))
+    let id = enqueue(&t.pool, JobKind::Aggregate, &json!({"election_id": "00"}))
         .await
         .unwrap();
 
