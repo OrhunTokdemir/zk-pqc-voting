@@ -73,6 +73,8 @@ Tek makine, tek süreç; 21 tekrarın medyanı (WASM: 11).
 - Doğrulayıcının süresinin çoğu grup anahtarını devreden kendisinin türetmesidir (toplayıcıya güvenmemek
   için); ispatları doğrulamak milisaniyeler sürer.
 - Gerçek ağlarla uçtan uca deney raporları (kapanıştan sonuca toplam süre, maliyet) Faz 12 ve 14'te.
+- Bu bölümün yerel değerleri tek iş parçacıklıdır: Plonky3'ün çok iş parçacıklı çalışması Faz 8'de açıldı
+  (aşağıda "Faz 8 ölçümleri").
 
 ## Faz 6 ölçümleri — OHTTP aktarıcı, tek makine (2026-12-12)
 
@@ -147,6 +149,7 @@ gider.
 |---|---:|---:|---:|---:|---:|
 | Paket, birleşik ispat (2 grup; 364.876 B, 15 parça) | 9 | 80.241.218 | 16 | 569.794.403 | 7,1× |
 | Paket, tek grup ispatı (432.380 B, 18 parça) | 10 | 95.068.501 | 19 | 675.198.609 | 7,1× |
+| Paket, 1.024 oyun birleşik ispatı (32 grup; 369.772 B, 16 parça; Faz 8) | 9 | 81.363.065 | 17 | 577.698.914 | 7,1× |
 | 64 N_e, toplu (batch; varsayılan) | 2 | 219.127 | 2 | 478.387 | 2,2× |
 | 64 N_e, tek tek yuva (slots) | 2 | 1.633.310 | 2 | 7.525.750 | 4,6× |
 | 64 N_e, yalnızca olay (denetimsiz alt sınır) | 1 | 105.260 | 1 | 154.520 | 1,5× |
@@ -154,10 +157,11 @@ gider.
 | 1.024 N_e, tek tek yuva (slots) | 5 | 24.425.924 | 5 | 114.864.004 | 4,7× |
 | 1.024 N_e, yalnızca olay (denetimsiz alt sınır) | 1 | 1.334.030 | 1 | 2.120.600 | 1,6× |
 
-- **Bir oylamanın toplamı** (birleşik ispat + 1.024 N_e, toplu): Osaka'da ~81,9 M gas (1 gwei'de
-  ≈ 0,082 ETH), Amsterdam'da ~571,9 M gas (1 gwei'de ≈ 0,572 ETH). Maliyetin ~%98'i (Amsterdam'da
-  %99,6'sı) pakettir. Paketteki ispat boyutu Faz 2'nin 64 oyluk ölçümüdür; 1.024 oyluk birleşik ispatın
-  boyutu Faz 8'de gerçek birleştirmeyle ölçülür.
+- **1.024 oylu bir oylamanın toplamı** (Faz 8'de ölçülen 1.024 oyluk birleşik ispat + 1.024 N_e, toplu):
+  Osaka'da ~83,1 M gas (1 gwei'de ≈ 0,083 ETH), Amsterdam'da ~579,9 M gas (1 gwei'de ≈ 0,580 ETH).
+  Maliyetin ~%98'i (Amsterdam'da %99,6'sı) pakettir. Birleşik ispat oy sayısıyla neredeyse büyümez
+  (64 oyda 361.446 B, 1.024 oyda 366.342 B): paket 4.896 B ve bir parça büyür, gas %1,4 artar.
+  Satırlar `chain_gas -- "<ad>=<bayt>"` ile ölçülür.
 - En büyük tek işlem: paket Osaka'da 10,7 M gas (2^24'ün altında), Amsterdam'da 38,2 M gas (blok
   sınırının altında; tavana yalnızca yürütme kısmı sayılır).
 - İşlemler gas tahmininin %20 fazlasıyla gönderilir; bütçe denetimi de bu payla yapılır
@@ -166,3 +170,68 @@ gider.
   kapanış işleminin sabit maliyeti yüzünden 2–3 kat); karşılığında sıra denetimi, sayı ve SHA-256 zinciri
   zincirde kalır. Tek tek yuva 1.024 N_e'de toplu moddan Osaka'da 14, Amsterdam'da 53 kat pahalıdır.
 - Gerçek ağ ölçümleri (Sepolia, ücretler ve onay süreleri) Faz 14'te yapılır.
+
+## Faz 8 ölçümleri — 1.024 oyluk birleştirme ve sahte seçmenlerle uçtan uca oylama (2026-12-14)
+
+Ölçümler sahte seçmenlerle tek makinede yapılır; sistem gerçek seçmenler içindir. Makine: i7-1165G7
+(4 çekirdek / 8 iş parçacığı), 31 GB bellek, AVX2 derlemesi (`-C target-cpu=x86-64-v3`).
+
+### Birleştirme (1.024 oy, ağaç derinliği 10, 3 seçenek, 32'lik 32 grup, 5 düzey birleştirme)
+
+`cargo run --release -p zk-pqc-voting-circuits --example aggregation_metrics 1024 5`. Faz 8'de Plonky3'ün
+çok iş parçacıklı çalışması (`p3-maybe-rayon` `parallel`) açıldı (docs/decisions.md, "Çok iş parçacıklı
+ispat"); iki sütun aynı makinede öncesi ve sonrasıdır.
+
+| Ölçüm | Tek iş parçacığı | Çok iş parçacığı |
+|---|---|---|
+| 1.024 oy ispatı (ayrı ispatlar yan yana) | 87,1 s | 39,4 s |
+| Grup devresi ve anahtarı kurulumu (bir kez) | 16,6 s | 7,9 s |
+| Grup ispatı (32 oy; bir grup aynı anda) | ort. 60,6 s (52,6–65,5) | ort. 22,4 s (20,6–26,4) |
+| 32 grubun toplamı | 1.938,8 s | 715,9 s |
+| Birleştirme (31 ispat, 5 düzey) | 349,2 s (ispat başına 10,4–12,2 s) | 132,4 s (4,0–4,4 s) |
+| **Toplayıcı toplamı** | **2.309,0 s (38,5 dk)** | **860,4 s (14,3 dk)** |
+| Grup ispatı boyutu | 424.374 B | 429.814 B |
+| Birleşik ispat boyutu | 366.342 B | 361.094 B |
+| Toplayıcı tepe belleği | 9.650 MiB | 9.957 MiB |
+| Doğrulayıcı: grup anahtarı / 32 grup ispatı / birleştirme ağacı | 15,4 / 0,44 / 10,7 s | 7,7 / 0,47 / 6,0 s |
+
+- 64 oy (iki grup), aynı karşılaştırma: grup ispatı 53,5 ve 51,3 s → 24,1 ve 22,9 s; toplam 131,0 → 60,4 s;
+  tepe bellek 9.340 → 9.463 MiB. Makine 4 çekirdek / 8 iş parçacığı olduğundan kazanç ~2–2,7 kattır.
+- Birleşik ispatın boyutu oy sayısıyla neredeyse değişmez (64 oyda 359–361 KB, 1.024 oyda 361–366 KB);
+  koşudan koşuya birkaç KB oynar (FRI açılışları transkripte bağlı). Zincire yazılan paket 1.024 oyda
+  ~370 KB'tır (gas: yukarıdaki Faz 7 tablosu).
+- Grup başına ~9,5–10 GB gerektiği için bu makinede (31 GB) gruplar sırayla ispatlanır; süre grup sayısıyla
+  doğrusal büyür.
+
+### Sahte seçmenlerle uçtan uca oylama (`make e2e`, aktarıcı üzerinden, Anvil + ArLocal)
+
+Tek iş parçacıklı ispatla (çok iş parçacıklı açılmadan önce) ölçüldü. Raporlar:
+[`reports/2026-12-14-devtool-64-oy/`](../reports/2026-12-14-devtool-64-oy/report.html) (muafiyetlerle) ve
+[`reports/2026-12-14-devtool-64-oy-kayit-sinirli/`](../reports/2026-12-14-devtool-64-oy-kayit-sinirli/report.html)
+(e-Devlet kaydı adres sınırıyla).
+
+| Ölçüm | 8 seçmen | 64 seçmen, kayıt sınırlı | 64 seçmen, muafiyetli |
+|---|---:|---:|---:|
+| Toplam süre | 145 s | 511 s | 361 s |
+| e-Devlet kaydı (bütün seçmenler) | 0,2 s | 152 s | 0,8 s |
+| Kayıt süresi p50 / en çok | 114 / 118 ms | 3,5 / 151,6 s | 283 / 354 ms |
+| İzin + taahhüt (bütün seçmenler) | 0,3 s | 1,9 s | 1,8 s |
+| Oylar (bütün seçmenler) | 1,2 s | 1,6 s | 1,7 s |
+| Aktarıcı üzerinden istek p50 / p90 | – | 258 / 783 ms | 264 / 511 ms |
+| Taahhüt kararı p50 / p90 | – | 682 / 910 ms | 452 / 580 ms |
+| Oy kararı p50 / p90 | – | 472 / 566 ms | 323 / 389 ms |
+| İzin ispatı / oy ispatı p50 (8 eşzamanlı) | – | 151 / 165 ms | 160 / 163 ms |
+| Zincir: işlem / gas | 11 / ~80,9 M | 11 / 79,9 M | 11 / 80,9 M |
+| Arweave (ArLocal): öğe / bayt | 12 / ~1,25 MB | 68 / 8,2 MB | 68 / 8,2 MB |
+| devtool tepe belleği | ~0,5 GB | 2.423 MiB | 2.403 MiB |
+
+- Seçmen başına aktarıcıdan ~3 istek geçer (izin, taahhüt, oy; karar 1 s içinde geldiği için durum
+  yoklaması gerekmedi): 64 seçmende 195 istek; izin + taahhüt ~73 istek/s.
+- **Muafiyetsiz aktarıcı (hesap, koşulmadı):** IP başına anlık 20, dakikada 60 istekle tek makineden izin +
+  taahhüt 64 seçmende ~108 s, 1.024 seçmende ~34 dk; oylar ~44 s ve ~17 dk sürer. devtool'un pencereleri
+  (hazırlık ve oylama ~60 s) buna göre kısa olduğundan muafiyetsiz koşu yapılmaz (karar kaydı, 2026-12-14).
+  Gerçek bir oylamanın pencereleri saatler ya da günlerdir ve seçmenler ayrı adreslerden gelir.
+- **ArLocal yükleme hızı:** oy ispatı başına ~2 s (tek iş parçacıklı test düğümü). 1.024 seçmenli koşuda
+  yalnızca yükleme ~33 dk sürdü; koşu çok iş parçacıklı ispat açılmak üzere durduruldu.
+- **Yapılacaklar:** 1.024 seçmenli uçtan uca koşu (çok iş parçacıklı ispatla) ve seçmen ispatlarının
+  (`voter_metrics`) çok iş parçacıklı ölçümü.

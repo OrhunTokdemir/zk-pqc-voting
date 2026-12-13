@@ -1458,3 +1458,26 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
     Faz 9).
   - Enjeksiyon paylarının üst sınırı %50'den %75'e çıktı: imzasız taahhüt dışındaki her enjeksiyonda seçmen
     yine bir oyla sayılır; `make e2e` 8 seçmenle beş enjeksiyonu birer kez çalıştırır.
+
+### Çok iş parçacıklı ispat — soru (2026-12-14)
+- **Bulgu:** Plonky3'ün bütün döngüleri `p3-maybe-rayon` üzerinden çalışır ve yalnızca onun `parallel`
+  özelliğiyle (rayon) çok iş parçacıklı olur. Bu özellik Faz 2'den beri hiçbir yerde açık değildi: her ispat
+  ve doğrulama tek çekirdekte çalışıyordu (Faz 2'nin birleştirme ölçümleri dahil). "1.024 oy ispatı bütün
+  çekirdeklerde" ölçümü ayrı ispatların yan yana çalışmasıydı. Kullanıcı 1.024 seçmenli koşunun neden uzun
+  sürdüğünü sorunca bulundu.
+- **Seçenekler:** koşuyu durdurup özelliği açmak ve yeniden ölçmek (önerilen) · koşuyu bitirip sonra açmak ·
+  tek iş parçacıklı bırakmak.
+- **Karar (kullanıcı):** durdur, aç, yeniden ölç.
+  - `crates/circuits`: `p3-maybe-rayon` `parallel` özelliğiyle, yalnızca yerel derlemelerde
+    (`cfg(not(target_arch = "wasm32"))`): sunucular, doğrulama işçisi, birleştirici, devtool, verifier-cli.
+    Tarayıcının WASM ispatlayıcısı tek iş parçacıklı kalır (Faz 2 kararı; WASM ağacında rayon yok).
+  - Yeni bağımlılıklar: `rayon` 1.12, `rayon-core` 1.13, `crossbeam-deque`, `crossbeam-epoch` (MIT OR
+    Apache-2.0). Devreler ve ispat biçimi değişmez; yalnızca hesap çekirdeklere dağılır.
+  - Ölçüm (AVX2, 4 çekirdek / 8 iş parçacığı): 32'lik grup ispatı 51–54 s → 23–24 s, 64 oyluk birleştirme
+    131 s → 60 s; tepe bellek 9.340 → 9.463 MiB. 1.024 oy: `docs/METRICS.md` ("Faz 8 ölçümleri").
+
+### ArLocal'a yükleme hızı — teknik (2026-12-14)
+- Yazıcı her oy ispatını üç veri öğesi (iki parça + index) olarak yükler; ArLocal'da her öğe bir GraphQL
+  sorgusu, bir katman-1 işlemi ve bir `/mine` çağrısıdır. ArLocal tek iş parçacıklı bir Node sürecidir:
+  1.024 oyluk koşuda oy ispatı başına ~2 s (toplam ~33 dk), makinenin geri kalanı boştayken. Bu yerel test
+  düğümünün sınırıdır, sistemin değil; gerçek yükleme Turbo'yadır (Faz 14'te ölçülür). Değiştirilmedi.

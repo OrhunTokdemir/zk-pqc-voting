@@ -170,6 +170,9 @@ pub struct Assignment {
     pub expected: Vec<u32>,
 }
 
+/// Longest wait for the aggregator's result folder after voting ends.
+const RESULT_WAIT: Duration = Duration::from_secs(4 * 3600);
+
 /// How many of `n` voters a share `p` (0.125 = 12.5 %) is, rounded to the nearest whole voter.
 fn share_count(n: usize, p: f64) -> usize {
     ((n as f64) * p).round() as usize
@@ -1009,8 +1012,10 @@ pub async fn full(
         .path("AGGREGATOR_RESULTS_PATH")
         .map_err(|e| e.message().to_owned())?;
     let folder = results_dir.join(&hex);
+    // Only a guard against a hang: the Arweave upload of every ballot proof comes first, and the
+    // aggregation of 1,024 ballots alone takes about 40 minutes on 8 cores (docs/METRICS.md).
     let (signed_result, verifier_lines) =
-        admin::sign_result(&net, &keys, &id, &folder, Duration::from_secs(3600)).await?;
+        admin::sign_result(&net, &keys, &id, &folder, RESULT_WAIT).await?;
     summary.verifier = verifier_lines;
     clock.phase("Ethereum ve Arweave yayını");
     admin::wait_for(&net, &id, ElectionPhase::Final, Duration::from_secs(1800)).await?;
