@@ -1,0 +1,49 @@
+{
+  "_comment": "Shared by crates/api (src/publication.rs) and services/arweave-writer (test/): the Arweave tag names and values, the item format and an example index. docs/decisions.md, 'Faz 8'.",
+  "appName": "zk-pqc-voting",
+  "format": "zk-pqc-voting-item/v1",
+  "maxChunkBytes": 100000,
+  "kinds": [
+    "manifest",
+    "eligibility-tree",
+    "voting-tree",
+    "ballot-proof",
+    "ballot-list",
+    "aggregate-proof"
+  ],
+  "tags": {
+    "appName": "App-Name",
+    "format": "Format",
+    "electionId": "Election-Id",
+    "kind": "Kind",
+    "proofId": "Proof-Id",
+    "type": "Type",
+    "chunkIndex": "Chunk-Index",
+    "chunkCount": "Chunk-Count",
+    "sha256": "Sha256"
+  },
+  "types": {
+    "index": "index",
+    "chunk": "chunk"
+  },
+  "exampleIndex": {
+    "format": "zk-pqc-voting-item/v1",
+    "kind": "ballot-proof",
+    "election_id": "01010101010101010101010101010101010101010101010101010101",
+    "proof_id": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "size": 120000,
+    "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "chunks": [
+      {
+        "id": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "size": 100000,
+        "sha256": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+      },
+      {
+        "id": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB-",
+        "size": 20000,
+        "sha256": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      }
+    ]
+  }
+}
