@@ -95,6 +95,18 @@ async fn post_sends_only_the_minimal_headers() {
         "connection,content-length,content-type,host|payload"
     );
     assert!(client.post("relative", "x/y", "".into()).await.is_err());
+
+    // A client standing in for a web application (devtool) adds its fixed Origin, and nothing else.
+    let browser = client.clone().with_origin("http://127.0.0.1:3000").unwrap();
+    let reply = browser
+        .post("/echo", "application/json", "{}".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        reply.body,
+        "connection,content-length,content-type,host,origin|{}"
+    );
+    assert!(client.clone().with_origin("bad\norigin").is_err());
 }
 
 #[tokio::test]
