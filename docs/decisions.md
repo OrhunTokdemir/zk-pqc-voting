@@ -1481,3 +1481,56 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   sorgusu, bir katman-1 işlemi ve bir `/mine` çağrısıdır. ArLocal tek iş parçacıklı bir Node sürecidir:
   1.024 oyluk koşuda oy ispatı başına ~2 s (toplam ~33 dk), makinenin geri kalanı boştayken. Bu yerel test
   düğümünün sınırıdır, sistemin değil; gerçek yükleme Turbo'yadır (Faz 14'te ölçülür). Değiştirilmedi.
+
+### Oylama sırasında N_e denetimi — soru (2026-12-16)
+- **Soru (kullanıcı):** aynı N_e'li ikinci oyu oylama sürerken yalnızca veritabanı ve doğrulama işçisi eliyor;
+  `NullifierRegistry` listeyi ancak birleştirmeden sonra görüyor. N_e'lerin elenmesi ya da en azından kabul
+  edilen oyların değişmez kaydı canlı oylamada zincirde olmalı mı?
+- **Bugünkü güven modeli (kodla doğrulandı):**
+  - Oylama sürerken kararı doğrulama işçisi (`decide_chain`: sıra numarası ve N_e kilidi) ve veritabanının
+    kısmi benzersiz dizini (`ballots_counted_once`) verir.
+  - Çift sayımı birleşik ispat (aggregate STARK; N_e'ler kesin artan, her oyun ispatı geçerli) ve sondaki
+    `NullifierRegistry` engeller. Veritabanı yanılıp aynı N_e'yi iki kez sayarsa birleşik ispat üretilemez.
+    Sunucu oy uyduramaz ve oyu değiştiremez: geçerli ispat s'yi gerektirir.
+  - Sunucu bir oyu **düşürebilir**. Seçmenin kanıtı sunucunun ML-DSA imzalı fişidir (receipt: N_e, oy); liste
+    oylama bitince yayımlandığı için düşürme ancak o zaman, fişini saklayan seçmen bakarsa yakalanır. Fiş hiç
+    verilmediyse seçmenin kanıtı yoktur.
+- **Seçenekler:**
+
+| | Güvence | Gizlilik | Maliyet | Gecikme |
+|---|---|---|---|---|
+| a) Sonda toplu yazım (bugünkü) | Çift sayım yok; düşürme sonda, fişle yakalanır | Zaman izi yok | 1.024 N_e: 1,69 M (Osaka) / 2,15 M (Amsterdam) gas, ölçüm | Fiş ~1 s |
+| b) Periyodik çapa (anchor), herkesin denetlediği | Geçmiş kayıt sonradan değiştirilemez | Her N_e'nin hangi aralıkta verildiği açığa çıkar | Çapa başına sabit (ölçülmedi) | Fiş ~1 s; çapa aralık + kesinlik |
+| c) Her N_e canlı (`slots`) | Tekrarı sözleşme reddeder; ispatsız yazımı ayırt edemez | En zayıf: N_e ve blok zamanı herkese açık | 1.024 N_e toplu işlemlerle 24,4 M / 114,9 M gas, ölçüm; oy başına ayrı işlemde daha çok | Blok ≥12 s; kesinlik (finality) ~13–15 dk |
+| d) Tuzlu (salted) çapa + seçmene özel Merkle yolu | b gibi; kapsamayı her seçmen kendi oyu için denetler | Zincirde yalnızca kök; N_e, oy ve sayı görünmez | b ile aynı | b ile aynı |
+
+- **Sözleşme oy ispatını doğrulayabilir mi?** Bugün hayır. İspat ~120 KB, BabyBear/Poseidon2 üzerinde hiding
+  FRI'dır; onaylı listede Solidity doğrulayıcısı yok, aramada bu yapı için ölçülmüş hazır bir doğrulayıcı
+  bulunmadı. Kendimiz yazmak ya da eliptik eğrili bir ispatla sarmalamak proje kurallarına aykırıdır. Yalnızca
+  veriyi göndermenin tabanı oy başına ~4,9 M (Osaka, bayt başına 40 gas) / ~7,9 M (Amsterdam, 64 gas) gas'tır
+  (hesap, ölçüm değil). Bu yüzden zincire yazan kurumdur; canlı yazım kaydı değişmez yapar, ama neyin
+  yazılacağına yine sunucu karar verir.
+- **Seçmen kendisi yazarsa** sunucunun oyu reddetmesi aşılır, ama Ethereum hesabı ve gas kaynağı N_e'ye bağlanır
+  (aktarıcının (relay) sağladığı IP gizliliği boşa gider). Sözleşme ispat doğrulamadığından, bekleyen işlemde
+  (mempool) N_e'yi gören biri onu önce yazıp seçmeni engelleyebilir.
+- **Karar (kullanıcı): şimdilik a.** N_e listesi bugünkü gibi oylama sonunda toplu yazılır; bu, sistemin bilinen
+  sınırı olarak belirtilir. Kod, sözleşme ve protokol değişmez.
+- **Gerekçe:** çift sayım zaten ispat ve sözleşmeyle engellidir; canlı yazım oy verme zamanını zincire sızdırır
+  (Faz 8'in N_e sırasıyla yazım ve zaman sütunu olmaması kararlarıyla çelişir); sözleşme arayüzünü ve protokolü
+  değiştiren, geri alması pahalı bir iştir ve gerçek ağ ölçümü olmadan karar verilemez.
+- **Bilinen sınırlar:** oylama sürerken sunucudan bağımsız, değişmez bir kayıt yoktur; düşürülen oy ancak liste
+  yayımlanınca yakalanır; sunucunun bir oyu baştan reddetmesi kanıtlanamaz; sözleşme oy ispatını doğrulamaz,
+  kurumun yazdığını saklar; zincirdeki N_e listesini ispatla karşılaştıran bağımsız doğrulayıcı Faz 11'dedir.
+- **Gelecek hedefi (kullanıcı): canlı akıllı sözleşme denetimi.** Oy veritabanına `pending` yazılır, N_e oylama
+  sürerken sözleşmeye gider, veritabanı sözleşmenin sonucunu "onaylandı" ya da "çift" (double) olarak kaydeder.
+  Başlamadan önce çözülecekler:
+  - gizlilik: blok zamanı N_e'nin ne zaman verildiğini açığa çıkarır (gruplama, sabit aralık ya da d'nin karışımı);
+  - kim yazar: ispatı doğruladıktan sonra kurum mu, başka bir yol mu;
+  - fişin ne zaman kesinleştiği (blok, kesinlik) ve zincir yeniden düzenlenirse (reorg) ne olacağı;
+  - maliyet: oy başına ayrı işlem, Osaka ve Amsterdam kurallarında yerel Anvil ölçümü.
+- **Faz önerisi:** Faz 14'ün Sepolia ölçümlerinden sonra ayrı bir faz; arayüz ve protokol değişeceği için önce
+  yeniden sorulur.
+- **Kaynaklar:** [ethereum.org: single slot finality](https://ethereum.org/en/roadmap/single-slot-finality/) (kesinlik
+  ~15 dk), [PoS](https://ethereum.org/developers/docs/consensus-mechanisms/pos/) (12 s'lik slot, 32 slotluk epoch),
+  [EIP-7976 raporu](https://eips.ethereum.org/assets/eip-7976/eip7976_empirical_analysis) (calldata tabanı 10/40 →
+  64/64); gas ölçümleri `docs/METRICS.md` (Faz 7).

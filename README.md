@@ -48,6 +48,13 @@ kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
 
 İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
 
+## Bilinen sınırlar
+
+- **N_e kaydı zincire oylama sonunda yazılır.** Oylama sürerken aynı N_e'li ikinci oyu sunucu eler; çift sayımı
+  birleşik ispat ve `NullifierRegistry` engeller. Sunucu bir oyu düşürürse seçmen bunu, liste yayımlanınca imzalı
+  fişiyle kanıtlar. Gelecek hedefi canlı akıllı sözleşme denetimidir
+  ([`docs/decisions.md`](docs/decisions.md), "Oylama sırasında N_e denetimi").
+
 ## Durum
 
 Geliştirme aşamalar hâlinde sürüyor; ilerleme için [`PROGRESS.md`](PROGRESS.md), kararlar için

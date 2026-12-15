@@ -268,6 +268,12 @@ verilebilecek, kolay ayrılan işlerdir.
     aşması → Faz 14.
   - Bilinen sınırlar karar kaydında ("Birleştirici döngüsü", "devtool ve `make e2e`"): birleştirme işi
     ispat boyunca işlemini (transaction) açık tutar; ArLocal paketteki öğe imzalarını doğrulamaz.
+  - **Bilinen sınır:** N_e listesi zincire oylama sonunda toplu yazılır; oylama sürerken sunucudan bağımsız,
+    değişmez bir kayıt yoktur (karar kaydı, "Oylama sırasında N_e denetimi").
+  - **Gelecek hedefi:** oylama sürerken canlı akıllı sözleşme denetimi; veritabanı sonucu `pending` / onaylandı /
+    çift olarak kaydeder → Faz 14'ün Sepolia ölçümlerinden sonra ayrı bir faz (önce sorulur).
+  - Seçmen uygulaması fişi saklatır ve liste yayımlanınca denetlemesini hatırlatır → Faz 9.
+  - Zincirdeki N_e listesinin ispatla karşılaştırılması ve fişin listede denetlenmesi → Faz 11.
 
 ## Bakım (fazlar arası)
 
