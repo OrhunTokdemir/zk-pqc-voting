@@ -784,7 +784,7 @@ WASM çekirdeğinin yerine yalnızca adımları tutan bir taklit kullanılır; s
 sonraki artan bekleme ve aynı anda ikinci işlemin reddi de denetlenir. *İş:* Node.
 
 ### `apps/voter-web/test/session.test.mjs`
-**Özet:** Kilitlemek worker'ı bitiriyor; boşta kalınca kendiliğinden kilitleniyor, süren bir işlem varken kilitlenmiyor.
+**Özet:** Oturumu kapatmak worker'ı bitiriyor; boşta kalınca kendiliğinden kapanıyor, süren bir işlem varken kapanmıyor.
 
 *İş:* Node.
 

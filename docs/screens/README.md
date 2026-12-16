@@ -1,6 +1,7 @@
 # Seçmen uygulamasının ekranları
 
-Tarayıcı testinin çektiği görüntüler (2026-12-16, Faz 9). Oylama, hesap, kelimeler ve numaralar deneme verisidir.
+Tarayıcı testinin çektiği görüntüler (2026-12-16, Faz 9 ve 10). Oylama, hesap, kelimeler ve numaralar deneme verisidir.
+8 ve 11, `SCREENSHOTS=<klasör> make e2e-web` koşusundandır (dört aday; resimler proje sahibinin kedileri).
 Uygulama: [`apps/voter-web`](../../apps/voter-web/README.md). Arayüz Türkçe ve İngilizcedir.
 
 Yeniden çekmek için (bütün ekranlar, iki dilde):
@@ -54,7 +55,7 @@ Cihaz, kimliği açıklamadan seçmen olduğunu ispatladı; oylama başlayınca 
 
 ## 8. Oy verme
 
-Adaylar ve boş oy seçeneği.
+Adaylar ve boş oy seçeneği. Resmi olmayan adayda herkes için aynı nötr çizim durur.
 
 <img src="08-choose.png" alt="Oy verme ekranı" width="600">
 
@@ -82,11 +83,12 @@ PIN değiştirme ve kurtarma kelimelerini yeniden görme.
 
 <img src="12-settings.png" alt="Ayarlar ekranı" width="600">
 
-## 13. Kilit ekranı
+## 13. Oturum açma
 
-Uygulama her açılışta ve 10 dakika boşta kalınca PIN ister; çok sayıda yanlış denemede bekletir.
+Uygulama her açılışta, "Oturumu kapat"tan sonra ve 10 dakika boşta kalınca PIN ister; çok sayıda yanlış denemede bekletir.
+Oturum kapanınca gizli değer bellekten silinir, şifreli kaydı cihazda kalır.
 
-<img src="13-unlock.png" alt="Kilit ekranı ekranı" width="600">
+<img src="13-unlock.png" alt="Oturum açma ekranı" width="600">
 
 ## 14. 24 kelimeyle geri yükleme
 
@@ -99,3 +101,10 @@ Cihaz değişince ya da PIN unutulunca kullanılır.
 Aynı gizli değerle başka bir cihazdan oy verilmişse seçmen uyarılır.
 
 <img src="15-other-ballot.png" alt="Başka bir oy sayıldıysa ekranı" width="600">
+
+## 16. Değiştirilmiş aday resmi
+
+Sunucunun gönderdiği resim imzalı özeti tutmuyorsa gösterilmez; yerine resmi olmayan adaylardaki çizim ve bir uyarı gelir.
+Oy verme durmaz.
+
+<img src="16-refused-picture.png" alt="Değiştirilmiş aday resmi ekranı" width="600">

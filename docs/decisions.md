@@ -1763,3 +1763,11 @@ karar planla birlikte soruldu (2026-12-16).
 - **CSP:** `img-src 'self' blob:`. `blob:` yalnızca sayfanın kendi ürettiği adreslerdir; dış adres yine kapalı.
 - **Cihaz kaydı sürüm 2:** kayıt, bildirgeyi de içerir. Sürüm 1 kayıt açılmaz (yalnızca deneme verisiydi); seçmen 24 kelimeyle geri yükler.
 - **Göç 0004** eski biçimli bildirge bulursa durur; yoksa sunucu her istekte hata verirdi.
+- **Deneme resimleri:** proje sahibinin kedileri (`crates/api/fixtures/cat-*`), kırpılmış ve üst verisi (EXIF)
+  silinmiş. Yer tutucu olarak kullanılmadılar: sevimli bir resim, resmi olmayan adayın lehine ya da aleyhine işleyebilirdi.
+
+### "Kilitle" yerine "Oturumu kapat" — soru (2026-12-16)
+- **Karar (kullanıcı):** seçmen uygulamasındaki düğme, kullanıcının gördüğü işi söylesin: Türkçe **"Oturumu kapat"**, İngilizce
+  **"Log out"**; PIN ekranı "Oturum aç" / "Log in".
+- **Davranış aynı:** çözülmüş gizli değer bellekten silinir, şifreli kayıt cihazda kalır. Sunucuda oturum yoktur; yanlış
+  anlaşılmasın diye PIN ekranı kaydın cihazda durduğunu yazar.
