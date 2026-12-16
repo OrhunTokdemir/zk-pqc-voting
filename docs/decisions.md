@@ -1835,3 +1835,30 @@ karar planla birlikte soruldu (2026-12-16).
 - **Ek ekranlar:** ana sayfa (imza bekleyenler, uyarılar, sıradaki tarihler), oylama zaman çizelgesi, denetim kaydı, eski oylamadan
   kopyalama, arama ve filtre, sonucu dosya olarak indirme. Kimin oy verdiğini ya da oyların saatini gösteren ekran yok: kaydedilmiyor.
 - **PR'lar:** üçüncü PR ikiye bölündü: temel ekranlar ve butonla imza; sonra ek özellikler ve baştan sona tarayıcı testi.
+
+### Panelin yerel sunucusu — teknik (2026-12-17, planla onaylandı)
+- **Hazırla, göster, onayla:** `admin-cli` içeriği indirir, denetler ve gösterir. Onay, tarayıcıya verilen tek kullanımlık bir numaradır
+  (32 rastgele bayt, 5 dakika, o oturuma bağlı). Onay isteğinde başka alan yoktur: tarayıcı neyin imzalanacağını söyleyemez.
+  Terminal ve panel aynı hazırlık kodunu ve aynı satırları kullanır.
+- **Parola yalnızca terminalde:** panel kilidi uzaktan açtıramaz, yalnızca "terminalde Enter'a basın" der. Yoksa tarayıcıdaki bir şey
+  kişiye beklemediği bir anda parola sordurabilirdi. Anahtar, 15 dakika imza atılmazsa bellekten silinir.
+- **Oturum:** tek kullanımlık giriş bağlantısı (2 dakika), sonra betiklerin okuyamadığı bir çerez. Çerezde `Secure` yok, çünkü adres
+  yerel `http`. Yönetim API'sinin kendi çerezi `admin-cli` sürecinde kalır.
+- **Başka siteler:** `Host` ve `Origin` birebir karşılaştırılır; aynı bilgisayardaki başka bir port da başka site sayılır. Yönetim
+  API'sinin yalnızca listedeki uçları iletilir.
+- **Güvenlik başlıkları** derlemeyle birlikte üretilir (`out/headers.json`); dosya eksik ya da gevşekse panel başlamaz.
+- **`admin-cli login` kaldırıldı:** panel kendi bağlantısını yazar; eski komutun bağlantısı artık hiçbir yeri açmazdı.
+
+### Panel ekranları — teknik (2026-12-17)
+- **Seçmen uygulamasıyla ortak:** temel parçalar, dil, renkler, başlık üretimi ve oylamayı başlığa yerleştiren modül (`groups.mjs`).
+  Yeni kütüphane yok.
+- **Saatler** panelde her bilgisayarda Türkiye saatidir, imza ekranındakiyle aynı: yazılan ile imzalanan karşılaştırılabilsin.
+- **Resimler** tarayıcıda yeniden çizilir (en çok 512×512, JPEG, 100.000 bayttan küçük). Dosyadaki konum gibi bilgiler gitmez.
+- **Erken bitirmede süre** panelde varsayılan 5 dakika (komutta 2): süre pencere açılınca başlar, içeriği okumak da zaman alır.
+- **Grafikler** tabloların içinde tek renkli çubuklardır; aynı sayılar yanlarında yazılıdır. İmzalı sonuç veritabanının sayımından
+  farklıysa panel uyarır ve imzalı olanı gösterir.
+
+### Elle deneme — teknik (2026-12-17)
+- `make e2e-admin ARGS=--manual` bütün servisleri ve 8 sahte seçmeni başlatır; yönetim kişinin kendisidir. devtool (`--panel`) hiçbir şey
+  imzalamaz: yayımlanan oylamayı, oylama kökünü ve sonucu bekler, imzaları denetler. Son denetimler `make e2e` ile aynıdır.
+- Sahte seçmenlerin katılamayacağı bir oylama (ör. başka il, çok kısa süre) nedeniyle birlikte terminalde söylenir.

@@ -36,7 +36,7 @@ pub const SESSION_COOKIE: &str = "zkv_admin";
 /// A panel that refreshes its screens by itself sends this header (any value) with those requests: they do
 /// not count as use of the session, so an open tab that nobody looks at still times out.
 pub const BACKGROUND_HEADER: &str = "x-zkv-background";
-/// The panel's address with the one-use token, as `admin-cli login` prints it: `<panel>/#login=<token>`.
+/// The panel's address with the one-use token, as `admin-cli panel` prints it: `<panel>/#login=<token>`.
 /// The part after `#` is never sent to a server.
 pub const LOGIN_FRAGMENT: &str = "#login=";
 

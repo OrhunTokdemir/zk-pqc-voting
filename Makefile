@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -130,6 +130,11 @@ e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + Ar
 e2e-web: disk-check wasm-pkg voter-web ## make e2e plus a voter in a real browser (Playwright; ARGS=--manual: yourself)
 	ZKV_CONFIG=e2e E2E_WEB_REPORTERS="$(NODE_TEST_REPORTERS)" scripts/e2e --web $(ARGS)
 
+# The same system with admin-api, and you are the administration: you prepare the election, publish it, sign the
+# voting root and the result in the panel, which you open in a second terminal with the command it prints.
+e2e-admin: disk-check admin-web ## Whole election by hand in the panel, with 8 fake voters (ARGS=--manual)
+	ZKV_CONFIG=e2e scripts/e2e --admin $(ARGS)
+
 # The OWNER's own run on turbo-dev with their Solana devnet key from .env (ARWEAVE_PROFILE=turbo-dev,
 # ETH_PROFILE=anvil, APP_ENV=dev, VOTING_DB_SCHEMA and EDEVLET_DB_SCHEMA not `public`). Shows the writer's
 # preflight and asks for the word "turbo-dev" on a terminal. Never in CI; AI tools are denied this target.
@@ -185,12 +190,18 @@ wasm-test: wasm-pkg ## wasm build in Node: the voter's object, both proofs, the 
 voter-web: ## Voter application: static files without settings (Next.js)
 	cd apps/voter-web && NEXT_TELEMETRY_DISABLED=1 npx --no next build
 
-# The voter application in a real browser (docs/TESTS.md): the core with its worker, WebCrypto and IndexedDB,
-# then the screens; HTTP to in-memory services with public test keys. BROWSER=firefox picks another browser; install them once with
-# `npx playwright install chromium firefox`.
-browser-test: wasm-pkg voter-web ## Voter application in a real browser (Playwright): flow, storage, what leaves the device, screens
+# The panel as static files in apps/admin-web/out, with the headers it must be served under (headers.json).
+# `admin-cli panel` serves them on the administration's own computer; they hold no setting and no secret.
+admin-web: ## Administration panel: static files for `admin-cli panel` (Next.js)
+	npm run build -w apps/admin-web
+
+# Both web applications in a real browser (docs/TESTS.md). The voter application: the core with its worker,
+# WebCrypto and IndexedDB, then the screens, against in-memory services with public test keys. The panel: its
+# screens against a fake of admin-cli's local server. BROWSER=firefox picks another browser; install them once
+# with `npx playwright install chromium firefox`.
+browser-test: wasm-pkg voter-web admin-web ## Voter application and panel in a real browser (Playwright): flow, storage, what leaves the device, screens
 	cargo build --locked -p zk-pqc-voting-devtool --example voter_fixture
-	node --test $(NODE_TEST_REPORTERS) "apps/voter-web/browser/*.test.mjs"
+	node --test $(NODE_TEST_REPORTERS) "apps/{voter,admin}-web/browser/*.test.mjs"
 
 # The simd128 build goes to its own target folder: another RUSTFLAGS value would rebuild everything in
 # target/wasm32-unknown-unknown each time.

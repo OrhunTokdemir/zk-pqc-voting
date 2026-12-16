@@ -31,6 +31,10 @@ pub const USAGE: &str = "usage:
       --wrong-root P           share of voters who prove against a voting root that is not the election's
       --unsigned P             share of voters who send a commitment without e-Devlet's signature
       --jitter S               random wait of up to S seconds before a device's requests (default 0)
+      --panel                  a person publishes the election, signs the voting root and signs the result
+                               in the panel; devtool only brings the fake voters (the election's shape
+                               comes from the panel: not with --candidates, --distribution, --group-size
+                               or --guest)
       --out DIR                run folder (default data/devtool/runs/<election id>)
   devtool report <run folder>  rebuild report.html from summary.json and timings.csv
   devtool voter-config --out FILE [--max-delay MS]
@@ -82,6 +86,9 @@ pub struct Scenario {
     /// One more voter, who uses the voter application in a browser: devtool opens the account
     /// (`guest.json`), waits for the registration and makes both windows this many seconds longer.
     pub guest_secs: Option<u64>,
+    /// The administration's part is done by a person in the panel (apps/admin-web): devtool waits for the
+    /// election and for each signature instead of signing itself.
+    pub panel: bool,
     /// Run folder; `None` = `data/devtool/runs/<election hex>`.
     pub out: Option<PathBuf>,
 }
@@ -149,7 +156,8 @@ fn parse_voter_config(args: Vec<&str>) -> Result<VoterConfig, String> {
     })
 }
 
-/// Parses `scenario full`'s options. Every option takes a value except `--direct`; an unknown option, a
+/// Parses `scenario full`'s options. Every option takes a value except `--direct`
+/// and `--panel`; an unknown option, a
 /// missing value or a value out of range is an error (a typo must never silently change a run).
 fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     // The defaults: two candidates, groups of 32, no injection, no wait, devtool's own folder.
@@ -165,13 +173,24 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
         injections: Injections::default(),
         jitter_secs: 0.0,
         guest_secs: None,
+        panel: false,
         out: None,
     };
+    // An option that says what the election is like; with `--panel` the person decides that.
+    let mut shaped = None;
     let mut it = args.into_iter();
     while let Some(flag) = it.next() {
-        if flag == "--direct" {
-            s.direct = true;
-            continue;
+        match flag {
+            "--direct" => {
+                s.direct = true;
+                continue;
+            }
+            "--panel" => {
+                s.panel = true;
+                continue;
+            }
+            "--candidates" | "--distribution" | "--group-size" | "--guest" => shaped = Some(flag),
+            _ => {}
         }
         let value = it.next().ok_or_else(|| format!("{flag}: missing value"))?;
         match flag {
@@ -207,6 +226,9 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     }
     if s.voters == 0 {
         return Err("--voters is required".into());
+    }
+    if let (true, Some(flag)) = (s.panel, shaped) {
+        return Err(format!("{flag} does not go with --panel"));
     }
     if s.guest_secs.is_some() && s.voters == MAX_VOTERS {
         return Err("--guest: the deepest tree has no room for one more voter".into());
@@ -370,6 +392,8 @@ mod tests {
         assert_eq!((s.group_size, s.jitter_secs), (4, 1.5));
         assert_eq!(s.guest_secs, Some(60));
         assert_eq!(scenario("--voters 8").unwrap().guest_secs, None);
+        assert!(!s.panel);
+        assert!(scenario("--voters 8 --panel --double 1%").unwrap().panel);
         assert_eq!(s.out, Some(PathBuf::from("x")));
         assert_eq!(
             parse(&args("report data/x")).unwrap(),
@@ -396,6 +420,8 @@ mod tests {
             "--voters 8 --jitter",
             "--voters 8 --guest 5",
             "--voters 1024 --guest 60",
+            "--voters 8 --panel --candidates 2",
+            "--voters 8 --guest 60 --panel",
         ] {
             assert!(scenario(bad).is_err(), "{bad}");
         }
