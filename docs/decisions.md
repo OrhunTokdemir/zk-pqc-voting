@@ -1570,3 +1570,82 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   raporu). İspat doğrulamayı, derlemeyi, ArLocal'a yüklemeyi ve WASM'ı hızlandırmaz.
 - **Karar (kullanıcı):** şimdilik AVX2'de kalınır (CI ile aynı); testler iki ayarla tekrarlanmaz. Faz 12'nin ağır
   birleştirmelerinden önce yeniden bakılır.
+
+---
+
+## Faz 9 — 2026-12-16
+
+Seçmen uygulaması (`apps/voter-web`): seçmen masaüstü tarayıcısında kayıt olur, hazırlanır, oy verir, fişini saklar
+ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve ekranlar (`faz-9-secmen-ekranlar`).
+
+### S9.1 Kurtarma ifadesi — soru (2026-12-16)
+- **Soru:** cihazını kaybeden seçmen gizli değeri (s, 32 bayt) nasıl geri alır?
+- **Seçenekler:** 24 kelime, BIP-39 İngilizce · Türkçe kelime listesi · yalnızca yeniden kayıt.
+- **Karar (kullanıcı): 24 kelime, BIP-39 İngilizce.** s'nin 256 biti ifadenin entropisidir (entropy); BIP-39'un
+  PBKDF2 ile tohum (seed) türetme adımı kullanılmaz. Yeni kütüphane: Rust `bip39` 3.0.0 (rust-bitcoin, CC0-1.0),
+  WASM içinde; yalnızca SHA-256 kullanır, eliptik eğri içermez.
+- **Gerekçe:** standart ve sınanmış bir biçim; 8 bitlik sağlama (checksum) yazım hatalarının çoğunu yakalar. Türkçe
+  liste BIP-39'da yoktur: listeyi ve biçimi bizim tanımlamamız gerekirdi. İfade olmasaydı kesimden sonra cihazını
+  kaybeden o oylamada oy veremezdi.
+
+### PIN kuralları — soru (2026-12-16)
+- **Seçenekler:** en az 8 karakter · 6 haneli PIN · en az 12 karakterlik parola.
+- **Karar (kullanıcı): en az 8 karakter** (rakam, harf ya da cümle). Tek karakterin tekrarı ve ardışık diziler
+  (11111111, 12345678) reddedilir. Argon2id m = 64 MiB, t = 3, p = 1 (OWASP alt sınırının üstü). Beş yanlış denemeden
+  sonra artan bekleme. Sır hiçbir zaman kendiliğinden silinmez.
+- **Gerekçe:** cihazın deposu kopyalanırsa PIN çevrimdışı denenir; uygulamanın bekletmesi bunu engellemez, asıl koruma
+  PIN'in uzunluğu ve Argon2id'in maliyetidir. 6 hane yalnızca bir milyon olasılıktır. Kendiliğinden silme, cihaza
+  erişen birinin seçmeni oy hakkından etmesine yol açardı.
+
+### Arayüz dili ve tarayıcı testleri — soru (2026-12-16)
+- **i18n** (`use-intl` · `next-intl` · `react-i18next`) → **`use-intl`** (MIT). next-intl'in çekirdeğidir, aynı ICU ileti
+  biçimini kullanır; derleme eklentisi getirmez ve statik çıktıyla çalışır.
+- **Tarayıcı testi** (Playwright · Cypress · `puppeteer-core` ve kurulu Chrome) → **Playwright** (Apache-2.0). Bütün ağ
+  isteklerini gövdeleriyle yakalar; Web Worker ve IndexedDB ile, Chromium ve Firefox'ta çalışır.
+
+### Oylama sunucusuna üç okuma ucu — soru (2026-12-16)
+- **Bağlam:** seçmen uygulamasının ihtiyacı olan her uç vardı, üçü dışında.
+- **Seçenekler:** üçü de · yalnızca liste ve imzalı sonuç · hiçbiri.
+- **Karar (kullanıcı): üçü de.** Yalnızca `GET`; veritabanı ve imzalı veri biçimleri değişmez.
+  - `GET /v1/elections`: en yeni 100 oylamanın imzalı bildirgesi ve aşaması.
+  - `GET /v1/elections/{id}/result`: yönetimin imzaladığı sonuç (önceden yalnızca imzasız taslak okunabiliyordu).
+  - `GET /v1/elections/{id}/publication`: sonucun zincire yazılıp yazılmadığı ve her Arweave öğesinin türü, SHA-256'sı
+    ve kimliği. Oy ispatları yalnızca sayı olarak verilir, yanıtta N_e bulunmaz. Ethereum işlem özeti (transaction
+    hash) saklanmadığı için verilmez; sözleşme adresleri bildirgededir.
+
+### Next.js'in lisansları — soru (2026-12-16)
+- **Bağlam:** Next.js izin listesi dışında iki lisans getiriyor: `caniuse-lite` (CC-BY-4.0, derlemede kullanılan
+  tarayıcı tablosu) ve isteğe bağlı `sharp` paketinin libvips dosyaları (LGPL-3.0-or-later).
+- **Seçenekler:** yalnızca `caniuse-lite`'a istisna, `sharp`'ı boş paketle değiştirmek · ikisine de istisna · Next.js
+  yerine Vite + React.
+- **Karar (kullanıcı): ikisine de adıyla istisna.** Liste genişlemez, başka paket bu lisanslarla kabul edilmez.
+- **Gerekçe:** ikisi de yalnızca derleme zamanındadır; uygulama statik dosyadır, görüntü işleme kullanmaz ve yayımlanan
+  çıktıda ikisi de yoktur.
+
+### Aynı N_e'li iki oy, farklı cihazlar — kural (kullanıcı, 2026-12-16)
+- **Durum:** s sızmışsa ya da seçmen ifadesini ikinci bir cihaza yüklediyse iki cihaz aynı N_e ile oy gönderebilir.
+- **Kural:** aktarıcıya (relay) ilk varan oy, ispatı geçerliyse sayılır; geçersizse sıradaki geçerli oy sayılır.
+  Sonrakiler `duplicate` olur (sayım kesinleştikten sonra gelen oy 409 alır).
+- **Uygulama değişmez:** sunucu oyları varış sırasıyla (`seq`) kaydeder ve bu sırayla karara bağlar; aktarıcı istekleri
+  bekletmeden iletir. Aktarıcıya sıra numarası eklenmez: oyların sırasını aktarıcıda bilinir kılardı.
+- **Bilinen sınır:** aktarıcıya neredeyse aynı anda varan iki oy, ağ geçidi ile sunucu arasında yer değiştirebilir.
+- **Seçmen ne görür:** iki cihaz da N_e ile aynı yanıtı, sayılan oyun fişini alır. Fiş cihazın gönderdiği oyu
+  göstermiyorsa uygulama "Bu N_e ile başka bir oy sayıldı" uyarısını verir.
+- **Test:** `services/voting-server/tests/gateway.rs`, iki cihaz, aktarıcı üzerinden, belirgin arayla: (a) ilk varan
+  geçerli oy sayılıyor, ikinci cihaz sayılan oyun fişini görüyor; (b) ilk varanın ispatı geçersizse ikinci sayılıyor.
+
+### Seçmen çekirdeği — teknik (2026-12-16, planla onaylandı)
+- **s JavaScript'e verilmez.** Web Worker'daki WASM nesnesi (`Voter`) s'yi, gömülü anahtarları ve doğrulanmış
+  bildirgeyi tutar; JavaScript yalnızca hazır istekleri gönderir ve yanıtları geri verir. `crates/wasm`'ın s'yi ham bayt
+  olarak alan işlevleri kaldırılır. Tek istisna kurtarma kelimeleridir: seçmen isteyince ekranda gösterilir.
+- **Güven çapası:** uygulamaya admin'in ve e-Devlet'in ML-DSA açık anahtarları gömülür. Bildirge ve ağ geçidi
+  yapılandırması admin anahtarıyla doğrulanır; bildirgedeki e-Devlet anahtarı gömülü olanla aynı değilse bildirge
+  reddedilir; sunucunun fiş anahtarı yalnızca doğrulanmış bildirgeden alınır.
+- **AES-256-GCM** WebCrypto'dadır ve Rust'tan çağrılır (`web-sys`, `js-sys`, `wasm-bindgen-futures`); JavaScript'te
+  kriptografi kodu yoktur.
+- **Cihazdaki kayıt (yerel biçim, sürüm 1):** IndexedDB'de sürüm, Argon2id ayarları, salt, nonce ve şifreli metin. Kaydın
+  adı ve sürümü ek doğrulanan veridir (AAD). Fiş oyu gösterdiği için oylama kayıtları (aşama, oy, gönderilen istek,
+  fiş) da aynı anahtarla şifrelenir. PIN değişince hepsi tek veritabanı işleminde yeniden şifrelenir.
+- **Uygulama statik çıktıdır** (Next.js `output: 'export'`), kendi sunucu kodu yoktur; düz JavaScript, sistem yazı tipleri.
+- **Bilinen sınırlar:** uygulamayı sunan site ya da tarayıcı ele geçirilmişse PIN ve s korunmaz; fiş oyu gösterir,
+  baskıya karşı koruma yoktur.

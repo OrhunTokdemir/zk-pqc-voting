@@ -468,11 +468,12 @@ S5.2; Faz 8, "Etiketler ve Kind değerleri".
 ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 ### `services/voting-server/tests/gateway.rs`
-**Özet:** Dev dışında seçmen uçları yalnızca ağ geçidine yanıt veriyor (doğrudan istemci 403); uçtan uca gerçek ispatlarla taahhüt ve oy aktarıcı ile ağ geçidi üzerinden gidiyor, fiş doğrulanıyor.
+**Özet:** Dev dışında seçmen uçları yalnızca ağ geçidine yanıt veriyor (doğrudan istemci 403); uçtan uca gerçek ispatlarla taahhüt ve oy aktarıcı ile ağ geçidi üzerinden gidiyor, fiş doğrulanıyor; aynı s'li iki cihazdan ilk varan geçerli oy sayılıyor.
 
 Okuma uçları ve yönetimin uçları doğrudan erişilebilir kalır; ağ geçidinin ortak tavanı ve adres başına
-sıkı sınır ayrı ayrı sınanır. *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar".
-
+sıkı sınır ayrı ayrı sınanır. Aynı s'li iki cihaz aktarıcı üzerinden, belirgin arayla oy gönderir: ilk varan
+geçerliyse sayılır ve ikinci cihaz onun fişini görür; ilk varanın ispatı geçersizse ikinci sayılır.
+*İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar"; Faz 9, "Aynı N_e'li iki oy, farklı cihazlar".
 
 ### `services/voting-server/tests/result.rs`
 **Özet:** Birleştirme her oy ispatı ve liste Arweave'e çıkınca bir kez kuyruğa giriyor; admin tam olarak birleştirilen sonucu imzalıyor; oylama zincir ve Arweave bitince `final` oluyor.

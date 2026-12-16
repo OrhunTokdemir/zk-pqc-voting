@@ -6,7 +6,10 @@
 //!   directly is refused (403), the reads and the administration's endpoints stay reachable, and the two
 //!   limits (the gateway's shared ceiling, the strict per-address one) apply;
 //! - end to end, with real proofs and the real verifier worker: a device sends its commitment and its
-//!   ballot through the relay and the gateway, and checks the receipt it gets back.
+//!   ballot through the relay and the gateway, and checks the receipt it gets back;
+//! - two devices that hold the same s (a leaked secret, or the voter's second device), through the relay
+//!   and clearly apart in time: the ballot that reached the relay first counts if its proof is valid, else
+//!   the next valid one (docs/decisions.md, "Faz 9", "Aynı N_e'li iki oy, farklı cihazlar").
 
 mod common;
 
@@ -21,11 +24,11 @@ use tokio::sync::oneshot;
 use zk_pqc_voting_relay_mock::gateway::{GatewayConfig, GatewayState};
 use zk_pqc_voting_relay_mock::relay::{RelayConfig, RelayState, gateway_body_limit};
 use zk_pqc_voting_relay_mock::{gateway, relay};
-use zkv_api::API_VERSION;
 use zkv_api::ohttp::{OhttpKeysResponse, verify_ohttp_keys};
 use zkv_api::voting::{
     BallotResponse, BallotState, CommitmentResponse, CommitmentState, verify_receipt,
 };
+use zkv_api::{API_VERSION, ApiError, ClientCheckError, ErrorCode};
 use zkv_core::Vote;
 use zkv_core::statement::{KeyConfigBytes, OhttpKeys, Signed};
 use zkv_net::ServeOptions;
@@ -120,9 +123,8 @@ fn client(addr: SocketAddr, max_body: usize) -> Client {
     .unwrap()
 }
 
-/// The relay and the gateway in front of the harness's server; returns the device's client for the
-/// relay.
-async fn ohttp_path(h: &Harness, stops: &mut Vec<oneshot::Sender<()>>) -> Client {
+/// The relay and the gateway in front of the harness's server; returns the relay's address.
+async fn relay_path(h: &Harness, stops: &mut Vec<oneshot::Sender<()>>) -> SocketAddr {
     let server = serve(h.router.clone(), stops).await;
     let key = GatewayKey::derive(Kem::XWing, &[0x42; 32]).unwrap();
     let keys = OhttpKeysResponse {
@@ -158,8 +160,7 @@ async fn ohttp_path(h: &Harness, stops: &mut Vec<oneshot::Sender<()>>) -> Client
         limit: RateLimit::new(100, 100).unwrap(),
         exempt: PeerAllowList::default(),
     });
-    let relay = serve(relay::router(relay_state), stops).await;
-    client(relay, gateway_body_limit())
+    serve(relay::router(relay_state), stops).await
 }
 
 /// The device: the gateway's key configuration, checked against the administration's key.
@@ -200,7 +201,7 @@ async fn a_commitment_and_a_ballot_through_the_relay_get_verifiable_answers() {
     let eligibility = to_preparation(&h, &[1, 2, 3]).await;
     h.start_worker();
     let mut stops = Vec::new();
-    let relay = ohttp_path(&h, &mut stops).await;
+    let relay = client(relay_path(&h, &mut stops).await, gateway_body_limit());
     let config = fetch_config(&h, &relay).await;
 
     // Proof 1 through the relay: the commitment is verified and accepted.
@@ -265,6 +266,170 @@ async fn a_commitment_and_a_ballot_through_the_relay_get_verifiable_answers() {
         Vote(2),
     )
     .unwrap();
+
+    drop(stops);
+    h.cleanup().await;
+}
+
+/// The voter behind both devices of the tests below.
+const SHARED: u8 = 1;
+
+/// One of two devices holding the same s (voter [`SHARED`]). Each has its own connection to the relay and
+/// fetched and checked the gateway's keys itself; nothing it sends says which device it is.
+struct Device {
+    relay: Client,
+    config: KeyConfig,
+}
+
+impl Device {
+    async fn new(h: &Harness, relay: SocketAddr) -> Self {
+        let relay = client(relay, gateway_body_limit());
+        let config = fetch_config(h, &relay).await;
+        Self { relay, config }
+    }
+
+    /// Sends a ballot for `vote` with `proof` and returns the server's answer.
+    async fn cast(&self, vote: u32, proof: &[u8]) -> InnerResponse {
+        let body = ballot_body(SHARED, vote, proof);
+        through(&self.relay, &self.config, "/v1/ballots", &body).await
+    }
+
+    /// Asks by N_e until no ballot of this N_e waits for a decision (as the voter application does).
+    async fn decision(&self) -> BallotResponse {
+        let status = serde_json::json!({
+            "v": API_VERSION,
+            "election_id": election(),
+            "nullifier": voter(SHARED).nullifier(&election()),
+        });
+        for _ in 0..100 {
+            let a = through(&self.relay, &self.config, "/v1/ballots/status", &status).await;
+            assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+            let response: BallotResponse = serde_json::from_slice(&a.body).unwrap();
+            if response.state != BallotState::Pending {
+                return response;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        panic!("the ballots were not decided in time");
+    }
+}
+
+/// The device's check of a counted ballot's receipt against the vote this device sent.
+fn receipt_for(h: &Harness, response: &BallotResponse, vote: u32) -> Result<(), ClientCheckError> {
+    verify_receipt(
+        response,
+        h.server.public_key(),
+        &election(),
+        &voter(SHARED).nullifier(&election()),
+        Vote(vote),
+    )
+}
+
+/// Each ballot of the election in the order the server recorded them: (vote, state, reason).
+async fn recorded(h: &Harness) -> Vec<(i32, String, Option<String>)> {
+    sqlx::query_as("SELECT vote, state, reject_reason FROM ballots ORDER BY seq")
+        .fetch_all(&h.db.pool)
+        .await
+        .unwrap()
+}
+
+fn row(vote: i32, state: &str, reason: Option<&str>) -> (i32, String, Option<String>) {
+    (vote, state.to_owned(), reason.map(str::to_owned))
+}
+
+/// The state of a ballot the server recorded but has not decided yet.
+fn assert_pending(answer: &InnerResponse) {
+    assert_eq!(answer.status, 200);
+    let response: BallotResponse = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(response.state, BallotState::Pending);
+    assert!(response.receipt.is_none());
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn of_two_devices_with_one_secret_the_first_valid_ballot_counts() {
+    let mut h = Harness::new().await;
+    to_preparation(&h, &[1, 2]).await;
+    accept_directly(&h, &[1, 2]).await;
+    let tree = to_voting(&h).await;
+    let mut stops = Vec::new();
+    let relay = relay_path(&h, &mut stops).await;
+    let first = Device::new(&h, relay).await;
+    let second = Device::new(&h, relay).await;
+
+    // Both ballots are valid. The second device sends only after the first one's answer is back, and
+    // neither is verified yet: the order of arrival decides, not which proof is checked first.
+    assert_pending(&first.cast(2, &ballot_proof(SHARED, &tree, 2)).await);
+    assert_pending(&second.cast(0, &ballot_proof(SHARED, &tree, 0)).await);
+    h.start_worker();
+
+    // Both devices ask with the same N_e and get the same thing: the receipt of the ballot that counts.
+    let seen_by_first = first.decision().await;
+    let seen_by_second = second.decision().await;
+    assert_eq!(seen_by_first.state, BallotState::Verified);
+    assert_eq!(seen_by_second, seen_by_first);
+    assert_eq!(receipt_for(&h, &seen_by_first, 2), Ok(()));
+    // The second device sees that another vote than its own counted ("another ballot was counted with
+    // this N_e" in the voter application).
+    assert_eq!(
+        receipt_for(&h, &seen_by_second, 0),
+        Err(ClientCheckError::WrongValue)
+    );
+    assert_eq!(
+        recorded(&h).await,
+        [
+            row(2, "verified", None),
+            row(0, "rejected", Some("duplicate"))
+        ]
+    );
+
+    // Once a ballot counts, a later one is refused at once and changes nothing.
+    let late = second.cast(0, &ballot_proof(SHARED, &tree, 0)).await;
+    assert_eq!(late.status, 409);
+    assert_eq!(
+        serde_json::from_slice::<ApiError>(&late.body).unwrap().code,
+        ErrorCode::Conflict
+    );
+    assert_eq!(second.decision().await, seen_by_first);
+    assert_eq!(recorded(&h).await.len(), 2);
+
+    drop(stops);
+    h.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn of_two_devices_with_one_secret_an_invalid_first_ballot_gives_way_to_the_second() {
+    let mut h = Harness::new().await;
+    to_preparation(&h, &[1, 2]).await;
+    accept_directly(&h, &[1, 2]).await;
+    let tree = to_voting(&h).await;
+    let mut stops = Vec::new();
+    let relay = relay_path(&h, &mut stops).await;
+    let first = Device::new(&h, relay).await;
+    let second = Device::new(&h, relay).await;
+
+    // The ballot that arrives first says vote 1 but its proof is for vote 2; the second one is valid.
+    assert_pending(&first.cast(1, &ballot_proof(SHARED, &tree, 2)).await);
+    assert_pending(&second.cast(0, &ballot_proof(SHARED, &tree, 0)).await);
+    h.start_worker();
+
+    // The invalid ballot does not block the N_e: the next valid one counts.
+    let response = second.decision().await;
+    assert_eq!(response.state, BallotState::Verified);
+    assert_eq!(receipt_for(&h, &response, 0), Ok(()));
+    // The first device learns that a ballot other than the one it sent counted.
+    assert_eq!(
+        receipt_for(&h, &first.decision().await, 1),
+        Err(ClientCheckError::WrongValue)
+    );
+    assert_eq!(
+        recorded(&h).await,
+        [
+            row(1, "rejected", Some("invalid_proof")),
+            row(0, "verified", None)
+        ]
+    );
 
     drop(stops);
     h.cleanup().await;
