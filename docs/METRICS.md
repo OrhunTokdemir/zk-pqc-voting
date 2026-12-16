@@ -53,6 +53,19 @@ Tek makine, tek süreç; 21 tekrarın medyanı (WASM: 11).
   benzer olması beklenir, tarayıcıda Faz 9'da ölçülür.
 - WASM paketi: 2 186 996 bayt, `gzip -9` ile 337 516 bayt (tek iş parçacığı, `simd128` yok).
 
+**Çok iş parçacıklı ispat açıldıktan sonra (Faz 8, 2026-12-16; AVX2, 11 tekrarın medyanı).** Aynı derleme,
+`RAYON_NUM_THREADS=1` ve varsayılan (8 iş parçacığı); üstteki tablonun AVX2 değerleri başka bir gün alındı.
+
+| İspat | Ağaç derinliği | Seçenek | İspat, tek / çok (ms) | Doğrulama, tek / çok (ms) |
+|---|---|---|---|---|
+| İzin | 10 | – | 67,9 / 33,2 | 3,6 / 5,3 |
+| İzin | 16 | – | 71,4 / 35,0 | 3,8 / 6,0 |
+| Oy | 10 | 4 | 67,2 / 37,5 | 3,5 / 6,0 |
+| Oy | 10 | 256 | 64,6 / 38,4 | 3,6 / 6,1 |
+
+- İspat ~1,7–2 kat hızlanır; doğrulama ise yavaşlar (iş birkaç ms olduğundan bölüştürmenin yükü kazancı aşar).
+  Seçmenin tarayıcısı etkilenmez: WASM tek iş parçacıklıdır.
+
 ### Birleştirme (AVX2; 64 oy, ağaç derinliği 10, 3 seçenek, 32'lik iki grup, birleştirilmiş)
 
 | Ölçüm | Değer |
@@ -171,7 +184,7 @@ gider.
   zincirde kalır. Tek tek yuva 1.024 N_e'de toplu moddan Osaka'da 14, Amsterdam'da 53 kat pahalıdır.
 - Gerçek ağ ölçümleri (Sepolia, ücretler ve onay süreleri) Faz 14'te yapılır.
 
-## Faz 8 ölçümleri — 1.024 oyluk birleştirme ve sahte seçmenlerle uçtan uca oylama (2026-12-14)
+## Faz 8 ölçümleri — 1.024 oyluk birleştirme ve sahte seçmenlerle uçtan uca oylama (2026-12-14 ve 16)
 
 Ölçümler sahte seçmenlerle tek makinede yapılır; sistem gerçek seçmenler içindir. Makine: i7-1165G7
 (4 çekirdek / 8 iş parçacığı), 31 GB bellek, AVX2 derlemesi (`-C target-cpu=x86-64-v3`).
@@ -205,26 +218,32 @@ ispat"); iki sütun aynı makinede öncesi ve sonrasıdır.
 
 ### Sahte seçmenlerle uçtan uca oylama (`make e2e`, aktarıcı üzerinden, Anvil + ArLocal)
 
-Tek iş parçacıklı ispatla (çok iş parçacıklı açılmadan önce) ölçüldü. Raporlar:
+İlk üç sütun tek iş parçacıklı ispatla (çok iş parçacıklı açılmadan önce), 1.024 seçmen çok iş parçacıklı
+ispatla ölçüldü; son sütun bu yüzden diğerleriyle doğrudan karşılaştırılmaz. Raporlar:
+[`reports/2026-12-16-devtool-1024-oy/`](../reports/2026-12-16-devtool-1024-oy/report.html) (1.024 seçmen),
 [`reports/2026-12-14-devtool-64-oy/`](../reports/2026-12-14-devtool-64-oy/report.html) (muafiyetlerle) ve
 [`reports/2026-12-14-devtool-64-oy-kayit-sinirli/`](../reports/2026-12-14-devtool-64-oy-kayit-sinirli/report.html)
 (e-Devlet kaydı adres sınırıyla).
 
-| Ölçüm | 8 seçmen | 64 seçmen, kayıt sınırlı | 64 seçmen, muafiyetli |
-|---|---:|---:|---:|
-| Toplam süre | 145 s | 511 s | 361 s |
-| e-Devlet kaydı (bütün seçmenler) | 0,2 s | 152 s | 0,8 s |
-| Kayıt süresi p50 / en çok | 114 / 118 ms | 3,5 / 151,6 s | 283 / 354 ms |
-| İzin + taahhüt (bütün seçmenler) | 0,3 s | 1,9 s | 1,8 s |
-| Oylar (bütün seçmenler) | 1,2 s | 1,6 s | 1,7 s |
-| Aktarıcı üzerinden istek p50 / p90 | – | 258 / 783 ms | 264 / 511 ms |
-| Taahhüt kararı p50 / p90 | – | 682 / 910 ms | 452 / 580 ms |
-| Oy kararı p50 / p90 | – | 472 / 566 ms | 323 / 389 ms |
-| İzin ispatı / oy ispatı p50 (8 eşzamanlı) | – | 151 / 165 ms | 160 / 163 ms |
-| Zincir: işlem / gas | 11 / ~80,9 M | 11 / 79,9 M | 11 / 80,9 M |
-| Arweave (ArLocal): öğe / bayt | 12 / ~1,25 MB | 68 / 8,2 MB | 68 / 8,2 MB |
-| devtool tepe belleği | ~0,5 GB | 2.423 MiB | 2.403 MiB |
+| Ölçüm | 8 seçmen | 64 seçmen, kayıt sınırlı | 64 seçmen, muafiyetli | 1.024 seçmen, muafiyetli |
+|---|---:|---:|---:|---:|
+| Toplam süre | 145 s | 511 s | 361 s | 2.980 s (49,7 dk) |
+| e-Devlet kaydı (bütün seçmenler) | 0,2 s | 152 s | 0,8 s | 10,6 s |
+| Kayıt süresi p50 / en çok | 114 / 118 ms | 3,5 / 151,6 s | 283 / 354 ms | 325 / 431 ms |
+| İzin + taahhüt (bütün seçmenler) | 0,3 s | 1,9 s | 1,8 s | 52,6 s |
+| Oylar (bütün seçmenler) | 1,2 s | 1,6 s | 1,7 s | 50,4 s |
+| Aktarıcı üzerinden istek p50 / p90 | – | 258 / 783 ms | 264 / 511 ms | 154 / 238 ms |
+| Taahhüt kararı p50 / p90 | – | 682 / 910 ms | 452 / 580 ms | 183 / 251 ms |
+| Oy kararı p50 / p90 | – | 472 / 566 ms | 323 / 389 ms | 181 / 267 ms |
+| İzin ispatı / oy ispatı p50 (8 eşzamanlı) | – | 151 / 165 ms | 160 / 163 ms | 405 / 371 ms |
+| Zincir: işlem / gas | 11 / ~80,9 M | 11 / 79,9 M | 11 / 80,9 M | 11 / 80,0 M |
+| Arweave (ArLocal): öğe / bayt | 12 / ~1,25 MB | 68 / 8,2 MB | 68 / 8,2 MB | 1.019 / 126,9 MB |
+| devtool tepe belleği | ~0,5 GB | 2.423 MiB | 2.403 MiB | 2.519 MiB |
 
+- **1.024 seçmen (2026-12-16):** 10 seçmenin taahhüdü bilerek imzasız gönderildiği için 1.014 oy sayıldı (338'er oy);
+  10/10 son denetim geçti. Reddedilenler: 10 imzasız taahhüt, 20 geçersiz ispat (10 bozuk, 10 yanlış kök), 10 çift
+  oy ve 10 eşzamanlı ikinci oy. Aynı anda gönderilen iki oydan birincisi 4, ikincisi 6 kez önce vardı. Kapanıştan
+  yayına 2.805 s geçti: birleştirme 863,4 s, kalanı (~32 dk) neredeyse tümüyle ArLocal'a yükleme.
 - Seçmen başına aktarıcıdan ~3 istek geçer (izin, taahhüt, oy; karar 1 s içinde geldiği için durum
   yoklaması gerekmedi): 64 seçmende 195 istek; izin + taahhüt ~73 istek/s.
 - **Muafiyetsiz aktarıcı (hesap, koşulmadı):** IP başına anlık 20, dakikada 60 istekle tek makineden izin +
@@ -232,6 +251,4 @@ Tek iş parçacıklı ispatla (çok iş parçacıklı açılmadan önce) ölçü
   (hazırlık ve oylama ~60 s) buna göre kısa olduğundan muafiyetsiz koşu yapılmaz (karar kaydı, 2026-12-14).
   Gerçek bir oylamanın pencereleri saatler ya da günlerdir ve seçmenler ayrı adreslerden gelir.
 - **ArLocal yükleme hızı:** oy ispatı başına ~2 s (tek iş parçacıklı test düğümü). 1.024 seçmenli koşuda
-  yalnızca yükleme ~33 dk sürdü; koşu çok iş parçacıklı ispat açılmak üzere durduruldu.
-- **Yapılacaklar:** 1.024 seçmenli uçtan uca koşu (çok iş parçacıklı ispatla) ve seçmen ispatlarının
-  (`voter_metrics`) çok iş parçacıklı ölçümü.
+  yalnızca yükleme ~32–33 dk sürer (2026-12-14 ve 16).
