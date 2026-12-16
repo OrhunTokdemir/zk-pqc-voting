@@ -33,6 +33,9 @@ pub const USAGE: &str = "usage:
       --jitter S               random wait of up to S seconds before a device's requests (default 0)
       --out DIR                run folder (default data/devtool/runs/<election id>)
   devtool report <run folder>  rebuild report.html from summary.json and timings.csv
+  devtool voter-config --out FILE [--max-delay MS]
+                               the public keys and addresses built into a development build of the voter
+                               application; MS shortens its random wait (dev only)
 Shares are a fraction (0.02) or a percentage (2%).";
 
 /// Exit code of a usage error, a refused profile or a refused convenience.
@@ -43,6 +46,15 @@ pub const EXIT_USAGE: u8 = 2;
 pub enum Command {
     Scenario(Scenario),
     Report { dir: PathBuf },
+    VoterConfig(VoterConfig),
+}
+
+/// `voter-config`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VoterConfig {
+    pub out: PathBuf,
+    /// Longest random wait of the application, ms; `None` = the application's own 10 s.
+    pub max_delay_ms: Option<u32>,
 }
 
 /// `scenario full`.
@@ -109,8 +121,29 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         (Some("report"), Some(dir)) if it.next().is_none() => Ok(Command::Report {
             dir: PathBuf::from(dir),
         }),
+        (Some("voter-config"), first) => {
+            parse_voter_config(first.into_iter().chain(it).collect()).map(Command::VoterConfig)
+        }
         _ => Err("unknown command".into()),
     }
+}
+
+/// Parses `voter-config`'s options.
+fn parse_voter_config(args: Vec<&str>) -> Result<VoterConfig, String> {
+    let (mut out, mut max_delay_ms) = (None, None);
+    let mut it = args.into_iter();
+    while let Some(flag) = it.next() {
+        let value = it.next().ok_or_else(|| format!("{flag}: missing value"))?;
+        match flag {
+            "--out" => out = Some(PathBuf::from(value)),
+            "--max-delay" => max_delay_ms = Some(number(flag, value, 0, 10_000)? as u32),
+            _ => return Err(format!("unknown option {flag}")),
+        }
+    }
+    Ok(VoterConfig {
+        out: out.ok_or("--out is required")?,
+        max_delay_ms,
+    })
 }
 
 /// Parses `scenario full`'s options. Every option takes a value except `--direct`; an unknown option, a
@@ -355,6 +388,25 @@ mod tests {
             assert!(scenario(bad).is_err(), "{bad}");
         }
         assert!(parse(&args("scenario")).is_err());
+        for bad in [
+            "",
+            "--out",
+            "--max-delay 5",
+            "--out x --max-delay 10001",
+            "--out x --typo 1",
+        ] {
+            assert!(
+                parse(&args(&format!("voter-config {bad}"))).is_err(),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            parse(&args("voter-config --out x.json --max-delay 0")).unwrap(),
+            Command::VoterConfig(VoterConfig {
+                out: PathBuf::from("x.json"),
+                max_delay_ms: Some(0)
+            })
+        );
         assert!(parse(&args("report a b")).is_err());
     }
 

@@ -53,6 +53,12 @@ ZKV_CONFIG=e2e target/release/devtool scenario full --voters 8 --group-size 4
 target/release/devtool report data/devtool/runs/<oylama-hex>    # report.html'i yeniden üretir
 ```
 
+Seçmen uygulamasının (`apps/voter-web`) geliştirme derlemesine gömülecek açık anahtarları ve servis adreslerini
+`devtool voter-config --out apps/voter-web/voter-config.json` yazar. Yalnızca `APP_ENV=dev`'de çalışır; dosyada sır yoktur,
+git'e girmez. `--max-delay MS` uygulamanın istekler arasındaki rastgele beklemesini kısaltır.
+
+`scenario full` seçenekleri:
+
 | Seçenek | Anlamı |
 |---|---|
 | `--voters N` | sahte seçmen sayısı, 1–1.024 |

@@ -10,7 +10,7 @@
 use std::process::ExitCode;
 
 use zk_pqc_voting_devtool::args::{self, Command, Conveniences, EXIT_USAGE, USAGE};
-use zk_pqc_voting_devtool::{report, scenario};
+use zk_pqc_voting_devtool::{report, scenario, voter_config};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -37,6 +37,21 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Command::VoterConfig(c) => {
+            let written = zkv_config::load(&root)
+                .map_err(|e| e.message().to_owned())
+                .and_then(|config| voter_config::write(&config, &c.out, c.max_delay_ms));
+            match written {
+                Ok(()) => {
+                    println!("{}", c.out.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("devtool: {e}");
+                    ExitCode::from(EXIT_USAGE)
+                }
+            }
+        }
         Command::Scenario(s) => {
             let config = match zkv_config::load(&root) {
                 Ok(c) => c,

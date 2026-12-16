@@ -61,6 +61,17 @@ fn conveniences_are_refused_outside_development() {
     );
 }
 
+/// The trust anchors of a real build never come from seeds on the build machine.
+#[test]
+fn the_voter_applications_settings_are_written_only_in_development() {
+    let out = std::env::temp_dir().join(format!("zkv-voter-config-{}.json", std::process::id()));
+    refused(
+        &devtool(&["voter-config", "--out", out.to_str().unwrap()]),
+        "only in development",
+    );
+    assert!(!out.exists());
+}
+
 #[test]
 fn usage_errors_exit_with_2() {
     refused(&devtool(&[]), "usage:");

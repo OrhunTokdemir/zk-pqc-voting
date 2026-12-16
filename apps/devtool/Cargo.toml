@@ -39,3 +39,7 @@ zkv-db.workspace = true
 zkv-net.workspace = true
 zkv-ohttp.workspace = true
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[dev-dependencies]
+# examples/voter_fixture.rs: the in-memory services of the voter application's browser tests.
+axum.workspace = true

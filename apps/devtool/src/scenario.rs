@@ -1378,7 +1378,7 @@ mod tests {
                 s.arweave = arweave;
                 s
             }
-            crate::args::Command::Report { .. } => unreachable!(),
+            other => unreachable!("{other:?}"),
         }
     }
 
