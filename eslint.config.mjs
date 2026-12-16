@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// ESLint flat config for the repo scripts and the Node services (services/arweave-writer). The web apps add
-// their own configs in their phases.
+// ESLint flat config for the repo scripts, the Node services (services/arweave-writer) and the plain
+// JavaScript of the web apps.
 
 import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
   {
-    ignores: ['**/node_modules/**', 'target/**', 'data/**', 'secrets/**', 'apps/**', 'services/*/target/**'],
+    ignores: ['**/node_modules/**', 'target/**', 'data/**', 'secrets/**', 'apps/*/public/**', 'apps/*/.next/**', 'apps/*/out/**', 'services/*/target/**'],
   },
   js.configs.recommended,
   {
@@ -23,6 +23,16 @@ export default [
       eqeqeq: ['error', 'always'],
       'no-console': 'off',
     },
+  },
+  {
+    // The voter application's core runs in a browser: no Node globals, so that using one is an error.
+    files: ['apps/voter-web/src/**/*.mjs'],
+    languageOptions: { globals: { ...globals.browser, ...Object.fromEntries(Object.keys(globals.node).filter((k) => !(k in globals.browser)).map((k) => [k, 'off'])) } },
+  },
+  {
+    // Functions given to `page.evaluate` run in the browser, the rest of these files in Node.
+    files: ['apps/voter-web/browser/**/*.mjs'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
   {
     files: ['**/*.cjs'],

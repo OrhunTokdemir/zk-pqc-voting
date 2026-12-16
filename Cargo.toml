@@ -94,6 +94,10 @@ hpke-rs-crypto = { version = "=0.8.1", default-features = false }
 hpke-rs-libcrux = { version = "=0.8.2", default-features = false, features = ["sys-rng", "draft-ietf-hpke-pq"] }
 bhttp = { version = "=0.8.0", default-features = false }
 
+# Recovery phrase of the voter's secret (docs/decisions.md, "Faz 9", S9.1): the BIP-39 English word list and its
+# SHA-256 checksum, entropy to words and back. The PBKDF2 seed derivation of BIP-39 is not used.
+bip39 = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
+
 # Database: runtime-checked queries only. The query!-family macros open the workspace's .env at compile
 # time, so clippy.toml disallows them (docs/decisions.md, phase 3). No TLS feature: Postgres listens on
 # 127.0.0.1 only.
@@ -122,6 +126,10 @@ base64 = "0.23.1"
 bs58 = { version = "0.5.1", default-features = false, features = ["alloc"] }
 getrandom = "0.4.4"
 wasm-bindgen = "=0.2.130"
+# The browser's WebCrypto from Rust (AES-256-GCM of the voter's device record, docs/decisions.md, "Faz 9").
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", default-features = false }
 hex = "0.4.3"
 postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
 serde = { version = "1.0.230", default-features = false, features = ["derive", "alloc"] }

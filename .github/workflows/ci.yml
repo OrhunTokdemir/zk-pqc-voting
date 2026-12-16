@@ -80,7 +80,7 @@ jobs:
         run: node scripts/test-summary.mjs --title "PostgreSQL tests (make test-db)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"
 
   wasm:
-    name: WebAssembly (both voter proofs in Node, through the worker's handler)
+    name: WebAssembly (the voter's core in Node and in Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -102,6 +102,15 @@ jobs:
       - name: Test summary
         if: ${{ !cancelled() }}
         run: node scripts/test-summary.mjs --title "WebAssembly tests (make wasm-test)" node "$RUNNER_TEMP/node-tests.jsonl" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install the npm workspace and Playwright's Chromium
+        run: |
+          npm ci
+          npx --no playwright install --with-deps chromium
+      - name: The voter's core in Chromium (in-memory services, public test keys)
+        run: make browser-test NODE_TEST_REPORT="$RUNNER_TEMP/browser-tests.jsonl"
+      - name: Browser test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Browser tests (make browser-test)" node "$RUNNER_TEMP/browser-tests.jsonl" >> "$GITHUB_STEP_SUMMARY"
 
   # The contracts with Foundry (forge-std is a git submodule), then the Rust chain client against local Anvil
   # nodes it starts itself (osaka and amsterdam rules, Anvil's public test keys only; no network).

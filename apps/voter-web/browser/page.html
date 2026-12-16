@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<!-- The browser tests' page: no screens, only the session object of the application. -->
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <title>voter core</title>
+  </head>
+  <body>
+    <script type="module">
+      import { createClient } from '/wasm-js/client.mjs';
+      import { createSession } from '/core/session.mjs';
+
+      window.events = [];
+      window.session = createSession({
+        connect: () =>
+          createClient(new Worker('/voter/worker.mjs', { type: 'module' }), {
+            onEvent: (e) => window.events.push(e),
+          }),
+      });
+    </script>
+  </body>
+</html>

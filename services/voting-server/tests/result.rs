@@ -6,6 +6,7 @@
 //!   list are on Arweave (a full recount is possible before anyone signs a result);
 //! - the administration signs exactly the aggregated result: another signer, another election or a
 //!   changed tally is refused, a repeat changes nothing, the signature queues the chain write once;
+//! - anyone can read the signed result and where the election's items are, without any N_e;
 //! - the election becomes final only when the result is signed, on Ethereum and every item is on
 //!   Arweave; the counted ballots become final with it.
 //!
@@ -17,7 +18,9 @@ mod common;
 use axum::http::StatusCode;
 use common::*;
 use zkv_api::API_VERSION;
-use zkv_api::voting::{ResultDraft, ResultRequest};
+use zkv_api::ClientCheckError;
+use zkv_api::publication::Kind;
+use zkv_api::voting::{Publication, ResultDraft, ResultRequest, ResultResponse, verify_result};
 use zkv_core::Digest;
 use zkv_core::statement::{ElectionResult, Signed};
 
@@ -267,5 +270,101 @@ async fn the_election_is_final_once_the_result_is_on_ethereum_and_arweave() {
             .await,
         3
     );
+    h.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn anyone_reads_the_signed_result_and_where_it_is_published() {
+    let mut h = Harness::new().await;
+    counting(&mut h).await;
+    let publication = async |h: &Harness| -> Publication {
+        let path = format!("/v1/elections/{}/publication", election().to_hex());
+        send(h, get(&path)).await.json()
+    };
+
+    // Closed, nothing uploaded: every item is listed without an id, the ballot proofs only as a count.
+    let p = publication(&h).await;
+    assert!(!p.on_ethereum);
+    assert_eq!(
+        p.items.iter().map(|i| i.kind).collect::<Vec<_>>(),
+        [
+            Kind::Manifest,
+            Kind::EligibilityTree,
+            Kind::VotingTree,
+            Kind::BallotList
+        ]
+    );
+    assert!(p.items.iter().all(|i| i.arweave_id.is_none()));
+    assert_eq!((p.ballot_proofs.total, p.ballot_proofs.uploaded), (3, 0));
+
+    uploaded(&h, &["ballot-proof", "ballot-list"]).await;
+    h.tick().await;
+    // Aggregated but unsigned: the draft is for the administration, this endpoint has no result yet.
+    let result = aggregated(&h).await;
+    let a = send(&h, get(&result_path(""))).await;
+    assert_eq!(a.code(), "wrong_phase");
+    let a = sign_and_send(&h, result.clone(), &h.admin).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+
+    // The device's check accepts exactly this answer, under the administration's key only.
+    let response: ResultResponse = send(&h, get(&result_path(""))).await.json();
+    let m = manifest(election());
+    assert_eq!(
+        verify_result(&response, h.admin.public_key(), &m).unwrap(),
+        &result
+    );
+    assert_eq!(
+        verify_result(&response, h.server.public_key(), &m),
+        Err(ClientCheckError::BadSignature)
+    );
+    // Signed results that contradict the manifest or themselves are refused.
+    for change in [
+        |r: &mut ElectionResult| r.tally.push(0),
+        |r: &mut ElectionResult| r.tally[0] += 1,
+        |r: &mut ElectionResult| r.commitments = 2,
+        |r: &mut ElectionResult| r.eligible = 2,
+    ] {
+        let mut changed = result.clone();
+        change(&mut changed);
+        let response = ResultResponse {
+            v: API_VERSION,
+            result: Signed::sign(changed, &h.admin).unwrap(),
+        };
+        assert_eq!(
+            verify_result(&response, h.admin.public_key(), &m),
+            Err(ClientCheckError::WrongValue)
+        );
+    }
+
+    // Uploaded items carry their Arweave id; no answer names an N_e.
+    sqlx::query("UPDATE results SET chain_done = true")
+        .execute(&h.db.pool)
+        .await
+        .unwrap();
+    let p = publication(&h).await;
+    assert!(p.on_ethereum);
+    let id = |kind: Kind| {
+        p.items
+            .iter()
+            .find(|i| i.kind == kind)
+            .unwrap()
+            .arweave_id
+            .clone()
+    };
+    assert_eq!(id(Kind::BallotList), Some("A".repeat(43)));
+    assert_eq!(id(Kind::Manifest), None);
+    assert_eq!((p.ballot_proofs.total, p.ballot_proofs.uploaded), (3, 3));
+    let text = serde_json::to_string(&p).unwrap();
+    for b in [1, 2, 3] {
+        assert!(!text.contains(&voter(b).nullifier(&election()).to_hex()));
+    }
+
+    // Unknown elections: 404, as for the other reads.
+    let unknown = "07".repeat(28);
+    for path in ["result", "publication"] {
+        let a = send(&h, get(&format!("/v1/elections/{unknown}/{path}"))).await;
+        assert_eq!(a.status, StatusCode::NOT_FOUND, "{path}");
+    }
     h.cleanup().await;
 }

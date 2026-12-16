@@ -11,8 +11,8 @@ use axum::http::{Request, StatusCode};
 use common::*;
 use zkv_api::API_VERSION;
 use zkv_api::voting::{
-    ElectionInfo, ElectionPhase, VotingRootRequest, VotingTree, VotingTreeDraft, check_voting_tree,
-    verify_voting_tree,
+    ElectionInfo, ElectionList, ElectionPhase, VotingRootRequest, VotingTree, VotingTreeDraft,
+    check_voting_tree, verify_voting_tree,
 };
 use zkv_core::statement::Signed;
 use zkv_net::http::limiter::RateLimit;
@@ -94,6 +94,47 @@ async fn a_manifest_is_published_once_by_the_administration() {
     late.name = "Geç".into();
     let a = post_json(&h, "/v1/elections", &publish_body(&signed_manifest(late))).await;
     assert_eq!(a.code(), "wrong_phase");
+    h.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn the_list_holds_every_signed_manifest_latest_first() {
+    let h = Harness::new().await;
+    let list = async || -> ElectionList { send(&h, get("/v1/elections")).await.json() };
+    assert!(list().await.elections.is_empty());
+
+    // Two more elections, one ending an hour later than the usual one and one an hour earlier.
+    publish(&h).await;
+    let mut expected = vec![(manifest(election()), ElectionPhase::Registration)];
+    for (b, later) in [(6u8, true), (7, false)] {
+        let mut m = manifest(zkv_core::ElectionId::from_bytes(&[b; 28]).unwrap());
+        m.schedule.voting_end = if later {
+            VOTE_END + 3_600
+        } else {
+            VOTE_END - 1
+        };
+        let a = post_json(
+            &h,
+            "/v1/elections",
+            &publish_body(&signed_manifest(m.clone())),
+        )
+        .await;
+        assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+        let at = if later { 0 } else { expected.len() };
+        expected.insert(at, (m, ElectionPhase::Registration));
+    }
+
+    let got = list().await.elections;
+    for e in &got {
+        // What a device checks before it shows an election.
+        e.manifest.verify(h.admin.public_key()).unwrap();
+    }
+    let got: Vec<_> = got
+        .into_iter()
+        .map(|e| (e.manifest.manifest, e.phase))
+        .collect();
+    assert_eq!(got, expected);
     h.cleanup().await;
 }
 

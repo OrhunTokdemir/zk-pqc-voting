@@ -73,6 +73,9 @@ coverage/
 dist/
 # wasm-pack
 pkg/
+# Seçmen uygulaması: derlemede üretilen ayar dosyası (açık anahtarlar, adresler) ve worker dosyaları
+apps/voter-web/voter-config.json
+apps/voter-web/public/voter/
 # Statik dışa aktarım, Foundry derlemesi ve deneme çıktıları (out/, out-*/)
 out/
 out-*/

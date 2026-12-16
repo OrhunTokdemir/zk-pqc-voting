@@ -2,7 +2,7 @@
 
 Her metriğin tanımı, birimi ve gizlilik notu. Canlı metrikler (Prometheus) ve deney raporları Faz 12'de
 eklenir; bu sayfa şimdilik çevrim dışı ölçümleri (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı;
-Faz 7: Ethereum'a yazımın gas'ı) içerir.
+Faz 7: Ethereum'a yazımın gas'ı; Faz 8: uçtan uca oylama; Faz 9: seçmenin tarayıcısı) içerir.
 
 ## Gizlilik kuralları
 
@@ -29,7 +29,8 @@ Faz 7: Ethereum'a yazımın gas'ı) içerir.
 
 Komutlar: `cargo run --release -p zk-pqc-voting-circuits --no-default-features --example voter_metrics`,
 `cargo run --release -p zk-pqc-voting-circuits --example aggregation_metrics [oy] [grup derinliği]`.
-WASM: `make wasm-test` sonra `node crates/wasm/bench.mjs`. AVX2 değerleri `RUSTFLAGS="-C target-cpu=x86-64-v3"` ile (CI'daki `e2e.yml` ile aynı).
+WASM: `make wasm-test` sonra `node crates/wasm/bench.mjs`; tarayıcıda (Chromium ve Firefox, `simd128` açık ve kapalı)
+`make browser-measure`. AVX2 değerleri `RUSTFLAGS="-C target-cpu=x86-64-v3"` ile (CI'daki `e2e.yml` ile aynı).
 
 ## Faz 2 ölçümleri — değerler (2026-12-12)
 
@@ -50,7 +51,7 @@ Tek makine, tek süreç; 21 tekrarın medyanı (WASM: 11).
 - İspat boyutu hiding tuzları nedeniyle her ispatta birkaç yüz bayt değişir; tablo gözlenen aralığı verir.
 - Satır programının iz yüksekliği sabit (256 satır): ağaç derinliği ve seçenek sayısı süreyi belirgin
   değiştirmez. WASM ölçümü fikstürün küçük ağacıyla (derinlik 3) alındı; aynı nedenle derinlik 10'da da
-  benzer olması beklenir, tarayıcıda Faz 9'da ölçülür.
+  benzer olması beklenir. Tarayıcıdaki süreler: Faz 9 ölçümleri.
 - WASM paketi: 2 186 996 bayt, `gzip -9` ile 337 516 bayt (tek iş parçacığı, `simd128` yok).
 
 **Çok iş parçacıklı ispat açıldıktan sonra (Faz 8, 2026-12-16; AVX2, 11 tekrarın medyanı).** Aynı derleme,
@@ -252,3 +253,24 @@ ispatla ölçüldü; son sütun bu yüzden diğerleriyle doğrudan karşılaşt�
   Gerçek bir oylamanın pencereleri saatler ya da günlerdir ve seçmenler ayrı adreslerden gelir.
 - **ArLocal yükleme hızı:** oy ispatı başına ~2 s (tek iş parçacıklı test düğümü). 1.024 seçmenli koşuda
   yalnızca yükleme ~32–33 dk sürer (2026-12-14 ve 16).
+
+## Faz 9 ölçümleri — seçmenin tarayıcısı (2026-12-16)
+
+Aynı makine (Intel Core i7-1165G7), Playwright'ın Chromium 160 ve Firefox 162'si, ekransız (headless). Adımlar
+uygulamadaki gibi bir Web Worker'da, tek iş parçacığında çalışır; her değer 11 tekrarın medyanıdır. Komut:
+`make browser-measure`. Ağaçlar fikstürün küçük ağaçlarıdır (ağaç derinliği ispat süresini belirgin değiştirmez, bkz.
+Faz 2).
+
+| Tarayıcı | `simd128` | İzin ispatı (ms) | Oy ispatı (ms) | Argon2id, 64 MiB, t=3 (ms) | WASM'ın yüklenmesi (ms) |
+|---|---|---:|---:|---:|---:|
+| Chromium 160 | kapalı | 636 | 716 | 220 | 40 |
+| Chromium 160 | açık | 967 | 1.017 | 229 | 27 |
+| Firefox 162 | kapalı | 750 | 675 | 256 | 99 |
+| Firefox 162 | açık | 1.023 | 1.178 | 236 | 41 |
+
+- **`simd128` ispatları iki tarayıcıda da 1,4–1,7 kat yavaşlatır;** uygulama `simd128` olmadan derlenir. Argon2id'de
+  belirgin bir fark yoktur.
+- PIN'in açılması (Argon2id) masaüstünde ~0,25 s sürer; maliyet düşürülmedi. Düşük güçlü cihazlar Faz 12'de ölçülür.
+- WASM paketi: 4.046.957 bayt, `gzip -9` ile 867.370 bayt. Faz 2'deki paketten (2.186.996 bayt) büyüktür; OHTTP,
+  ML-DSA doğrulaması, Argon2id, BIP-39 ve cihaz durumu eklendi.
+- WASM yüklemesi her satırda tek ölçümdür, yalnızca büyüklük sırası verir.
