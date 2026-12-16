@@ -82,12 +82,19 @@ pub struct ManifestSpec {
     pub province: u8,
 }
 
-/// The test picture of candidate `n`: drawings made for this project. Not every candidate has one, so that
-/// the screens are seen with and without.
+/// The test picture of candidate `n`: the project owner's cats. Not every candidate has one, so that the
+/// screens are seen with and without.
 fn picture(n: usize) -> Option<&'static [u8]> {
     match n {
-        1 => Some(include_bytes!("../../../crates/api/fixtures/candidate.png")),
-        3 => Some(include_bytes!("../../../crates/api/fixtures/candidate.jpg")),
+        1 => Some(include_bytes!(
+            "../../../crates/api/fixtures/cat-orange.jpg"
+        )),
+        3 => Some(include_bytes!(
+            "../../../crates/api/fixtures/cat-yawning.png"
+        )),
+        4 => Some(include_bytes!(
+            "../../../crates/api/fixtures/cat-wide-yawn.jpg"
+        )),
         _ => None,
     }
 }

@@ -483,7 +483,10 @@ fn only_the_signed_pictures_are_shown() {
 
     let shown = d.accept_images(&id, status, &good).unwrap();
     assert_eq!(shown.len(), 1);
-    assert_eq!((shown[0].vote, shown[0].media_type), (Vote(0), "image/png"));
+    assert_eq!(
+        (shown[0].vote, shown[0].media_type),
+        (Vote(0), "image/jpeg")
+    );
     assert_eq!(shown[0].data, world::PICTURE);
 
     w.faults.insert(Fault::ForgedImage);

@@ -147,9 +147,9 @@ fn others() -> [Secret; 3] {
 }
 
 /// The first candidate's picture; the second one has none.
-pub const PICTURE: &[u8] = include_bytes!("../../../api/fixtures/candidate.png");
+pub const PICTURE: &[u8] = include_bytes!("../../../api/fixtures/cat-orange.jpg");
 /// A valid picture that no manifest here names.
-const OTHER_PICTURE: &[u8] = include_bytes!("../../../api/fixtures/candidate.jpg");
+const OTHER_PICTURE: &[u8] = include_bytes!("../../../api/fixtures/cat-yawning.png");
 
 pub fn manifest() -> Manifest {
     Manifest {

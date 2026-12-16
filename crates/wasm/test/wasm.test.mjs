@@ -153,7 +153,7 @@ test('only the picture whose digest the manifest signs comes out', () => {
   const shown = v.acceptImages(fx.election, 200, bytes(fx.answers.images));
   assert.equal(shown.length, 1);
   const { images: [sent] } = JSON.parse(fx.answers.images);
-  assert.deepEqual([shown[0].vote, shown[0].mediaType], [0, 'image/png']);
+  assert.deepEqual([shown[0].vote, shown[0].mediaType], [0, 'image/jpeg']);
   assert.deepEqual(Buffer.from(shown[0].data), Buffer.from(sent.data, 'base64'));
   shown[0].free();
 
