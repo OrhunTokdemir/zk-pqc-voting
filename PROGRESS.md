@@ -26,7 +26,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 6 | Aktarıcı (OHTTP) | bitti (PR #14) |
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
-| 9 | Seçmen uygulaması | — |
+| 9 | Seçmen uygulaması | sürüyor (1. PR: güvenlik çekirdeği) |
 | 10 | Admin API ve paneli | — |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
@@ -277,6 +277,31 @@ verilebilecek, kolay ayrılan işlerdir.
   - Faz 9–11 kuralı: arayüzler özetleri, N_e'yi ve ispatları opak bayt dizisi sayar; uzunluklarını (ör. 32 bayt)
     koda yazmaz.
   - AVX-512 ile derleme → Faz 12'nin ağır birleştirmelerinden önce yeniden bakılır.
+
+## Faz 9 — Seçmen uygulaması (sürüyor)
+
+**1. PR: güvenlik çekirdeği** (`faz-9-secmen-cekirdek`)
+
+- [x] Sorular karar kaydında ("Faz 9": kurtarma ifadesi BIP-39 İngilizce 24 kelime, PIN kuralları, `use-intl`,
+      Playwright, üç okuma ucu, Next.js'in iki lisans istisnası).
+- [x] Aynı N_e, iki cihaz: kural ve bilinen sınır karar kaydında; aktarıcı üzerinden iki test (ilk varan geçerli oy
+      sayılır; ilk varanın ispatı geçersizse ikinci sayılır).
+- [x] Oylama sunucusuna üç okuma ucu: oylama listesi, imzalı sonuç, yayın bilgisi (N_e vermez).
+- [x] `crates/wasm`: cihaz nesnesi (`Voter`). s'yi alan ya da döndüren işlev yok; gömülü admin ve e-Devlet
+      anahtarlarıyla bildirge, ağ geçidi yapılandırması, ağaçlar, fiş ve sonuç denetimi; OHTTP istemcisi; kurtarma
+      ifadesi; PIN → Argon2id → AES-256-GCM (WebCrypto, Rust'tan çağrılır).
+- [x] İstemci katmanı (`apps/voter-web/src/core`): Web Worker, tek şifreli IndexedDB kaydı, önce kaydet sonra gönder,
+      taahhüt ve oy yalnızca aktarıcıdan, 0–10 s bekleme, yanlış PIN'de artan bekleme, boşta kilitlenme, tek sekme.
+- [x] `devtool voter-config` (gömülü açık ayarlar) ve sınama sunucusu (`examples/voter_fixture.rs`: çözülmüş istekleri
+      kaydeder, sahte yanıtlar üretir).
+- [x] Gerçek tarayıcı testleri (`make browser-test`; Chromium ve Firefox'ta geçti, CI'da Chromium): s hiçbir istekte ve
+      depoda yok, K yalnızca kayıtta, yanlış PIN açmıyor, sahte bildirge, anahtar, fiş ve sonuç reddediliyor.
+- [x] Tarayıcı ölçümü (`make browser-measure`): ispat başına ~0,6–0,75 s, Argon2id ~0,25 s; `simd128` yavaşlattığı
+      için kapalı ([`docs/METRICS.md`](docs/METRICS.md)).
+
+**2. PR: ekranlar** (`faz-9-secmen-ekranlar`)
+
+- [ ] Next.js ekranları (Türkçe + İngilizce), güvenlik başlıkları (CSP), `make e2e` sisteminde baştan sona tarayıcı testi.
 
 ## Bakım (fazlar arası)
 

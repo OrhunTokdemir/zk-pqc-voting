@@ -10,7 +10,8 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
   `scripts/e2e`: test dosyası değildir, ama denetimleri CI özetinde bir dosya gibi görünür.
 - **İşler:** *Rust* = `cargo test --workspace` (ci.yml `rust`); *PostgreSQL* = `#[ignore]` işaretli
   veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
-  testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
+  testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` ve *Tarayıcı* =
+  `make browser-test` (Playwright ile Chromium; ikisi de ci.yml `wasm`); *Node* =
   `npm test` (ci.yml `node`); *Foundry* = `make forge-test`, *Zincir* = `#[ignore]` işaretli Anvil
   testleri, `make test-chain` (ikisi de ci.yml `foundry`); *Arweave* = PostgreSQL ve kendi başlattığı
   ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`); *Birleştirici* = PostgreSQL ve Anvil ile
@@ -723,12 +724,64 @@ değil; denetimleri CI özetinde bu başlık altında görünür. *İş:* Uçtan
 
 ---
 
-## WebAssembly: `crates/wasm`
+## Seçmenin cihazı: `crates/wasm`, `apps/voter-web`
+
+Seçmenin gizli değeri (s) yalnızca WASM çekirdeğindedir; JavaScript hazır istekleri taşır. Burada bir hata, s'nin ya
+da oyun cihazdan sızmasına, ya da cihazın sahte bir yanıta inanmasına yol açar. *Karar:* Faz 9, "Seçmen çekirdeği".
+
+### `crates/wasm/src/phrase.rs`
+**Özet:** Kurtarma ifadesi BIP-39'un resmî 256 bitlik vektörlerine iki yönde uyuyor; yazım hatasının türü söyleniyor.
+
+Yanlış geri yüklenen bir s, seçmenin oy hakkını kaybetmesi demektir. *İş:* Rust. *Karar:* Faz 9, "S9.1".
+
+### `crates/wasm/src/pin.rs`
+**Özet:** Kısa, tekrarlı ve ardışık PIN'ler reddediliyor; Argon2id maliyeti karardaki değerde.
+
+*İş:* Rust. *Karar:* Faz 9, "PIN kuralları".
+
+### `crates/wasm/src/vault.rs`
+**Özet:** Şifreli cihaz kaydının biçimi: başka sürüm, eksik ya da fazla bayt, zayıf Argon2id ayarı reddediliyor.
+
+Anahtar PIN'e, salt'a ve maliyete bağlıdır; başlık ek doğrulanan veridir (AAD). Şifrelemenin kendisi WebCrypto'dadır ve
+`wasm.test.mjs`'te denetlenir. *İş:* Rust.
+
+### `crates/wasm/tests/device.rs`
+**Özet:** Seçmen cihazı, bellekteki servislere karşı baştan sona: sahte, değiştirilmiş ve eksik her yanıt reddediliyor.
+
+Gerçek ispatlarla kayıttan sonuca bir oylama. s hiçbir istekte yok; K yalnızca kayıtta; C_e ve N_e yalnızca aktarıcıdan
+geçiyor. Reddedilenler: sahte ya da değişen bildirge, başka e-Devlet anahtarı, sahte ya da süresi geçmiş ağ geçidi anahtarı,
+başka K'nin onayı, sahte ağaç, seçmenin yer almadığı ağaç, sahte fiş ve sonuç. Aynı N_e ile başka bir oy sayıldıysa cihaz
+bunu fişiyle bildiriyor. Servisler `crates/wasm/tests/world`'dedir ve tarayıcı testleriyle ortaktır. *İş:* Rust.
 
 ### `crates/wasm/test/wasm.test.mjs`
-**Özet:** Tarayıcı paketi Node'da, Worker işleyicisi üzerinden: türetmeler, iki ispat, doğrulama ve olumsuz durumlar.
+**Özet:** Tarayıcı paketi Node'da: dışa açılan işlevlerde s yok, kayıt yalnızca PIN'le açılıyor, iki ispat üretiliyor.
 
-Seçmenin tarayıcıda üreteceği ispatların wasm derlemesiyle de doğru olduğunu gösterir. *İş:* WebAssembly.
+Paketin bütün dış yüzü sayılır; yeni bir işlev bilerek eklenmelidir. Kayıtta tek bir bit değişince açılmadığı, şifreli
+isteklerin aynı boyda olduğu ve yerel derlemenin ispatlarının WASM'de doğrulandığı da denetlenir. *İş:* WebAssembly.
+
+### `apps/voter-web/test/net.test.mjs`
+**Özet:** Her istek kendi servisine, çerezsiz ve en az başlıkla gidiyor; oy ve taahhüt için aktarıcı dışında yol yok.
+
+Gömülü ayarların denetimi de buradadır: rastgele bekleme yalnızca geliştirme derlemesinde kısaltılabilir. *İş:* Node.
+
+### `apps/voter-web/test/flow.test.mjs`
+**Özet:** Adımların sırası: önce şifreli kayıt, sonra istek; 400, 429, kopan bağlantı ve kapanan sayfada ne olduğu.
+
+WASM çekirdeğinin yerine yalnızca adımları tutan bir taklit kullanılır; saat ilerletilir, beklenmez. Yanlış PIN'den
+sonraki artan bekleme ve aynı anda ikinci işlemin reddi de denetlenir. *İş:* Node.
+
+### `apps/voter-web/test/session.test.mjs`
+**Özet:** Kilitlemek worker'ı bitiriyor; boşta kalınca kendiliğinden kilitleniyor, süren bir işlem varken kilitlenmiyor.
+
+*İş:* Node.
+
+### `apps/voter-web/browser/core.test.mjs`
+**Özet:** Gerçek tarayıcıda baştan sona oylama: s hiçbir istekte ve depoda yok, sahte yanıtlar reddediliyor.
+
+Tarayıcının gönderdiği her istek gövdesiyle, servislerin şifreyi çözdükten sonra okuduğu her istek de ayrıca denetlenir.
+Sınananlar: K yalnızca e-Devlet'e gidiyor; depo şifreli; beş yanlış PIN'den sonra bekleme sayfa yenilense de sürüyor;
+oy gönderildikten sonra kapanan sayfa fişi sonraki açılışta alıyor; tek sekme kuralı. Servisler
+`apps/devtool/examples/voter_fixture.rs`'tir: bellekte, açık test anahtarlarıyla. *İş:* Tarayıcı.
 
 ---
 

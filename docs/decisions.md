@@ -1644,8 +1644,18 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
 - **AES-256-GCM** WebCrypto'dadır ve Rust'tan çağrılır (`web-sys`, `js-sys`, `wasm-bindgen-futures`); JavaScript'te
   kriptografi kodu yoktur.
 - **Cihazdaki kayıt (yerel biçim, sürüm 1):** IndexedDB'de sürüm, Argon2id ayarları, salt, nonce ve şifreli metin. Kaydın
-  adı ve sürümü ek doğrulanan veridir (AAD). Fiş oyu gösterdiği için oylama kayıtları (aşama, oy, gönderilen istek,
-  fiş) da aynı anahtarla şifrelenir. PIN değişince hepsi tek veritabanı işleminde yeniden şifrelenir.
+  adı, sürümü ve Argon2id ayarları ek doğrulanan veridir (AAD). **Tek kayıt vardır** ve her şeyi içerir: s, e-Devlet'in
+  kayıt onayı ve her oylamanın aşaması, oyu, ispatı ve fişi. (Planda oylama başına ayrı kayıtlar vardı.) Böylece depoya
+  bakan biri kaç oylamaya katılındığını göremez, kayıtların biri tek başına eski hâline döndürülemez ve PIN değişimi tek
+  yazımdır. Şifrelenmeyen tek veri yanlış PIN sayacıdır.
+- **Kilit:** 10 dakika boşta kalınca worker bitirilir; çözülmüş veri ve anahtar belleğiyle birlikte gider. Aynı tarayıcıda
+  tek sekme çalışır (Web Locks), yoksa iki sekme birbirinin kaydını ezerdi.
+- **Bekleme (0–10 s):** aktarıcıya giden her istekten ve ağaçların indirilmesinden önce. Herkese açık okumalarda (oylama
+  listesi, sonuç, yayın bilgisi, ağ geçidi anahtarları) bekleme yoktur.
+- **Tarayıcı testleri** Playwright'ın kitaplığıyla (`playwright`) ve repodaki her Node testi gibi `node --test` ile
+  çalışır; ayrı test koşucusu (`@playwright/test`) ve ayrı özet biçimi gerekmedi.
+- **`simd128` kapalı kalır** (Faz 1'deki karar tarayıcıda yeniden ölçüldü): Chromium ve Firefox'ta ispatları 1,4–1,7 kat
+  yavaşlatıyor. Argon2id iki tarayıcıda da ~0,25 s; maliyeti değişmez ([`METRICS.md`](METRICS.md), Faz 9).
 - **Uygulama statik çıktıdır** (Next.js `output: 'export'`), kendi sunucu kodu yoktur; düz JavaScript, sistem yazı tipleri.
 - **Bilinen sınırlar:** uygulamayı sunan site ya da tarayıcı ele geçirilmişse PIN ve s korunmaz; fiş oyu gösterir,
   baskıya karşı koruma yoktur.
