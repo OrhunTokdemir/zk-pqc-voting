@@ -104,6 +104,18 @@ export function createSteps(page, { account, pin, pictures }) {
     await button(`← ${m.election.back}`).waitFor();
   }
 
+  /**
+   * Waits until the ballot shows the candidates' pictures, and returns which options have one. The element is
+   * there a moment before the browser has decoded the picture, so waiting for the element is not enough.
+   */
+  async function shownPictures() {
+    await page().waitForFunction(() => {
+      const all = [...document.querySelectorAll('.option img')];
+      return all.length > 0 && all.every((image) => image.naturalWidth > 0);
+    });
+    return page().locator('.option').evaluateAll((all) => all.map((o) => o.querySelector('img') !== null));
+  }
+
   async function prepare(m, timeout = 30_000) {
     await button(m.election.prepare).click();
     await page().getByText(m.election.prepared).waitFor({ timeout });
@@ -119,5 +131,5 @@ export function createSteps(page, { account, pin, pictures }) {
     await button(m.election.send).click();
   }
 
-  return { button, heading, text, picture, setPin, readWords, setUp, showElection, prepare, castChoice };
+  return { button, heading, text, picture, setPin, readWords, setUp, showElection, shownPictures, prepare, castChoice };
 }

@@ -38,7 +38,7 @@ test('no function takes or returns the secret', () => {
   // The module's whole surface. A new export must be added here on purpose.
   assert.deepEqual(
     Object.keys(wasm).filter((k) => !k.startsWith('__')).sort(),
-    ['OpenedRecord', 'PinKey', 'RelayRequest', 'Voter', 'openRecord', 'pinKey', 'randomDelay',
+    ['OpenedRecord', 'PinKey', 'RelayRequest', 'Voter', 'VoterImage', 'openRecord', 'pinKey', 'randomDelay',
       'verify_ballot', 'verify_permit', 'verify_receipt', 'version'],
   );
   for (const opaque of [wasm.OpenedRecord, wasm.PinKey]) {
@@ -144,6 +144,26 @@ test('both proofs from the checked trees; a waiting ballot admits no other vote'
   back.adopt(await wasm.openRecord(await stored(v), PIN));
   back.acceptElections(200, bytes(fx.answers.elections));
   assert.deepEqual(view(back).ballot, { step: 'cast', vote: 1 });
+});
+
+test('only the picture whose digest the manifest signs comes out', () => {
+  const v = voter();
+  const candidates = view(v).candidates;
+  assert.deepEqual(candidates.map((c) => c.image), [true, false]);
+  const shown = v.acceptImages(fx.election, 200, bytes(fx.answers.images));
+  assert.equal(shown.length, 1);
+  const { images: [sent] } = JSON.parse(fx.answers.images);
+  assert.deepEqual([shown[0].vote, shown[0].mediaType], [0, 'image/jpeg']);
+  assert.deepEqual(Buffer.from(shown[0].data), Buffer.from(sent.data, 'base64'));
+  shown[0].free();
+
+  // One changed byte, or the same picture for the candidate without one.
+  const data = Buffer.from(sent.data, 'base64');
+  data[data.length >> 1] ^= 1;
+  for (const image of [{ ...sent, data: data.toString('base64') }, { ...sent, number: 2 }]) {
+    assert.deepEqual(v.acceptImages(fx.election, 200, bytes(JSON.stringify({ v: 1, images: [image] }))), []);
+  }
+  assert.throws(() => v.acceptImages(fx.election, 200, bytes('[]')), { message: 'malformed_answer' });
 });
 
 test('a device with other built-in keys believes none of the answers', () => {

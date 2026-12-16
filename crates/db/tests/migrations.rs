@@ -102,6 +102,33 @@ async fn the_expected_tables_exist() {
     t.cleanup().await.unwrap();
 }
 
+/// Elections whose manifest has an older format cannot be read any more: migration 0004 stops on them.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn elections_of_an_older_manifest_format_stop_the_migration() {
+    let t = test_db(Database::Voting).await;
+    let sql = include_str!("../migrations/voting/0004_candidate_images.sql");
+    let check = sql.split("-- 2.").next().unwrap();
+    for (id, format, stops) in [(1u8, 2u8, false), (2, 1, true)] {
+        sqlx::query(
+            "INSERT INTO elections (election_id, manifest, registration_cutoff, preparation_start, \
+                                    preparation_end, voting_start, voting_end) \
+             VALUES ($1, $2, 1, 1, 2, 2, 3)",
+        )
+        .bind([id; 28].as_slice())
+        .bind([format, 7].as_slice())
+        .execute(&t.pool)
+        .await
+        .unwrap();
+        let outcome = sqlx::raw_sql(check).execute(&t.pool).await;
+        match outcome {
+            Err(e) if stops => assert!(e.to_string().contains("make db-reset"), "{e}"),
+            other => assert!(!stops && other.is_ok(), "format {format}: {other:?}"),
+        }
+    }
+    t.cleanup().await.unwrap();
+}
+
 /// Privacy rule: nothing in the voting database records when a voter did something. Only the admin
 /// session, audit and wallet tables (no voter data) may have time columns.
 #[tokio::test]

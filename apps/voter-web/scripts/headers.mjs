@@ -41,7 +41,9 @@ export function securityHeaders(out = OUT) {
     'worker-src': ["'self'"],
     'connect-src': ["'self'", ...new Set(Object.values(config.services))],
     'style-src': ["'self'"],
-    'img-src': ["'self'"],
+    // `blob:` is what the page made itself: a candidate's picture that matched the signed manifest. No other
+    // site's picture can load.
+    'img-src': ["'self'", 'blob:'],
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
     'frame-ancestors': ["'none'"],

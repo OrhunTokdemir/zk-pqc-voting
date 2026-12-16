@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { useDevice } from './device.jsx';
+import { CandidateImage, ImageProblem, useCandidateImages } from './images.jsx';
 import { ActionForm, Code, ErrorNotice, Notice, saveFile, Screen, Time } from './parts.jsx';
 
 /** The name of choice `vote`: a candidate, or the blank vote after the last one. */
@@ -77,6 +78,7 @@ export function Election({ id, onBack, openResult }) {
   const phaseName = useTranslations('phase');
   const { elections, operations } = useDevice();
   const election = elections?.find((e) => e.id === id);
+  useCandidateImages(election);
   if (!election) return null;
   const { phase, schedule, ballot } = election;
   const { step: running, error } = operations[id] ?? {};
@@ -198,7 +200,13 @@ function Ballot({ election }) {
     return (
       <section className="confirm">
         <h2>{t('confirm')}</h2>
-        <p className="choice">{name(election, chosen)}</p>
+        <div className="choice">
+          <CandidateImage election={election} vote={chosen} />
+          <p>
+            {name(election, chosen)}
+            <ImageProblem election={election} vote={chosen} />
+          </p>
+        </div>
         <Notice kind="warning">{t('confirm_warning')}</Notice>
         <button type="button" className="primary" onClick={() => operate('vote', election.id, chosen)}>
           {t('send')}
@@ -221,9 +229,11 @@ function Ballot({ election }) {
         {choices.map((c) => (
           <label key={c.vote} className="option">
             <input type="radio" name="vote" checked={chosen === c.vote} onChange={() => setChosen(c.vote)} required />
+            <CandidateImage election={election} vote={c.vote} />
             <span>
               <strong>{c.name}</strong>
               {c.description && <small>{c.description}</small>}
+              <ImageProblem election={election} vote={c.vote} />
             </span>
           </label>
         ))}

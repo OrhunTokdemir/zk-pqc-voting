@@ -364,11 +364,13 @@ pub fn manifest(id: ElectionId) -> Manifest {
                 number: 1,
                 name: "Aday A".into(),
                 description: String::new(),
+                image: None,
             },
             Candidate {
                 number: 2,
                 name: "Aday B".into(),
                 description: "İkinci aday".into(),
+                image: None,
             },
         ],
         blank_vote: true,
@@ -418,6 +420,7 @@ pub fn publish_body(m: &SignedManifest) -> PublishElectionRequest {
     PublishElectionRequest {
         v: API_VERSION,
         manifest: m.clone(),
+        images: Vec::new(),
     }
 }
 

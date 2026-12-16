@@ -14,7 +14,9 @@ use zk_pqc_voting_wasm::device::{
 };
 use zk_pqc_voting_wasm::error::{Error, Result};
 use zk_pqc_voting_wasm::exchange::{Answer, Exchange};
+use zkv_api::images::{CandidateImage, CandidateImages};
 use zkv_api::voting::ElectionPhase;
+use zkv_api::{API_VERSION, ImageBytes};
 use zkv_core::Vote;
 
 /// Any time before the test gateway's keys expire.
@@ -457,6 +459,64 @@ fn forged_and_premature_results_are_refused() {
     assert_eq!(fetch(&mut w).err(), Some(Error::BadSignature));
     w.faults.clear();
     assert_eq!(fetch(&mut w).unwrap().valid_ballots, 0);
+}
+
+/// Only a picture with the signed digest comes out; one that does not match is left out and stops nothing.
+#[test]
+fn only_the_signed_pictures_are_shown() {
+    let mut w = World::new();
+    let mut d = device(&w);
+    let id = election_id();
+    let path = format!("/v1/elections/{}/images", id.to_hex());
+    let (status, good) = w.voting(false, "GET", &path, &[]);
+    assert_eq!(
+        d.accept_images(&id, status, &good).err(),
+        Some(Error::UnknownElection),
+        "nothing is believed before the manifest is checked"
+    );
+    fetch_list(&mut w, &mut d).unwrap();
+    let view = d.election(&id).unwrap();
+    assert_eq!(
+        view.candidates.iter().map(|c| c.image).collect::<Vec<_>>(),
+        [true, false]
+    );
+
+    let shown = d.accept_images(&id, status, &good).unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        (shown[0].vote, shown[0].media_type),
+        (Vote(0), "image/jpeg")
+    );
+    assert_eq!(shown[0].data, world::PICTURE);
+
+    w.faults.insert(Fault::ForgedImage);
+    let (status, forged) = w.voting(false, "GET", &path, &[]);
+    assert_eq!(d.accept_images(&id, status, &forged), Ok(vec![]));
+
+    // The right picture under another candidate's number, under none, or a second time.
+    let image = |number: u32| CandidateImage {
+        number,
+        data: ImageBytes(world::PICTURE.to_vec()),
+    };
+    let answer = |numbers: &[u32]| {
+        serde_json::to_vec(&CandidateImages {
+            v: API_VERSION,
+            images: numbers.iter().map(|&n| image(n)).collect(),
+        })
+        .unwrap()
+    };
+    for numbers in [&[2u32][..], &[0], &[3], &[u32::MAX], &[]] {
+        assert_eq!(d.accept_images(&id, 200, &answer(numbers)), Ok(vec![]));
+    }
+    assert_eq!(
+        d.accept_images(&id, 200, &answer(&[1, 2, 1])),
+        Ok(shown),
+        "once, for the first candidate"
+    );
+    assert_eq!(
+        d.accept_images(&id, 200, b"{}").err(),
+        Some(Error::MalformedAnswer)
+    );
 }
 
 /// Answers that are not what the API describes never panic and never change the device.

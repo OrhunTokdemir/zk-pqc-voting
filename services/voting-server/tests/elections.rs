@@ -9,11 +9,15 @@ mod common;
 
 use axum::http::{Request, StatusCode};
 use common::*;
-use zkv_api::API_VERSION;
+use zkv_api::images::{
+    CandidateImage, CandidateImages, MAX_IMAGE_BYTES, MAX_IMAGES_BYTES, check_images,
+};
 use zkv_api::voting::{
     ElectionInfo, ElectionList, ElectionPhase, VotingRootRequest, VotingTree, VotingTreeDraft,
     check_voting_tree, verify_voting_tree,
 };
+use zkv_api::{API_VERSION, ImageBytes};
+use zkv_core::manifest::{Candidate, ImageDigest};
 use zkv_core::statement::Signed;
 use zkv_net::http::limiter::RateLimit;
 
@@ -135,6 +139,95 @@ async fn the_list_holds_every_signed_manifest_latest_first() {
         .map(|e| (e.manifest.manifest, e.phase))
         .collect();
     assert_eq!(got, expected);
+    h.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn pictures_come_with_the_manifest_and_are_served_all_together() {
+    let h = Harness::new().await;
+    let path = format!("/v1/elections/{}/images", election().to_hex());
+    assert_eq!(send(&h, get(&path)).await.status, StatusCode::NOT_FOUND);
+
+    let picture = |b: u8, len: usize| {
+        let mut p = b"\x89PNG\r\n\x1a\n".to_vec();
+        p.resize(len, b);
+        p
+    };
+    let (first, second) = (picture(1, 400), picture(2, 500));
+    let mut m = manifest(election());
+    m.candidates[1].image = Some(ImageDigest::of(&first));
+    let body = |images: &[(u32, &[u8])]| {
+        let mut body = publish_body(&signed_manifest(m.clone()));
+        body.images = images
+            .iter()
+            .map(|(number, data)| CandidateImage {
+                number: *number,
+                data: ImageBytes(data.to_vec()),
+            })
+            .collect();
+        body
+    };
+    // Without its picture, with another one, for another candidate, or with one too many: nothing is
+    // published. (The other refusals are in crates/api images.)
+    for images in [
+        &[][..],
+        &[(2, second.as_slice())],
+        &[(1, first.as_slice())],
+        &[(1, first.as_slice()), (2, first.as_slice())],
+    ] {
+        let a = post_json(&h, "/v1/elections", &body(images)).await;
+        assert_eq!(
+            (a.status, a.code().as_str()),
+            (StatusCode::BAD_REQUEST, "bad_request")
+        );
+    }
+    assert_eq!(h.count("SELECT count(*) FROM elections").await, 0);
+
+    for _ in 0..2 {
+        let a = post_json(&h, "/v1/elections", &body(&[(2, &first)])).await;
+        assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    }
+    let a = send(&h, get(&path)).await;
+    assert_eq!(a.status, StatusCode::OK);
+    assert!(
+        a.headers["cache-control"]
+            .to_str()
+            .unwrap()
+            .contains("immutable")
+    );
+    let served: CandidateImages = a.json();
+    assert_eq!(served.images, body(&[(2, &first)]).images);
+    assert_eq!(check_images(&m, &served.images), Ok(()));
+    // Only the manifest goes to Arweave: a photograph there could never be removed.
+    assert_eq!(h.arweave_items().await, ["manifest"]);
+
+    // The largest set fits through the listener; the rest of the API keeps its own, smaller limit.
+    let largest = picture(3, MAX_IMAGE_BYTES);
+    let count = (MAX_IMAGES_BYTES / MAX_IMAGE_BYTES) as u32;
+    let mut full = manifest(zkv_core::ElectionId::from_bytes(&[6; 28]).unwrap());
+    full.candidates = (1..=count)
+        .map(|number| Candidate {
+            number,
+            name: format!("Aday {number}"),
+            description: String::new(),
+            image: Some(ImageDigest::of(&largest)),
+        })
+        .collect();
+    let mut body = publish_body(&signed_manifest(full));
+    body.images = (1..=count)
+        .map(|number| CandidateImage {
+            number,
+            data: ImageBytes(largest.clone()),
+        })
+        .collect();
+    let a = post_json(&h, "/v1/elections", &body).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    let too_long = " ".repeat(zk_pqc_voting_voting_server::PUBLISH_BODY_LIMIT + 1);
+    let a = send(&h, post("/v1/elections", too_long)).await;
+    assert_eq!(a.status, StatusCode::PAYLOAD_TOO_LARGE);
+    let a = post_json(&h, "/v1/ballots", &body).await;
+    assert_eq!(a.status, StatusCode::PAYLOAD_TOO_LARGE);
     h.cleanup().await;
 }
 

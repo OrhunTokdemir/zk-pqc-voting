@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use zkv_core::manifest::SignedManifest;
 use zkv_pq_crypto::mldsa::{PublicKey, Signature};
 
+use crate::images::CandidateImage;
+
 /// Random bytes the server issues for one login.
 pub const CHALLENGE_LEN: usize = 32;
 
@@ -35,6 +37,10 @@ pub struct AdminLoginRequest {
 pub struct PublishElectionRequest {
     pub v: u16,
     pub manifest: SignedManifest,
+    /// The candidates' pictures: exactly those whose digests the manifest signs
+    /// ([`crate::images::check_images`]). They come with the manifest, so no election is ever published
+    /// without them.
+    pub images: Vec<CandidateImage>,
 }
 
 #[cfg(test)]

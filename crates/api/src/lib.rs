@@ -11,6 +11,7 @@
 
 pub mod admin;
 pub mod edevlet;
+pub mod images;
 pub mod ohttp;
 pub mod publication;
 pub mod voting;
@@ -100,57 +101,76 @@ impl ErrorCode {
     }
 }
 
-/// Opaque proof bytes; base64 in JSON. Debug prints only the length.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ProofBytes(pub Vec<u8>);
+/// A bounded byte string: base64 in JSON, plain bytes in postcard. `Debug` prints only the length. Input
+/// longer than the limit is refused before it is decoded.
+macro_rules! opaque_bytes {
+    ($(#[$doc:meta])* $name:ident, $max:expr, $what:literal) => {
+        $(#[$doc])*
+        #[derive(Clone, PartialEq, Eq)]
+        pub struct $name(pub Vec<u8>);
 
-impl ProofBytes {
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-impl fmt::Debug for ProofBytes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ProofBytes({} bytes)", self.0.len())
-    }
-}
-
-impl Serialize for ProofBytes {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if s.is_human_readable() {
-            s.serialize_str(&B64.encode(&self.0))
-        } else {
-            s.serialize_bytes(&self.0)
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for ProofBytes {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        use serde::de::Error as _;
-        if d.is_human_readable() {
-            let s = String::deserialize(d)?;
-            // Base64 is 4/3 of the bytes; refuse oversized input before decoding it.
-            if s.len() > MAX_PROOF_BYTES.div_ceil(3) * 4 {
-                return Err(D::Error::custom("proof is too large"));
+        impl $name {
+            pub fn len(&self) -> usize {
+                self.0.len()
             }
-            B64.decode(s)
-                .map(Self)
-                .map_err(|_| D::Error::custom("invalid base64"))
-        } else {
-            let b = <Vec<u8>>::deserialize(d)?;
-            if b.len() > MAX_PROOF_BYTES {
-                return Err(D::Error::custom("proof is too large"));
+
+            pub fn is_empty(&self) -> bool {
+                self.0.is_empty()
             }
-            Ok(Self(b))
         }
-    }
+
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, concat!(stringify!($name), "({} bytes)"), self.0.len())
+            }
+        }
+
+        impl Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                if s.is_human_readable() {
+                    s.serialize_str(&B64.encode(&self.0))
+                } else {
+                    s.serialize_bytes(&self.0)
+                }
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                use serde::de::Error as _;
+                const TOO_LARGE: &str = concat!($what, " is too large");
+                let bytes = if d.is_human_readable() {
+                    let s = String::deserialize(d)?;
+                    // Base64 is 4/3 of the bytes; refuse oversized input before decoding it.
+                    if s.len() > $max.div_ceil(3) * 4 {
+                        return Err(D::Error::custom(TOO_LARGE));
+                    }
+                    B64.decode(s)
+                        .map_err(|_| D::Error::custom("invalid base64"))?
+                } else {
+                    <Vec<u8>>::deserialize(d)?
+                };
+                if bytes.len() > $max {
+                    return Err(D::Error::custom(TOO_LARGE));
+                }
+                Ok(Self(bytes))
+            }
+        }
+    };
 }
+
+opaque_bytes!(
+    /// Opaque proof bytes.
+    ProofBytes,
+    MAX_PROOF_BYTES,
+    "proof"
+);
+opaque_bytes!(
+    /// The bytes of a candidate's picture ([`images`]).
+    ImageBytes,
+    images::MAX_IMAGE_BYTES,
+    "image"
+);
 
 /// Why a device (or the administration's tool) rejects a signed answer: the `verify_*` functions of
 /// [`edevlet`] and [`voting`].

@@ -26,8 +26,8 @@ verilebilecek, kolay ayrılan işlerdir.
 | 6 | Aktarıcı (OHTTP) | bitti (PR #14) |
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
-| 9 | Seçmen uygulaması | sürüyor (1. PR birleşti: PR #17; 2. PR: ekranlar) |
-| 10 | Admin API ve paneli | — |
+| 9 | Seçmen uygulaması | bitti (PR #17, #18) |
+| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
@@ -310,9 +310,23 @@ verilebilecek, kolay ayrılan işlerdir.
       kayıttan imzalı sonuca kadar gidiyor, indirdiği fiş yayımlanan listeyle aynı. `ARGS=--manual` ile tarayıcıyı bir kişi
       kullanır. README'ler.
 - Sonraya bırakılanlar:
-  - Aday resmi: SHA-256 özeti imzalı bildirgede, resim oylama sunucusundan → Faz 10'un başı (karar kaydı, "Aday resmi").
+  - Aday resmi: SHA-256 özeti imzalı bildirgede, resim oylama sunucusundan → Faz 10'un başı (yapıldı).
   - Doğrulama bağlantısının açtığı sayfa → Faz 11. Düşük güçlü cihazda süre ölçümü → Faz 12.
   - Arayüzlerin görsel incelemesi → son fazda ya da sonrasında.
+
+## Faz 10 — Yönetim API'si, admin CLI ve panel (sürüyor)
+
+**1. PR: aday resmi** (bitti; PR #19)
+
+- [x] Sorular karar kaydında ("Faz 10").
+- [x] Bildirge biçimi sürüm 2: adayın isteğe bağlı resminin SHA-256 özeti imzanın altında; başka sürüm reddedilir.
+- [x] Resimler (JPEG, PNG; en çok 100.000 bayt, toplam 2.000.000) bildirgeyle birlikte yayımlanır, oylama sunucusundan topluca
+      verilir (`GET /v1/elections/{id}/images`), Arweave'e gitmez. Göç 0004.
+- [x] Seçmen cihazı yalnızca özeti tutan resmi gösterir; resim yoksa nötr yer tutucu, değiştirilmişse uyarı. Oy verme durmaz.
+
+**2. PR: yönetim çekirdeği** — admin CLI, `admin-api`, sıfır oylu sonuç, hazırlığın imzalı erken bitirilmesi.
+
+**3. PR: panel ekranları** — panel, yeni oylama sihirbazı, oylama listeleri, `make e2e-admin`.
 
 ## Bakım (fazlar arası)
 

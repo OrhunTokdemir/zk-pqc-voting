@@ -83,6 +83,8 @@ test('the headers allow our own files, the four services and the known inline sc
   const hash = (body) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`;
   assert.deepEqual(policy['script-src'], ["'self'", "'wasm-unsafe-eval'", ...[hash('self.x=[1]'), hash('y()')].sort()]);
   assert.deepEqual(policy['connect-src'], ["'self'", ...Object.values(services)]);
+  // Pictures: our own files and what the page made from checked bytes, never another site's.
+  assert.deepEqual(policy['img-src'], ["'self'", 'blob:']);
   assert.deepEqual([policy['default-src'], policy['frame-ancestors']], [["'none'"], ["'none'"]]);
   assert.ok(!/unsafe-inline|'unsafe-eval'|check\.example|\*/.test(headers['Content-Security-Policy']));
 

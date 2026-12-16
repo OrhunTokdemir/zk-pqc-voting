@@ -9,7 +9,7 @@
     "starting": "Açılıyor…",
     "menu": "Menü",
     "settings": "Ayarlar",
-    "lock": "Kilitle"
+    "lock": "Oturumu kapat"
   },
   "setup": {
     "welcome": "Bu cihazı hazırla",
@@ -43,11 +43,11 @@
     "rules": "En az 8 karakter: rakam, harf ya da bir cümle. 11111111 ve 12345678 gibi diziler kabul edilmez."
   },
   "unlock": {
-    "title": "Kilidi aç",
-    "text": "Devam etmek için bu cihazın PIN'ini girin.",
-    "idle": "Uzun süre işlem yapılmadığı için uygulama kilitlendi.",
+    "title": "Oturum aç",
+    "text": "Devam etmek için bu cihazın PIN'ini girin. Kaydınız bu cihazda şifreli duruyor.",
+    "idle": "Uzun süre işlem yapılmadığı için oturum kapandı.",
     "pin": "PIN",
-    "submit": "Aç",
+    "submit": "Oturum aç",
     "wait": "Çok sayıda yanlış PIN girildi. Yeniden denemek için {seconds, plural, other {# saniye}} bekleyin.",
     "forgotten": "PIN'imi unuttum"
   },
@@ -158,6 +158,10 @@
     "election_closed": "Reddedildi: oylama kapanmıştı.",
     "malformed": "Reddedildi: istek okunamadı. Yeniden deneyin."
   },
+  "image": {
+    "refused": "Resim doğrulanamadı",
+    "unavailable": "Resim yüklenemedi"
+  },
   "receipt": {
     "title": "Oy fişi",
     "counted_title": "Oyunuz sayıldı",
@@ -226,14 +230,14 @@
     "bad_config": "Uygulamanın ayar dosyası eksik ya da geçersiz.",
     "bad_anchor": "Uygulamaya gömülü anahtarlar geçersiz.",
     "worker_failed": "Uygulamanın güvenli bölümü başlatılamadı. Sayfayı yeniden yükleyin.",
-    "worker_ended": "Uygulama kilitlendi, işlem yarıda kaldı. Kilidi açıp devam edebilirsiniz.",
+    "worker_ended": "Oturum kapandı, işlem yarıda kaldı. Yeniden oturum açıp devam edebilirsiniz.",
     "unknown_operation": "Uygulamanın dosyaları birbiriyle uyumsuz. Sayfayı yeniden yükleyin.",
     "storage_failed": "Tarayıcı deposuna yazılamadı. Gizli pencerede olabilirsiniz ya da disk dolu olabilir.",
     "network_failed": "Sunucuya ulaşılamadı. Bağlantınızı denetleyip yeniden deneyin.",
     "no_record": "Bu cihazda kayıt yok.",
     "bad_record": "Bu cihazdaki kayıt bozulmuş. 24 kelimeyle geri yükleyin.",
     "secret_exists": "Bu cihazda zaten bir gizli değer var.",
-    "locked": "Uygulama kilitli. PIN'inizi girin.",
+    "locked": "Oturum kapalı. PIN'inizi girin.",
     "wrong_pin": "PIN yanlış.",
     "pin_wait": "Çok sayıda yanlış PIN girildi. Bekleme süresi dolunca yeniden deneyin.",
     "pins_differ": "İki PIN aynı değil.",

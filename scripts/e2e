@@ -247,6 +247,8 @@ rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.h
 args=("$@")
 (( ${#args[@]} )) || args=(--voters 8 --group-size 4 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
 if (( web )); then
+  # Four candidates: all but the second have a test picture.
+  args=(--candidates 4 "${args[@]}")
   # How much longer both windows stay open for the guest (seconds).
   if (( manual )); then args+=(--guest 300); else args+=(--guest 60); fi
 fi

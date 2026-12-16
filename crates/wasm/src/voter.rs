@@ -19,7 +19,7 @@ use wasm_bindgen_futures::future_to_promise;
 use zeroize::{Zeroize, Zeroizing};
 use zkv_core::{ElectionId, Vote};
 
-use crate::device::{Anchors, Device, Outgoing};
+use crate::device::{Anchors, Device, Outgoing, VerifiedImage};
 use crate::error::Error;
 use crate::exchange::{Answer, Exchange};
 use crate::vault::{Header, Record, random};
@@ -118,6 +118,30 @@ pub async fn open_record(record: Vec<u8>, pin: String) -> Js<OpenedRecord> {
         },
         plaintext,
     })
+}
+
+/// A candidate's picture that matches the signed manifest.
+#[wasm_bindgen]
+pub struct VoterImage(VerifiedImage);
+
+#[wasm_bindgen]
+impl VoterImage {
+    /// The candidate's place on the ballot (the `vote` of a ballot for them).
+    #[wasm_bindgen(getter)]
+    pub fn vote(&self) -> u32 {
+        self.0.vote.0
+    }
+
+    /// `image/jpeg` or `image/png`.
+    #[wasm_bindgen(getter, js_name = mediaType)]
+    pub fn media_type(&self) -> String {
+        self.0.media_type.to_owned()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn data(&self) -> Vec<u8> {
+        self.0.data.clone()
+    }
 }
 
 #[wasm_bindgen]
@@ -297,6 +321,13 @@ impl Voter {
 
     pub fn election(&self, election: &str) -> Js<String> {
         json(&self.device.election(&id(election)?)?)
+    }
+
+    /// The candidates' pictures that match the signed manifest; the others are missing from the list.
+    #[wasm_bindgen(js_name = acceptImages)]
+    pub fn accept_images(&self, election: &str, status: u16, body: &[u8]) -> Js<Vec<VoterImage>> {
+        let images = self.device.accept_images(&id(election)?, status, body)?;
+        Ok(images.into_iter().map(VoterImage).collect())
     }
 
     // --- Preparation ---------------------------------------------------------------------------------------------

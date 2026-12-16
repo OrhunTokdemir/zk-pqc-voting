@@ -1546,7 +1546,7 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   kapsar); hayır ise raporda "gelecek çalışma" olarak yazılır.
 - **Gerekçe:** seçmenin, yöneticinin ve doğrulayanın arayüzleri henüz yok; profil güvenlik payını artırır, eksik bir
   işlevi tamamlamaz. Mevcut sınırlar (101,5 / 90,2 / ~123,6 bit) README'de yazılı. Sonradan eklemek ucuz: bildirgede
-  `format_version` var (profil alanı sürüm 2 ile gelir, sürüm 1 mevcut profil demektir); WASM arayüzü özetleri ve
+  `format_version` var (profil alanı sürüm 3 ile gelir, sürüm 2 mevcut profil demektir; sürüm 2'yi Faz 10'da aday resmi aldı); WASM arayüzü özetleri ve
   ispatları uzunluğu belirtilmemiş bayt dizileri olarak verir. Bu arada Plonky3-recursion BabyBear⁵ birleştirmeyi
   destekleyebilir (kanarya testi `bb5_trial.rs`).
 - **Tam yeniden sayım öne alınır:** mevcut profil için `verifier-cli`'da Faz 11'de yapılır (önceden Faz 12). Yalnızca
@@ -1693,3 +1693,81 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
   baktığı anlaşılmaz.
 - **Faz 10'un planında sorulacaklar:** bildirgenin yeni biçim sürümü, resim türleri ve en büyük boyut, resmin Arweave'de de
   yayımlanıp yayımlanmayacağı.
+
+## Faz 10 — 2026-12-16
+
+Plan üç PR: aday resmi · yönetim çekirdeği (admin CLI, `admin-api`, sıfır oylu sonuç) · panel ekranları. Ekranlardan önceki her
+karar planla birlikte soruldu (2026-12-16).
+
+### Bildirgenin yeni biçimi — soru (2026-12-16)
+- **Bağlam:** aday resminin özeti bildirgeye yeni bir alan ekliyor; ikili biçim (postcard) konuma bağlı olduğu için eski ve yeni
+  bildirge aynı kodla okunamaz.
+- **Seçenekler:** yalnızca sürüm 2 · sürüm 1 de okunur · sürüm 2'ye ispat profili alanı da girer.
+- **Karar: yalnızca sürüm 2.** Sürüm 1 reddedilir: onunla yalnızca Anvil/ArLocal deneme verisi var, ikinci bir çözme ve imza yolu
+  boşuna olurdu. Geliştirme veritabanında eski oylama varsa göç durur ve `make db-reset` ister.
+- **Sonucu:** "standart-128 profili" kaydındaki profil alanı, yapılırsa, bildirge **sürüm 3** ile gelir (o kayıt düzeltildi).
+
+### Aday resminin türü, boyutu ve yeri — soru (2026-12-16)
+- **Tür ve boyut** (JPEG + PNG, 100 KB / toplam 2 MB · WebP de · 300 KB / toplam 5 MB) → **JPEG + PNG; resim başına en çok
+  100.000 bayt, oylama başına en çok 2.000.000 bayt.** SVG yok (betik taşıyabilir), WebP yok (bir çözücü daha). Tür, dosyanın ilk
+  baytlarından anlaşılır; bildirgede yalnızca özet durur.
+- **Arweave** (yayımlanmaz · tek pakette yayımlanır) → **yayımlanmaz.** Sonucun doğrulanması resme bağlı değil; imzalı özet,
+  resmin herhangi bir kopyasını sonradan da denetletir. Arweave'e yazılan fotoğraf (kişisel veri) bir daha silinemezdi. Bedeli:
+  sunucu kapanınca resim kaybolur. Gerekirse sonra yeni bir öğe türüyle eklenir.
+- **Resim seçilmemişse (kullanıcı)** → **yer tutucu**: uygulamanın çizdiği nötr siluet, her adayda aynı; indirilmez, bildirgeye
+  girmez. Özeti tutmayan resimde ayrıca "Resim doğrulanamadı" yazar: "resim yok" ile "resim değiştirilmiş" karışmaz. Resim hiçbir
+  durumda oy vermeyi engellemez.
+
+### Panel oturumu — soru (2026-12-16)
+- **Seçenekler:** oturum 8 saat / 30 dk boşta · 1 saat · sekme kapanana kadar (en çok 24 saat).
+- **Karar: giriş bağlantısı 2 dakika ve tek kullanımlık; oturum en çok 8 saat, 30 dakika işlem yoksa biter.** CLI sunucunun
+  sorusunu (challenge) ML-DSA ile imzalar ve bağlantıyı yazar; belirteç adresin `#` kısmındadır, sunucu günlüğüne düşmez. Çerez
+  `HttpOnly`, `Secure`, `SameSite=Strict`; veritabanında yalnızca SHA-256'sı. Panel ve API tek adresten sunulur, CORS açılmaz.
+  Panel hiçbir şey imzalayamaz.
+
+### Admin CLI — soru (2026-12-16)
+- **Parolayı ekranda göstermeden okumak** (`rustix` · `rpassword` · yalnızca parola dosyası) → **`rustix`**: kilit dosyasında zaten
+  var, zincire yeni paket girmez. Şifreli anahtar dosyası onaylı Argon2id + AES-256-GCM ile (`crates/pq-crypto`).
+- **İmzadan önce doğrulanacak sonuç klasörü** (admin-api'den indirilir · yerel klasör yolu · Arweave'den) → **admin-api'den
+  indirilir**, verifier-cli'nin koduyla yerelde doğrulanır. Admin'in bilgisayarı sunucudan ayrı olabilir; sunucuya güvenilmez.
+
+### Sıfır oylu oylama — soru (2026-12-16)
+- **Bağlam:** hiç geçerli oy yoksa birleştirme `no_ballots` ile kalıyor, oylama sonuçlanmıyordu.
+- **Seçenekler:** yönetimin imzaladığı sıfır sonuç, ispatsız · ayrı bir "sonuçsuz" evresi · boş grup için de ispat.
+- **Karar: imzalı sıfır sonuç, ispatsız.** Ethereum paketi sürüm 1 kalır (0 grup, boş ispat); sözleşme boş N_e listesini kabul
+  etmediği için liste zincire yazılmaz. Doğrulayıcı bunu yalnızca yayımlanan oy listesi boş, sayım ve fiş taahhüdü (receipt
+  commitment) sıfırsa kabul eder.
+- **Sınır:** bu sonuçta ispat yoktur; boş liste, bir oyun atılmadığını kanıtlamaz. Oyu sayılmış seçmenin itiraz kanıtı sunucunun
+  imzaladığı fiştir.
+- **Not (kullanıcı: böyle bir oylama yeniden yapılma sebebidir):** "Bu oylamada geçerli oy kullanılmadı. Oylamanın yeniden
+  yapılması seçim kurumunun değerlendirmesindedir." İmzalı sonuçta geçerli oy 0 ise ekranlarda ve raporlarda sabit olarak görünür
+  (seçenekler: sabit not · imzalı sonuca serbest metin alanı · sabit not + yeniden kurma kısayolu). İmzalı veri biçimi değişmez.
+
+### Hazırlık evresinin yönetimi — soru (2026-12-16)
+- **Seçenekler:** yalnızca sihirbazdaki tarihler · imzalı erken bitirme · erken bitirme ve uzatma.
+- **Karar: başlangıç ve süre sihirbazda (imzalı bildirgede), yayımdan sonra imzalı erken bitirme; uzatma yok.** Yeni imzalı ileti
+  (`PreparationEnd`) hem e-Devlet'e hem oylama sunucusuna gider, çünkü hazırlık penceresini ikisi ayrı ayrı uyguluyor. Oylama yine
+  ilan edilen saatte başlar. Hazırlanmamış seçmen artık oy veremeyeceği için sayıları imzadan önce gösterilir. İleti Arweave'de
+  de yayımlanır: takvimin kısaltıldığını herkes görebilir.
+- **Oylama listesi** hem panelde hem seçmen uygulamasında; açık, yaklaşan ve sonuçlanan oylamalar ayrı başlıklarda. Aynı anda birden
+  fazla oylama için bu fazda ek iş yok: sunucu oylamaları zaten kimliğe göre ayırıyor, ama eşzamanlı oylama denenmez.
+
+### Aday resmi — teknik (2026-12-16, planla onaylandı)
+- **Yayım:** resimler bildirgeyle aynı istekte gelir (`PublishElectionRequest.images`); oylama resimsiz yarım yayımlanamaz. Sunucu önce
+  imzayı, sonra resimleri denetler (`zkv_api::images::check_images`): özeti olan her adaya tam bir resim, pusula sırasıyla. Yalnızca bu
+  ucun gövde sınırı 3 MiB'dir, ötekiler 1 MiB kalır. e-Devlet resimleri almaz.
+- **Yeni uç:** `GET /v1/elections/{id}/images`, bütün resimler tek yanıtta. Tek resim isteyen uç yok: hangi adaya bakıldığını söylerdi.
+- **Cihaz:** özeti tutmayan baytlar WASM çekirdeğinden dışarı çıkmaz. Resimler oylamanın ekranı açılınca bir kez, seçim yapılmadan önce
+  indirilir; yalnızca bellekte durur, kilitlenince silinir. Herkese açık okumadır, öncesinde rastgele bekleme yoktur: oylama listesi
+  gibi, sunucu bu adresin oylamayı açtığını görür, oyu görmez.
+- **CSP:** `img-src 'self' blob:`. `blob:` yalnızca sayfanın kendi ürettiği adreslerdir; dış adres yine kapalı.
+- **Cihaz kaydı sürüm 2:** kayıt, bildirgeyi de içerir. Sürüm 1 kayıt açılmaz (yalnızca deneme verisiydi); seçmen 24 kelimeyle geri yükler.
+- **Göç 0004** eski biçimli bildirge bulursa durur; yoksa sunucu her istekte hata verirdi.
+- **Deneme resimleri:** proje sahibinin kedileri (`crates/api/fixtures/cat-*`), kırpılmış ve üst verisi (EXIF)
+  silinmiş. Yer tutucu olarak kullanılmadılar: sevimli bir resim, resmi olmayan adayın lehine ya da aleyhine işleyebilirdi.
+
+### "Kilitle" yerine "Oturumu kapat" — soru (2026-12-16)
+- **Karar (kullanıcı):** seçmen uygulamasındaki düğme, kullanıcının gördüğü işi söylesin: Türkçe **"Oturumu kapat"**, İngilizce
+  **"Log out"**; PIN ekranı "Oturum aç" / "Log in".
+- **Davranış aynı:** çözülmüş gizli değer bellekten silinir, şifreli kayıt cihazda kalır. Sunucuda oturum yoktur; yanlış
+  anlaşılmasın diye PIN ekranı kaydın cihazda durduğunu yazar.

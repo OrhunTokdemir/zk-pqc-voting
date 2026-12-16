@@ -37,6 +37,7 @@ fn main() {
     let elections = text(w.voting(false, "GET", "/v1/elections", &[]));
     let eligibility = text(w.edevlet_anonymous(false, "GET", &of("eligibility"), &[]));
     let voting = text(w.voting(false, "GET", &of("voting-tree"), &[]));
+    let images = text(w.voting(false, "GET", &of("images"), &[]));
     let ohttp_keys = text(w.ohttp_keys());
 
     // The same voter's proofs, made natively against the same trees.
@@ -98,6 +99,7 @@ fn main() {
             "elections": elections,
             "eligibility": eligibility,
             "voting_tree": voting,
+            "images": images,
             "ohttp_keys": ohttp_keys,
         },
         "statement": {

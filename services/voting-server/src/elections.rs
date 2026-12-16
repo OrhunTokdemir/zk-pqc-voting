@@ -20,13 +20,14 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use zkv_api::admin::PublishElectionRequest;
+use zkv_api::images::{CandidateImage, CandidateImages, check_images};
 use zkv_api::publication::Kind;
 use zkv_api::voting::{
     ElectionInfo, ElectionList, ElectionPhase, ListedElection, MAX_LISTED_ELECTIONS, Publication,
     PublishedCount, PublishedItem, ResultDraft, ResultRequest, ResultResponse, VotingRootRequest,
     VotingTree, VotingTreeDraft,
 };
-use zkv_api::{API_VERSION, Ack, ErrorCode};
+use zkv_api::{API_VERSION, Ack, ErrorCode, ImageBytes};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::manifest::SignedManifest;
 use zkv_core::statement::{ElectionResult, VotingRoot};
@@ -36,8 +37,9 @@ use crate::error::{AppError, AppResult};
 use crate::store::{self, Lock, db_time, parse_election_id, queue_error};
 use crate::{AppState, parse_body};
 
-/// `POST /v1/elections`: the administration's signed manifest. It must name this server's receipt key
-/// and arrive before the registration cutoff (the eligibility tree is fetched right after it).
+/// `POST /v1/elections`: the administration's signed manifest with the candidates' pictures. It must name
+/// this server's receipt key and arrive before the registration cutoff (the eligibility tree is fetched
+/// right after it); the pictures must be exactly the ones whose digests it signs.
 pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResult<Json<Ack>> {
     let request: PublishElectionRequest =
         parse_body(&body, |r: &PublishElectionRequest| r.v).map_err(|e| state.refuse(e))?;
@@ -53,6 +55,8 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
             "manifest names another voting server key",
         )));
     }
+    check_images(manifest, &request.images)
+        .map_err(|e| state.refuse(AppError::bad_request(&e.to_string())))?;
     let s = manifest.schedule;
     if state.now() >= s.registration_cutoff {
         return Err(state.refuse(AppError::wrong_phase("the registration cutoff has passed")));
@@ -101,17 +105,20 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
         return Ok(Json(Ack::default()));
     }
 
-    // The ballot's choices, for the admin panel's tallies (phase 10); the manifest stays the source.
+    // The ballot's choices, for the admin panel's tallies (phase 10); the manifest stays the source. The
+    // pictures are only here: the manifest holds their digests.
     for (idx, c) in manifest.candidates.iter().enumerate() {
+        let image = request.images.iter().find(|i| i.number == c.number);
         sqlx::query(
-            "INSERT INTO candidates (election_id, idx, number, name, description) \
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO candidates (election_id, idx, number, name, description, image) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(&key)
         .bind(idx as i32)
         .bind(i32::try_from(c.number).map_err(|_| AppError::internal())?)
         .bind(&c.name)
         .bind(&c.description)
+        .bind(image.map(|i| i.data.0.as_slice()))
         .execute(&mut *tx)
         .await?;
     }
@@ -149,6 +156,47 @@ pub async fn info(
         manifest: election.signed,
         phase: election.phase,
     }))
+}
+
+/// `GET /v1/elections/{election_id}/images`: every candidate's picture, in ballot order. All of them or
+/// none: a request for one picture would tell the server which candidate a voter looks at. Devices check
+/// each against the signed digest. Fixed once published, so caches may keep the answer.
+pub async fn images(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Response> {
+    let id = parse_election_id(&election_id)?;
+    let key = store::require(&state.pool, &id, Lock::None).await?.key();
+    let rows: Vec<(i32, Vec<u8>)> = sqlx::query_as(
+        "SELECT number, image FROM candidates WHERE election_id = $1 AND image IS NOT NULL \
+         ORDER BY idx",
+    )
+    .bind(&key)
+    .fetch_all(&state.pool)
+    .await?;
+    let images = rows
+        .into_iter()
+        .map(|(number, data)| {
+            Ok(CandidateImage {
+                number: u32::try_from(number).map_err(|_| AppError::internal())?,
+                data: ImageBytes(data),
+            })
+        })
+        .collect::<AppResult<_>>()?;
+    Ok(immutable(CandidateImages {
+        v: API_VERSION,
+        images,
+    }))
+}
+
+/// A public answer that never changes again.
+fn immutable(body: impl serde::Serialize) -> Response {
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    response
 }
 
 /// The frozen tree of an election: the unsigned root and the leaves (32 bytes each, tree order).
@@ -262,17 +310,11 @@ pub async fn voting_tree(
         return Err(AppError::wrong_phase("the voting tree is not signed yet"));
     };
     let leaves = store::leaves_with_permits(&state.pool, &key, &leaves).await?;
-    let mut response = Json(VotingTree {
+    Ok(immutable(VotingTree {
         v: API_VERSION,
         root,
         leaves,
-    })
-    .into_response();
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
-    );
-    Ok(response)
+    }))
 }
 
 /// The aggregator's unsigned result of an election and the administration's signed one, if any.

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { useDevice } from './device.jsx';
 import { useChoiceName, VerifyLink } from './elections.jsx';
+import { CandidateImage, ImageProblem, useCandidateImages } from './images.jsx';
 import { Code, ErrorNotice, Notice, Screen } from './parts.jsx';
 
 /** The signed result (checked by the core before it comes here) and where the election is published. */
@@ -18,6 +19,7 @@ export function Result({ id, onBack }) {
   const [publication, setPublication] = useState(null);
   const [errors, setErrors] = useState({});
   const election = elections?.find((e) => e.id === id);
+  useCandidateImages(election);
   useEffect(() => {
     const failed = (what) => (e) => setErrors((all) => ({ ...all, [what]: e.message }));
     call('result', id).then(setResult, failed('result'));
@@ -47,8 +49,14 @@ export function Result({ id, onBack }) {
               {result.tally.map((votes, vote) => (
                 <tr key={vote}>
                   <th scope="row">
-                    {name(election, vote)}
-                    <progress max={Math.max(1, result.valid_ballots)} value={votes} aria-hidden="true" />
+                    <div className="candidate">
+                      <CandidateImage election={election} vote={vote} />
+                      <div>
+                        {name(election, vote)}
+                        <progress max={Math.max(1, result.valid_ballots)} value={votes} aria-hidden="true" />
+                        <ImageProblem election={election} vote={vote} />
+                      </div>
+                    </div>
                   </th>
                   <td className="number">{format.number(votes)}</td>
                   <td className="number">{share(votes, result.valid_ballots)}</td>

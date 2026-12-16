@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The encrypted record the browser stores (IndexedDB): local format, version 1.
+//! The encrypted record the browser stores (IndexedDB): local format, version 2 (the manifests inside are
+//! format 2; an older record is refused, the voter restores from the 24 words).
 //!
 //! ```text
 //! Record (canonical postcard) = Header { version, memory_kib, iterations, parallelism, salt[16] }
@@ -25,7 +26,7 @@ use crate::error::{Error, Result};
 use crate::pin;
 
 /// Format version of the record.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 pub const SALT_LEN: usize = 16;
 pub const NONCE_LEN: usize = 12;
 /// GCM's authentication tag, at the end of the ciphertext.
@@ -137,7 +138,7 @@ mod tests {
         }
         // Another version, or a ciphertext too short to carry a tag.
         let mut other = r.clone();
-        other.header.version = 2;
+        other.header.version = VERSION + 1;
         assert_eq!(
             Record::from_bytes(&other.to_bytes().unwrap()),
             Err(Error::BadRecord)

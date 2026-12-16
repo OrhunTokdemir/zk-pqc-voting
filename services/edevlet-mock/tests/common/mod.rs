@@ -194,11 +194,13 @@ pub fn manifest(election_id: ElectionId, admin: &SigningKey, edevlet: &PublicKey
                 number: 1,
                 name: "Aday A".into(),
                 description: String::new(),
+                image: None,
             },
             Candidate {
                 number: 2,
                 name: "Aday B".into(),
                 description: String::new(),
+                image: None,
             },
         ],
         blank_vote: true,

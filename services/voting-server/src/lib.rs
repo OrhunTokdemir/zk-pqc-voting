@@ -60,6 +60,9 @@ use crate::guard::{AllowedOrigins, GateState, Listener, OnRefused};
 /// Largest request body: a ballot or commitment with a proof of at most
 /// `zkv_circuits::stark::MAX_PROOF_BYTES` in base64 (4/3 of it), plus a permit (~4.5 KiB of JSON).
 pub const BODY_LIMIT: usize = 1024 * 1024;
+/// Largest `POST /v1/elections` body: a signed manifest (e-Devlet takes at most 64 KiB of one) and the
+/// candidates' pictures, at most `zkv_api::images::MAX_IMAGES_BYTES` in base64 (2.7 MB).
+pub const PUBLISH_BODY_LIMIT: usize = 3 * 1024 * 1024;
 /// Pending (recorded, not yet decided) commitments or ballots one election may have at once; more are
 /// answered "busy". Bounds the work an attacker can queue with proofs that are expensive to verify.
 pub const MAX_PENDING_PER_ELECTION: i64 = 2048;
@@ -252,9 +255,12 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route(
             "/v1/elections",
-            get(elections::list).post(elections::publish),
+            get(elections::list)
+                .post(elections::publish)
+                .layer(DefaultBodyLimit::max(PUBLISH_BODY_LIMIT)),
         )
         .route("/v1/elections/{election_id}", get(elections::info))
+        .route("/v1/elections/{election_id}/images", get(elections::images))
         .route(
             "/v1/elections/{election_id}/voting-tree",
             get(elections::voting_tree),
