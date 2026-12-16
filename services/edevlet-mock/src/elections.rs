@@ -7,6 +7,8 @@
 //!   key e-Devlet trusts on its own, not the one in the manifest) is the authorization. The manifest
 //!   must name this e-Devlet's key and arrive before its registration cutoff. Sending the same manifest
 //!   again changes nothing; a different manifest for the same election id is refused.
+//! - `POST /v1/elections/{election_id}/preparation-end` carries the administration's signed order to end
+//!   the preparation before the announced time; permits stop at its time.
 //! - At the cutoff, [`build_due_trees`] takes every active K whose (fake) birth date and province meet
 //!   the manifest's criteria, computes the leaves H(K, election id), sorts them, builds the tree and
 //!   signs (election id, root, leaf count, depth). Age is the age on the cutoff date (UTC).
@@ -25,11 +27,13 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use serde_json::json;
 use zkv_api::edevlet::{EligibilityCounts, EligibilityRequest, MIN_PUBLISHED_COUNT};
-use zkv_api::{API_VERSION, Ack, ErrorCode};
+use zkv_api::voting::{PreparationEndRequest, verify_preparation_end};
+use zkv_api::{API_VERSION, Ack, ClientCheckError, ErrorCode};
+use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::field::Digest;
 use zkv_core::manifest::{Manifest, SignedManifest};
 use zkv_core::merkle::MerkleTree;
-use zkv_core::statement::{EligibilityRoot, Signed};
+use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed};
 use zkv_core::{ElectionId, RegistrationKey};
 
 use crate::counters::Counters;
@@ -97,6 +101,74 @@ pub async fn request_eligibility(
         }
     }
     Counters::bump(&state.counters.eligibility_requests);
+    Ok(Json(Ack::default()))
+}
+
+/// `POST /v1/elections/{election_id}/preparation-end`: the administration ends the preparation before the
+/// announced time (docs/decisions.md, "Faz 10"). From the signed time on no permit is given. Once per
+/// election: the same order again is fine, another one is not.
+pub async fn preparation_end(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+    body: Bytes,
+) -> AppResult<Json<Ack>> {
+    let refused = |e: AppError| {
+        Counters::bump(&state.counters.rejected_requests);
+        e
+    };
+    let id = parse_election_id(&election_id)?.to_bytes().to_vec();
+    let request: PreparationEndRequest =
+        parse_body(&body, |r: &PreparationEndRequest| r.v).map_err(refused)?;
+
+    let mut tx = state.pool.begin().await?;
+    let row: Option<(Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT signed_manifest, preparation_end FROM elections WHERE election_id = $1 FOR UPDATE",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((manifest_bytes, stored)) = row else {
+        return Err(AppError::not_found());
+    };
+    let manifest = SignedManifest::from_canonical_bytes(&manifest_bytes)
+        .map_err(|_| AppError::internal())?
+        .manifest;
+    let ends_at =
+        verify_preparation_end(&request.end, &state.admin_key, &manifest).map_err(|e| {
+            refused(match e {
+                ClientCheckError::BadSignature => AppError::new(
+                    ErrorCode::Forbidden,
+                    "preparation end is not signed by the administration",
+                ),
+                _ => AppError::bad_request(
+                    "preparation end is not inside this election's announced preparation",
+                ),
+            })
+        })?;
+    if let Some(stored) = stored {
+        let stored: Signed<PreparationEnd> =
+            from_canonical_bytes(&stored).map_err(|_| AppError::internal())?;
+        if stored.statement == request.end.statement {
+            return Ok(Json(Ack::default()));
+        }
+        return Err(refused(AppError::new(
+            ErrorCode::Conflict,
+            "the preparation of this election was already ended early",
+        )));
+    }
+    let now = state.now();
+    if now < manifest.schedule.preparation_start || ends_at <= now {
+        return Err(refused(AppError::wrong_phase(
+            "only a running preparation can be ended, at a time still ahead",
+        )));
+    }
+    let bytes = to_canonical_bytes(&request.end).map_err(|_| AppError::internal())?;
+    sqlx::query("UPDATE elections SET preparation_end = $2 WHERE election_id = $1")
+        .bind(&id)
+        .bind(&bytes)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(Json(Ack::default()))
 }
 

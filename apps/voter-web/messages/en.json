@@ -111,6 +111,7 @@
     "registration_cutoff": "Registration cutoff",
     "preparation_start": "Preparation starts",
     "preparation_end": "Preparation ends",
+    "ended_early": "The preparation was ended early. Announced end:",
     "voting_start": "Voting starts",
     "voting_end": "Voting ends",
     "registration_done": "You are registered. Come back when preparation starts; without preparing you cannot vote.",
@@ -184,6 +185,7 @@
     "title": "Result",
     "loading": "Loading the result…",
     "signed": "The election administration's signature is valid.",
+    "no_valid_ballots": "No valid vote was cast in this election. Whether the election is held again is for the election authority to decide.",
     "tally": "Votes per choice",
     "choice": "Choice",
     "votes": "Votes",
@@ -206,6 +208,7 @@
   "kind": {
     "manifest": "Manifest",
     "eligibility-tree": "Tree of eligible voters",
+    "preparation-end": "Early end of the preparation",
     "voting-tree": "Voting tree",
     "ballot-proof": "Ballot proof",
     "ballot-list": "List of counted ballots",

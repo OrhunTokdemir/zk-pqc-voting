@@ -10,7 +10,7 @@
 //   App-Name   = zk-pqc-voting
 //   Format     = zk-pqc-voting-item/v1
 //   Election-Id= <56 hex>
-//   Kind       = manifest | eligibility-tree | voting-tree | ballot-proof | ballot-list | aggregate-proof
+//   Kind       = manifest | eligibility-tree | preparation-end | voting-tree | ballot-proof | ballot-list | aggregate-proof
 //   Proof-Id   = <N_e, 64 hex>                (ballot proofs only)
 //   Type       = index | chunk
 //   Sha256     = <hex>                        (index: of the whole item; chunk: of the chunk)

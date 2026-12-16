@@ -237,6 +237,28 @@ impl Settings {
         Self::from_lookup(zkv_config::is_ci(), |k| c.get(k).map(str::to_owned))
     }
 
+    /// The network of the configured profile for a program that only reads (the admin API): the same RPC and
+    /// contract addresses, and no signing key. The keys are not even looked up.
+    pub fn reading(
+        ci: bool,
+        get: impl Fn(&str) -> Option<String>,
+    ) -> Result<(Target, AddressOverrides), Error> {
+        let settings = Self::from_lookup(ci, |key| match key {
+            // A required key; this is not one, and it is dropped below.
+            "ANVIL_PRIVATE_KEY" => Some("not looked up".into()),
+            "SEPOLIA_PRIVATE_KEY" | "ETHERSCAN_API_KEY" => None,
+            _ => get(key),
+        })?;
+        let target = settings.target(settings.profile)?;
+        Ok((
+            Target {
+                signer: None,
+                ..target
+            },
+            settings.address_overrides,
+        ))
+    }
+
     /// The network `profile` points at. `anvil-fork` has no target of its own: it is a local Anvil that
     /// [`crate::preview`] starts.
     pub fn target(&self, profile: EthProfile) -> Result<Target, Error> {
@@ -373,6 +395,29 @@ pub(crate) mod tests {
         assert!(s.is_err());
         let s = settings(&[], false).unwrap();
         assert!(s.target(EthProfile::Mainnet).is_err()); // no RPC configured
+    }
+
+    #[test]
+    fn a_reader_gets_no_signing_key() {
+        let get = |profile: &'static str| {
+            move |key: &str| match key {
+                "ETH_PROFILE" => Some(profile.to_owned()),
+                "ANVIL_PRIVATE_KEY" | "SEPOLIA_PRIVATE_KEY" | "ETHERSCAN_API_KEY" => {
+                    panic!("{key} was looked up")
+                }
+                "ANVIL_RPC_URL" => Some("http://127.0.0.1:8545".into()),
+                "ANVIL_HARDFORK" => Some("osaka".into()),
+                "SEPOLIA_BUDGET_ETH" | "SEPOLIA_MAX_GAS_GWEI" => Some("1".into()),
+                "MAINNET_BUDGET_ETH" | "MAINNET_MAX_GAS_GWEI" => Some("0".into()),
+                _ => None,
+            }
+        };
+        for (profile, chain_id) in [("anvil", ANVIL_CHAIN_ID), ("sepolia", SEPOLIA_CHAIN_ID)] {
+            let (target, _) = Settings::reading(false, get(profile)).unwrap();
+            assert_eq!(target.chain_id, chain_id);
+            assert!(target.signer.is_none());
+            assert!(target.key_address().unwrap().is_none());
+        }
     }
 
     #[test]

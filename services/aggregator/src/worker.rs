@@ -9,7 +9,8 @@
 //!   groups and merges them ([`zkv_circuits::election::aggregate_election`], on a blocking thread),
 //!   writes the result folder (`<AGGREGATOR_RESULTS_PATH>/<election hex>/`: the layout of
 //!   [`zkv_circuits::publish`] plus `nullifiers.bin`), records the unsigned result in `results` and
-//!   marks the ballots `grouped`. The administration then checks the folder (verifier-cli) and signs the
+//!   marks the ballots `grouped`. If no valid ballot was counted there is nothing to prove: the folder then
+//!   holds the empty ballot list and no proof, and the result is all zeros. The administration then checks the folder (verifier-cli) and signs the
 //!   result through the voting server.
 //! - **`chain_write {"election_id": hex}`**, queued when the administration's signature arrives. It writes
 //!   the signed result as `result.bin` into the folder, sends the folder to Ethereum with exactly the code
@@ -30,14 +31,14 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
-use zkv_api::publication::Kind;
+use zkv_api::publication::{BallotList, Kind};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::{Flags, Settings};
 use zkv_circuits::ballot::{Ballot, ElectionShape};
 use zkv_circuits::election::{
     Options, Plan, aggregate_election, options_for_budget, parallel_for_budget,
 };
-use zkv_circuits::publish::save_result;
+use zkv_circuits::publish::{save_empty, save_result};
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::SignedManifest;
 use zkv_core::profile::EthProfile;
@@ -134,6 +135,31 @@ impl From<zkv_db::Error> for Failure {
     fn from(_: zkv_db::Error) -> Self {
         Self("db_error")
     }
+}
+
+/// Reports the public address this deployment writes results from, for the admin API (`wallets` table) and
+/// for the manifests it prepares. Nothing to report for a key that is opened only for a write (mainnet).
+pub async fn report_wallet(
+    pool: &PgPool,
+    settings: &Settings,
+    profile: EthProfile,
+) -> Result<(), String> {
+    if profile == EthProfile::AnvilFork {
+        return Ok(()); // a preview on a local copy; nothing is written from it
+    }
+    let target = settings.target(profile).map_err(|e| e.to_string())?;
+    if let Some(address) = target.key_address().map_err(|e| e.to_string())? {
+        zkv_db::wallets::report(
+            pool,
+            zkv_db::wallets::CHAIN_WRITER,
+            "ethereum",
+            profile.as_str(),
+            &address.to_checksum(None),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// Takes jobs one at a time until the process ends.
@@ -328,8 +354,28 @@ async fn aggregate(
             proof: proof.ok_or(Failure("bad_row"))?,
         });
     }
-    // Zero ballots: there is nothing to prove (known limit, docs/decisions.md "Faz 8").
     let turnout = ballots.len();
+    if turnout == 0 {
+        // Nothing to prove: a result without a proof (docs/decisions.md, "Faz 10", "Sıfır oylu sonuç").
+        write_empty_result(worker, conn, id, &manifest_bytes, &voting_root_bytes).await?;
+        insert_result(
+            conn,
+            &key,
+            &vec![0; manifest.choice_count() as usize],
+            [
+                &eligibility.statement.leaf_count,
+                &voting_root.statement.leaf_count,
+                &0,
+            ],
+            &zkv_core::Digest::ZERO,
+        )
+        .await?;
+        (worker.log)(&format!(
+            "aggregate {}: no valid ballot was counted; a result without a proof",
+            id.to_hex()
+        ));
+        return Ok(());
+    }
     // Groups never exceed the manifest's group size (verifier-cli checks it) nor this deployment's.
     let manifest_depth = manifest.group_size.trailing_zeros() as usize;
     if manifest_depth == 0 {
@@ -381,25 +427,17 @@ async fn aggregate(
         Failure("result_folder")
     })?;
 
-    let tally: Vec<i32> = agg
-        .statement
-        .tally()
-        .into_iter()
-        .map(i32::try_from)
-        .collect::<Result<_, _>>()
-        .map_err(|_| Failure("bad_tally"))?;
-    let count = |n: u32| i32::try_from(n).map_err(|_| Failure("bad_count"));
-    sqlx::query(
-        "INSERT INTO results (election_id, tally, eligible, commitments, valid_ballots, \
-                              receipt_commitment) VALUES ($1, $2, $3, $4, $5, $6)",
+    insert_result(
+        conn,
+        &key,
+        &agg.statement.tally(),
+        [
+            &eligibility.statement.leaf_count,
+            &voting_root.statement.leaf_count,
+            &u32::try_from(turnout).map_err(|_| Failure("bad_count"))?,
+        ],
+        &agg.statement.receipt_commitment(),
     )
-    .bind(&key)
-    .bind(&tally)
-    .bind(count(eligibility.statement.leaf_count)?)
-    .bind(count(voting_root.statement.leaf_count)?)
-    .bind(i32::try_from(turnout).map_err(|_| Failure("bad_count"))?)
-    .bind(agg.statement.receipt_commitment().to_bytes().as_slice())
-    .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE ballots SET state = 'grouped' WHERE election_id = $1 AND state = 'stored'")
         .bind(&key)
@@ -412,6 +450,73 @@ async fn aggregate(
         dir.display()
     ));
     Ok(())
+}
+
+/// Stores the unsigned result. `counts`: eligible voters, commitments, valid ballots.
+async fn insert_result(
+    conn: &mut PgConnection,
+    election: &[u8],
+    tally: &[u32],
+    counts: [&u32; 3],
+    receipt_commitment: &zkv_core::Digest,
+) -> Result<(), Failure> {
+    let int = |n: &u32| i32::try_from(*n).map_err(|_| Failure("bad_count"));
+    let tally: Vec<i32> = tally.iter().map(int).collect::<Result<_, _>>()?;
+    let [eligible, commitments, valid] = counts;
+    sqlx::query(
+        "INSERT INTO results (election_id, tally, eligible, commitments, valid_ballots, \
+                              receipt_commitment) VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(election)
+    .bind(&tally)
+    .bind(int(eligible)?)
+    .bind(int(commitments)?)
+    .bind(int(valid)?)
+    .bind(receipt_commitment.to_bytes().as_slice())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The result folder of an election without a counted ballot: the signed manifest and voting root, and
+/// the empty ballot list. Refused unless every ballot of the election was rejected and the list published
+/// at closing is the empty one, byte for byte.
+async fn write_empty_result(
+    worker: &Worker,
+    conn: &mut PgConnection,
+    id: &ElectionId,
+    manifest: &[u8],
+    voting_root: &[u8],
+) -> Result<(), Failure> {
+    let key = id.to_bytes().to_vec();
+    let left: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ballots WHERE election_id = $1 AND state <> 'rejected')",
+    )
+    .bind(&key)
+    .fetch_one(&mut *conn)
+    .await?;
+    if left {
+        return Err(Failure("ballots_left"));
+    }
+    let list = BallotList::new(*id, Vec::new())
+        .map_err(|_| Failure("ballot_list"))?
+        .to_bytes();
+    let published: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT sha256 FROM arweave_items WHERE election_id = $1 AND kind = 'ballot-list'",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if published.as_deref() != Some(zkv_pq_crypto::hash::sha256(&list).as_slice()) {
+        return Err(Failure("ballot_list"));
+    }
+    write_folder(&hex_dir(worker, id), |tmp| {
+        save_empty(tmp, manifest, voting_root, &list)
+    })
+    .map_err(|e| {
+        (worker.log)(&format!("result folder: {e}"));
+        Failure("result_folder")
+    })
 }
 
 /// The `chain_write` job (module docs).

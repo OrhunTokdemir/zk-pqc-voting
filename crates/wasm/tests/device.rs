@@ -18,6 +18,7 @@ use zkv_api::images::{CandidateImage, CandidateImages};
 use zkv_api::voting::ElectionPhase;
 use zkv_api::{API_VERSION, ImageBytes};
 use zkv_core::Vote;
+use zkv_core::statement::{PreparationEnd, Signed};
 
 /// Any time before the test gateway's keys expire.
 const NOW: u64 = world::CUTOFF;
@@ -297,6 +298,42 @@ fn only_manifests_of_the_built_in_keys_are_listed() {
     let shown = d.elections();
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].candidates.len() as u32 + 1, CHOICES);
+}
+
+#[test]
+fn the_preparation_ends_early_only_by_the_administrations_signature() {
+    let mut w = World::new();
+    let mut d = device(&w);
+    let announced = world::manifest().schedule;
+    let order = |ends_at, signer: u8| {
+        let end = PreparationEnd {
+            election_id: election_id(),
+            ends_at,
+        };
+        Some(Signed::sign(end, &key(signer)).unwrap())
+    };
+    let shown = |w: &mut World, d: &mut Device| {
+        assert_eq!(fetch_list(w, d), Ok(0));
+        let e = d.election(&election_id()).unwrap();
+        (e.schedule.preparation_end, e.announced_preparation_end)
+    };
+    let end = announced.preparation_end;
+    assert_eq!(shown(&mut w, &mut d), (end, None));
+
+    // The administration (key 2) ends it earlier: the screen shows that time and the announced one.
+    w.preparation_end = order(end - 60, 2);
+    assert_eq!(shown(&mut w, &mut d), (end - 60, Some(end)));
+
+    // Signed by someone else, or moving the end later or before the start: the announced time stands.
+    for (ends_at, signer) in [
+        (end - 60, 9),
+        (end + 60, 2),
+        (end, 2),
+        (announced.preparation_start, 2),
+    ] {
+        w.preparation_end = order(ends_at, signer);
+        assert_eq!(shown(&mut w, &mut d), (end, None), "{ends_at} {signer}");
+    }
 }
 
 #[test]

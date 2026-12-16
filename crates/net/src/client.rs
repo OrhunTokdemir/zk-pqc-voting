@@ -138,6 +138,8 @@ pub struct Reply {
     pub status: StatusCode,
     /// The `Content-Type` header, if present and valid text.
     pub content_type: Option<String>,
+    /// The first cookie the answer sets, as `name=value`. Only the administration's tool reads it.
+    pub set_cookie: Option<String>,
     pub body: Bytes,
 }
 
@@ -150,6 +152,8 @@ pub struct Client {
     max_body: usize,
     /// A fixed `Origin` sent with every request ([`Client::with_origin`]); `None` for every service.
     origin: Option<HeaderValue>,
+    /// A fixed `Cookie` ([`Client::with_cookie`]); `None` for every service.
+    cookie: Option<HeaderValue>,
 }
 
 impl Client {
@@ -167,6 +171,7 @@ impl Client {
                 timeout,
                 max_body,
                 origin: None,
+                cookie: None,
             }),
             (Scheme::Http, Some(_)) => Err(Error::Url("a TLS trust anchor needs https".into())),
             (Scheme::Https, None) => Err(Error::Url("https needs a TLS trust anchor".into())),
@@ -188,6 +193,16 @@ impl Client {
         Ok(self)
     }
 
+    /// The same client, sending `Cookie: cookie` with every request: the administration's tool in its
+    /// session with the admin API. The services never use it.
+    pub fn with_cookie(mut self, cookie: &str) -> Result<Self, Error> {
+        let mut value =
+            HeaderValue::from_str(cookie).map_err(|_| Error::Url("invalid cookie".into()))?;
+        value.set_sensitive(true);
+        self.cookie = Some(value);
+        Ok(self)
+    }
+
     /// `GET path` (which must start with `/`): the status and the body, within the time and size limits.
     pub async fn get(&self, path: &str) -> Result<(StatusCode, Bytes), Error> {
         let reply = self
@@ -198,8 +213,8 @@ impl Client {
 
     /// `POST path` with `body` of type `content_type`, within the time and size limits. Only the
     /// `Host`, `Connection`, `Content-Type` and `Content-Length` headers are sent: nothing that could
-    /// identify the original sender of a forwarded request (plus the fixed `Origin` of a client made
-    /// with [`Client::with_origin`], which no service uses).
+    /// identify the original sender of a forwarded request (plus the fixed `Origin` and `Cookie` of a
+    /// client made with [`Client::with_origin`] and [`Client::with_cookie`], which no service uses).
     pub async fn post(&self, path: &str, content_type: &str, body: Bytes) -> Result<Reply, Error> {
         self.send(Method::POST, path, content_type, Some(body))
             .await
@@ -273,6 +288,9 @@ impl Client {
         if let Some(origin) = &self.origin {
             builder = builder.header(header::ORIGIN, origin);
         }
+        if let Some(cookie) = &self.cookie {
+            builder = builder.header(header::COOKIE, cookie);
+        }
         let request = match body {
             None => builder
                 .header(header::ACCEPT, media)
@@ -305,6 +323,12 @@ impl Client {
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
+        let set_cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .map(|v| v.trim().to_owned());
         let body = Limited::new(response.into_body(), self.max_body)
             .collect()
             .await
@@ -319,6 +343,7 @@ impl Client {
         Ok(Reply {
             status,
             content_type,
+            set_cookie,
             body,
         })
     }

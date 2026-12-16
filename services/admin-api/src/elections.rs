@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! What the panel shows of the published elections: phase, gates, counts and publication. Reading only;
+//! every answer is made of totals, never of one voter's row.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use sqlx::PgPool;
+use zkv_api::admin::{
+    ElectionDetail, ElectionSummaries, ElectionSummary, Gates, SignatureGate, SubmissionCounts,
+    TallyResponse,
+};
+use zkv_api::voting::ElectionPhase;
+use zkv_api::{API_VERSION, ErrorCode};
+use zkv_core::ElectionId;
+use zkv_core::codec::from_canonical_bytes;
+use zkv_core::manifest::{Manifest, SignedManifest};
+use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed};
+use zkv_db::voting::{self, Counts};
+use zkv_net::http::error::{AppError, AppResult};
+
+use crate::AppState;
+use crate::drafts::parse_election_id;
+
+/// Elections listed at most (newest first).
+const MAX_LISTED: i64 = 200;
+
+/// One election's row with what its gates wait for.
+#[derive(sqlx::FromRow)]
+struct Row {
+    manifest: Vec<u8>,
+    phase: String,
+    eligibility_root: Option<Vec<u8>>,
+    preparation_end_signed: Option<Vec<u8>>,
+    root_signed: bool,
+    tree_frozen: bool,
+    /// NULL: not aggregated yet.
+    result_signed: Option<bool>,
+}
+
+macro_rules! select_election {
+    ($rest:literal) => {
+        concat!(
+            "SELECT e.manifest, e.phase, e.eligibility_root, e.preparation_end_signed, \
+                    e.voting_root IS NOT NULL AS root_signed, \
+                    EXISTS (SELECT 1 FROM voting_trees t WHERE t.election_id = e.election_id) \
+                      AS tree_frozen, \
+                    (SELECT r.signed_result IS NOT NULL FROM results r \
+                     WHERE r.election_id = e.election_id) AS result_signed \
+             FROM elections e ",
+            $rest
+        )
+    };
+}
+
+/// A [`Row`], decoded.
+pub struct Election {
+    pub manifest: Manifest,
+    pub phase: ElectionPhase,
+    pub eligible: Option<u32>,
+    pub preparation_end: Option<u64>,
+    pub gates: Gates,
+}
+
+impl Row {
+    fn decode(self) -> AppResult<Election> {
+        let bad = |_| AppError::internal();
+        let gate = |ready: bool, signed: bool| match (ready, signed) {
+            (_, true) => SignatureGate::Signed,
+            (true, false) => SignatureGate::Waiting,
+            (false, false) => SignatureGate::NotReady,
+        };
+        Ok(Election {
+            manifest: SignedManifest::from_canonical_bytes(&self.manifest)
+                .map_err(bad)?
+                .manifest,
+            phase: ElectionPhase::from_name(&self.phase).ok_or_else(AppError::internal)?,
+            eligible: self
+                .eligibility_root
+                .map(|b| from_canonical_bytes::<Signed<EligibilityRoot>>(&b))
+                .transpose()
+                .map_err(bad)?
+                .map(|r| r.statement.leaf_count),
+            preparation_end: self
+                .preparation_end_signed
+                .map(|b| from_canonical_bytes::<Signed<PreparationEnd>>(&b))
+                .transpose()
+                .map_err(bad)?
+                .map(|e| e.statement.ends_at),
+            gates: Gates {
+                voting_root: gate(self.tree_frozen, self.root_signed),
+                result: gate(
+                    self.result_signed.is_some(),
+                    self.result_signed == Some(true),
+                ),
+            },
+        })
+    }
+}
+
+/// The election, or 404.
+pub async fn load(pool: &PgPool, id: &ElectionId) -> AppResult<Election> {
+    let row: Option<Row> = sqlx::query_as(select_election!("WHERE e.election_id = $1"))
+        .bind(id.to_bytes().as_slice())
+        .fetch_optional(pool)
+        .await?;
+    row.ok_or_else(AppError::not_found)?.decode()
+}
+
+impl Election {
+    /// Closed: nobody votes any more, so numbers per candidate may be shown.
+    pub fn closed(&self) -> bool {
+        matches!(self.phase, ElectionPhase::Counting | ElectionPhase::Final)
+    }
+}
+
+/// The one refusal of everything that tells numbers per candidate before the election is closed.
+pub fn not_closed() -> AppError {
+    AppError::new(
+        ErrorCode::Forbidden,
+        "the count is shown only after the election is closed",
+    )
+}
+
+/// `GET /v1/admin/elections`.
+pub async fn list(State(state): State<Arc<AppState>>) -> AppResult<Json<ElectionSummaries>> {
+    let rows: Vec<Row> = sqlx::query_as(select_election!(
+        "ORDER BY e.voting_end DESC, e.election_id LIMIT $1"
+    ))
+    .bind(MAX_LISTED)
+    .fetch_all(&state.pool)
+    .await?;
+    let elections = rows
+        .into_iter()
+        .map(|row| {
+            let e = row.decode()?;
+            Ok(ElectionSummary {
+                election_id: e.manifest.election_id,
+                name: e.manifest.name,
+                phase: e.phase,
+                schedule: e.manifest.schedule,
+                preparation_end: e.preparation_end,
+                gates: e.gates,
+            })
+        })
+        .collect::<AppResult<_>>()?;
+    Ok(Json(ElectionSummaries {
+        v: API_VERSION,
+        elections,
+    }))
+}
+
+fn submissions(c: Counts) -> SubmissionCounts {
+    let n = |n: i64| u64::try_from(n).unwrap_or(0);
+    SubmissionCounts {
+        pending: n(c.pending),
+        accepted: n(c.accepted),
+        rejected: c.rejected.into_iter().map(|(k, v)| (k, n(v))).collect(),
+    }
+}
+
+/// `GET /v1/admin/elections/{election_id}`.
+pub async fn detail(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<ElectionDetail>> {
+    let id = parse_election_id(&election_id)?;
+    let e = load(&state.pool, &id).await?;
+    let bad = |_| AppError::internal();
+    let turnout = voting::turnout(&state.pool, &id.to_bytes())
+        .await
+        .map_err(bad)?;
+    let publication = voting::publication(&state.pool, &id).await.map_err(bad)?;
+    Ok(Json(ElectionDetail {
+        v: API_VERSION,
+        manifest: e.manifest,
+        phase: e.phase,
+        preparation_end: e.preparation_end,
+        gates: e.gates,
+        eligible: e.eligible,
+        commitments: submissions(turnout.commitments),
+        ballots: submissions(turnout.ballots),
+        publication,
+    }))
+}
+
+/// `GET /v1/admin/elections/{election_id}/tally`: 403 until the election is closed.
+pub async fn tally(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<TallyResponse>> {
+    let id = parse_election_id(&election_id)?;
+    let e = load(&state.pool, &id).await?;
+    if !e.closed() {
+        return Err(not_closed());
+    }
+    let bad = |_| AppError::internal();
+    // Checks the phase once more in the database (crates/db): no path to these numbers skips it.
+    let unofficial = voting::unofficial_tally(
+        &state.pool,
+        &id.to_bytes(),
+        e.manifest.choice_count() as usize,
+    )
+    .await
+    .map_err(bad)?
+    .ok_or_else(not_closed)?
+    .into_iter()
+    .map(|n| u64::try_from(n).unwrap_or(0))
+    .collect();
+    let signed = voting::stored_result(&state.pool, &id)
+        .await
+        .map_err(bad)?
+        .and_then(|(_, signed)| signed);
+    Ok(Json(TallyResponse {
+        v: API_VERSION,
+        unofficial,
+        signed,
+    }))
+}

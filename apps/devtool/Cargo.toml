@@ -28,7 +28,8 @@ tokio = { workspace = true, features = ["process", "signal"] }
 zk-pqc-voting-aggregator = { path = "../../services/aggregator" }
 # The mock's test accounts (development only): the fake voters' TEST- identities.
 zk-pqc-voting-edevlet-mock = { path = "../../services/edevlet-mock" }
-# The administration's check of the aggregator's result folder before signing.
+# The administration's checks before it signs the voting root and the result.
+zk-pqc-voting-admin-cli = { path = "../admin-cli" }
 zk-pqc-voting-verifier-cli = { path = "../verifier-cli" }
 zkv-api = { workspace = true, features = ["aws-lc"] }
 zkv-chain.workspace = true

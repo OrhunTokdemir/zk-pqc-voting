@@ -27,7 +27,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
-| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19) |
+| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19; 2. PR: yönetim çekirdeği, PR #20) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
@@ -158,7 +158,7 @@ verilebilecek, kolay ayrılan işlerdir.
   - Kimliksiz uçların yalnızca aktarıcıdan kabul edilmesi, hız sınırı değerlerinin gözden geçirilmesi →
     Faz 6.
   - Admin panelinde katılım ve resmî olmayan sayım, başarısız işlerin yeniden kuyruğa alınması, admin
-    CLI'ın bildirge ve kök uçlarını çağırması → Faz 10.
+    CLI'ın bildirge ve kök uçlarını çağırması → Faz 10 (yapıldı).
   - Anket → Faz 11 (issue #3). Sayaçların metrik olarak dışa açılması → Faz 12.
 
 ## Faz 6 — Aktarıcı (OHTTP) (bitti; PR #14)
@@ -184,7 +184,7 @@ verilebilecek, kolay ayrılan işlerdir.
     sınırlanması, sınırların yeniden gözden geçirilmesi → Faz 8 (devtool).
   - Seçmen uygulamasında OHTTP istemcisi (WASM), gömülü admin anahtarıyla yapılandırma denetimi, rastgele
     bekleme (0–10 s), 400'de yapılandırmayı yeniden çekme → Faz 9.
-  - Anahtar yapılandırmasını imzalayan admin aracı, panelde parmak izi → Faz 10.
+  - Anahtar yapılandırmasını imzalayan admin aracı, panelde parmak izi → Faz 10 (CLI yapıldı, ekran 3. PR'da).
   - Aktarıcı üzerinden tek oy ispatı çekme (büyük yanıt sınıfı) → Faz 11.
   - Aktarıcı ve ağ geçidi sayaçlarının metrik olarak dışa açılması → Faz 12.
 
@@ -261,7 +261,7 @@ verilebilecek, kolay ayrılan işlerdir.
       [`services/aggregator`](services/aggregator/README.md),
       [`services/arweave-writer`](services/arweave-writer/README.md).
 - Sonraki fazlara devredilenler:
-  - Sıfır oylu bir oylamanın sonucu (bugün `no_ballots` ile bekler) → Faz 10.
+  - Sıfır oylu bir oylamanın sonucu (bugün `no_ballots` ile bekler) → Faz 10 (yapıldı).
   - turbo-dev'den ar.io ağ geçidiyle geri okuma (TLS) ve 1.024 oyluk oylamanın 100 MiB ücretsiz katmanı
     aşması → Faz 14.
   - Bilinen sınırlar karar kaydında ("Birleştirici döngüsü", "devtool ve `make e2e`"): birleştirme işi
@@ -324,7 +324,15 @@ verilebilecek, kolay ayrılan işlerdir.
       verilir (`GET /v1/elections/{id}/images`), Arweave'e gitmez. Göç 0004.
 - [x] Seçmen cihazı yalnızca özeti tutan resmi gösterir; resim yoksa nötr yer tutucu, değiştirilmişse uyarı. Oy verme durmaz.
 
-**2. PR: yönetim çekirdeği** — admin CLI, `admin-api`, sıfır oylu sonuç, hazırlığın imzalı erken bitirilmesi.
+**2. PR: yönetim çekirdeği** (bitti; PR #20)
+
+- [x] Admin CLI (`apps/admin-cli`): şifreli anahtar dosyası, panel için tek kullanımlık giriş bağlantısı; bildirge, hazırlığın erken
+      bitişi, oylama kökü, sonuç ve OHTTP anahtar yapılandırması imzaları. Her imzadan önce denetler, gösterir ve onay ister.
+- [x] `admin-api`: oturum, taslaklar, geçitler ve canlı durum, kapanıştan önce 403 dönen sayım, sonuç klasörü, başarısız işler,
+      cüzdanlar, parmak izleri, denetim kaydı. Özel anahtar tutmaz. Göç 0006.
+- [x] Hiç oy kullanılmamış oylama, yönetimin imzaladığı ispatsız sıfır sonuçla `final` olur.
+- [x] Hazırlık imzalı iletiyle erken bitirilebilir (e-Devlet ve oylama sunucusu). Göç 0005 (`voting`), 0003 (`edevlet`).
+- [x] Testte gönderilen her bayt kaydedildi: anahtar, parola ve anahtar dosyası hiçbirinde yok.
 
 **3. PR: panel ekranları** — panel, yeni oylama sihirbazı, oylama listeleri, `make e2e-admin`.
 

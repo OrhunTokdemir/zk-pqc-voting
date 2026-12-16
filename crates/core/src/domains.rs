@@ -22,8 +22,10 @@ pub const RESULT: &str = "zk-pqc-voting/v1/result";
 pub const ADMIN_LOGIN: &str = "zk-pqc-voting/v1/admin-login";
 /// The OHTTP gateway's key configuration, signed by the administration (phase 6).
 pub const OHTTP_KEYS: &str = "zk-pqc-voting/v1/ohttp-keys";
+/// The administration's order to end an election's preparation early (phase 10).
+pub const PREPARATION_END: &str = "zk-pqc-voting/v1/preparation-end";
 
-pub const ALL: [&str; 9] = [
+pub const ALL: [&str; 10] = [
     MANIFEST,
     REGISTRATION,
     ELIGIBILITY_ROOT,
@@ -33,6 +35,7 @@ pub const ALL: [&str; 9] = [
     RESULT,
     ADMIN_LOGIN,
     OHTTP_KEYS,
+    PREPARATION_END,
 ];
 
 #[cfg(test)]

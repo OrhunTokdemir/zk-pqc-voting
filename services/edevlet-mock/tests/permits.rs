@@ -19,7 +19,9 @@ use zkv_core::derive::Secret;
 use zkv_core::election::ElectionId;
 use zkv_core::manifest::SignedManifest;
 use zkv_core::merkle::MerkleTree;
+use zkv_core::statement::{PreparationEnd, Signed};
 use zkv_core::{Commitment, RegistrationKey};
+use zkv_pq_crypto::mldsa::SigningKey;
 
 fn secret(byte: u8) -> Secret {
     Secret::from_bytes([byte; 32])
@@ -292,6 +294,83 @@ async fn tree_at_cutoff_permits_and_counts() {
     h.set_time(PREP_END);
     let (body2, _) = permit_body(&t, &secret(2));
     let a = send(&h.anonymous, post("/v1/permits", body2), peer(1)).await;
+    assert_eq!(a.code(), "wrong_phase");
+    h.cleanup().await;
+}
+
+/// The administration ends the preparation early: only its signature, only a running preparation, only a
+/// time still ahead and inside the announced preparation, only once. From then on no permit is given.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn the_administration_ends_the_preparation_early() {
+    let h = election_ready().await;
+    let path = format!("/v1/elections/{}/preparation-end", election().to_hex());
+    let order = |election_id, ends_at, signer: &SigningKey| {
+        let end = Signed::sign(
+            PreparationEnd {
+                election_id,
+                ends_at,
+            },
+            signer,
+        )
+        .unwrap();
+        json!({"v": 1, "end": end}).to_string()
+    };
+    let hand_in = async |body: String| {
+        let a = send(&h.identified, post(&path, body), peer(1)).await;
+        (a.status, a.code())
+    };
+    let early = CUTOFF + 600;
+
+    // Before the preparation began there is nothing to end.
+    let (status, code) = hand_in(order(election(), early, &h.admin)).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::CONFLICT, "wrong_phase")
+    );
+
+    h.set_time(CUTOFF + 60);
+    assert_eq!(build_due_trees(&h.state, h.state.now()).await.unwrap(), 1);
+    let (_, t) = tree(&h).await;
+
+    // Another signer, the announced end or later, a time already past, another election.
+    let (status, _) = hand_in(order(election(), early, &key(9))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for ends_at in [0, CUTOFF, PREP_END, PREP_END + 1] {
+        let (status, _) = hand_in(order(election(), ends_at, &h.admin)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{ends_at}");
+    }
+    let (status, code) = hand_in(order(election(), CUTOFF + 60, &h.admin)).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::CONFLICT, "wrong_phase")
+    );
+    let other = ElectionId::from_bytes(&[6; 28]).unwrap();
+    let (status, _) = hand_in(order(other, early, &h.admin)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        h.count("SELECT count(*) FROM elections WHERE preparation_end IS NOT NULL")
+            .await,
+        0
+    );
+
+    // The real order, twice (signing is randomized: the second is the same order under another
+    // signature); then a different one is refused.
+    for _ in 0..2 {
+        let (status, code) = hand_in(order(election(), early, &h.admin)).await;
+        assert_eq!(status, StatusCode::OK, "{code}");
+    }
+    let (status, _) = hand_in(order(election(), early + 1, &h.admin)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Permits are given until the signed time, and not from it on.
+    h.set_time(early - 1);
+    let (body, _) = permit_body(&t, &secret(1));
+    let a = send(&h.anonymous, post("/v1/permits", body), peer(1)).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.code());
+    h.set_time(early);
+    let (body, _) = permit_body(&t, &secret(2));
+    let a = send(&h.anonymous, post("/v1/permits", body), peer(1)).await;
     assert_eq!(a.code(), "wrong_phase");
     h.cleanup().await;
 }

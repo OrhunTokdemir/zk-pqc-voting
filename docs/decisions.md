@@ -1208,7 +1208,8 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
 - **Karar: önerilen etiketler.** Her öğede `App-Name: zk-pqc-voting`, `Format: zk-pqc-voting-item/v1`,
   `Election-Id: <56 hex>`, `Kind`; oy ispatında ayrıca `Proof-Id: <N_e, 64 hex>`; parça ve index öğelerinde
   `Type: chunk|index`, `Chunk-Index`, `Chunk-Count`, `Sha256`. `Kind` değerleri İngilizce kebab-case:
-  `manifest`, `eligibility-tree`, `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof`.
+  `manifest`, `eligibility-tree`, `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof`; Faz 10'da
+  `preparation-end` eklendi.
 - **Gizlilik:** hiçbir etiket zaman, sıra numarası ya da IP taşımaz. Oy ispatları kuyruğa **N_e sırasıyla**
   girer; Faz 5'te sıra numarası (`seq`) sırasıyla giriyorlardı, bu da yükleme sırasıyla oy verme sırasını
   Arweave'e sızdırırdı.
@@ -1771,3 +1772,51 @@ karar planla birlikte soruldu (2026-12-16).
   **"Log out"**; PIN ekranı "Oturum aç" / "Log in".
 - **Davranış aynı:** çözülmüş gizli değer bellekten silinir, şifreli kayıt cihazda kalır. Sunucuda oturum yoktur; yanlış
   anlaşılmasın diye PIN ekranı kaydın cihazda durduğunu yazar.
+
+### Hazırlığın erken bitirilmesi — teknik (2026-12-16, planla onaylandı)
+- **İleti:** `PreparationEnd { election_id, ends_at }`, kendi imza etki alanıyla (domain). Bitiş anı ileride olmalı (CLI varsayılanı
+  2 dakika sonra: o sırada ispat üreten seçmen yetişir) ve ilan edilen bitişten önce olmalı. Yalnızca süren hazırlık bitirilebilir.
+- **Bir kez:** aynı ileti yeniden gelirse kabul edilir, farklı ikincisi reddedilir. CLI önce e-Devlet'e, sonra oylama sunucusuna
+  gönderir. İkincisi yanıt vermezse yeniden dener, olmazsa aynı anı taşıyan komutu yazar. O arada izin kesilmiş olur, alınmış
+  taahhütler kaybolmaz ve hazırlık en geç ilan edilen saatte biter.
+- **Yayım:** oylama yanıtlarında ve Arweave'de (`preparation-end`). Seçmen cihazı imzayı kendisi doğrular ve gerçek bitişi gösterir.
+
+### Yönetim API'si — teknik (2026-12-16, planla onaylandı)
+- **Özel anahtar yok, geçit açmaz.** İmzalar CLI'dan doğrudan e-Devlet'e ve oylama sunucusuna gider; ikisi de imzayı kendisi
+  doğrular. Admin API taslakları, canlı durumu, sonuç klasörünü, kuyruğu ve cüzdan bilgisini verir.
+- **Taslak:** sihirbaz ad, adaylar, seçmen ölçütü, takvim ve ağaç derinliğini gönderir. Oylama kimliğini, ağları, sözleşmeleri, hesapları
+  ve üç açık anahtarı sunucu ekler; CLI bunları kendi ayarlarıyla karşılaştırır. Taslak değiştirilmez, yenisi yapılır.
+- **Sayım kapanıştan önce 403**; sonuç klasörü de öyle. Canlı durum yalnızca toplamlardır: N_e, oy satırı ve oy hiçbir yanıtta yoktur.
+- **Boşta kalma:** kendini yenileyen ekran istekleri bir başlıkla (`x-zkv-background`) işaretlenir ve oturumu uzatmaz. Yoksa açık kalan
+  panel 30 dakikada hiç kapanmazdı.
+- **Giriş sınırı:** adres başına bir anda 30, dakikada 60 giriş isteği (CLI komutu başına üç).
+
+### Denetim kaydı — teknik (2026-12-16, planla onaylandı)
+- `audit_log`'a 12 sabit sözcükten biri yazılır. Giriş, çıkış, taslak ve kuyruk eylemlerini admin-api; kabul edilen imzaları ve evre
+  geçişlerini oylama sunucusu, değişiklikle **aynı veritabanı işleminde** (transaction) yazar. İmzasız kayıt ya da kayıtsız imza olmaz.
+- Kaydın zamanı vardır; bu yüzden bir seçmenin yaptığı hiçbir şey içinde yer almaz.
+
+### Cüzdanlar — teknik (2026-12-16, planla onaylandı)
+- Ethereum adresini birleştirici, Arweave adresini arweave-writer açılışta veritabanına yazar; admin-api adresi anahtardan türetmez,
+  çünkü anahtarı yoktur. Zincir ayarı okuyucuya imzalayansız verilir.
+- Bakiye sunucuda sorulur, 30 saniye önbellekte kalır. Yanıt ve hata metinleri RPC adresini içermez (adresin içinde sağlayıcının API
+  anahtarı olabilir). Son işlemler sözleşme olaylarından bulunur: yalnızca bu sistemin yazdıkları.
+
+### Admin CLI — teknik (2026-12-16, planla onaylandı)
+- **Anahtar dosyası** (`zkv-admin-key/v1`, JSON): seed, Argon2id (64 MiB, 3 geçiş, 1 şerit) ve AES-256-GCM ile şifreli; öteki bütün
+  alanlar doğrulanan veri (AAD). Dosyadan okunan maliyetin üst sınırı var (1 GiB, 16 geçiş, 8 şerit). 0600, var olanın üzerine
+  yazılmaz. **Parola en az 12 karakter:** dosyayı ele geçiren, parolayı hiçbir sunucunun yavaşlatamadığı bir hızda deneyebilir.
+  Açık anahtar yanına yazılır (`.pub`).
+- **Güven kaynağı CLI'ın kendi ayarları:** üç açık anahtar ve iki ağ adı. Sunucudan gelen bildirge bunlardan birini farklı söylerse
+  imza yok. Anahtar dosyası ayardaki yönetim anahtarı değilse hiçbir şey gönderilmez.
+- **İmzadan önce:** taslakta biçim, takvim ve resim özetleri; oylama kökünde her yaprağın e-Devlet izni ve kökün yeniden hesabı; sonuçta
+  klasördeki bütün ispatlar ve iki imzalı ağacın yaprak sayıları. Sonra içerik ekranda, sonra onay sözcüğü (`ONAYLA` / `SIGN`).
+- **Ekran:** dışarıdan gelen metindeki denetim, görünmez ve yön değiştiren karakterler kodla yazılır. Yoksa bir aday adı, okunan satırın
+  üzerine yazabilirdi.
+- **Onaysız imza** yalnızca `--yes --dev-seed` ile ve `APP_ENV=dev`'de. Sır alan hiçbir seçenek yok.
+- devtool'un sahte yönetimi aynı denetim işlevlerini çağırır (`apps/admin-cli/src/sign.rs`).
+
+### Panel grafikleri — öneri (2026-12-16)
+- Kullanıcı panelde tablo ve grafik olup olmadığını sordu. **Öneri (3. PR):** yeni kütüphane yok; uygun / hazırlanan / oy kullanan
+  çubukları; kapanıştan sonra aday başına tablo ve yatay çubuk, resmî olmayan ile imzalı sonuç ayrı etiketli. Saate göre oy grafiği
+  yok: oy verme zamanı hiçbir yere yazılmıyor.

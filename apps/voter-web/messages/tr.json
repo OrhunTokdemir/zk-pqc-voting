@@ -111,6 +111,7 @@
     "registration_cutoff": "Kayıt için son an",
     "preparation_start": "Hazırlık başlangıcı",
     "preparation_end": "Hazırlık bitişi",
+    "ended_early": "Hazırlık erken bitirildi. İlan edilen bitiş:",
     "voting_start": "Oylama başlangıcı",
     "voting_end": "Oylama bitişi",
     "registration_done": "Kaydınız tamam. Hazırlık başlayınca bu sayfaya dönün; hazırlanmayan oy veremez.",
@@ -184,6 +185,7 @@
     "title": "Sonuç",
     "loading": "Sonuç alınıyor…",
     "signed": "Seçim yönetiminin imzası doğrulandı.",
+    "no_valid_ballots": "Bu oylamada geçerli oy kullanılmadı. Oylamanın yeniden yapılması seçim kurumunun değerlendirmesindedir.",
     "tally": "Oyların dağılımı",
     "choice": "Seçenek",
     "votes": "Oy",
@@ -206,6 +208,7 @@
   "kind": {
     "manifest": "Bildirge",
     "eligibility-tree": "Seçmen ağacı",
+    "preparation-end": "Hazırlığın erken bitirilmesi",
     "voting-tree": "Oylama ağacı",
     "ballot-proof": "Oy ispatı",
     "ballot-list": "Sayılan oylar listesi",

@@ -22,7 +22,7 @@
 
 use zk_pqc_voting_relay_mock::gateway::{GatewayConfig, GatewayState, router};
 use zk_pqc_voting_relay_mock::settings::{
-    admin_key, config_message, dev_admin_signer, is_dev, listen_addr, now, serve_options, upstream,
+    admin_key, config_message, is_dev, listen_addr, now, serve_options, signing_key, upstream,
 };
 use zkv_api::API_VERSION;
 use zkv_api::ohttp::OhttpKeysResponse;
@@ -74,8 +74,11 @@ fn signed_keys(config: &Config, key: &GatewayKey) -> Result<OhttpKeysResponse, S
         key_configs: KeyConfigBytes(encode_list(std::slice::from_ref(key.config()))),
         not_after: now() + DEV_VALIDITY_SECS,
     };
-    let signed = Signed::sign(statement, &dev_admin_signer(config)?)
-        .map_err(|_| "signing the key configuration failed".to_owned())?;
+    let signed = Signed::sign(
+        statement,
+        &signing_key(config, "DEV_ADMIN_MLDSA_SEED_FILE")?,
+    )
+    .map_err(|_| "signing the key configuration failed".to_owned())?;
     eprintln!("ohttp-gateway: development: key configuration signed with the dev admin seed");
     Ok(OhttpKeysResponse {
         v: API_VERSION,

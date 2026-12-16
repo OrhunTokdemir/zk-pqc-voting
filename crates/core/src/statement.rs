@@ -89,6 +89,16 @@ pub struct ElectionResult {
     pub receipt_commitment: Digest,
 }
 
+impl ElectionResult {
+    /// Whether this is the result of an election without a counted ballot: no votes for any choice and
+    /// the receipt commitment of no receipts. Only such a result may come without a proof.
+    pub fn is_empty(&self) -> bool {
+        self.valid_ballots == 0
+            && self.tally.iter().all(|&n| n == 0)
+            && self.receipt_commitment == Digest::ZERO
+    }
+}
+
 /// The OHTTP gateway's public key configuration, signed by the administration (docs/decisions.md,
 /// "Faz 6", "Ağ geçidi anahtar yapılandırması"). A device encrypts its anonymous requests only to a key
 /// it found here under a valid signature: whoever serves the configuration (the relay, a network
@@ -100,6 +110,32 @@ pub struct OhttpKeys {
     /// Unix time (seconds) after which devices stop using these keys; a new configuration must be
     /// signed before then. Bounds how long a leaked gateway key stays usable.
     pub not_after: u64,
+}
+
+/// The administration's order to end the preparation of an election before the time its manifest
+/// announces (docs/decisions.md, "Faz 10", "Hazırlığı erken bitirme").
+///
+/// e-Devlet stops giving permits and the voting server stops taking commitments at `ends_at`; the voting
+/// itself still opens at the announced time. There is at most one per election and it only shortens:
+/// [`PreparationEnd::check`] refuses a time outside the announced preparation. It is published with the
+/// election, so everyone sees that the announced schedule was cut short.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreparationEnd {
+    pub election_id: ElectionId,
+    /// Unix time (seconds) from which no permit and no new commitment is accepted.
+    pub ends_at: u64,
+}
+
+impl PreparationEnd {
+    /// Whether this order fits `manifest`: it names the manifest's election, and its time lies strictly
+    /// inside the announced preparation. (That the time is still ahead is checked by the services when
+    /// the order arrives; a device may read it long after.)
+    pub fn check(&self, manifest: &crate::manifest::Manifest) -> bool {
+        let s = manifest.schedule;
+        self.election_id == manifest.election_id
+            && s.preparation_start < self.ends_at
+            && self.ends_at < s.preparation_end
+    }
 }
 
 /// The encoded key configuration list. JSON: lower-case hex; binary formats: bytes. At most
@@ -169,6 +205,9 @@ impl Statement for ElectionResult {
 }
 impl Statement for OhttpKeys {
     const DOMAIN: &'static str = domains::OHTTP_KEYS;
+}
+impl Statement for PreparationEnd {
+    const DOMAIN: &'static str = domains::PREPARATION_END;
 }
 
 /// A statement and its signature.
@@ -260,6 +299,39 @@ mod tests {
         assert!(r.is_consistent());
         r.vote = Vote(0);
         assert!(!r.is_consistent());
+    }
+
+    #[test]
+    fn a_preparation_end_only_shortens_the_announced_preparation() {
+        let k = SigningKey::from_seed(&Seed::from_bytes([7; 32])).unwrap();
+        let manifest = crate::manifest::tests::sample(&k);
+        let s = manifest.schedule;
+        let order = |election_id, ends_at| PreparationEnd {
+            election_id,
+            ends_at,
+        };
+        let id = manifest.election_id;
+        assert!(order(id, s.preparation_start + 1).check(&manifest));
+        assert!(order(id, s.preparation_end - 1).check(&manifest));
+        // At or outside the announced bounds, or for another election.
+        for t in [
+            0,
+            s.preparation_start,
+            s.preparation_end,
+            s.preparation_end + 1,
+            u64::MAX,
+        ] {
+            assert!(!order(id, t).check(&manifest), "{t}");
+        }
+        let other = ElectionId::random().unwrap();
+        assert!(!order(other, s.preparation_start + 1).check(&manifest));
+
+        // The time is under the signature.
+        let signed = Signed::sign(order(id, s.preparation_start + 60), &k).unwrap();
+        signed.verify(k.public_key()).unwrap();
+        let mut sooner = signed.clone();
+        sooner.statement.ends_at -= 1;
+        assert_eq!(sooner.verify(k.public_key()), Err(Error::BadSignature));
     }
 
     #[test]

@@ -483,7 +483,7 @@ text_or_bytes_serde!(SolanaAddress, 32, to_base58);
 text_or_bytes_serde!(ImageDigest, 32, to_hex);
 
 #[cfg(all(test, feature = "aws-lc"))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use zkv_pq_crypto::mldsa::{Seed, SigningKey};
 

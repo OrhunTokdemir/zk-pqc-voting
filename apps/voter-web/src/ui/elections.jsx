@@ -109,6 +109,11 @@ export function Election({ id, onBack, openResult }) {
             <dt>{t(k)}</dt>
             <dd>
               <Time seconds={schedule[k]} />
+              {k === 'preparation_end' && election.announced_preparation_end && (
+                <small>
+                  {t('ended_early')} <Time seconds={election.announced_preparation_end} />
+                </small>
+              )}
             </dd>
           </div>
         ))}

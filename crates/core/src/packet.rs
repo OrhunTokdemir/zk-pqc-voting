@@ -11,6 +11,10 @@
 //!   count), which the verifier needs to rebuild the verifying keys;
 //! - the aggregate statement as canonical `u32`s and the final proof's bytes (postcard, as in `final.bin`).
 //!
+//! An election in which no valid ballot was counted has no proof (docs/decisions.md, "Faz 10", "Sıfır oylu
+//! sonuç"): its packet has zero groups, an empty statement and an empty proof, and the signed result must
+//! be [`ElectionResult::is_empty`].
+//!
 //! The packet is encoded with the canonical postcard codec ([`crate::codec`]), without compression, and
 //! split into SSTORE2 chunks by the chain writer. Its integrity digest on chain is SHA-256 of these bytes.
 //! The version byte comes first, so a later format can be told apart before the rest is decoded.
@@ -34,7 +38,8 @@ pub struct ChainPacket {
     pub result: Signed<ElectionResult>,
     /// log2 of the group size the aggregator used (`election.json`'s `group_depth`).
     pub group_depth: u8,
-    /// Number of groups; more than one means the final proof is the root of a merge tree.
+    /// Number of groups; more than one means the final proof is the root of a merge tree, zero that no
+    /// valid ballot was counted and there is no proof.
     pub groups: u32,
     /// The aggregate statement, canonical `u32`s (`final.json`).
     pub statement: Vec<u32>,

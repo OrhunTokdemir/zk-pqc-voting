@@ -24,7 +24,7 @@ use zkv_db::JobKind;
 
 use crate::elections::accepts_commitments;
 use crate::error::{AppError, AppResult};
-use crate::store::{self, Lock, queue_error};
+use crate::store::{self, Lock, db_error};
 use crate::{
     AppState, Counters, DECISION_WAIT, MAX_PENDING_PER_ELECTION, MAX_PENDING_PER_VALUE, parse_body,
 };
@@ -112,7 +112,7 @@ pub async fn submit(
     .await?;
     zkv_db::enqueue(&mut *tx, JobKind::VerifyCommitment, &json!({ "id": row }))
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
     // Listen before committing: the worker can only see the job after the commit.
     let ticket = state.decisions.register("commitments", row);
     tx.commit().await?;

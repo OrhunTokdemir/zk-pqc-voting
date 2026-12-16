@@ -2,22 +2,23 @@
 
 //! The administration's part of a scenario, with the development admin key (`make keys-dev`): the
 //! manifest, its publication to e-Devlet and the voting server, the voting root and the result. Each
-//! signature comes only after the same checks the administration's tool makes:
+//! signature comes only after the checks of the administration's own tool (`apps/admin-cli`, module
+//! `sign`):
 //!
-//! - **voting root:** the draft tree's leaves are sorted, carry e-Devlet's permits and rebuild the root
-//!   ([`check_voting_tree`]); every commitment this run saw accepted is a leaf;
+//! - **voting root:** the draft tree's leaves are sorted, carry e-Devlet's permits and rebuild the root;
+//!   here also: every commitment this run saw accepted is a leaf;
 //! - **result:** verifier-cli accepts the aggregator's result folder from scratch, and the draft is
-//!   exactly the folder's statement (tally, receipt commitment, count).
+//!   exactly what it shows (tally, receipt commitment, counts).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use zk_pqc_voting_admin_cli::sign::{check_result, check_voting_root};
 use zkv_api::admin::PublishElectionRequest;
 use zkv_api::edevlet::EligibilityRequest;
 use zkv_api::images::CandidateImage;
 use zkv_api::voting::{
     ElectionInfo, ElectionPhase, ResultDraft, ResultRequest, VotingRootRequest, VotingTreeDraft,
-    check_voting_tree,
 };
 use zkv_api::{API_VERSION, ImageBytes};
 use zkv_config::Config;
@@ -28,7 +29,8 @@ use zkv_core::manifest::{
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_core::statement::{ElectionResult, Signed};
 use zkv_core::{Commitment, ElectionId};
-use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
+use zkv_net::settings::signing_key;
+use zkv_pq_crypto::mldsa::{PublicKey, SigningKey};
 
 use crate::net::Net;
 
@@ -40,27 +42,17 @@ pub struct Keys {
     pub server: PublicKey,
 }
 
-/// The ML-DSA-65 key whose 32-byte seed (FIPS 204 ξ) is in the file named by `key`. The config refuses
-/// a seed file other users can read; errors name the key, never the bytes.
-fn seed_key(config: &Config, key: &str) -> Result<SigningKey, String> {
-    let bytes = config
-        .read_secret_file(key)
-        .map_err(|e| e.message().to_owned())?;
-    let seed = Seed::from_slice(&bytes).map_err(|_| format!("{key}: not a 32-byte seed"))?;
-    SigningKey::from_seed(&seed).map_err(|_| format!("{key}: unusable seed"))
-}
-
 impl Keys {
     /// Loads the three development keys. Only the administration's signing key is kept as a signing
     /// key; for e-Devlet and the voting server devtool needs only their public keys, to check their
     /// signatures (the services sign with their own copies of the same seeds).
     pub fn load(config: &Config) -> Result<Self, String> {
         Ok(Self {
-            admin: seed_key(config, "DEV_ADMIN_MLDSA_SEED_FILE")?,
-            edevlet: seed_key(config, "EDEVLET_MLDSA_SEED_FILE")?
+            admin: signing_key(config, "DEV_ADMIN_MLDSA_SEED_FILE")?,
+            edevlet: signing_key(config, "EDEVLET_MLDSA_SEED_FILE")?
                 .public_key()
                 .clone(),
-            server: seed_key(config, "SERVER_MLDSA_SEED_FILE")?
+            server: signing_key(config, "SERVER_MLDSA_SEED_FILE")?
                 .public_key()
                 .clone(),
         })
@@ -269,10 +261,7 @@ pub async fn sign_voting_root(
     )
     .await?;
     let draft: VotingTreeDraft = a.json()?;
-    // The draft's leaves must be sorted and unique, each with a valid e-Devlet permit for this election,
-    // and must rebuild the drafted root at the manifest's depth.
-    check_voting_tree(&draft.root, &draft.leaves, id, depth, &keys.edevlet)
-        .map_err(|e| format!("voting tree draft refused: {e}"))?;
+    check_voting_root(&draft, id, depth, &keys.edevlet)?;
     // No accepted commitment may be left out (the leaves are sorted, so a binary search finds each).
     let missing = accepted
         .iter()
@@ -306,50 +295,27 @@ pub async fn sign_voting_root(
     Ok(draft.leaves.len())
 }
 
-/// Checks the aggregator's folder with verifier-cli and the draft against it, then signs the result.
-/// Returns the signed result and the verifier's check lines.
+/// Checks the aggregator's folder and the draft against it, then signs the result. `eligible` is the number
+/// of leaves of e-Devlet's signed tree. Returns the signed result and the verifier's check lines.
 pub async fn sign_result(
     net: &Net,
     keys: &Keys,
-    id: &ElectionId,
+    manifest: &Manifest,
     folder: &Path,
+    eligible: u32,
     limit: Duration,
 ) -> Result<(Signed<ElectionResult>, Vec<String>), String> {
-    let hex = id.to_hex();
+    let hex = manifest.election_id.to_hex();
     let a = poll(net, &format!("/v1/elections/{hex}/result/draft"), limit).await?;
     let draft: ResultDraft = a.json()?;
-    // verifier-cli checks the whole folder from scratch (manifest signature, every group and merge proof,
-    // the final proof's statement against the manifest and the voting root). It is CPU work, so it runs
-    // off the async threads.
-    let admin_pk = keys.admin.public_key().clone();
-    let dir = folder.to_path_buf();
-    let report = tokio::task::spawn_blocking(move || {
-        zk_pqc_voting_verifier_cli::verify_result(&dir, Some(&admin_pk), &mut |_| {})
+    // Seconds of CPU work (every proof in the folder is verified), so it runs off the async threads.
+    let (dir, checked_manifest, result) =
+        (folder.to_path_buf(), manifest.clone(), draft.result.clone());
+    let lines = tokio::task::spawn_blocking(move || {
+        check_result(&dir, &checked_manifest, &result, eligible)
     })
     .await
     .map_err(|_| "verifier task failed")??;
-    let lines: Vec<String> = report
-        .checks
-        .iter()
-        .map(|(what, ok, detail)| format!("{} {what} {detail}", if *ok { "ok  " } else { "FAIL" }))
-        .collect();
-    if !report.valid() {
-        return Err(format!(
-            "verifier-cli refused the result folder:\n{}",
-            lines.join("\n")
-        ));
-    }
-    // The server's draft must say exactly what the proof proves: same election, same tally, same receipt
-    // commitment, and a valid-ballot count that is the tally's sum. Otherwise nothing is signed.
-    let statement = report.statement.ok_or("verifier-cli: no statement")?;
-    let r = &draft.result;
-    if r.election_id != *id
-        || r.tally != statement.tally()
-        || r.receipt_commitment != statement.receipt_commitment()
-        || r.valid_ballots as usize != r.tally.iter().map(|&t| t as usize).sum::<usize>()
-    {
-        return Err("the result draft is not the folder's proven result".into());
-    }
     let signed = Signed::sign(draft.result.clone(), &keys.admin).map_err(|e| e.to_string())?;
     let a = net
         .direct_post(

@@ -42,8 +42,8 @@ use zkv_core::manifest::{
 use zkv_core::merkle::MerkleTree;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_core::statement::{
-    ElectionResult, EligibilityRoot, KeyConfigBytes, OhttpKeys, Permit, Receipt, RegistrationAck,
-    Signed, VotingRoot,
+    ElectionResult, EligibilityRoot, KeyConfigBytes, OhttpKeys, Permit, PreparationEnd, Receipt,
+    RegistrationAck, Signed, VotingRoot,
 };
 use zkv_core::{Commitment, ElectionId, Nullifier, RegistrationKey, Secret, Vote};
 use zkv_ohttp::{GatewayKey, Kem, encode_list, padding};
@@ -223,6 +223,8 @@ pub struct World {
     pub seen: Vec<Seen>,
     /// Ballots stay pending for this many answers before they are decided.
     pub slow_decisions: u32,
+    /// The order to end the preparation early that the list carries, whatever it says.
+    pub preparation_end: Option<Signed<PreparationEnd>>,
     edevlet: SigningKey,
     admin: SigningKey,
     server: SigningKey,
@@ -249,6 +251,7 @@ impl World {
             faults: BTreeSet::new(),
             seen: Vec::new(),
             slow_decisions: 0,
+            preparation_end: None,
             edevlet: key(1),
             admin: key(2),
             server: key(3),
@@ -550,6 +553,7 @@ impl World {
             elections.push(ListedElection {
                 manifest,
                 phase: self.phase,
+                preparation_end: self.preparation_end.clone(),
             });
         };
         if self.faulty(Fault::ForgedManifest) {

@@ -18,6 +18,7 @@
 
 pub mod client;
 pub mod http;
+pub mod settings;
 
 use std::future::Future;
 use std::net::SocketAddr;

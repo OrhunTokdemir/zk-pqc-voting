@@ -38,6 +38,7 @@ async fn worker(config: &Config, root: &std::path::Path) -> Result<Worker, Strin
     zkv_db::migrate(&pool, Database::Voting)
         .await
         .map_err(|e| e.to_string())?;
+    worker::report_wallet(&pool, &s.settings, s.eth_profile).await?;
     Ok(Worker {
         pool,
         settings: s.settings,

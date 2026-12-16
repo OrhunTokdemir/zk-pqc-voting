@@ -12,6 +12,7 @@
 //! |---|---|---|
 //! | `manifest` | the manifest is accepted | the voting server |
 //! | `eligibility-tree` | e-Devlet's tree is fetched and checked | the voting server's scheduler |
+//! | `preparation-end` | the administration ended the preparation early | the voting server |
 //! | `voting-tree` | the administration signed the root | the voting server |
 //! | `ballot-proof` (one per counted ballot), `ballot-list` | the election closes | the voting server's scheduler |
 //! | `aggregate-proof` | the result is on Ethereum | the aggregator's `chain_write` job |

@@ -15,7 +15,6 @@
 //! `ADMIN_MLDSA_PUBLIC_KEY_FILE`, and the database keys. Secret files are read with the 0600 check and
 //! never printed.
 
-use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use zk_pqc_voting_voting_server::guard::AllowedOrigins;
@@ -24,10 +23,9 @@ use zk_pqc_voting_voting_server::{
 };
 use zkv_config::Config;
 use zkv_db::Database;
-use zkv_net::client::{Client, Endpoint, Scheme, client_config};
+use zkv_net::Resumption;
 use zkv_net::http::peers::VoterAccess;
-use zkv_net::{Resumption, ServeOptions};
-use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
+use zkv_net::settings;
 
 /// Time limit of one request to e-Devlet.
 const EDEVLET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -37,122 +35,41 @@ fn fail(message: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
-fn message(e: zkv_config::ConfigError) -> String {
-    e.message().to_owned()
-}
-
-/// The public half of the server's receipt key, from its 32-byte seed file.
-fn server_key(config: &Config) -> Result<PublicKey, String> {
-    let seed = config
-        .read_secret_file("SERVER_MLDSA_SEED_FILE")
-        .map_err(message)?;
-    let seed = Seed::from_slice(&seed).map_err(|_| "SERVER_MLDSA_SEED_FILE: not a 32-byte seed")?;
-    let key = SigningKey::from_seed(&seed)
-        .map_err(|_| "SERVER_MLDSA_SEED_FILE: unusable seed".to_owned())?;
-    Ok(key.public_key().clone())
-}
-
-/// The administration's public key: raw 1952 bytes or base64 text. In development, if the file does
-/// not exist yet, it is derived from the development admin seed (`make keys-dev`). Same rule as
-/// e-Devlet's.
-fn admin_key(config: &Config) -> Result<PublicKey, String> {
-    let path = config
-        .path("ADMIN_MLDSA_PUBLIC_KEY_FILE")
-        .map_err(message)?;
-    match std::fs::read(&path) {
-        Ok(bytes) => PublicKey::from_slice(&bytes)
-            .or_else(|_| PublicKey::from_base64(String::from_utf8_lossy(&bytes).trim()))
-            .map_err(|_| "ADMIN_MLDSA_PUBLIC_KEY_FILE: not an ML-DSA-65 public key".into()),
-        Err(_) if config.get("APP_ENV") == Some("dev") => {
-            let seed = config
-                .read_secret_file("DEV_ADMIN_MLDSA_SEED_FILE")
-                .map_err(message)?;
-            let seed = Seed::from_slice(&seed)
-                .map_err(|_| "DEV_ADMIN_MLDSA_SEED_FILE: not a 32-byte seed")?;
-            let key = SigningKey::from_seed(&seed)
-                .map_err(|_| "DEV_ADMIN_MLDSA_SEED_FILE: unusable seed".to_owned())?;
-            eprintln!(
-                "voting-server: development: admin public key derived from the dev admin seed"
-            );
-            Ok(key.public_key().clone())
-        }
-        Err(_) => Err("ADMIN_MLDSA_PUBLIC_KEY_FILE: cannot be read".into()),
-    }
-}
-
-/// How the listener serves: TLS if a certificate is configured, never resuming sessions (a ticket
-/// would link two connections), one request per connection.
-fn serve_options(config: &Config) -> Result<ServeOptions, String> {
-    let cert = config.get("VOTING_SERVER_TLS_CERT_PATH");
-    let key = config.get("VOTING_SERVER_TLS_KEY_FILE");
-    let tls = match (cert, key) {
-        (None, None) => None,
-        (Some(_), Some(_)) => {
-            let cert = std::fs::read(
-                config
-                    .path("VOTING_SERVER_TLS_CERT_PATH")
-                    .map_err(message)?,
-            )
-            .map_err(|_| "VOTING_SERVER_TLS_CERT_PATH: cannot be read")?;
-            let key = config
-                .read_secret_file("VOTING_SERVER_TLS_KEY_FILE")
-                .map_err(message)?;
-            Some(
-                zkv_net::server_config(&cert, &key, Resumption::Disabled)
-                    .map_err(|e| e.to_string())?,
-            )
-        }
-        _ => {
-            return Err(
-                "set both VOTING_SERVER_TLS_CERT_PATH and VOTING_SERVER_TLS_KEY_FILE, or neither"
-                    .into(),
-            );
-        }
-    };
-    Ok(ServeOptions {
-        tls,
-        keep_alive: false,
-    })
-}
-
-/// The client for e-Devlet's anonymous listener: plain HTTP to loopback only, otherwise TLS trusting
-/// the configured certificate authority.
-fn edevlet_client(config: &Config) -> Result<Client, String> {
-    let endpoint = Endpoint::parse(config.require("EDEVLET_ANON_URL").map_err(message)?)
-        .map_err(|e| format!("EDEVLET_ANON_URL: {e}"))?;
-    let tls = match endpoint.scheme {
-        Scheme::Http => None,
-        Scheme::Https => {
-            let pem = std::fs::read(config.path("EDEVLET_ANON_CA_PATH").map_err(message)?)
-                .map_err(|_| "EDEVLET_ANON_CA_PATH: cannot be read")?;
-            Some(client_config(&pem).map_err(|e| format!("EDEVLET_ANON_CA_PATH: {e}"))?)
-        }
-    };
-    Client::new(endpoint, tls, EDEVLET_TIMEOUT, MAX_ELIGIBILITY_TREE_BYTES)
-        .map_err(|e| format!("EDEVLET_ANON_URL: {e}"))
-}
-
 /// Who may send voter requests (outside development: the OHTTP gateway only) and the two rate limits.
 fn voter_access(config: &Config) -> Result<VoterAccess, String> {
-    let dev = config.get("APP_ENV") == Some("dev");
-    VoterAccess::from_settings(|key| config.get(key).map(str::to_owned), "VOTING", dev)
+    VoterAccess::from_settings(
+        |key| config.get(key).map(str::to_owned),
+        "VOTING",
+        settings::is_dev(config),
+    )
 }
 
 async fn serve(config: Config) -> Result<(), String> {
-    let bind: IpAddr = config
-        .require("VOTING_SERVER_BIND")
-        .map_err(message)?
-        .parse()
-        .map_err(|_| "VOTING_SERVER_BIND: not an IP address")?;
-    let addr = SocketAddr::new(bind, config.port("VOTING_SERVER_PORT").map_err(message)?);
+    let addr = settings::listen_addr(&config, "VOTING_SERVER_BIND", "VOTING_SERVER_PORT")?;
     let origins = AllowedOrigins::parse(config.get("VOTING_ALLOWED_ORIGINS").unwrap_or(""))?;
-    let options = serve_options(&config)?;
+    // TLS sessions are never resumed (a ticket would link two connections), one request per connection.
+    let options = settings::serve_options(
+        &config,
+        "VOTING_SERVER_TLS_CERT_PATH",
+        "VOTING_SERVER_TLS_KEY_FILE",
+        Resumption::Disabled,
+        false,
+    )?;
     let state_config = StateConfig {
-        server_key: server_key(&config)?,
-        admin_key: admin_key(&config)?,
+        // Only the public half: the worker signs the receipts.
+        server_key: settings::signing_key(&config, "SERVER_MLDSA_SEED_FILE")?
+            .public_key()
+            .clone(),
+        admin_key: settings::admin_key(&config)?,
         origins,
         access: voter_access(&config)?,
-        edevlet: edevlet_client(&config)?,
+        edevlet: settings::upstream(
+            &config,
+            "EDEVLET_ANON_URL",
+            "EDEVLET_ANON_CA_PATH",
+            EDEVLET_TIMEOUT,
+            MAX_ELIGIBILITY_TREE_BYTES,
+        )?,
         clock: system_clock(),
         log: stderr_log("voting-server"),
     };

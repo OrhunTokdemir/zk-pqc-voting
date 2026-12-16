@@ -31,12 +31,12 @@ use zkv_api::voting::{
     BallotRejection, BallotRequest, BallotResponse, BallotState, BallotStatusRequest,
     CommitmentRejection, CommitmentRequest, CommitmentResponse, CommitmentState,
     CommitmentStatusRequest, ElectionList, ElectionPhase, Publication, ResultResponse, VotingTree,
-    verify_receipt, verify_result, verify_voting_tree,
+    verify_preparation_end, verify_receipt, verify_result, verify_voting_tree,
 };
 use zkv_api::{API_VERSION, ApiError, ClientCheckError, ProofBytes};
 use zkv_circuits::stark::{BallotInput, PermitInput, prove_ballot, prove_permit, serialize};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
-use zkv_core::manifest::{Manifest, SignedManifest};
+use zkv_core::manifest::{Manifest, Schedule, SignedManifest};
 use zkv_core::merkle::MerkleTree;
 use zkv_core::statement::{ElectionResult, Permit, Receipt, RegistrationAck, Signed};
 use zkv_core::{Commitment, ElectionId, Nullifier, Secret, Vote};
@@ -176,6 +176,8 @@ struct Listed {
     manifest: SignedManifest,
     /// The server's word, not signed: the screens use it, no check depends on it.
     phase: ElectionPhase,
+    /// When the preparation ends, if the administration signed an earlier time than the announced one.
+    early_end: Option<u64>,
     eligibility: Option<MerkleTree>,
     voting: Option<MerkleTree>,
 }
@@ -403,10 +405,16 @@ impl Device {
         let mut listed = BTreeMap::new();
         let mut refused = 0;
         for e in list.elections {
-            let Ok(id) = self.check_manifest(&e.manifest).map(|m| m.election_id) else {
+            let Ok(manifest) = self.check_manifest(&e.manifest) else {
                 refused += 1;
                 continue;
             };
+            let id = manifest.election_id;
+            // An order that does not verify is ignored: the announced time stands, and e-Devlet decides
+            // whether it still gives a permit.
+            let early_end = e.preparation_end.as_ref().and_then(|order| {
+                verify_preparation_end(order, &self.anchors.admin, manifest).ok()
+            });
             // The trees of this session stay: they were checked against the same manifest.
             let known = self
                 .listed
@@ -416,6 +424,7 @@ impl Device {
             let entry = Listed {
                 manifest: e.manifest,
                 phase: e.phase,
+                early_end,
                 eligibility,
                 voting,
             };
@@ -872,7 +881,11 @@ impl Device {
                 .collect(),
             blank_vote: m.blank_vote,
             phase: listed.phase,
-            schedule: m.schedule,
+            schedule: Schedule {
+                preparation_end: listed.early_end.unwrap_or(m.schedule.preparation_end),
+                ..m.schedule
+            },
+            announced_preparation_end: listed.early_end.map(|_| m.schedule.preparation_end),
             ethereum: EthereumView {
                 profile: m.ethereum.profile.as_str(),
                 chain_id: m.ethereum.chain_id,
@@ -905,7 +918,11 @@ pub struct ElectionView {
     pub candidates: Vec<CandidateView>,
     pub blank_vote: bool,
     pub phase: ElectionPhase,
-    pub schedule: zkv_core::manifest::Schedule,
+    /// The schedule in force: the manifest's, with the preparation's end moved forward if the
+    /// administration ended it early.
+    pub schedule: Schedule,
+    /// The preparation's end the manifest announced, if the administration ended it earlier.
+    pub announced_preparation_end: Option<u64>,
     pub ethereum: EthereumView,
     pub arweave: ArweaveView,
     pub commitment: CommitmentView,

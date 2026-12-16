@@ -15,26 +15,34 @@
 //! 5. the merge tree, if any: every merge key rebuilt here, every merged proof verified, and the
 //!    final statement equal to the chain of the groups;
 //! 6. that `final.bin` is the top proof and `final.json` its statement;
-//! 7. that the published group receipt roots fold to the proven receipt commitment.
+//! 7. that the published group receipt roots fold to the proven receipt commitment;
+//! 8. if the folder holds the signed result: that the administration signed exactly this outcome.
+//!
+//! An election in which no valid ballot was counted has no proof. Steps 3 to 7 are then replaced by one:
+//! the published ballot list is this election's and is empty ([`NO_BALLOTS`] is printed with the
+//! outcome). **That is not a proof that nobody's ballot was left out**; a voter whose ballot was counted
+//! holds the voting server's signed receipt, which contradicts the empty list.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use zkv_api::publication::BallotList;
 use zkv_circuits::aggregate::{AggregateStatement, AggregateVerifier, MAX_GROUP_DEPTH};
 use zkv_circuits::ballot::ElectionShape;
 use zkv_circuits::election::verify_groups;
 use zkv_circuits::merge::{levels_for, pairs, verify_tree};
 use zkv_circuits::publish::{
-    ELECTION, ElectionFile, FINAL, FORMAT, MANIFEST, VOTING_ROOT, group_path, load_proof,
-    merge_path,
+    BALLOT_LIST, ELECTION, ElectionFile, FINAL, FORMAT, GROUPS, MANIFEST, MERGES, SIGNED_RESULT,
+    VOTING_ROOT, group_path, load_proof, merge_path,
 };
 use zkv_circuits::receipts::receipt_commitment;
+use zkv_core::ElectionId;
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::field::Digest;
 use zkv_core::manifest::{Manifest, SignedManifest};
 use zkv_core::merkle::depth_supported;
-use zkv_core::statement::{Signed, VotingRoot};
+use zkv_core::statement::{ElectionResult, Signed, VotingRoot};
 use zkv_pq_crypto::hash::sha256;
 use zkv_pq_crypto::mldsa::PublicKey;
 
@@ -43,10 +51,38 @@ use zkv_pq_crypto::mldsa::PublicKey;
 pub struct Report {
     /// `(check, passed, detail)` in order.
     pub checks: Vec<(String, bool, String)>,
-    /// The verified statement, when the group chain verified.
-    pub statement: Option<AggregateStatement>,
+    /// What the folder shows, once the group chain (or the empty ballot list) verified.
+    pub outcome: Option<Outcome>,
     pub manifest: Option<Manifest>,
+    /// The folder's voting root, once its signature verified.
+    pub voting_root: Option<VotingRoot>,
 }
+
+/// The outcome of an election: proven by the group chain, or all zeros with an empty ballot list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub valid_ballots: u32,
+    /// Votes per choice, in manifest order (the blank vote last, if allowed).
+    pub tally: Vec<u32>,
+    pub receipt_commitment: Digest,
+}
+
+impl Outcome {
+    /// Whether `result` states exactly this outcome for `election`. Its other counts (eligible voters,
+    /// commitments) are those of the signed trees, which are not in the folder.
+    pub fn matches(&self, result: &ElectionResult, election: &ElectionId) -> bool {
+        result.election_id == *election
+            && result.tally == self.tally
+            && result.valid_ballots == self.valid_ballots
+            && result.receipt_commitment == self.receipt_commitment
+    }
+}
+
+/// Shown with the outcome of an election without a counted ballot: here, by the administration's tool
+/// before it signs, and (translated) by the voter application.
+pub const NO_BALLOTS: &str = "Bu oylamada geçerli oy kullanılmadı. Oylamanın yeniden yapılması seçim kurumunun \
+değerlendirmesindedir. (No valid vote was cast in this election; whether it is held again is for the \
+election authority to decide.)";
 
 impl Report {
     pub fn valid(&self) -> bool {
@@ -96,8 +132,9 @@ pub fn verify_result(
 ) -> Result<Report, String> {
     let mut r = Report {
         checks: Vec::new(),
-        statement: None,
+        outcome: None,
         manifest: None,
+        voting_root: None,
     };
 
     // 1. Manifest.
@@ -151,6 +188,7 @@ pub fn verify_result(
             return Ok(r);
         }
     };
+    r.voting_root = Some(root.clone());
     let same = root.election_id == manifest.election_id && root.tree_depth == manifest.tree_depth;
     check(
         &mut r,
@@ -172,9 +210,37 @@ pub fn verify_result(
     if e.format != FORMAT {
         return Err(format!("{ELECTION}: unknown format {}", e.format));
     }
+    let empty = e
+        .is_empty_election()
+        .ok_or_else(|| format!("{ELECTION}: zero groups with a statement or group roots"))?;
+    if empty {
+        // No counted ballot, no proof: the published list must be this election's and empty, and
+        // nothing that looks like a proof may lie beside it.
+        let list = BallotList::from_bytes(&read(dir, BALLOT_LIST)?)
+            .map_err(|e| format!("{BALLOT_LIST}: {e}"))?;
+        let no_proof = [GROUPS, MERGES].iter().all(|d| !dir.join(d).exists())
+            && !dir.join(FINAL).with_extension("bin").exists();
+        let ok = list.election_id == manifest.election_id && list.entries.is_empty() && no_proof;
+        check(
+            &mut r,
+            log,
+            "no valid ballot was counted: the published ballot list is empty (there is no proof)",
+            ok,
+            String::new(),
+        );
+        if ok {
+            r.outcome = Some(Outcome {
+                valid_ballots: 0,
+                tally: vec![0; shape.choices as usize],
+                receipt_commitment: receipt_commitment(&[]),
+            });
+        }
+        check_signed_result(&mut r, log, dir, &manifest)?;
+        r.manifest = Some(manifest);
+        return Ok(r);
+    }
     if !depth_supported(shape.tree_depth)
         || !(1..=MAX_GROUP_DEPTH).contains(&e.group_depth)
-        || e.groups == 0
         || e.groups > 1 << shape.tree_depth
     {
         return Err(format!(
@@ -319,9 +385,41 @@ pub fn verify_result(
         }),
         String::new(),
     );
-    r.statement = Some(statement);
+    r.outcome = Some(Outcome {
+        valid_ballots: statement.count,
+        tally: statement.tally(),
+        receipt_commitment: statement.receipt_commitment(),
+    });
+    check_signed_result(&mut r, log, dir, &manifest)?;
     r.manifest = Some(manifest);
     Ok(r)
+}
+
+/// 8. The signed result, if the folder already holds it.
+fn check_signed_result(
+    r: &mut Report,
+    log: Log<'_>,
+    dir: &Path,
+    manifest: &Manifest,
+) -> Result<(), String> {
+    if !dir.join(SIGNED_RESULT).exists() {
+        log("note  the result is not signed yet");
+        return Ok(());
+    }
+    let signed: Signed<ElectionResult> = from_canonical_bytes(&read(dir, SIGNED_RESULT)?)
+        .map_err(|e| format!("{SIGNED_RESULT}: {e}"))?;
+    let ok = signed.verify(&manifest.keys.admin).is_ok()
+        && r.outcome
+            .as_ref()
+            .is_some_and(|o| o.matches(&signed.statement, &manifest.election_id));
+    check(
+        r,
+        log,
+        "the administration signed exactly this outcome",
+        ok,
+        String::new(),
+    );
+    Ok(())
 }
 
 /// One line per choice: `name: votes`.

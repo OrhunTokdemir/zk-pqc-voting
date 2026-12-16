@@ -6,6 +6,7 @@
   "kinds": [
     "manifest",
     "eligibility-tree",
+    "preparation-end",
     "voting-tree",
     "ballot-proof",
     "ballot-list",

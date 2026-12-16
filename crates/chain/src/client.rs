@@ -322,6 +322,17 @@ impl Chain {
     }
 }
 
+impl Target {
+    /// The address of the key this process signs with; `None` without one, or when the key is in a keystore
+    /// or on a Ledger (mainnet), which is opened only for a write.
+    pub fn key_address(&self) -> Result<Option<Address>, Error> {
+        match &self.signer {
+            Some(Signer::Key(key)) => Ok(Some(parse_key(key)?.address())),
+            _ => Ok(None),
+        }
+    }
+}
+
 /// A `0x`-prefixed 64-hex private key. The error never repeats the input.
 pub fn parse_key(key: &Secret) -> Result<PrivateKeySigner, Error> {
     key.expose()

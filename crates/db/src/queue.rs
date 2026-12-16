@@ -171,6 +171,65 @@ pub async fn take(pool: &PgPool, kinds: &[JobKind]) -> Result<Option<Job>> {
     }))
 }
 
+/// A job that failed [`MAX_ATTEMPTS`] times, for the admin panel. Its payload stays in the database: a
+/// ballot's row number tells the order of voting.
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct FailedJob {
+    pub id: JobId,
+    pub kind: String,
+    /// The election the job belongs to, if its row still exists.
+    pub election_id: Option<Vec<u8>>,
+    pub attempts: i32,
+    pub last_error: Option<String>,
+}
+
+/// `SELECT` of [`FailedJob`] from the failed rows of `jobs`, continued by the caller. The election is found
+/// through the row the payload names.
+macro_rules! select_failed {
+    ($rest:literal) => {
+        concat!(
+            "SELECT j.id, j.kind, j.attempts, j.last_error, \
+             CASE j.kind \
+               WHEN 'verify_commitment' THEN \
+                 (SELECT c.election_id FROM commitments c WHERE c.id = (j.payload->>'id')::bigint) \
+               WHEN 'verify_ballot' THEN \
+                 (SELECT b.election_id FROM ballots b WHERE b.seq = (j.payload->>'seq')::bigint) \
+               WHEN 'arweave_upload' THEN \
+                 (SELECT a.election_id FROM arweave_items a WHERE a.id = (j.payload->>'item')::bigint) \
+               ELSE decode(j.payload->>'election_id', 'hex') END AS election_id \
+             FROM jobs j WHERE j.failed ",
+            $rest
+        )
+    };
+}
+
+/// The `limit` oldest failed jobs.
+pub async fn failed_jobs<'e>(executor: impl PgExecutor<'e>, limit: i64) -> Result<Vec<FailedJob>> {
+    Ok(sqlx::query_as(select_failed!("ORDER BY j.id LIMIT $1"))
+        .bind(limit)
+        .fetch_all(executor)
+        .await?)
+}
+
+/// Puts a failed job back into the queue with its attempts counted from 0 again, and wakes the workers.
+/// Returns the job as it was; `None` if there is no failed job with this id.
+pub async fn requeue(conn: &mut PgConnection, id: JobId) -> Result<Option<FailedJob>> {
+    let job: Option<FailedJob> = sqlx::query_as(select_failed!("AND j.id = $1 FOR UPDATE OF j"))
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if job.is_some() {
+        // The update of `attempts` fires `jobs_notify_retry`.
+        sqlx::query(
+            "UPDATE jobs SET failed = false, attempts = 0, last_error = NULL WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(job)
+}
+
 /// Waits for the next job of one of `kinds`: takes one if there is one, otherwise sleeps on `waiter`
 /// and tries again.
 ///

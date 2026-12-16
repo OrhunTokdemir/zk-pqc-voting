@@ -51,6 +51,7 @@ use sqlx::PgPool;
 use zkv_core::ElectionId;
 use zkv_net::client::Client;
 use zkv_net::http::peers::{Refusal, VoterAccess};
+use zkv_pq_crypto::hash::sha256;
 use zkv_pq_crypto::mldsa::PublicKey;
 
 use crate::decided::Decisions;
@@ -95,7 +96,7 @@ pub fn stderr_log(program: &'static str) -> Log {
     Arc::new(move |line| eprintln!("{program}: {line}"))
 }
 
-/// Aggregate counters (no per-request data). Read by the admin panel in phase 10.
+/// Aggregate counters (no per-request data), in memory only.
 #[derive(Debug, Default)]
 pub struct Counters {
     /// Requests the gate, the rate limit or a cheap check refused before anything was recorded.
@@ -118,6 +119,8 @@ pub struct AppState {
     pub server_key: PublicKey,
     /// The administration's public key, trusted independently of any manifest.
     pub admin_key: PublicKey,
+    /// SHA-256 of `admin_key`: who acted, in the audit log.
+    pub admin_hash: [u8; 32],
     pub origins: AllowedOrigins,
     /// Who may send voter requests, and the two rate limits.
     pub access: VoterAccess,
@@ -151,6 +154,7 @@ impl AppState {
         Ok(Arc::new(Self {
             pool,
             server_key: config.server_key,
+            admin_hash: sha256(config.admin_key.as_bytes()),
             admin_key: config.admin_key,
             origins: config.origins,
             access: config.access,
@@ -261,6 +265,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/elections/{election_id}", get(elections::info))
         .route("/v1/elections/{election_id}/images", get(elections::images))
+        .route(
+            "/v1/elections/{election_id}/preparation-end",
+            post(elections::preparation_end),
+        )
         .route(
             "/v1/elections/{election_id}/voting-tree",
             get(elections::voting_tree),

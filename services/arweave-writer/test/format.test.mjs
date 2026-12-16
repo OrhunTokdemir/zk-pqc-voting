@@ -17,7 +17,7 @@ const fakeIds = (n) => Array.from({ length: n }, (_, i) => String.fromCharCode(6
 test('the shared fixture: constants and the example index pass the same check as in Rust', () => {
   assert.equal(ITEM_FORMAT, 'zk-pqc-voting-item/v1');
   assert.equal(MAX_CHUNK_BYTES, 100_000);
-  assert.deepEqual(KINDS, ['manifest', 'eligibility-tree', 'voting-tree', 'ballot-proof', 'ballot-list', 'aggregate-proof']);
+  assert.deepEqual(KINDS, ['manifest', 'eligibility-tree', 'preparation-end', 'voting-tree', 'ballot-proof', 'ballot-list', 'aggregate-proof']);
   assert.doesNotThrow(() => checkIndex(structuredClone(SHARED.exampleIndex)));
 });
 
