@@ -1670,6 +1670,11 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
 - **Next.js:** telemetri kapalı; `agentRules` ve `agentUpgrade` kapalı (yoksa `next dev` repoya `AGENTS.md` yazar).
 - **Verilmiş oyu arama (`findBallot`):** 24 kelimeyle geri yüklenen cihaz, oylama kapandıktan sonra da N_e ile fişini alabilir.
   Yeni uç gerekmez; var olan durum sorgusu aktarıcı üzerinden kullanılır.
+- **Misafir seçmen (`devtool scenario full --guest S`, `make e2e-web`):** sahte seçmenlerin yanında oyunu tarayıcıdan veren bir
+  deneme seçmeni. (Planda adı `--guests 1` idi; S, pencerelerin kaç saniye uzayacağıdır.) devtool misafirin s'sini bilmez: yalnızca
+  `TEST-` hesabını açar, kaydını bekler ve oyunu yayımlanan listede bulur (hiçbir sahte seçmene ait olmayan tek kayıt). Tarayıcı
+  testinin indirdiği fiş bu kayıtla karşılaştırılır; `--manual` koşusunda fiş dosyası verilmezse yalnızca liste denetlenir.
+  Yalnızca geliştirmede (`APP_ENV=dev`) ve ArLocal ile çalışır; servislerde ve oy kurallarında değişiklik yoktur.
 - **Doğrulama bağlantısı:** `<doğrulayıcı>/verify#e=<oylama>&n=<N_e>`. Doğrulayıcının adresi ayar dosyasında isteğe bağlı
   `verifier` alanıdır; sayfası Faz 11'de yapılır. Tanımlı değilse bağlantının yalnızca `#` sonrası gösterilir.
 - **Bilinen sınır:** parmak izi onayında seçmen, cihazdaki K parmak izini e-Devlet hesabında görünenle karşılaştırır; e-Devlet

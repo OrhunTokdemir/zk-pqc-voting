@@ -278,7 +278,7 @@ verilebilecek, kolay ayrılan işlerdir.
     koda yazmaz.
   - AVX-512 ile derleme → Faz 12'nin ağır birleştirmelerinden önce yeniden bakılır.
 
-## Faz 9 — Seçmen uygulaması (sürüyor)
+## Faz 9 — Seçmen uygulaması (bitti)
 
 **1. PR: güvenlik çekirdeği** (bitti; PR #17)
 
@@ -299,14 +299,16 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Tarayıcı ölçümü (`make browser-measure`): ispat başına ~0,6–0,75 s, Argon2id ~0,25 s; `simd128` yavaşlattığı
       için kapalı ([`docs/METRICS.md`](docs/METRICS.md)).
 
-**2. PR: ekranlar** (`faz-9-secmen-ekranlar`)
+**2. PR: ekranlar** (bitti; PR #18)
 
 - [x] Next.js statik uygulaması (Türkçe + İngilizce): kurulum ve 24 kelime, PIN, e-Devlet mock kaydı ve parmak izi onayı,
       oylama listesi, hazırlık, oy, fiş, sonuç, doğrulama bağlantısı, ayarlar; "denetlenmemiş araştırma kodu" ve "bu N_e ile
       başka bir oy sayıldı" uyarıları.
 - [x] Güvenlik başlıkları (CSP) ve yerel statik sunucu; iki lisans istisnası (`scripts/licenses.mjs`, CLAUDE.md).
 - [x] Ekranların tarayıcı testi (`make browser-test`, sınama servisleriyle).
-- [ ] `make e2e` sisteminde baştan sona tarayıcı testi (`make e2e-web`, `devtool scenario full --guests 1`), README.
+- [x] `make e2e` sisteminde baştan sona tarayıcı testi (`make e2e-web`, `devtool scenario full --guest S`): misafir seçmen
+      kayıttan imzalı sonuca kadar gidiyor, indirdiği fiş yayımlanan listeyle aynı. `ARGS=--manual` ile tarayıcıyı bir kişi
+      kullanır. README'ler.
 
 ## Bakım (fazlar arası)
 
