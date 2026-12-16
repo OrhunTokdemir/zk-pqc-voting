@@ -16,6 +16,7 @@
 pub mod args;
 pub mod clients;
 pub mod commands;
+pub mod flow;
 pub mod keyfile;
 pub mod show;
 pub mod sign;

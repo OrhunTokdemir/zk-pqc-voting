@@ -25,7 +25,8 @@ use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::task::JoinHandle;
 use zk_pqc_voting_admin_api as admin_api;
 use zk_pqc_voting_admin_cli::clients::Clients;
-use zk_pqc_voting_admin_cli::commands::{App, DEFAULT_LEAD, KeySource};
+use zk_pqc_voting_admin_cli::commands::{App, KeySource};
+use zk_pqc_voting_admin_cli::flow::{DEFAULT_LEAD, Flow};
 use zk_pqc_voting_admin_cli::keyfile;
 use zk_pqc_voting_admin_cli::sign::Trust;
 use zk_pqc_voting_admin_cli::text::Lang;
@@ -236,17 +237,19 @@ impl World {
         let clock = self.clock.clone();
         App {
             lang: Lang::Tr,
-            trust: trust(),
-            clients: Clients {
-                admin_api: self.admin_api.client().with_origin(PANEL).unwrap(),
-                voting: self.voting_server.client(),
-                e_devlet: self.identified.client().with_origin(VOTER_APP).unwrap(),
-                e_devlet_anonymous: self.anonymous.client(),
+            flow: Flow {
+                trust: trust(),
+                clients: Clients {
+                    admin_api: self.admin_api.client().with_origin(PANEL).unwrap(),
+                    voting: self.voting_server.client(),
+                    e_devlet: self.identified.client().with_origin(VOTER_APP).unwrap(),
+                    e_devlet_anonymous: self.anonymous.client(),
+                },
+                clock: Arc::new(move || clock.load(Ordering::SeqCst)),
             },
             key: KeySource::File(self.key_file.clone()),
             panel: PANEL.into(),
             terminal,
-            clock: Arc::new(move || clock.load(Ordering::SeqCst)),
         }
     }
 

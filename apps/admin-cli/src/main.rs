@@ -15,6 +15,7 @@ use std::sync::Arc;
 use zk_pqc_voting_admin_cli::args::{Args, Command, USAGE, parse};
 use zk_pqc_voting_admin_cli::clients::Clients;
 use zk_pqc_voting_admin_cli::commands::{App, KeySource};
+use zk_pqc_voting_admin_cli::flow::Flow;
 use zk_pqc_voting_admin_cli::keyfile;
 use zk_pqc_voting_admin_cli::sign::Trust;
 use zk_pqc_voting_admin_cli::terminal::{Terminal, Tty, Unattended};
@@ -107,15 +108,17 @@ async fn run(args: Args, lang: Lang, config: &Config) -> Result<(), String> {
     };
     let mut app = App {
         lang,
-        trust: Trust::from_config(config)?,
-        clients: Clients::from_config(config)?,
+        flow: Flow {
+            trust: Trust::from_config(config)?,
+            clients: Clients::from_config(config)?,
+            clock: Arc::new(settings::now),
+        },
         key,
         panel: config
             .require("ADMIN_PANEL_URL")
             .map_err(settings::message)?
             .to_owned(),
         terminal: terminal.as_mut(),
-        clock: Arc::new(settings::now),
     };
     match args.command {
         Command::Help | Command::Keygen => Ok(()),

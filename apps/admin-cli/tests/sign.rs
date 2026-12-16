@@ -12,6 +12,7 @@ use std::time::Duration;
 use common::*;
 use zk_pqc_voting_admin_cli::clients::Clients;
 use zk_pqc_voting_admin_cli::commands::{App, KeySource};
+use zk_pqc_voting_admin_cli::flow::Flow;
 use zk_pqc_voting_admin_cli::keyfile;
 use zk_pqc_voting_admin_cli::show;
 use zk_pqc_voting_admin_cli::sign::{
@@ -242,7 +243,7 @@ fn a_result_that_its_folder_does_not_show_is_refused() {
         receipt_commitment: Digest::ZERO,
     };
     save(&m, &root(2, &admin()));
-    let lines = check_result(folder.path(), &m, &result, 3).unwrap();
+    let lines = check_result(folder.path(), &m, &result, 3, &mut |_| {}).unwrap();
     assert!(!lines.is_empty() && lines.iter().all(|l| l.starts_with("ok")));
 
     // A draft that claims something else.
@@ -269,23 +270,32 @@ fn a_result_that_its_folder_does_not_show_is_refused() {
     for (what, change) in changes {
         let mut r = result.clone();
         change(&mut r);
-        assert!(check_result(folder.path(), &m, &r, 3).is_err(), "{what}");
+        assert!(
+            check_result(folder.path(), &m, &r, 3, &mut |_| {}).is_err(),
+            "{what}"
+        );
     }
 
     // The folder of another manifest of the same election, and a voting root of another signer.
     let mut renamed = m.clone();
     renamed.name.push('!');
     save(&renamed, &root(2, &admin()));
-    let e = check_result(folder.path(), &m, &result, 3).unwrap_err();
+    let e = check_result(folder.path(), &m, &result, 3, &mut |_| {}).unwrap_err();
     assert!(e.contains("another manifest"), "{e}");
     save(&m, &root(2, &key(3)));
-    assert!(check_result(folder.path(), &m, &result, 3).is_err());
+    assert!(check_result(folder.path(), &m, &result, 3, &mut |_| {}).is_err());
+}
+
+/// The lines as the terminal prints them.
+fn printed(lines: &[show::Line]) -> String {
+    let lines: Vec<String> = lines.iter().map(show::Line::terminal).collect();
+    lines.join("\n")
 }
 
 #[test]
 fn everything_signed_is_shown() {
     let m = manifest();
-    let text = show::manifest(Lang::Tr, &m, &draft().images).join("\n");
+    let text = printed(&show::manifest(Lang::Tr, &m, &draft().images));
     for part in [
         "İmza aracı testi",
         &m.election_id.to_hex(),
@@ -308,7 +318,7 @@ fn everything_signed_is_shown() {
     // A name cannot draw over the lines around it.
     let mut hostile = m;
     hostile.candidates[0].name = "Aday A\u{1b}[1A\u{202E}".into();
-    let text = show::manifest(Lang::En, &hostile, &[]).join("\n");
+    let text = printed(&show::manifest(Lang::En, &hostile, &[]));
     assert!(!text.contains('\u{1b}') && !text.contains('\u{202E}'));
 }
 
@@ -347,17 +357,19 @@ fn the_gateways_key_configuration_is_signed_for_the_devices() {
     let run = |terminal: &mut Scripted, days, replace| {
         App {
             lang: Lang::En,
-            trust: trust(),
-            clients: Clients {
-                admin_api: nowhere(),
-                voting: nowhere(),
-                e_devlet: nowhere(),
-                e_devlet_anonymous: nowhere(),
+            flow: Flow {
+                trust: trust(),
+                clients: Clients {
+                    admin_api: nowhere(),
+                    voting: nowhere(),
+                    e_devlet: nowhere(),
+                    e_devlet_anonymous: nowhere(),
+                },
+                clock: Arc::new(|| START),
             },
             key: KeySource::File(key_file.clone()),
             panel: String::new(),
             terminal,
-            clock: Arc::new(|| START),
         }
         .sign_ohttp_keys(&input, &output, days, replace)
     };

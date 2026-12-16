@@ -25,6 +25,8 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// folder's file less.
 const MAX_ANSWER: usize = 64 << 20;
 
+/// One client for each listener.
+#[derive(Clone)]
 pub struct Clients {
     /// The admin API, as the panel's address would call it.
     pub admin_api: Client,

@@ -131,14 +131,15 @@ pub fn check_voting_root(
 /// The drafted result may be signed. `folder` is verified from scratch (manifest, voting root, every group
 /// and merge proof, the final statement, or the empty ballot list); it must belong to `manifest`, and the
 /// draft must say exactly what it shows, with the totals of the two signed trees. CPU work of seconds.
-/// Returns the verifier's lines.
+/// `log` gets the verifier's lines as they come; the returned ones are its checks.
 pub fn check_result(
     folder: &Path,
     manifest: &Manifest,
     draft: &ElectionResult,
     eligible: u32,
+    log: &mut dyn FnMut(&str),
 ) -> Result<Vec<String>, String> {
-    let report = verify_result(folder, Some(&manifest.keys.admin), &mut |_| {})
+    let report = verify_result(folder, Some(&manifest.keys.admin), log)
         .map_err(|e| format!("the result folder: {e}"))?;
     let lines: Vec<String> = report
         .checks

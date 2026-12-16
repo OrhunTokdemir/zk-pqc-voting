@@ -312,7 +312,7 @@ pub async fn sign_result(
     let (dir, checked_manifest, result) =
         (folder.to_path_buf(), manifest.clone(), draft.result.clone());
     let lines = tokio::task::spawn_blocking(move || {
-        check_result(&dir, &checked_manifest, &result, eligible)
+        check_result(&dir, &checked_manifest, &result, eligible, &mut |_| {})
     })
     .await
     .map_err(|_| "verifier task failed")??;
