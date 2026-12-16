@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OVERRIDES, analyzeLock, checkPolicy, licenseAllowed, resolveDep, run } from '../licenses.mjs';
+import { EXCEPTIONS, OVERRIDES, analyzeLock, checkPolicy, licenseAllowed, resolveDep, run } from '../licenses.mjs';
 import { ROOT } from './helpers.mjs';
 
 test('licenseAllowed handles SPDX OR / AND expressions', () => {
@@ -64,6 +64,20 @@ test('the approved overrides: what the two unlabelled Turbo SDK packages\' LICEN
   l.packages['node_modules/arweave-stream-tx'] = { version: '1.1.0' };
   l.packages['apps/web'].dependencies['arweave-stream-tx'] = '1';
   assert.match(checkPolicy(analyzeLock(l).packages).join('\n'), /arweave-stream-tx@1\.1\.0: GPL-3\.0-only \(used by .*apps\/web/);
+});
+
+test('the approved exceptions hold for the named package and its one license only', () => {
+  const pkg = (name, license) => ({ name, license, version: '1.0.0', importers: new Set(['apps/web']) });
+  const refused = (name, license) => checkPolicy([pkg(name, license)]).length === 1;
+  assert.equal(refused('caniuse-lite', 'CC-BY-4.0'), false);
+  assert.equal(refused('@img/sharp-libvips-linux-x64', 'LGPL-3.0-or-later'), false);
+  assert.equal(refused('@img/sharp-wasm32', 'Apache-2.0 AND LGPL-3.0-or-later AND MIT'), false);
+  // Another package with the same license, or a listed package that changed its license.
+  assert.equal(refused('other-data', 'CC-BY-4.0'), true);
+  assert.equal(refused('@img/sharp-libvips-new-platform', 'LGPL-3.0-or-later'), true);
+  assert.equal(refused('caniuse-lite', 'LGPL-3.0-or-later'), true);
+  assert.equal(refused('@img/sharp-wasm32', 'GPL-3.0-only'), true);
+  assert.deepEqual([...new Set(EXCEPTIONS.values())].sort(), ['CC-BY-4.0', 'LGPL-3.0-or-later']);
 });
 
 test('the repository passes the license check', () => {

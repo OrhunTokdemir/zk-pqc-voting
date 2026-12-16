@@ -7,6 +7,7 @@
 // - Main workspace (package-lock.json): every installed package's license must be in ALLOWED. Packages that
 //   are reachable ONLY from services/arweave-writer may also be GPL/LGPL-3.0 (Turbo SDK chain); that
 //   service's distributed bundle is GPL-3.0 as a whole.
+// - EXCEPTIONS: single packages approved by name, each for its one license.
 // - tools/arlocal (ArLocal, local/CI test tool, never distributed): inventory only, never fails.
 // - Our own packages (root and workspaces) must declare "MIT OR Apache-2.0".
 //
@@ -39,6 +40,23 @@ export const OVERRIDES = {
   // LICENSE.md: "free and unencumbered software released into the public domain" (the Unlicense text).
   'text-encoding-utf-8': 'Unlicense',
 };
+
+/** sharp's builds per platform that contain libvips (LGPL); sharp itself is Apache-2.0. */
+const SHARP_LIBVIPS = [
+  ...['darwin-arm64', 'darwin-x64', 'linux-arm', 'linux-arm64', 'linux-ppc64', 'linux-riscv64', 'linux-s390x',
+    'linux-x64', 'linuxmusl-arm64', 'linuxmusl-x64'].map((p) => `@img/sharp-libvips-${p}`),
+  ...['win32-arm64', 'win32-ia32', 'win32-x64', 'wasm32'].map((p) => `@img/sharp-${p}`),
+];
+
+/**
+ * Package name → the one license it may have besides ALLOWED. Approved 2026-12-16 (docs/decisions.md, "Faz 9",
+ * "Next.js'in lisansları"): Next.js installs them, the static files we publish contain neither. Full names, no
+ * patterns: a new package with one of these licenses needs its own decision.
+ */
+export const EXCEPTIONS = new Map([
+  ['caniuse-lite', 'CC-BY-4.0'],
+  ...SHARP_LIBVIPS.map((name) => [name, 'LGPL-3.0-or-later']),
+]);
 
 const ALIASES = { 'GPL-3.0': 'GPL-3.0-only', 'LGPL-3.0': 'LGPL-3.0-only', 'Apache 2.0': 'Apache-2.0', Apache2: 'Apache-2.0' };
 const normalize = (l) => ALIASES[l] ?? l;
@@ -129,6 +147,7 @@ export function checkPolicy(pkgs) {
   const bad = [];
   for (const p of pkgs) {
     if (licenseAllowed(p.license)) continue;
+    if (EXCEPTIONS.has(p.name) && licenseAllowed(p.license, new Set([...ALLOWED, EXCEPTIONS.get(p.name)]))) continue;
     const onlyGpl = [...p.importers].every((i) => GPL_WORKSPACES.has(i));
     if (onlyGpl && licenseAllowed(p.license, new Set([...ALLOWED, ...COPYLEFT]))) continue;
     bad.push(`${p.name}@${p.version}: ${p.license ?? 'no license field'} (used by ${[...p.importers].map((i) => i || '(root)').join(', ')})`);
