@@ -81,6 +81,8 @@ impl Harness {
                 origins: AllowedOrigins::parse(ORIGIN).unwrap(),
                 access,
                 clock: Arc::new(move || clock_reader.load(Ordering::SeqCst)),
+                // The tests check the registration limit itself: nobody is exempt.
+                rate_exempt: PeerAllowList::default(),
             },
         )
         .await

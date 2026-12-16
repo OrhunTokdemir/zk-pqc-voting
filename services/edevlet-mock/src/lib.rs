@@ -38,7 +38,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
-use zkv_net::http::peers::{Refusal, VoterAccess};
+use zkv_net::http::peers::{PeerAllowList, Refusal, VoterAccess};
 use zkv_pq_crypto::mldsa::{PublicKey, SigningKey};
 
 use crate::accounts::Argon2Cost;
@@ -101,6 +101,9 @@ pub struct StateConfig {
     pub origins: AllowedOrigins,
     pub access: VoterAccess,
     pub clock: Clock,
+    /// Addresses exempt from the registration limit per address (development only:
+    /// [`limiter::exempt_addresses`]); empty everywhere else.
+    pub rate_exempt: PeerAllowList,
 }
 
 impl AppState {
@@ -120,7 +123,7 @@ impl AppState {
             admin_key: config.admin_key,
             argon2_cost: cost,
             dummy_hash,
-            limiter: Limiter::new(),
+            limiter: Limiter::with_exempt(config.rate_exempt),
             argon2_slots: Arc::new(Semaphore::new(ARGON2_CONCURRENCY)),
             proof_slots: Arc::new(Semaphore::new(PROOF_CONCURRENCY)),
             counters: Arc::new(Counters::default()),

@@ -12,6 +12,7 @@
 pub mod admin;
 pub mod edevlet;
 pub mod ohttp;
+pub mod publication;
 pub mod voting;
 
 use core::fmt;

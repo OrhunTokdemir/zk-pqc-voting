@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 #
 # Heavy tests: recursive aggregation of ballot proofs, merging, the independent verifier and the
-# BabyBear⁵ trial canary (`make test-heavy`, release). Uses no secrets; see docs/decisions.md for the
-# workflow rules, enforced by scripts/check-workflows.mjs in guard.yml.
+# BabyBear⁵ trial canary (`make test-heavy`, release); and the end-to-end election (`make e2e`): devtool's
+# 8 fake voters through the relay on Anvil + ArLocal, with the aggregator's loop and the Arweave writer
+# tested first. Uses no secrets (only Anvil's public test key and keys made on the runner); see
+# docs/decisions.md for the workflow rules, enforced by scripts/check-workflows.mjs in guard.yml.
 name: e2e
 
 on:
@@ -10,10 +12,25 @@ on:
     branches: [main]
   pull_request:
     paths:
-      - "crates/core/**"
-      - "crates/circuits/**"
+      - "crates/**"
       - "apps/verifier-cli/**"
+      - "apps/devtool/**"
+      - "services/**"
+      - "contracts/**"
+      - "tools/arlocal/**"
+      - "scripts/e2e"
+      - "scripts/dev"
+      - "scripts/deploy-contracts.mjs"
+      - "scripts/keys-dev.mjs"
+      - "scripts/config-shell.mjs"
+      - "scripts/lib/**"
       - "scripts/test-summary.mjs"
+      - ".env.example"
+      - ".env.ci"
+      - ".env.e2e"
+      - "Makefile"
+      - "package.json"
+      - "package-lock.json"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/e2e.yml"
@@ -60,3 +77,64 @@ jobs:
       - name: Test summary
         if: ${{ !cancelled() }}
         run: node scripts/test-summary.mjs --title "Heavy tests (make test-heavy)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"
+
+  # The whole election on one runner: Postgres (Compose), Anvil, ArLocal and every service, release with
+  # AVX2. The aggregator's loop and the writer are tested on their own first, so a failure names its part.
+  e2e:
+    name: End-to-end election (8 fake voters, relay, Anvil + ArLocal)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: x86-64-v3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/arlocal/package-lock.json
+      - name: Install pinned Foundry (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools foundry
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install the Node packages (lockfiles; ArLocal's git dependency is pinned by commit)
+        run: |
+          npm ci
+          npm --prefix tools/arlocal ci --allow-git=all
+      # Random development keys and passwords under secrets/dev/; they exist only on this runner and are
+      # never printed.
+      - name: Generate the development keys
+        run: ZKV_CONFIG=e2e node scripts/keys-dev.mjs
+      - name: Aggregator loop (aggregate, verify, sign, Anvil write and read back)
+        shell: bash
+        run: make test-aggregator 2>&1 | tee "$RUNNER_TEMP/aggregator.log"
+      - name: Aggregator test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Aggregator loop (make test-aggregator)" cargo "$RUNNER_TEMP/aggregator.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Arweave writer on ArLocal
+        run: make test-arweave NODE_TEST_REPORT="$RUNNER_TEMP/arweave.jsonl"
+      - name: Arweave writer test summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "Arweave writer (make test-arweave)" node "$RUNNER_TEMP/arweave.jsonl" >> "$GITHUB_STEP_SUMMARY"
+      - name: End-to-end election
+        run: make e2e
+      - name: End-to-end summary
+        if: ${{ !cancelled() }}
+        run: node scripts/test-summary.mjs --title "End-to-end election (make e2e)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
+      # The run's public report only (no fake voter's secret: those stay in data/, which is never uploaded).
+      - name: Upload the run report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: reports/e2e/
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// arweave-writer: uploads the voting database's Arweave items, one queued job at a time, in queue order
+// (ballot proofs in N_e order).
+//
+// Usage (from the repository root; settings from the env layers, see config.mjs):
+//   node services/arweave-writer/src/main.mjs run [--once] [--allow-paid]
+//       Take `arweave_upload` jobs until stopped (Ctrl+C finishes the current job first). --once stops when
+//       the queue is empty. A Turbo upload that was charged credits stops the writer (exit code 3) unless
+//       --allow-paid is given, which only turbo-dev accepts (devnet credits, no real money).
+//   node services/arweave-writer/src/main.mjs address
+//       The publisher's Solana address (for the manifest) and its Arweave owner address (for GraphQL).
+//   node services/arweave-writer/src/main.mjs preflight
+//       Read only: profile, endpoints, publisher, Turbo credits and free tier, what is waiting to upload.
+//
+// arweave-mainnet (permanent) also needs ARWEAVE_MAINNET_MAX_AR > 0 and the owner typing the profile name on a
+// terminal; this writer never pays for an upload there. Only the project owner runs it (CLAUDE.md §2).
+//
+// Exit codes: 0 done, 1 runtime error, 2 configuration or usage error, 3 stopped after a paid upload.
+// Output never contains a key, a password, an N_e or a ballot's data item id.
+
+import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+import bs58 from 'bs58';
+import pg from 'pg';
+import { ConfigError, writerConfig } from './config.mjs';
+import { MAX_CHUNK_BYTES } from './format.mjs';
+import { Waiter, connectionConfig } from './queue.mjs';
+import { loadPublisher } from './signer.mjs';
+import { transportFor } from './transport.mjs';
+import { processOne } from './worker.mjs';
+
+const log = (line) => process.stderr.write(`arweave-writer: ${line}\n`);
+
+/** Arweave-style owner address of an Ed25519 public key: base64url(SHA-256(key)), what GraphQL filters on. */
+export const ownerAddress = (base58PublicKey) => createHash('sha256').update(bs58.decode(base58PublicKey)).digest('base64url');
+
+class UsageError extends Error {}
+
+function parseArgs(argv) {
+  const [command, ...rest] = argv;
+  const flags = new Set(rest);
+  for (const f of flags) if (!['--once', '--allow-paid'].includes(f)) throw new UsageError(`unknown option ${f}`);
+  if (!['run', 'address', 'preflight'].includes(command)) throw new UsageError('usage: main.mjs run [--once] [--allow-paid] | address | preflight');
+  if (command !== 'run' && flags.size) throw new UsageError(`${command} takes no options`);
+  return { command, once: flags.has('--once'), allowPaid: flags.has('--allow-paid') };
+}
+
+/** The guard for the permanent network: a budget switch and a typed confirmation on a terminal. */
+export async function confirmMainnet(config, { input = process.stdin, output = process.stderr } = {}) {
+  if (config.profile !== 'arweave-mainnet') return;
+  if (!(config.mainnetMaxAr > 0)) throw new ConfigError('arweave-mainnet is off (ARWEAVE_MAINNET_MAX_AR=0)');
+  if (!input.isTTY || !output.isTTY) throw new ConfigError('arweave-mainnet needs a terminal to confirm');
+  const rl = createInterface({ input, output });
+  try {
+    const a = await rl.question('Uploads to arweave-mainnet are PERMANENT. Type arweave-mainnet to continue: ');
+    if (a.trim() !== 'arweave-mainnet') throw new ConfigError('not confirmed');
+  } finally {
+    rl.close();
+  }
+}
+
+function dbPassword(config) {
+  const text = config.secretFile('VOTING_DB_PASSWORD_FILE').toString('utf8').replace(/[\r\n]+$/, '');
+  if (!text) throw new ConfigError('VOTING_DB_PASSWORD_FILE: empty');
+  return text;
+}
+
+async function openPool(config) {
+  const pool = new pg.Pool({ ...connectionConfig(config.db, dbPassword(config)), max: 2 });
+  pool.on('error', () => {}); // an idle client's error; the next query reports it
+  const { rows } = await pool.query("SELECT to_regclass('jobs') IS NOT NULL AS ok, to_regclass('arweave_items') IS NOT NULL AS items");
+  if (!rows[0].ok || !rows[0].items) {
+    await pool.end();
+    throw new ConfigError('the voting database is not migrated (start the voting server once)');
+  }
+  return pool;
+}
+
+/** Reports the publisher's address and Turbo credits to the admin panel's `wallets` table (public data). */
+async function reportWallet(pool, config, publisher, transport) {
+  let credit = null;
+  try {
+    credit = await transport.balance(publisher.address);
+  } catch {
+    log('could not read the Turbo balance (the panel shows none)');
+  }
+  await pool.query(
+    `INSERT INTO wallets (role, chain, profile, address, credit) VALUES ('arweave_writer', 'solana', $1, $2, $3)
+     ON CONFLICT (role, chain, profile) DO UPDATE SET address = EXCLUDED.address, credit = EXCLUDED.credit, updated_at = now()`,
+    [config.profile, publisher.address, credit === null ? null : credit.toString()],
+  );
+}
+
+async function run(config, { once, allowPaid }) {
+  if (allowPaid && config.profile !== 'turbo-dev') throw new ConfigError('--allow-paid is for turbo-dev only');
+  await confirmMainnet(config);
+  const publisher = loadPublisher(config);
+  const stats = {};
+  const transport = await transportFor(config.endpoints, stats);
+  const pool = await openPool(config);
+  await reportWallet(pool, config, publisher, transport);
+  const waiter = await new Waiter(connectionConfig(config.db, dbPassword(config))).start();
+  log(`${config.profile} via ${config.endpoints.upload}; publisher ${publisher.address}; config ${config.source}`);
+
+  let stopping = false;
+  const stop = () => {
+    stopping = true;
+    waiter.close();
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+
+  let code = 0;
+  let done = 0;
+  const ctx = { profile: config.profile, publisher, transport };
+  try {
+    while (!stopping) {
+      const r = await processOne(pool, ctx);
+      if (!r) {
+        if (once) break;
+        await waiter.wait();
+        continue;
+      }
+      if (!r.ok) {
+        log(`job ${r.job}: ${r.errorKind}${r.failed ? ' (failed for good; see the admin panel)' : ', will retry'}`);
+        continue;
+      }
+      done += 1;
+      // Ballot proofs: no id in the log (the log is not where a ballot's item is looked up).
+      const where = r.kind === 'ballot-proof' ? '' : ` index ${r.indexId}`;
+      log(`item ${r.item} (${r.kind}): ${r.already ? 'already recorded' : `${r.sent}/${r.items} data items sent`}${where}`);
+      if (r.winc > 0n && !allowPaid) {
+        log(`the upload was charged ${r.winc} winc (free tier used up?); stopping. Run with --allow-paid on turbo-dev to go on.`);
+        code = 3;
+        break;
+      }
+    }
+  } finally {
+    await waiter.close();
+    await pool.end();
+  }
+  log(`stopped after ${done} job(s)${stats.retries ? `, ${stats.retries} network retries` : ''}`);
+  return code;
+}
+
+async function preflight(config) {
+  const publisher = loadPublisher(config);
+  const transport = await transportFor(config.endpoints, {});
+  const out = { profile: config.profile, permanent: config.endpoints.permanent, upload: config.endpoints.upload, gateway: config.endpoints.gateway, publisher: publisher.address, owner: ownerAddress(publisher.address) };
+  if (!config.endpoints.local) {
+    out.creditWinc = (await transport.balance(publisher.address)).toString();
+    const info = await fetch(`${config.endpoints.upload}/info`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    out.freeItemBytes = info?.freeUploadLimitBytes ?? info?.freeTier?.maxItemBytes ?? null;
+  }
+  const pool = await openPool(config);
+  try {
+    const { rows } = await pool.query('SELECT octet_length(payload) AS size FROM arweave_items WHERE index_id IS NULL');
+    const sizes = rows.map((r) => Number(r.size));
+    out.pendingItems = sizes.length;
+    out.pendingDataItems = sizes.reduce((a, s) => a + Math.ceil(s / MAX_CHUNK_BYTES) + 1, 0);
+    // Payload plus about 1.5 KB of headers per data item (signature, owner, tags) and the index documents.
+    out.pendingBytesApprox = sizes.reduce((a, s) => a + s, 0) + out.pendingDataItems * 1500;
+  } finally {
+    await pool.end();
+  }
+  console.log(JSON.stringify(out, null, 2));
+  return 0;
+}
+
+async function main(argv) {
+  let args;
+  try {
+    args = parseArgs(argv);
+  } catch (e) {
+    log(e.message);
+    return 2;
+  }
+  try {
+    const config = writerConfig();
+    if (args.command === 'address') {
+      const p = loadPublisher(config);
+      console.log(JSON.stringify({ profile: config.profile, publisher: p.address, owner: ownerAddress(p.address) }));
+      return 0;
+    }
+    if (args.command === 'preflight') return await preflight(config);
+    return await run(config, args);
+  } catch (e) {
+    if (e instanceof ConfigError || e instanceof UsageError) {
+      log(e.message);
+      return 2;
+    }
+    // Messages from our modules carry no values; a library's may, so only its kind is shown by default.
+    log(`error: ${e?.name ?? 'Error'}${e?.code ? ` (${e.code})` : ''}: ${String(e?.message ?? '').slice(0, 200)}`);
+    return 1;
+  }
+}
+
+const isEntryPoint = () => {
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1] ?? '');
+  } catch {
+    return false;
+  }
+};
+
+if (isEntryPoint()) {
+  process.exitCode = await main(process.argv.slice(2));
+}
+
+export { main, parseArgs };

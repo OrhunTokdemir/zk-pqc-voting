@@ -48,6 +48,13 @@ kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
 
 İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
 
+## Bilinen sınırlar
+
+- **N_e kaydı zincire oylama sonunda yazılır.** Oylama sürerken aynı N_e'li ikinci oyu sunucu eler; çift sayımı
+  birleşik ispat ve `NullifierRegistry` engeller. Sunucu bir oyu düşürürse seçmen bunu, liste yayımlanınca imzalı
+  fişiyle kanıtlar. Gelecek hedefi canlı akıllı sözleşme denetimidir
+  ([`docs/decisions.md`](docs/decisions.md), "Oylama sırasında N_e denetimi").
+
 ## Durum
 
 Geliştirme aşamalar hâlinde sürüyor; ilerleme için [`PROGRESS.md`](PROGRESS.md), kararlar için
@@ -77,8 +84,14 @@ make keys-dev       # geliştirme anahtarları ve veritabanı parolaları (secre
 make dev            # PostgreSQL (Docker) + Anvil + ArLocal; Ctrl+C hepsini kapatır
 make test           # testler
 make test-db        # PostgreSQL testleri (göçler, iş kuyruğu, erişim ayrımı; Postgres'i başlatır)
+make e2e            # 8 sahte seçmenle bütün bir oylama (Anvil + ArLocal); rapor: reports/e2e/report.html
 make help           # bütün hedefler
 ```
+
+Testler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir. Araçların kullanımı:
+[`apps/devtool`](apps/devtool/README.md) (sahte seçmenlerle oylama ve rapor),
+[`services/aggregator`](services/aggregator/README.md) (birleştirme ve zincir komutları),
+[`services/arweave-writer`](services/arweave-writer/README.md) (Arweave yüklemesi).
 
 Gerçek sırlar (Sepolia, Solana devnet, Arweave cüzdanları) yalnızca gerçek ağ denemelerinde gerekir ve
 yalnızca yerel `.env` dosyasına girilir; şablon [`.env.example`](.env.example). `.env` asla commit edilmez.

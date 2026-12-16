@@ -117,7 +117,7 @@ test('shared cases: loadConfig', (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'zkv-envfile-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     for (const [name, text] of Object.entries(c.files)) writeFileSync(join(dir, name), text, { mode: 0o600 });
-    const env = c.ci ? WITH_CI : NO_CI;
+    const env = { ...(c.ci ? WITH_CI : NO_CI), ZKV_CONFIG: c.zkvConfig ?? '' };
     if (c.error) {
       expectError(() => loadConfig({ root: dir, env }), c.error);
       continue;

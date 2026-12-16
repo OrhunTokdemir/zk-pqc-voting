@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The command line, and the rules about networks and development conveniences that apply before
+//! anything runs.
+//!
+//! - **No main network.** devtool has no `mainnet` and no `arweave-mainnet` profile: asking for one is a
+//!   usage error (exit code 2), whatever the configuration says. Sepolia comes with phase 14's trial
+//!   runs; until then only `anvil` is accepted for Ethereum.
+//! - **Single-machine conveniences only in development** (`APP_ENV=dev`): sending straight to the
+//!   services instead of through the relay (`--direct`), no random wait between a device's requests, and
+//!   opening `TEST-` accounts in the e-Devlet mock. Outside development devtool behaves like the voter
+//!   application and refuses them. Tests and measurements use fake voters; the system is for real voters.
+
+use std::path::PathBuf;
+
+use zkv_core::profile::{ArweaveProfile, EthProfile};
+
+pub const USAGE: &str = "usage:
+  devtool scenario full --voters N [options]
+      --direct                 send to the services directly instead of through the relay (dev only)
+      --concurrency K          proofs at once (default: from the cores and free memory)
+      --eth anvil              Ethereum profile (devtool has no mainnet profile; sepolia: phase 14)
+      --arweave arlocal|turbo-dev
+                               Arweave profile of the election (turbo-dev: the owner's own runs only)
+      --distribution W,W,..    vote shares per choice, candidates then the blank vote (default even)
+      --candidates C           number of candidates, 1-8 (default 2; a blank vote is always offered)
+      --group-size G           the manifest's ballots per group proof, 2-32 (default 32)
+      --invalid P              share of voters who send a ballot whose proof is for another vote
+      --double P               share of voters who send a second ballot after the first counted
+      --race P                 share of voters who send two different ballots at the same time
+      --wrong-root P           share of voters who prove against a voting root that is not the election's
+      --unsigned P             share of voters who send a commitment without e-Devlet's signature
+      --jitter S               random wait of up to S seconds before a device's requests (default 0)
+      --out DIR                run folder (default data/devtool/runs/<election id>)
+  devtool report <run folder>  rebuild report.html from summary.json and timings.csv
+Shares are a fraction (0.02) or a percentage (2%).";
+
+/// Exit code of a usage error, a refused profile or a refused convenience.
+pub const EXIT_USAGE: u8 = 2;
+
+/// A parsed command.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    Scenario(Scenario),
+    Report { dir: PathBuf },
+}
+
+/// `scenario full`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scenario {
+    /// Fake voters, 1 to [`MAX_VOTERS`].
+    pub voters: usize,
+    /// Send to the services directly instead of through the relay (development only).
+    pub direct: bool,
+    /// Proofs at once; `None` = from the cores and free memory (limits.rs).
+    pub concurrency: Option<usize>,
+    /// Always `anvil` (the parser refuses every other profile).
+    pub eth: EthProfile,
+    /// `None` = the writer's configured profile (arlocal or turbo-dev).
+    pub arweave: Option<ArweaveProfile>,
+    /// Vote shares per choice (candidates, then the blank vote), normalized to sum to 1; `None` = even.
+    pub distribution: Option<Vec<f64>>,
+    /// Candidates, 1 to 8; the blank vote comes on top.
+    pub candidates: usize,
+    /// The manifest's ballots per group proof: a power of two, 2 to 32.
+    pub group_size: u16,
+    pub injections: Injections,
+    /// Random wait of up to this many seconds before each device request (0 = none, development only).
+    pub jitter_secs: f64,
+    /// Run folder; `None` = `data/devtool/runs/<election hex>`.
+    pub out: Option<PathBuf>,
+}
+
+/// Shares of fake voters who misbehave, each in one way (docs/TESTS.md, devtool).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Injections {
+    /// A ballot whose proof is for another vote than the one sent (refused: `invalid_proof`).
+    pub invalid: f64,
+    /// A second ballot with the same N_e after the first counted (refused: conflict).
+    pub double: f64,
+    /// Two different ballots with the same N_e at the same time: the first to arrive counts, the other
+    /// is refused (`duplicate`, or conflict).
+    pub race: f64,
+    /// A ballot proved against a root that is not the election's voting root (refused).
+    pub wrong_root: f64,
+    /// A commitment with a permit e-Devlet did not sign (refused at once, before any proof check).
+    pub unsigned: f64,
+}
+
+impl Injections {
+    /// All shares together (at most [`MAX_INJECTED`]: every injected voter but an unsigned one still
+    /// ends with one counted ballot, and at least a quarter of the voters stay plain honest voters).
+    pub fn total(&self) -> f64 {
+        self.invalid + self.double + self.race + self.wrong_root + self.unsigned
+    }
+}
+
+/// Largest share of voters that carry an injection.
+pub const MAX_INJECTED: f64 = 0.75;
+
+/// Most fake voters in one run: the deepest supported tree (2^10).
+pub const MAX_VOTERS: usize = 1024;
+
+/// Parses the arguments after the program name. Errors are usage errors (exit code 2).
+pub fn parse(args: &[String]) -> Result<Command, String> {
+    let mut it = args.iter().map(String::as_str);
+    match (it.next(), it.next()) {
+        (Some("scenario"), Some("full")) => parse_scenario(it.collect()).map(Command::Scenario),
+        (Some("report"), Some(dir)) if it.next().is_none() => Ok(Command::Report {
+            dir: PathBuf::from(dir),
+        }),
+        _ => Err("unknown command".into()),
+    }
+}
+
+/// Parses `scenario full`'s options. Every option takes a value except `--direct`; an unknown option, a
+/// missing value or a value out of range is an error (a typo must never silently change a run).
+fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
+    // The defaults: two candidates, groups of 32, no injection, no wait, devtool's own folder.
+    let mut s = Scenario {
+        voters: 0,
+        direct: false,
+        concurrency: None,
+        eth: EthProfile::Anvil,
+        arweave: None,
+        distribution: None,
+        candidates: 2,
+        group_size: 32,
+        injections: Injections::default(),
+        jitter_secs: 0.0,
+        out: None,
+    };
+    let mut it = args.into_iter();
+    while let Some(flag) = it.next() {
+        if flag == "--direct" {
+            s.direct = true;
+            continue;
+        }
+        let value = it.next().ok_or_else(|| format!("{flag}: missing value"))?;
+        match flag {
+            "--voters" => s.voters = number(flag, value, 1, MAX_VOTERS)?,
+            "--concurrency" => s.concurrency = Some(number(flag, value, 1, 256)?),
+            "--eth" => s.eth = eth_profile(value)?,
+            "--arweave" => s.arweave = Some(arweave_profile(value)?),
+            "--distribution" => s.distribution = Some(distribution(value)?),
+            "--candidates" => s.candidates = number(flag, value, 1, 8)?,
+            "--group-size" => {
+                let g = number(flag, value, 2, 32)?;
+                if !g.is_power_of_two() {
+                    return Err("--group-size: a power of two from 2 to 32".into());
+                }
+                s.group_size = g as u16;
+            }
+            "--invalid" => s.injections.invalid = share(flag, value)?,
+            "--double" => s.injections.double = share(flag, value)?,
+            "--race" => s.injections.race = share(flag, value)?,
+            "--wrong-root" => s.injections.wrong_root = share(flag, value)?,
+            "--unsigned" => s.injections.unsigned = share(flag, value)?,
+            "--jitter" => {
+                s.jitter_secs = value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|j| j.is_finite() && (0.0..=60.0).contains(j))
+                    .ok_or("--jitter: seconds from 0 to 60")?;
+            }
+            "--out" => s.out = Some(PathBuf::from(value)),
+            _ => return Err(format!("unknown option {flag}")),
+        }
+    }
+    if s.voters == 0 {
+        return Err("--voters is required".into());
+    }
+    if s.injections.total() > MAX_INJECTED {
+        return Err("the injected shares add up to more than three quarters of the voters".into());
+    }
+    if let Some(d) = &s.distribution
+        && d.len() != s.candidates + 1
+    {
+        return Err(format!(
+            "--distribution: {} shares expected (the candidates and the blank vote)",
+            s.candidates + 1
+        ));
+    }
+    Ok(s)
+}
+
+/// A whole number from `min` to `max`.
+fn number(flag: &str, value: &str, min: usize, max: usize) -> Result<usize, String> {
+    value
+        .parse()
+        .ok()
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| format!("{flag}: a whole number from {min} to {max}"))
+}
+
+/// `0.02` or `2%`, from 0 to 1.
+fn share(flag: &str, value: &str) -> Result<f64, String> {
+    let parsed = match value.strip_suffix('%') {
+        Some(p) => p.parse::<f64>().map(|p| p / 100.0),
+        None => value.parse::<f64>(),
+    };
+    parsed
+        .ok()
+        .filter(|p| p.is_finite() && (0.0..=1.0).contains(p))
+        .ok_or_else(|| format!("{flag}: a share from 0 to 1 (or 0% to 100%)"))
+}
+
+/// `--distribution 3,2,1`: non-negative weights, not all zero, scaled to sum to 1 (so `60,40` and
+/// `0.6,0.4` mean the same).
+fn distribution(value: &str) -> Result<Vec<f64>, String> {
+    let weights: Vec<f64> = value
+        .split(',')
+        .map(|w| w.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| "--distribution: comma-separated numbers")?;
+    let sum: f64 = weights.iter().sum();
+    if weights.iter().any(|w| !w.is_finite() || *w < 0.0) || sum <= 0.0 {
+        return Err("--distribution: shares must be 0 or more and not all 0".into());
+    }
+    Ok(weights.into_iter().map(|w| w / sum).collect())
+}
+
+/// The Ethereum profiles devtool accepts: anvil only (no mainnet profile at all; Sepolia: phase 14).
+pub fn eth_profile(value: &str) -> Result<EthProfile, String> {
+    match value.parse::<EthProfile>().ok() {
+        Some(EthProfile::Anvil) => Ok(EthProfile::Anvil),
+        Some(EthProfile::Mainnet) => Err("devtool has no mainnet profile".into()),
+        Some(EthProfile::Sepolia) => Err("sepolia runs come with phase 14; use anvil".into()),
+        Some(EthProfile::AnvilFork) => Err("anvil-fork is a preview only; use anvil".into()),
+        None => Err(format!("unknown Ethereum profile {value:?}")),
+    }
+}
+
+/// The Arweave profiles devtool accepts: arlocal and turbo-dev (no arweave-mainnet profile at all).
+pub fn arweave_profile(value: &str) -> Result<ArweaveProfile, String> {
+    match value.parse::<ArweaveProfile>().ok() {
+        Some(ArweaveProfile::ArweaveMainnet) => {
+            Err("devtool has no arweave-mainnet profile".into())
+        }
+        Some(p) => Ok(p),
+        None => Err(format!("unknown Arweave profile {value:?}")),
+    }
+}
+
+/// The single-machine conveniences a scenario uses. Each one is something real voters' traffic never
+/// looks like, so production profiles refuse them (`check_conveniences`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Conveniences {
+    /// Requests that skip the relay.
+    pub direct: bool,
+    /// Many devices sending at the same instant, with no random wait.
+    pub zero_wait: bool,
+    /// TEST- accounts opened straight in the e-Devlet mock's database.
+    pub test_accounts: bool,
+}
+
+/// Refuses every convenience outside development (`APP_ENV=dev`), naming them.
+pub fn check_conveniences(app_env: Option<&str>, c: Conveniences) -> Result<(), String> {
+    if app_env == Some("dev") {
+        return Ok(());
+    }
+    let used: Vec<&str> = [
+        (c.direct, "--direct"),
+        (c.zero_wait, "no random wait (--jitter 0)"),
+        (c.test_accounts, "TEST- accounts in the e-Devlet mock"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect();
+    if used.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "only in development (APP_ENV=dev): {}",
+            used.join(", ")
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &str) -> Vec<String> {
+        s.split_whitespace().map(str::to_owned).collect()
+    }
+
+    fn scenario(s: &str) -> Result<Scenario, String> {
+        match parse(&args(&format!("scenario full {s}")))? {
+            Command::Scenario(s) => Ok(s),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn there_is_no_main_network_profile() {
+        assert!(
+            scenario("--voters 8 --eth mainnet")
+                .unwrap_err()
+                .contains("no mainnet")
+        );
+        assert!(
+            scenario("--voters 8 --arweave arweave-mainnet")
+                .unwrap_err()
+                .contains("no arweave-mainnet")
+        );
+        assert!(scenario("--voters 8 --eth sepolia").is_err());
+        assert!(scenario("--voters 8 --eth anvil-fork").is_err());
+        assert!(scenario("--voters 8 --eth main").is_err());
+        let s = scenario("--voters 8 --eth anvil --arweave turbo-dev").unwrap();
+        assert_eq!(
+            (s.eth, s.arweave),
+            (EthProfile::Anvil, Some(ArweaveProfile::TurboDev))
+        );
+    }
+
+    #[test]
+    fn options_are_read_exactly() {
+        let s = scenario(
+            "--voters 64 --direct --concurrency 4 --distribution 3,1,0 --invalid 2% --double 0.01 \
+             --race 3% --wrong-root 1% --unsigned 1% --group-size 4 --jitter 1.5 --out x",
+        )
+        .unwrap();
+        assert_eq!((s.voters, s.direct, s.concurrency), (64, true, Some(4)));
+        assert_eq!(s.distribution, Some(vec![0.75, 0.25, 0.0]));
+        assert!((s.injections.invalid - 0.02).abs() < 1e-12);
+        assert!((s.injections.double - 0.01).abs() < 1e-12);
+        assert!((s.injections.race - 0.03).abs() < 1e-12);
+        assert_eq!((s.group_size, s.jitter_secs), (4, 1.5));
+        assert_eq!(s.out, Some(PathBuf::from("x")));
+        assert_eq!(
+            parse(&args("report data/x")).unwrap(),
+            Command::Report {
+                dir: PathBuf::from("data/x")
+            }
+        );
+    }
+
+    #[test]
+    fn typos_and_out_of_range_values_are_refused() {
+        for bad in [
+            "",
+            "--voters 0",
+            "--voters 1025",
+            "--voters 8 --concurency 2",
+            "--voters 8 --group-size 6",
+            "--voters 8 --group-size 64",
+            "--voters 8 --invalid 120%",
+            "--voters 8 --invalid 40% --double 20% --race 20%",
+            "--voters 8 --distribution 1,1",
+            "--voters 8 --distribution 1,-1,1",
+            "--voters 8 --candidates 9",
+            "--voters 8 --jitter",
+        ] {
+            assert!(scenario(bad).is_err(), "{bad}");
+        }
+        assert!(parse(&args("scenario")).is_err());
+        assert!(parse(&args("report a b")).is_err());
+    }
+
+    #[test]
+    fn conveniences_only_in_development() {
+        let all = Conveniences {
+            direct: true,
+            zero_wait: true,
+            test_accounts: true,
+        };
+        let none = Conveniences {
+            direct: false,
+            zero_wait: false,
+            test_accounts: false,
+        };
+        assert!(check_conveniences(Some("dev"), all).is_ok());
+        for env in [Some("ci"), Some("prod"), None] {
+            let e = check_conveniences(env, all).unwrap_err();
+            assert!(e.contains("--direct") && e.contains("TEST-"), "{e}");
+            assert!(check_conveniences(env, none).is_ok());
+        }
+        let direct_only = Conveniences {
+            direct: true,
+            ..none
+        };
+        assert!(check_conveniences(Some("ci"), direct_only).is_err());
+    }
+}

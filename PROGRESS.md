@@ -7,7 +7,7 @@ verilebilecek, kolay ayrılan işlerdir.
 
 | Taş | İçerik | Fazlar | Durum |
 |---|---|---|---|
-| M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | sürüyor |
+| M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | bitti (PR #16) |
 | M2 | Arayüzler: seçmen, admin, doğrulama, sonuç, kurulum | 9–11, 13 | — |
 | M3 | Gerçek ağ ölçümleri: Sepolia + turbo-dev, 64/256/1.024 oy | 12, 14 | — |
 | M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | — |
@@ -25,7 +25,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 5 | Oylama sunucusu ve doğrulama işçisi | bitti (PR #13) |
 | 6 | Aktarıcı (OHTTP) | bitti (PR #14) |
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
-| 8 | Arweave yazıcı + devtool | — |
+| 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | — |
 | 10 | Admin API ve paneli | — |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
@@ -88,8 +88,8 @@ verilebilecek, kolay ayrılan işlerdir.
 - Sonraki fazlara devredilenler:
   - Gerçek tarayıcıda Worker denemesi → Faz 9 (seçmen uygulaması).
   - `verifier-cli` ağdan okuma, oy ispatlarını da Arweave'den okuyabilecek biçimde → Faz 11.
-  - Tam yeniden sayım (`verifier-cli`: her oy ispatı, `N_e` tekliği, sayım, fiş kökleri) → Faz 12
-    `make bench-heavy` (1.024 oy) adımında eklenir ve ölçülür; Faz 14'te gerçek ağ verisiyle.
+  - Tam yeniden sayım (`verifier-cli`: her oy ispatı, `N_e` tekliği, sayım, fiş kökleri) → Faz 11 (2026-12-16'da
+    Faz 12'den öne alındı); 1.024 oyla ölçümü Faz 12'de (`make bench-heavy`), gerçek ağ verisiyle Faz 14'te.
 
 ## Faz 3 — Veritabanı ve iş kuyruğu (bitti; PR #9)
 
@@ -217,6 +217,66 @@ verilebilecek, kolay ayrılan işlerdir.
   - Sepolia'ya dağıtım, gerçek ücret ölçümü, Sepolia bütçe varsayılanının ayarı → Faz 14 (her işlem
     ayrıca sorulur).
   - Ana ağ runbook'u (komut ve tahmini maliyet; yalnızca proje sahibi çalıştırır) → Faz 15.
+
+## Faz 8 — Arweave yazıcı + devtool (bitti; PR #16)
+
+- [x] Sorular karar kaydında ("Faz 8": etiketler ve Kind değerleri, parça + index biçimi (zstd yok),
+      kanonik (N_e, oy) listesi, tek `aggregate` işi, indirilebilir rapor, `.env.e2e` katmanı, turbo-dev
+      denemelerini yalnızca proje sahibi çalıştırır, Turbo SDK 2.2.0 lisans kararı).
+- [x] Ayar: `ZKV_CONFIG=e2e` katmanı (`.env.e2e`, yalnızca açık değerler, `.env` açılmaz) ve veritabanı
+      başına şema (`VOTING_DB_SCHEMA`, `EDEVLET_DB_SCHEMA`; `zkv-db reset-schema` `public`'e dokunmaz).
+- [x] `crates/api` yayın öğeleri (bildirge, iki ağaç, oy ispatı, (N_e, oy) listesi, birleşik paket),
+      etiketler ve index biçimi; Node ile ortak fikstür.
+- [x] Göç `0003`: `arweave_items`, `aggregate` iş türü, `results.chain_done`.
+- [x] Oylama sunucusu: öğeler Rust'ta hazırlanıp kuyruğa girer, oy ispatları **N_e sırasıyla**; birleştirme
+      kuyruğa konur; sonuç taslağı ve admin imzası uçları; `final` aşaması.
+- [x] `services/arweave-writer` (Node, Turbo SDK 2.2.0): ≤100.000 baytlık parçalar + index, yayıncının
+      Solana anahtarıyla imza (belirlenimci kimlikler, tekrar yükleme yok), ArLocal ve Turbo taşıyıcıları,
+      ana ağ koruması; `make test-arweave`.
+- [x] Birleştiricinin kuyruk döngüsü (`aggregator run`): `aggregate` (bellek bütçesi, grup boyutu, sonuç
+      klasörü, `nullifiers.bin`) ve `chain_write` (yalnızca anvil; `result.bin`, yazım ve geri okuma,
+      `aggregate-proof` öğesi); `make test-aggregator`.
+- [x] `apps/devtool`: sahte seçmenlerle bütün bir oylama (`scenario full`), aktarıcı üzerinden gerçek
+      ispatlarla; enjeksiyonlar (başka oy için ispat, yanlış kök, ikinci oy, aynı anda iki oy, imzasız
+      taahhüt); son denetimler
+      (sayım, zincirden geri okuma, ArLocal öğeleri bayt bayt, fiş taahhüdü, her seçmenin oyu, açık dosyalarda
+      seçmen değeri yok); `report.html` (grafikler, histogramlar, tablolar). Ana ağ profili yok; tek makine
+      kolaylıkları yalnızca `APP_ENV=dev`. Eşzamanlılık çekirdek ve boş belleğe göre.
+- [x] `make e2e` (`scripts/e2e`): Postgres, Anvil, ArLocal ve bütün servisler, 8 sahte seçmen; e2e.yml'de
+      yeni `e2e` işi (birleştirici döngüsü, yazıcı, `make e2e`; test özetleri, rapor artifact'ı).
+      `make e2e-turbo-dev` yalnızca proje sahibi içindir.
+- [x] Tek makinede hız sınırları (karar kaydı, 2026-12-14): e-Devlet kaydına da yalnızca dev'de geçerli adres
+      muafiyeti (`EDEVLET_RATE_EXEMPT_ADDRS`); aktarıcı muafiyetiyle 1.024 sahte seçmen aktarıcı üzerinden.
+      Aynı N_e'li oylar: önce varan geçerli oy sayılır; 409 yalnızca ispatı doğrulanmış bir oy sayıldıysa.
+- [x] Çok iş parçacıklı ispat (Plonky3 `parallel`, yalnızca yerel derlemeler): 1.024 oyun birleştirmesi
+      38,5 → 14,3 dk ([`docs/METRICS.md`](docs/METRICS.md)).
+- [x] **M1:** yerel uçtan uca tam oylama (Anvil + ArLocal, doğrulama): yerelde ve CI'da `make e2e`.
+- [x] 1.024 sahte seçmenli uçtan uca koşu (2026-12-16): 49,7 dk, 1.014 oy sayıldı (10 seçmenin taahhüdü bilerek
+      imzasız), bütün hatalı denemeler reddedildi, 10/10 son denetim geçti
+      ([rapor](reports/2026-12-16-devtool-1024-oy/report.html)).
+- [x] Seçmen ispatlarının çok iş parçacıklı ölçümü: oy ispatı 67 → 38 ms ([`docs/METRICS.md`](docs/METRICS.md)).
+- [x] Push öncesi yerel denetimler (2026-12-14 ve 16): `make test`, `test-db`, `test-chain`, `test-aggregator`,
+      `test-arweave`, `wasm-test`, `test-heavy` (AVX2), `e2e`, `deny`, `licenses`, `check-workflows` geçti.
+- [x] Kullanım belgeleri: [`apps/devtool`](apps/devtool/README.md),
+      [`services/aggregator`](services/aggregator/README.md),
+      [`services/arweave-writer`](services/arweave-writer/README.md).
+- Sonraki fazlara devredilenler:
+  - Sıfır oylu bir oylamanın sonucu (bugün `no_ballots` ile bekler) → Faz 10.
+  - turbo-dev'den ar.io ağ geçidiyle geri okuma (TLS) ve 1.024 oyluk oylamanın 100 MiB ücretsiz katmanı
+    aşması → Faz 14.
+  - Bilinen sınırlar karar kaydında ("Birleştirici döngüsü", "devtool ve `make e2e`"): birleştirme işi
+    ispat boyunca işlemini (transaction) açık tutar; ArLocal paketteki öğe imzalarını doğrulamaz.
+  - **Bilinen sınır:** N_e listesi zincire oylama sonunda toplu yazılır; oylama sürerken sunucudan bağımsız,
+    değişmez bir kayıt yoktur (karar kaydı, "Oylama sırasında N_e denetimi").
+  - **Gelecek hedefi:** oylama sürerken canlı akıllı sözleşme denetimi; veritabanı sonucu `pending` / onaylandı /
+    çift olarak kaydeder → Faz 14'ün Sepolia ölçümlerinden sonra ayrı bir faz (önce sorulur).
+  - Seçmen uygulaması fişi saklatır ve liste yayımlanınca denetlemesini hatırlatır → Faz 9.
+  - Zincirdeki N_e listesinin ispatla karşılaştırılması ve fişin listede denetlenmesi → Faz 11.
+  - **standart-128 profili** (BabyBear⁵, geniş hash'ler, tam yeniden sayım): yapılıp yapılmayacağına Faz 11'in
+    sonunda karar verilir; evet ise Faz 12'den önce ayrı faz (karar kaydı, "standart-128 profili ne zaman").
+  - Faz 9–11 kuralı: arayüzler özetleri, N_e'yi ve ispatları opak bayt dizisi sayar; uzunluklarını (ör. 32 bayt)
+    koda yazmaz.
+  - AVX-512 ile derleme → Faz 12'nin ağır birleştirmelerinden önce yeniden bakılır.
 
 ## Bakım (fazlar arası)
 

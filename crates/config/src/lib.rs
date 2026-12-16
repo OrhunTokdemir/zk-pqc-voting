@@ -7,9 +7,14 @@
 //!   a key given twice is an error.
 //! - `.env.example` supplies the defaults and the schema: a comment block containing `[SIR]` marks
 //!   the keys right after it as secret; `*_FILE` and `*_PATH` keys hold paths.
-//! - In CI (`CI=true` or `GITHUB_ACTIONS=true`) `.env` is never opened: `.env.ci` overlays the
-//!   defaults and only the `anvil` and `arlocal` profiles are accepted. Elsewhere `.env` overlays
-//!   them when it exists.
+//! - Which file overlays the defaults (the *layer*):
+//!   - `ZKV_CONFIG=e2e`: `.env.e2e`, the committed, public settings of the end-to-end test (`make e2e`),
+//!     locally and in CI alike;
+//!   - otherwise in CI (`CI=true` or `GITHUB_ACTIONS=true`): `.env.ci`;
+//!   - otherwise `.env`, when it exists.
+//!
+//!   Any other `ZKV_CONFIG` value is an error. With `.env.ci` and `.env.e2e` the `.env` file is never
+//!   opened and only the `anvil` and `arlocal` profiles are accepted.
 //! - Error messages carry the file, line and key, never a value; `Debug` prints no value either.
 
 use std::collections::BTreeMap;
@@ -43,6 +48,61 @@ pub fn is_ci() -> bool {
 
 pub fn is_ci_with(get: impl Fn(&str) -> Option<String>) -> bool {
     get("CI").as_deref() == Some("true") || get("GITHUB_ACTIONS").as_deref() == Some("true")
+}
+
+/// Which file overlays the `.env.example` defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    /// `.env`, when it exists (a developer's own settings, secrets included).
+    Local,
+    /// `.env.ci`: CI's public settings.
+    Ci,
+    /// `.env.e2e`: the end-to-end test's public settings (`ZKV_CONFIG=e2e`).
+    E2e,
+}
+
+impl Layer {
+    /// The overlay file.
+    pub const fn source(self) -> Source {
+        match self {
+            Self::Local => Source::Env,
+            Self::Ci => Source::EnvCi,
+            Self::E2e => Source::EnvE2e,
+        }
+    }
+
+    /// True for the committed, public layers: `.env` is never opened and only the local profiles
+    /// (`anvil`, `arlocal`) are accepted.
+    pub const fn locked(self) -> bool {
+        !matches!(self, Self::Local)
+    }
+
+    /// Prefix of this layer's error messages.
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Local => "",
+            Self::Ci => "CI",
+            Self::E2e => "e2e",
+        }
+    }
+}
+
+/// The layer the process environment selects (see the module documentation).
+pub fn layer() -> Result<Layer> {
+    layer_with(|k| std::env::var(k).ok())
+}
+
+/// [`layer`] with an explicit environment lookup (for tests).
+pub fn layer_with(get: impl Fn(&str) -> Option<String>) -> Result<Layer> {
+    match get("ZKV_CONFIG").as_deref() {
+        Some("e2e") => Ok(Layer::E2e),
+        // The value is not echoed: an error message never carries a value.
+        Some(v) if !v.is_empty() => Err(ConfigError::new(
+            "ZKV_CONFIG: unknown layer (only 'e2e' is defined)",
+        )),
+        _ if is_ci_with(&get) => Ok(Layer::Ci),
+        _ => Ok(Layer::Local),
+    }
 }
 
 /// One line of an env file.
@@ -211,6 +271,7 @@ pub enum Source {
     Example,
     Env,
     EnvCi,
+    EnvE2e,
 }
 
 impl Source {
@@ -219,6 +280,7 @@ impl Source {
             Self::Example => ".env.example",
             Self::Env => ".env",
             Self::EnvCi => ".env.ci",
+            Self::EnvE2e => ".env.e2e",
         }
     }
 }
@@ -247,13 +309,18 @@ fn read_text(path: &Path, name: &str) -> Result<String> {
         .map_err(|e| ConfigError::new(format!("{name}: cannot be read ({})", e.kind())))
 }
 
-/// Loads the configuration from `root`, deciding CI from the environment.
+/// Loads the configuration from `root`, the layer chosen by the environment ([`layer`]).
 pub fn load(root: impl AsRef<Path>) -> Result<Config> {
-    load_with(root, is_ci())
+    load_layer(root, layer()?)
 }
 
 /// Loads the configuration from `root`; `ci` selects `.env.ci` and the profile lock.
 pub fn load_with(root: impl AsRef<Path>, ci: bool) -> Result<Config> {
+    load_layer(root, if ci { Layer::Ci } else { Layer::Local })
+}
+
+/// Loads the configuration from `root` with the given overlay layer.
+pub fn load_layer(root: impl AsRef<Path>, layer: Layer) -> Result<Config> {
     let root = root.as_ref().to_path_buf();
     let schema = parse_schema(&read_text(&root.join(".env.example"), ".env.example")?)?;
     let mut values: BTreeMap<String, Value> = schema
@@ -261,20 +328,25 @@ pub fn load_with(root: impl AsRef<Path>, ci: bool) -> Result<Config> {
         .map(|(k, s)| (k.clone(), s.example.clone()))
         .collect();
     let mut source = Source::Example;
-    let overlay = if ci { Source::EnvCi } else { Source::Env };
+    let overlay = layer.source();
     let overlay_path = root.join(overlay.file_name());
     if overlay_path.exists() {
         let text = Zeroizing::new(read_text(&overlay_path, overlay.file_name())?);
         values.extend(parse_env(&text, overlay.file_name())?);
         source = overlay;
-    } else if ci {
-        return Err(ConfigError::new("CI: .env.ci is missing"));
+    } else if layer.locked() {
+        return Err(ConfigError::new(format!(
+            "{}: {} is missing",
+            layer.label(),
+            overlay.file_name()
+        )));
     }
-    if ci {
+    if layer.locked() {
         for (key, allowed) in [("ETH_PROFILE", "anvil"), ("ARWEAVE_PROFILE", "arlocal")] {
             if values.get(key).map(Value::expose) != Some(allowed) {
                 return Err(ConfigError::new(format!(
-                    "CI: {key} may only be '{allowed}'"
+                    "{}: {key} may only be '{allowed}'",
+                    layer.label()
                 )));
             }
         }
@@ -457,11 +529,19 @@ mod tests {
                 write_private(&dir.0.join(name), text.as_str().unwrap());
             }
             let ci = case["ci"].as_bool().unwrap();
+            let zkv_config = case["zkvConfig"].as_str().map(str::to_owned);
+            // The same environment the Node test builds: CI markers plus ZKV_CONFIG.
+            let get = |k: &str| match k {
+                "CI" | "GITHUB_ACTIONS" if ci => Some("true".to_owned()),
+                "ZKV_CONFIG" => zkv_config.clone(),
+                _ => None,
+            };
+            let loaded = layer_with(get).and_then(|layer| load_layer(&dir.0, layer));
             if let Some(err) = case["error"].as_str() {
-                expect_error(load_with(&dir.0, ci), err, sentinel);
+                expect_error(loaded, err, sentinel);
                 continue;
             }
-            let cfg = load_with(&dir.0, ci).unwrap();
+            let cfg = loaded.unwrap();
             assert_eq!(
                 cfg.source().file_name(),
                 case["source"].as_str().unwrap(),
@@ -494,6 +574,17 @@ mod tests {
         assert!(is_ci_with(env(&[("GITHUB_ACTIONS", "true")])));
         assert!(!is_ci_with(env(&[("CI", "1")])));
         assert!(!is_ci_with(env(&[])));
+        assert_eq!(layer_with(env(&[])).unwrap(), Layer::Local);
+        assert_eq!(layer_with(env(&[("CI", "true")])).unwrap(), Layer::Ci);
+        assert_eq!(
+            layer_with(env(&[("CI", "true"), ("ZKV_CONFIG", "e2e")])).unwrap(),
+            Layer::E2e
+        );
+        assert_eq!(
+            layer_with(env(&[("ZKV_CONFIG", "")])).unwrap(),
+            Layer::Local
+        );
+        assert!(layer_with(env(&[("ZKV_CONFIG", "mainnet")])).is_err());
     }
 
     #[test]
@@ -550,5 +641,17 @@ mod tests {
         assert!(cfg.schema()["SEPOLIA_PRIVATE_KEY"].secret);
         assert!(cfg.schema()["EDEVLET_MLDSA_SEED_FILE"].secret_file);
         assert!(!cfg.schema()["ADMIN_MLDSA_PUBLIC_KEY_FILE"].secret_file);
+    }
+
+    // The repository's .env.e2e: the end-to-end test's layer, never opening .env.
+    #[test]
+    fn repository_files_load_in_e2e_layer() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cfg = load_layer(&root, Layer::E2e).unwrap();
+        assert_eq!(cfg.source(), Source::EnvE2e);
+        assert_eq!(cfg.get("APP_ENV"), Some("dev"));
+        assert_eq!(cfg.eth_profile().unwrap(), EthProfile::Anvil);
+        assert_eq!(cfg.arweave_profile().unwrap(), ArweaveProfile::Arlocal);
+        assert_eq!(cfg.get("VOTING_DB_SCHEMA"), Some("e2e"));
     }
 }

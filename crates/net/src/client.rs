@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::Bytes;
+use hyper::header::HeaderValue;
 use hyper::{Method, Request, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::pem::PemObject as _;
@@ -147,6 +148,8 @@ pub struct Client {
     tls: Option<Arc<ClientConfig>>,
     timeout: Duration,
     max_body: usize,
+    /// A fixed `Origin` sent with every request ([`Client::with_origin`]); `None` for every service.
+    origin: Option<HeaderValue>,
 }
 
 impl Client {
@@ -163,6 +166,7 @@ impl Client {
                 tls,
                 timeout,
                 max_body,
+                origin: None,
             }),
             (Scheme::Http, Some(_)) => Err(Error::Url("a TLS trust anchor needs https".into())),
             (Scheme::Https, None) => Err(Error::Url("https needs a TLS trust anchor".into())),
@@ -171,6 +175,17 @@ impl Client {
 
     pub fn endpoint(&self) -> &Endpoint {
         &self.endpoint
+    }
+
+    /// The same client, sending `Origin: origin` with every request, as a browser on that site does.
+    /// Only for a client that stands in for the voter's or the administration's web application (devtool,
+    /// against e-Devlet's identified listener, which accepts a `POST` only from an allowed origin). The
+    /// services never use it: a forwarded request must carry nothing of its sender.
+    pub fn with_origin(mut self, origin: &str) -> Result<Self, Error> {
+        let value =
+            HeaderValue::from_str(origin).map_err(|_| Error::Url("invalid origin".into()))?;
+        self.origin = Some(value);
+        Ok(self)
     }
 
     /// `GET path` (which must start with `/`): the status and the body, within the time and size limits.
@@ -183,7 +198,8 @@ impl Client {
 
     /// `POST path` with `body` of type `content_type`, within the time and size limits. Only the
     /// `Host`, `Connection`, `Content-Type` and `Content-Length` headers are sent: nothing that could
-    /// identify the original sender of a forwarded request.
+    /// identify the original sender of a forwarded request (plus the fixed `Origin` of a client made
+    /// with [`Client::with_origin`], which no service uses).
     pub async fn post(&self, path: &str, content_type: &str, body: Bytes) -> Result<Reply, Error> {
         self.send(Method::POST, path, content_type, Some(body))
             .await
@@ -249,11 +265,14 @@ impl Client {
         media: &str,
         body: Option<Bytes>,
     ) -> Result<Request<Full<Bytes>>, Error> {
-        let builder = Request::builder()
+        let mut builder = Request::builder()
             .method(method)
             .uri(path)
             .header(header::HOST, self.endpoint.authority())
             .header(header::CONNECTION, "close");
+        if let Some(origin) = &self.origin {
+            builder = builder.header(header::ORIGIN, origin);
+        }
         let request = match body {
             None => builder
                 .header(header::ACCEPT, media)

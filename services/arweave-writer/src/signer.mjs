@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The publisher's key: the Solana (Ed25519) account that signs every data item. Readers find our items by
+// this account's address (the data item "owner"), which the administration writes into the manifest; the
+// writer refuses to upload for an election whose manifest names another address (upload.mjs).
+//
+// Where the key comes from:
+//   arlocal                    → DEV_SOLANA_SEED_FILE: a 32-byte development seed (make keys-dev). Not a real
+//                                account; ArLocal is local.
+//   turbo-dev, arweave-mainnet → SOLANA_PRIVATE_KEY: the owner's base58 secret key (64 bytes: seed ‖ public
+//                                key, the format wallets export). Tests never use it.
+//
+// The key is a trust anchor for FINDING items only (CLAUDE.md §4: Solana accounts are an external exception
+// and are not trusted): every item's content is checked against ML-DSA signatures, digests and proofs.
+// Nothing here prints or logs key material; errors name the config key only.
+
+import { createPrivateKey, createPublicKey } from 'node:crypto';
+import bs58 from 'bs58';
+import { HexSolanaSigner } from '@dha-team/arbundles';
+import { ConfigError } from './config.mjs';
+
+/** PKCS#8 DER prefix of an Ed25519 private key (RFC 8410): followed by the 32-byte seed. */
+const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
+
+/** The Ed25519 public key (32 bytes) of a 32-byte seed, computed by Node's crypto (OpenSSL). */
+export function publicKeyOfSeed(seed) {
+  if (seed.length !== 32) throw new Error('an Ed25519 seed is 32 bytes');
+  const der = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
+  try {
+    const jwk = createPublicKey(createPrivateKey({ key: der, format: 'der', type: 'pkcs8' })).export({ format: 'jwk' });
+    return Buffer.from(jwk.x, 'base64url');
+  } finally {
+    der.fill(0);
+  }
+}
+
+/**
+ * A publisher from a 32-byte seed: `{ signer, address }`. `signer` signs data items (ANS-104 signature type
+ * 4, what Turbo expects for Solana); `address` is the base58 public key.
+ */
+export function publisherFromSeed(seed) {
+  const pub = publicKeyOfSeed(seed);
+  const secret = Buffer.concat([seed, pub]);
+  try {
+    // arbundles takes the 64-byte secret key in base58 (the "Hex" in the name is about how it signs).
+    return { signer: new HexSolanaSigner(bs58.encode(secret)), address: bs58.encode(pub) };
+  } finally {
+    secret.fill(0);
+  }
+}
+
+/**
+ * A publisher from a wallet's base58 secret key (64 bytes: seed ‖ public key). The public half must be the
+ * seed's own public key, so a mistyped or truncated key is caught before anything is signed.
+ * @param {string} base58Key
+ * @param {string} label the config key, for error messages
+ */
+export function publisherFromSecretKey(base58Key, label = 'SOLANA_PRIVATE_KEY') {
+  let raw;
+  try { raw = Buffer.from(bs58.decode(base58Key.trim())); } catch { throw new ConfigError(`${label}: not base58`); }
+  try {
+    if (raw.length !== 64) throw new ConfigError(`${label}: not a 64-byte Solana secret key`);
+    const seed = Buffer.from(raw.subarray(0, 32));
+    try {
+      if (!publicKeyOfSeed(seed).equals(raw.subarray(32))) throw new ConfigError(`${label}: its public half does not match its seed`);
+      return publisherFromSeed(seed);
+    } finally {
+      seed.fill(0);
+    }
+  } finally {
+    raw.fill(0);
+  }
+}
+
+/**
+ * The configured publisher for the profile (see the table above).
+ * @param {ReturnType<import('./config.mjs').writerConfig>} config
+ */
+export function loadPublisher(config) {
+  if (config.profile === 'arlocal') {
+    const seed = config.secretFile('DEV_SOLANA_SEED_FILE');
+    try {
+      if (seed.length !== 32) throw new ConfigError('DEV_SOLANA_SEED_FILE: not a 32-byte seed (run make keys-dev)');
+      return publisherFromSeed(seed);
+    } finally {
+      seed.fill(0);
+    }
+  }
+  const key = config.secret('SOLANA_PRIVATE_KEY');
+  if (!key) throw new ConfigError('SOLANA_PRIVATE_KEY: not set (in .env; it is never needed for tests)');
+  return publisherFromSecretKey(key);
+}

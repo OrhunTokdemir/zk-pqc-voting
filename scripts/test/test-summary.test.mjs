@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from './helpers.mjs';
 import { record } from '../test-reporter.mjs';
-import { anchor, packageOf, parseCargo, parseCatalog, parseForge, parseNode, readable, render, unitTestFile } from '../test-summary.mjs';
+import { anchor, packageOf, parseCargo, parseCatalog, parseDevtool, parseForge, parseNode, readable, render, unitTestFile } from '../test-summary.mjs';
 
 const PACKAGES = [
   { name: 'zk-pqc-voting-pq-crypto', dir: 'crates/pq-crypto', targets: [{ name: 'zk_pqc_voting_pq_crypto', kinds: ['lib'] }] },
@@ -94,6 +94,23 @@ test('forge JSON becomes records per contract test file, fuzz runs and failure r
   ]);
   assert.deepEqual(parseForge('Compiler run failed'), []);
   assert.deepEqual(parseForge('null'), []);
+});
+
+test('a devtool run summary becomes one record per end check under scripts/e2e', () => {
+  const text = JSON.stringify({
+    format: 'zkv-devtool-run/v1',
+    checks: [
+      { name: 'ispatlanan sayım beklenen sayıma eşit', ok: true, detail: 'beklenen [3, 2, 2]' },
+      { name: 'zincirden geri okunan paket', ok: false, detail: '' },
+    ],
+  });
+  assert.deepEqual(parseDevtool(text), [
+    { file: 'scripts/e2e', name: 'ispatlanan sayım beklenen sayıma eşit (beklenen [3, 2, 2])', status: 'pass' },
+    { file: 'scripts/e2e', name: 'zincirden geri okunan paket', status: 'fail' },
+  ]);
+  // A run that stopped before writing its summary, or any other file, gives no records (reported as such).
+  assert.deepEqual(parseDevtool(''), []);
+  assert.deepEqual(parseDevtool('{"checks": "no"}'), []);
 });
 
 test('the summary opens failing files, shows catalog lines and flags files missing from it', () => {

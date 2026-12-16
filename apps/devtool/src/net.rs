@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! How devtool reaches the services: the same way the voter application does.
+//!
+//! - **Voter requests** (permit, commitment, ballot and their status queries) go through the relay by
+//!   default: encrypted with OHTTP to the gateway's key, which is used only after the administration's
+//!   signature on it checked out ([`zkv_api::ohttp::verify_ohttp_keys`]), padded to the fixed sizes. The
+//!   relay sees only the address and the padded size; the services see only the gateway.
+//!   `--direct` (development only) sends them straight to the services instead.
+//! - **Public reads** (election, eligibility tree, voting tree, result draft) are the same bytes for
+//!   everyone and are fetched directly, as devices do.
+//! - **Registration** goes to e-Devlet's identified listener (the voter is logged in there anyway), and
+//!   the administration's requests to the services' direct listeners.
+//!
+//! A `429` is answered by waiting and sending again, as a device would; every other answer is returned.
+
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use zkv_api::ApiError;
+use zkv_api::ohttp::{OhttpKeysResponse, verify_ohttp_keys};
+use zkv_config::Config;
+use zkv_net::client::{Client, Endpoint};
+use zkv_ohttp::{KeyConfig, REQUEST_MEDIA_TYPE, SymmetricSuite, encapsulate, padding};
+use zkv_pq_crypto::mldsa::PublicKey;
+
+/// Bodies of public reads: the voting tree of 1,024 voters with their permits is about 5 MB of JSON.
+const READ_LIMIT: usize = 64 << 20;
+/// An encapsulated answer is at most 32 response buckets.
+const RELAY_LIMIT: usize = 1 << 20;
+const TIMEOUT: Duration = Duration::from_secs(60);
+/// Waits after a `429`, doubling up to this.
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+/// Sends after a `429` before giving up.
+const MAX_TRIES: u32 = 12;
+
+/// A service a voter request is for (the gateway's authority names).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Voting,
+    Edevlet,
+}
+
+impl Target {
+    pub const fn authority(self) -> &'static str {
+        match self {
+            Self::Voting => "voting",
+            Self::Edevlet => "edevlet",
+        }
+    }
+}
+
+/// An answer: HTTP status and body.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    pub fn ok(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+
+    pub fn json<T: DeserializeOwned>(&self) -> Result<T, String> {
+        serde_json::from_slice(&self.body)
+            .map_err(|_| format!("HTTP {}: unexpected answer", self.status))
+    }
+
+    /// The error code of a refusal (`bad_request`, `conflict`, …), or the status.
+    pub fn code(&self) -> String {
+        serde_json::from_slice::<ApiError>(&self.body).map_or_else(
+            |_| format!("http_{}", self.status),
+            |e| {
+                serde_json::to_value(e.code)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default()
+            },
+        )
+    }
+}
+
+/// Every client of a run.
+pub struct Net {
+    /// The voting server's listener (public reads, administration, `--direct` voter requests).
+    pub voting: Client,
+    /// e-Devlet's identified listener (registration, the eligibility request).
+    pub edevlet_identified: Client,
+    /// e-Devlet's anonymous listener (eligibility tree, `--direct` permits).
+    pub edevlet_anonymous: Client,
+    /// The relay and the gateway's checked key; `None` with `--direct`.
+    pub relay: Option<(Client, KeyConfig)>,
+    /// ArLocal (GraphQL and item data).
+    pub arlocal: Client,
+}
+
+fn client(url: &str, limit: usize) -> Result<Client, String> {
+    let endpoint = Endpoint::parse(url).map_err(|e| format!("{url}: {e}"))?;
+    Client::new(endpoint, None, TIMEOUT, limit).map_err(|e| e.to_string())
+}
+
+fn loopback(config: &Config, port_key: &str) -> Result<String, String> {
+    let port = config.port(port_key).map_err(|e| e.message().to_owned())?;
+    Ok(format!("http://127.0.0.1:{port}"))
+}
+
+/// Unix seconds now.
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+impl Net {
+    /// The clients of this machine's services (development: plain HTTP on loopback). With `direct`
+    /// false, fetches the gateway's key configuration through the relay and checks the administration's
+    /// signature on it.
+    pub async fn connect(config: &Config, direct: bool, admin: &PublicKey) -> Result<Self, String> {
+        let voting = client(&loopback(config, "VOTING_SERVER_PORT")?, READ_LIMIT)?;
+        // e-Devlet's identified listener accepts a POST only from an allowed web origin (its login page
+        // runs in a browser): the client sends the first of `EDEVLET_ALLOWED_ORIGINS`, as the voter's
+        // browser on that site would. No other client sends an Origin.
+        let origin = config
+            .get("EDEVLET_ALLOWED_ORIGINS")
+            .and_then(|list| list.split(',').map(str::trim).find(|o| !o.is_empty()))
+            .ok_or("EDEVLET_ALLOWED_ORIGINS: no origin for e-Devlet's identified listener")?;
+        let edevlet_identified = client(&loopback(config, "EDEVLET_MOCK_PORT")?, READ_LIMIT)?
+            .with_origin(origin)
+            .map_err(|e| format!("EDEVLET_ALLOWED_ORIGINS: {e}"))?;
+        let edevlet_anonymous = client(&loopback(config, "EDEVLET_ANON_PORT")?, READ_LIMIT)?;
+        let arlocal = client(&loopback(config, "ARLOCAL_PORT")?, READ_LIMIT)?;
+        let relay = if direct {
+            None
+        } else {
+            let relay = client(&loopback(config, "RELAY_PORT")?, RELAY_LIMIT)?;
+            let (status, body) = relay
+                .get("/v1/ohttp-keys")
+                .await
+                .map_err(|e| format!("relay: {e}"))?;
+            let keys: OhttpKeysResponse = serde_json::from_slice(&body)
+                .map_err(|_| format!("relay key configuration: HTTP {status}, not JSON"))?;
+            let key = verify_ohttp_keys(&keys, admin, now())
+                .map_err(|e| format!("relay key configuration refused: {e}"))?;
+            Some((relay, key))
+        };
+        Ok(Self {
+            voting,
+            edevlet_identified,
+            edevlet_anonymous,
+            relay,
+            arlocal,
+        })
+    }
+
+    /// A voter request: a JSON `POST` to `target`, through the relay unless `--direct`. Returns the
+    /// answer and how long the exchange took (encryption included).
+    pub async fn voter_post(
+        &self,
+        target: Target,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<(Answer, Duration), String> {
+        let json = serde_json::to_vec(body).map_err(|e| e.to_string())?;
+        let mut wait = Duration::from_millis(500);
+        for _ in 0..MAX_TRIES {
+            let started = Instant::now();
+            let answer = match &self.relay {
+                Some((relay, key)) => relayed(relay, key, target, path, &json).await?,
+                None => {
+                    let c = match target {
+                        Target::Voting => &self.voting,
+                        Target::Edevlet => &self.edevlet_anonymous,
+                    };
+                    post(c, path, json.clone()).await?
+                }
+            };
+            let took = started.elapsed();
+            if answer.status != 429 {
+                return Ok((answer, took));
+            }
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(MAX_BACKOFF);
+        }
+        Err(format!(
+            "{path}: still rate limited after {MAX_TRIES} tries"
+        ))
+    }
+
+    /// A direct `POST` (registration, administration), with the same `429` handling.
+    pub async fn direct_post(
+        &self,
+        c: &Client,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<Answer, String> {
+        let json = serde_json::to_vec(body).map_err(|e| e.to_string())?;
+        let mut wait = Duration::from_millis(500);
+        for _ in 0..MAX_TRIES {
+            let answer = post(c, path, json.clone()).await?;
+            if answer.status != 429 {
+                return Ok(answer);
+            }
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(MAX_BACKOFF);
+        }
+        Err(format!(
+            "{path}: still rate limited after {MAX_TRIES} tries"
+        ))
+    }
+
+    /// A public read.
+    pub async fn get(c: &Client, path: &str) -> Result<Answer, String> {
+        let (status, body) = c.get(path).await.map_err(|e| format!("{path}: {e}"))?;
+        Ok(Answer {
+            status: status.as_u16(),
+            body: body.to_vec(),
+        })
+    }
+}
+
+async fn post(c: &Client, path: &str, json: Vec<u8>) -> Result<Answer, String> {
+    let reply = c
+        .post(path, "application/json", json.into())
+        .await
+        .map_err(|e| format!("{path}: {e}"))?;
+    Ok(Answer {
+        status: reply.status.as_u16(),
+        body: reply.body.to_vec(),
+    })
+}
+
+/// One OHTTP exchange through the relay: pad, encapsulate, send, decapsulate, unpad.
+async fn relayed(
+    relay: &Client,
+    key: &KeyConfig,
+    target: Target,
+    path: &str,
+    json: &[u8],
+) -> Result<Answer, String> {
+    let padded =
+        padding::encode_request(target.authority(), path, json).map_err(|e| e.to_string())?;
+    let (enc_request, state) =
+        encapsulate(key, SymmetricSuite::DEFAULT, &padded).map_err(|e| e.to_string())?;
+    let reply = relay
+        .post("/v1/ohttp", REQUEST_MEDIA_TYPE, enc_request.into())
+        .await
+        .map_err(|e| format!("relay: {e}"))?;
+    if !reply.status.is_success() {
+        // The relay itself refused (busy, rate limited, gateway down): no inner answer.
+        return Ok(Answer {
+            status: reply.status.as_u16(),
+            body: reply.body.to_vec(),
+        });
+    }
+    let inner = state
+        .decapsulate(&reply.body)
+        .and_then(|plain| padding::decode_response(&plain))
+        .map_err(|e| format!("relay answer: {e}"))?;
+    Ok(Answer {
+        status: inner.status,
+        body: inner.body,
+    })
+}

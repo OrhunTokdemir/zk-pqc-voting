@@ -11,6 +11,11 @@
 //!   identity for twice as long as the previous one (1 s, 2 s, 4 s, ... up to [`MAX_BLOCK`]). A correct
 //!   password clears the count; a quiet day ([`FAILURE_MEMORY`]) forgets it.
 //! - Concurrent Argon2 runs are bounded separately by a semaphore (`AppState`), not here.
+//! - **Development exemption:** addresses on `EDEVLET_RATE_EXEMPT_ADDRS` skip the per-address bucket
+//!   (only the bucket: the per-identity waits still apply). Tests and measurements use fake voters
+//!   that all come from this one machine, so without it 1,024 registrations would take about 50
+//!   minutes. [`exempt_addresses`] refuses a non-empty list outside development (`APP_ENV=dev`), where
+//!   it would let one address guess passwords without a limit.
 //!
 //! Everything is in memory only: addresses are never written to the database or a log, and the maps
 //! are pruned so they cannot grow without bound. Callers pass the current [`Instant`], so tests can
@@ -22,6 +27,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use zkv_net::http::limiter::{AddressLimiter, RateLimit};
+use zkv_net::http::peers::PeerAllowList;
 
 /// Attempts an address may make at once.
 pub const IP_BURST: f64 = 20.0;
@@ -44,19 +50,30 @@ struct Failures {
 
 pub struct Limiter {
     addresses: AddressLimiter,
+    /// Addresses that skip the per-address bucket (development only; see [`exempt_addresses`]).
+    exempt: PeerAllowList,
     identities: Mutex<HashMap<String, Failures>>,
 }
 
 impl Default for Limiter {
     fn default() -> Self {
-        Self {
-            addresses: AddressLimiter::new(RateLimit {
-                burst: IP_BURST,
-                per_minute: IP_PER_MINUTE,
-            }),
-            identities: Mutex::new(HashMap::new()),
-        }
+        Self::with_exempt(PeerAllowList::default())
     }
+}
+
+/// The development-only exemption list from the `EDEVLET_RATE_EXEMPT_ADDRS` value (`None` or empty:
+/// nobody is exempt). A non-empty list outside development (`dev == false`) is an error, so a
+/// production profile can never start with it.
+pub fn exempt_addresses(value: Option<&str>, dev: bool) -> Result<PeerAllowList, String> {
+    let list = PeerAllowList::parse(value.unwrap_or(""))
+        .map_err(|e| format!("EDEVLET_RATE_EXEMPT_ADDRS: {e}"))?;
+    if !list.is_empty() && !dev {
+        return Err(
+            "EDEVLET_RATE_EXEMPT_ADDRS is for development only (APP_ENV=dev); leave it empty"
+                .into(),
+        );
+    }
+    Ok(list)
 }
 
 /// Seconds until a refused attempt may be retried (at least 1).
@@ -72,13 +89,29 @@ impl Limiter {
         Self::default()
     }
 
+    /// A limiter whose per-address bucket skips `exempt` (from [`exempt_addresses`]).
+    pub fn with_exempt(exempt: PeerAllowList) -> Self {
+        Self {
+            addresses: AddressLimiter::new(RateLimit {
+                burst: IP_BURST,
+                per_minute: IP_PER_MINUTE,
+            }),
+            exempt,
+            identities: Mutex::new(HashMap::new()),
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failures>> {
         // A panic while holding the lock leaves plain counters behind; they are still usable.
         self.identities.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Takes one attempt from `ip`'s bucket. `Err(seconds)` if the bucket is empty.
+    /// Takes one attempt from `ip`'s bucket. `Err(seconds)` if the bucket is empty. An exempt address
+    /// (development only) always passes and uses no bucket.
     pub fn check_address(&self, ip: IpAddr, now: Instant) -> Result<(), u64> {
+        if self.exempt.contains(ip) {
+            return Ok(());
+        }
         self.addresses.check(ip, now)
     }
 
@@ -179,6 +212,42 @@ mod tests {
         );
         // Other identities are independent.
         assert!(l.check_identity("TEST-0002", t).is_ok());
+    }
+
+    #[test]
+    fn an_exempt_address_skips_only_the_address_bucket() {
+        let l = Limiter::with_exempt(exempt_addresses(Some("127.0.0.1, ::1"), true).unwrap());
+        let t0 = Instant::now();
+        // Far past the burst: the loopback address (also as IPv4-mapped IPv6) is never limited.
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
+        let mapped: IpAddr = "::ffff:127.0.0.1".parse().unwrap();
+        for _ in 0..(IP_BURST as usize * 10) {
+            assert!(l.check_address(local, t0).is_ok());
+            assert!(l.check_address(mapped, t0).is_ok());
+        }
+        // Any other address keeps its bucket.
+        let other: IpAddr = "192.0.2.1".parse().unwrap();
+        for _ in 0..IP_BURST as usize {
+            assert!(l.check_address(other, t0).is_ok());
+        }
+        assert!(l.check_address(other, t0).is_err());
+        // The per-identity waits still apply to an exempt address's requests.
+        for _ in 0..=FREE_FAILURES {
+            l.record_failure("TEST-0001", t0);
+        }
+        assert_eq!(l.check_identity("TEST-0001", t0), Err(1));
+    }
+
+    #[test]
+    fn the_exemption_is_refused_outside_development() {
+        assert!(exempt_addresses(Some("127.0.0.1"), true).is_ok());
+        let refused = exempt_addresses(Some("127.0.0.1"), false).unwrap_err();
+        assert!(refused.contains("development only"), "{refused}");
+        // Empty or missing: allowed everywhere, nobody exempt.
+        assert!(exempt_addresses(Some(""), false).unwrap().is_empty());
+        assert!(exempt_addresses(None, false).unwrap().is_empty());
+        // Only addresses, never names.
+        assert!(exempt_addresses(Some("localhost"), true).is_err());
     }
 
     #[test]

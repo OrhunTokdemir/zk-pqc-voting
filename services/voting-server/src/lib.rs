@@ -8,8 +8,8 @@
 //!   carry no identity: requests with a `Cookie` or `Authorization` header are refused, TLS sessions are
 //!   never resumed and every connection serves one request ([`zkv_net::http::guard`]). Outside
 //!   development the voter `POST`s are accepted only from the gateway's addresses
-//!   ([`zkv_net::http::peers`]). The two administration endpoints are authorized by the administration's
-//!   ML-DSA signature on their content, not by who calls them.
+//!   ([`zkv_net::http::peers`]). The administration endpoints (manifest, voting root, result) are
+//!   authorized by the administration's ML-DSA signature on their content, not by who calls them.
 //! - **Record first, decide afterwards** (task.md §3.5). A request passes cheap checks (body, phase and
 //!   time, permit signature, vote range, canonical proof bytes, limits on pending rows), is stored as
 //!   `pending` together with a verification job in one transaction, and the answer waits up to
@@ -19,7 +19,10 @@
 //! - **Schedule** ([`scheduler`]): after the registration cutoff the eligibility tree is fetched from
 //!   e-Devlet and checked; after preparation the voting tree is frozen for the administration to sign;
 //!   with the signed root voting opens; after voting the election closes, rejected proofs are deleted and
-//!   the ballot proofs enter the Arweave queue.
+//!   the ballot proofs enter the Arweave queue; once they are all on Arweave the aggregation is queued;
+//!   with the signed result on Ethereum and Arweave the election becomes final.
+//! - **Arweave** ([`arweave`]): every published item's bytes are prepared here (or by the aggregator) and
+//!   stored with an upload job; arweave-writer uploads them (docs/decisions.md, "Faz 8").
 
 pub mod arweave;
 pub mod ballots;
@@ -260,6 +263,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/elections/{election_id}/voting-root",
             post(elections::voting_root),
+        )
+        .route(
+            "/v1/elections/{election_id}/result/draft",
+            get(elections::result_draft),
+        )
+        .route(
+            "/v1/elections/{election_id}/result",
+            post(elections::result),
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),

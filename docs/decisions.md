@@ -1161,3 +1161,412 @@ Araştırma (crates.io, crate kaynakları, RustSec, IETF datatracker; 2026-12-12
   Arweave'den) okunur.
 - Anvil'in Amsterdam kuralları Anvil'in uygulamasıdır; gerçek Sepolia ölçümü Faz 14'tedir.
 - RUSTSEC-2026-0387 istisnası alloy güncellenene kadar sürer.
+
+---
+
+## Faz 8 — 2026-12-13
+
+Arweave yazıcı (`services/arweave-writer`), birleştiricinin kuyruk döngüsü ve devtool. Sistem gerçek seçmenler
+içindir; testler ve ölçümler devtool'un ürettiği sahte seçmenlerle (8, 64, 1.024) yapılır, çünkü bu boyutta
+gerçek katılımcı bulunamıyor. Tek makinede çalışmak için gereken kolaylıklar (hız sınırı muafiyeti, kısa
+bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
+
+### Araştırma (2026-12-13)
+- **Turbo SDK:** `@ardrive/turbo-sdk` 2.2.0 (Apache-2.0, npm'deki en yeni sürüm). Bağımlılık kapanışı 258 paket:
+  228 MIT, 12 Apache-2.0, 7 ISC, 4 BSD-3-Clause, 1 BSD-2-Clause, 1 0BSD, 1 Unlicense ve lisans alanı boş 3 paket.
+  GPL-3.0 yalnızca `arweave-stream-tx` (`@dha-team/arbundles` üzerinden), LGPL-3.0 yalnızca `rpc-websockets`
+  (`@solana/web3.js` üzerinden); ikisine de yalnızca `services/arweave-writer`'dan ulaşılır (Bölüm 3.10 kuralı).
+  Lisans alanı boş paketlerin kendi LICENSE dosyaları: `arweave-stream-tx` GPL-3.0 metni, `eyes` MIT metni,
+  `text-encoding-utf-8` The Unlicense. Kaynak: `arweave-proof-storage-test@7aa3249`'un kilit dosyası ve kurulu
+  paketleri.
+- **zstd:** Node 24.21'in yerleşik `zlib.zstdCompressSync` / `zstdDecompressSync` işlevleri uyarısız çalışıyor;
+  yazıcı için ek kütüphane gerekmez. Ancak kaynak repoda zstd-19 STARK ispatlarını yalnızca ~%5 küçültmüş
+  (121,7 KB → 115,6 KB); özetler ve ML-DSA imzaları rastgele olduğu için sıkışmaz. Sıkıştırılan her şeyi
+  doğrulayıcı da (Faz 11, tarayıcıdaki WASM dahil) açmak zorunda kalırdı.
+- **ArLocal:** 1.1.66 npm'deki en yeni sürüm (2024-03). ANS-104 paketlerini (`Bundle-Format: binary`,
+  `Bundle-Version: 2.0.0`) açıp içindeki öğeleri ayrı işlem olarak dizinliyor. İçindeki `arbundles` 0.6.23 imza
+  türü 4'ü ("solana", Ed25519) tanıyor. `owner_address = base64url(SHA-256(owner))`, ar.io ağ geçitleriyle
+  aynı. Paket açılırken öğelerin imzası doğrulanmıyor (aşağıda, bilinen sınırlar).
+- **turbo-dev uçları** (docs.ar.io, "Testnet Sandbox" ve "Uploading & Credits", 2026-12-13'te okundu):
+  yükleme `https://upload.services.ar-io.dev`, ödeme `https://payment.services.ar-io.dev`, okuma
+  `https://ar-io.dev`. Veri Arweave ana ağına hiç yazılmaz ve ~3 gün sonra silinir. Ücretsiz katman öğe başına
+  ≤5 MiB, cüzdan başına (ve /24 IP bloğu başına) ömür boyu 100 MiB. Solana devnet ile ödeme belirteci
+  `solana`; imzalayıcı `HexSolanaSigner` (base58 gizli anahtar).
+- **arweave-mainnet uçları:** yükleme `https://upload.ardrive.io` (kaynak repo), okuma `https://arweave.net`;
+  ücretsiz katman öğe başına ≤105 KiB.
+
+### Kaynak repodan alınanlar — teknik
+- `src/lib/common.mjs` → `services/arweave-writer/src/format.mjs` (parçalama, index, SHA-256, doğrulamalı
+  birleştirme), zstd çıkarıldı. `src/cli/upload.mjs` ve `src/cli/arlocal-test.mjs`'in yükleme ve ArLocal
+  yolları, kaynaktaki yeniden deneme (retry) mantığı uyarlandı.
+- `envfile.mjs` ve `licenses.mjs` Faz 0'da zaten alınmıştı (`scripts/lib/envfile.mjs`, `scripts/licenses.mjs`).
+- `batch.mjs` alınmadı: her oy ispatı ayrı bir öğedir (Faz 2 kararı: `Proof-Id = N_e`) ve sıkıştırma yok.
+
+### Etiketler ve Kind değerleri — soru (2026-12-13)
+- **Seçenekler:** önerilen etiketler · daha az etiket (parça bilgisi yalnızca index'te) · Türkçe Kind değerleri.
+  Kullanıcı konuya aşina olmadığını söyledi; sade anlatımla yeniden soruldu.
+- **Karar: önerilen etiketler.** Her öğede `App-Name: zk-pqc-voting`, `Format: zk-pqc-voting-item/v1`,
+  `Election-Id: <56 hex>`, `Kind`; oy ispatında ayrıca `Proof-Id: <N_e, 64 hex>`; parça ve index öğelerinde
+  `Type: chunk|index`, `Chunk-Index`, `Chunk-Count`, `Sha256`. `Kind` değerleri İngilizce kebab-case:
+  `manifest`, `eligibility-tree`, `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof`.
+- **Gizlilik:** hiçbir etiket zaman, sıra numarası ya da IP taşımaz. Oy ispatları kuyruğa **N_e sırasıyla**
+  girer; Faz 5'te sıra numarası (`seq`) sırasıyla giriyorlardı, bu da yükleme sırasıyla oy verme sırasını
+  Arweave'e sızdırırdı.
+- **Yayıncı:** öğeler bildirgedeki `arweave.publisher` Solana anahtarıyla imzalanır (ANS-104 owner).
+  Doğrulayıcı öğeleri bu adrese göre süzer. Owner yalnızca bir süzgeçtir: güven ML-DSA imzalarından (bildirge,
+  kökler, sonuç) ve ispatlardan gelir.
+
+### Öğe biçimi — soru (2026-12-13)
+- **Seçenekler:** parça + index, zstd yok (önerilen) · kaynak biçim (zstd + parça + index) · tek öğe.
+- **Karar: parça + index, zstd yok.** Her mantıksal öğenin kanonik baytları ≤100.000 B parçalara bölünür; her
+  parça bir veri öğesidir (data item). Bir JSON index öğesi parça kimliklerini, her parçanın ve bütünün
+  SHA-256'sını tutar. Biçim her profilde aynıdır, ana ağda ücretsiz katmana sığar, doğrulayıcıya zstd çözücü
+  gerekmez. `Format` etiketi ileride sıkıştırma eklemeye izin verir.
+
+### (N_e, oy) listesi — soru (2026-12-13)
+- **Seçenekler:** kanonik postcard (önerilen) · sabit genişlikli ikili · JSON.
+- **Karar: kanonik postcard**, `core::publication::BallotList { election_id, entries }`, N_e'ye göre kesin
+  artan. Liste imzasızdır ve kendi kendini doğrular: doğrulayıcı fiş taahhüdünü (receipt commitment) listeden
+  yeniden hesaplayıp admin imzalı sonuç ve birleşik ispatla (aggregate proof), N_e'leri zincirdeki SHA-256
+  zinciriyle karşılaştırır. Seçmen kendi kaydını yerelde arar.
+
+### Kuyruk işleri — soru (2026-12-13)
+- **Seçenekler:** tek `aggregate` işi (önerilen) · grup başına iş (`prove_group`, `merge_groups`) · toplama
+  yüklemeyle paralel.
+- **Karar: tek `aggregate` işi.**
+  - Göç `0003`: iş türleri `verify_commitment`, `verify_ballot`, `arweave_upload`, `aggregate`, `chain_write`.
+    Hiç kullanılmamış `prove_group` ve `merge_groups` kalkar.
+  - Kapanışta oy ispatları ve liste Arweave kuyruğuna girer. Her oy ispatı yüklenince oy `verified → stored`
+    olur. Hepsi yüklenince zamanlayıcı `aggregate` işini koyar. Birleştirici sonuç klasörünü (`nullifiers.bin`
+    dahil) ve imzasız sonucu yazar, oylar `grouped` olur. Durum sırası `pending → verified → stored → grouped
+    → final` korunur ve sonuç imzalanmadan önce tam yeniden sayımın verisi Arweave'dedir.
+  - Admin sonucu, Faz 5'in "imza yetkidir" deseniyle imzalar: `GET /v1/elections/{id}/result/draft` ve
+    `POST /v1/elections/{id}/result`. Bu, `chain_write` işini koyar. İş, `aggregator chain write` ile aynı kodu
+    çağırır, klasöre `result.bin`'i yazar ve birleşik ispat öğesini Arweave kuyruğuna koyar. Zincir ve Arweave
+    bitince oylama `final` olur.
+  - Yükleme işi yeni `arweave_items` satırına başvurur: baytları Rust hazırlar, Node yalnızca yükler.
+
+### devtool çıktısı — soru (2026-12-13)
+- **Seçenekler:** JSON özet + ekran (önerilen) · JSON + Markdown rapor · yalnızca ekran.
+- **Karar: JSON özet + ekran, ek olarak indirilebilir rapor** (kullanıcı: 1.024 oy gibi büyük koşularda
+  histogramlar, grafikler ve tablolarla genel değerler; önerilere açık).
+  - Her koşunun klasörüne `summary.json`, `expected.json`, `timings.csv` ve tek dosyalık `report.html` yazılır.
+  - `report.html` satır içi CSS ve SVG grafikler içerir; JS ve CDN yoktur, tarayıcıdan PDF'e basılabilir.
+  - Raporda seçmen değeri (s, K, N_e, C_e, IP) bulunmaz.
+  - Faz 12'nin raporları aynı `summary.json`'u okur.
+
+### e2e ayarları — soru (2026-12-13)
+- **Sorun:** CI'da yükleyici yalnızca `.env.ci`'yi açar ve orada `APP_ENV=ci` yazılıdır. `TEST-` hesap açma,
+  aktarıcı muafiyeti ve geliştirme admin imzası ise yalnızca `APP_ENV=dev`'de çalışır. Yerelde de kullanıcının
+  `.env`'i (ör. turbo-dev profili) e2e'yi etkilememeli.
+- **Seçenekler:** ayrı `.env.e2e` (önerilen) · `.env.ci`'de `APP_ENV=dev`.
+- **Karar: ayrı `.env.e2e`.**
+  - Dosya yalnızca açık değerler içerir. Yükleyici onu `ZKV_CONFIG=e2e` ile seçer, yerelde de CI'da da.
+  - `.env` hiç açılmaz, anvil/arlocal profil kilidi geçerlidir.
+  - `.env.ci` `APP_ENV=ci` olarak kalır.
+  - Dev dışı profillerde kolaylıkların kapalı olduğu ayrıca test edilir.
+
+### S8.1 Turbo test servisi — soru (2026-12-13)
+- **Seçenekler:** şimdilik hayır, Faz 14 (önerilen) · küçük duman testi · 8 seçmenli oylama.
+- **Karar: bu fazda Claude turbo-dev'e yükleme yapmaz ve `make doctor` çalıştırmaz.**
+  - turbo-dev kod yolu tam yazılır ve sahte bir Turbo sunucusuyla test edilir.
+  - Kullanıcı ekledi: kendi Solana devnet anahtarıyla elle mock oylama yapabilmeli, böylece devnet
+    belirteçlerini Claude harcamaz. Bunun için `make e2e-turbo-dev` var: önce tahmini öğe ve bayt sayısını,
+    ücretsiz katmanı ve krediyi gösterir, terminalde "turbo-dev" yazılmasını ister. Yapay zekâ araçları için
+    `.claude/settings.json`'da `deny` listesindedir.
+
+### Lisanslar ve sürümler — soru (2026-12-13)
+- **Seçenekler:** onay (önerilen) · Turbo SDK yerine yalnızca `@dha-team/arbundles` + düz HTTP.
+- **Karar: onay.**
+  - Turbo SDK 2.2.0 tam sürümle sabitlenir.
+  - `scripts/licenses.mjs` OVERRIDES: `arweave-stream-tx` → GPL-3.0-only, `eyes` → MIT, `text-encoding-utf-8`
+    → Unlicense.
+  - ArLocal 1.1.66'da kalır.
+  - `make keys-dev` ArLocal'daki yayıncı imzası için bir geliştirme Solana (Ed25519) seed'i üretir
+    (`DEV_SOLANA_SEED_FILE`, yalnızca dev); gerçek `SOLANA_PRIVATE_KEY` testlerde hiç kullanılmaz.
+  - Turbo SDK zinciri Faz 15'teki güvenlik gözden geçirmesine eklenir (Dependabot kararı).
+
+### Teknik kararlar (2026-12-13)
+- **Yayın türleri `crates/api/src/publication.rs`'te.** Plan `crates/core` diyordu; uygunluk ve oylama ağacı
+  türleri ve denetimleri zaten `crates/api`'de olduğu için yayın öğeleri de oraya kondu (wasm32'ye derlenir).
+- **`groups` tablosu kaldırıldı (göç 0003).** Birleştirme tek `aggregate` işidir; grup ve birleştirme ispatları
+  doğrulayıcının okuduğu sonuç klasörüne yazılır. Tabloda hiç satır yoktu.
+- **Bildirgenin Arweave profili ve yayıncısı `elections` satırına kopyalanır** (`arweave_profile`,
+  `arweave_publisher`; göç 0003). Yazıcı bildirgeyi çözmez; bu sütunlarla başka profille ya da başka anahtarla
+  yüklemeyi reddeder (`wrong_profile`, `wrong_publisher`). Başka anahtarla imzalanmış öğeleri okuyucular
+  bulamazdı.
+- **Tekrar yükleme kimlikle önlenir.** Veri öğeleri çapasız imzalanır; Ed25519 belirlenimci olduğu için aynı
+  bayt ve etiketler aynı kimliği verir. Yazıcı her veri öğesinden önce kimliğin orada olup olmadığını sorar
+  (ArLocal: GraphQL `ids`; Turbo: `/tx/<id>/status`). Plandaki owner + etiketle GraphQL araması bu yüzden
+  gerekmedi; okuyucular (devtool, doğrulayıcı) öğeleri yine owner + etiketle bulur.
+- **Owner adresi** `base64url(SHA-256(Solana açık anahtarı))`; ArLocal 1.1.66 ve ar.io aynı hesaplar
+  (ArLocal'da denendi).
+- **ArLocal'a gönderim:** her veri öğesi kendi ANS-104 paketinde, bellekte üretilen geçici bir Arweave
+  anahtarıyla imzalı katman-1 işlemi olarak gönderilir ve blok çıkarılır. arbundles'ın `bundleAndSignData`'sı
+  baytlardan okunan öğeyi yeniden imzalamaya çalıştığı için paket baytları doğrudan kurulur (öğe imzası önce
+  doğrulanır).
+- **Turbo yüklemesi yazıcıda yeniden denenir.** SDK akış (stream) olarak gönderilen isteği yeniden denemez;
+  yazıcı 429, 5xx ve ağ hatalarında yeni bir akışla yeniden dener, önce Turbo'nun öğeyi almış olup olmadığına
+  bakar (iki kez ücret alınmasın).
+- **Ücretli yükleme durdurur.** Turbo bir yükleme için kredi düşerse yazıcı işi kaydeder ve durur (çıkış 3).
+  `--allow-paid` yalnızca turbo-dev'de (devnet kredisi) kabul edilir; arweave-mainnet'te yazıcı ücretli
+  yükleme yapmaz.
+- **Yüklenen öğenin baytları silinmez.** devtool geri okuduğunu veritabanıyla karşılaştırır ve turbo-dev veriyi
+  ~3 günde siler. 1.024 oyda bu ~120 MB'lık bir kopya demektir; gerekirse sonraki bir fazda budanır (şema
+  buna izin verir).
+- **npm `overrides` (kök `package.json`):** Turbo SDK zincirindeki uyarıların aynı ana sürümde yaması olanlar
+  zorlandı: `ws` 7.5.15 / 8.23.2, `secp256k1` 5.0.1, `elliptic` 6.6.1, `jayson` 5.1.0 (uuid@8 ve stream-json
+  bağımlılığını bırakır; `@solana/web3.js`'in kullandığı `lib/client/browser` aynı). 25 uyarı 17'ye indi
+  (13 düşük, 4 yüksek). Kalanların yaması yok: `bigint-buffer` (yalnızca SPL token yolunda; yazıcı token
+  işlemi yapmaz) ve `elliptic`'in düşük düzeyli "riskli ilkel" uyarısı (yalnızca ECDSA imzalayıcılarında;
+  yazıcı Ed25519 kullanır). İkisi Faz 15'teki gözden geçirmeye kalır.
+- **Lisans OVERRIDES iki girdi:** `arweave-stream-tx` → GPL-3.0-only, `text-encoding-utf-8` → Unlicense.
+  Onaylanan `eyes` → MIT gerekmedi: `jayson` 5 ile ağaçtan çıktı.
+- **ESLint** artık `services/` altındaki Node kodunu da denetler (yalnızca arweave-writer Node'dur).
+
+### Birleştirici döngüsü — teknik (2026-12-13)
+- **`aggregator run`** kuyruktan `aggregate` ve `chain_write` işlerini birer birer alır: bir birleştirme
+  makinenin çekirdeklerini ve belleğinin çoğunu kullanır.
+- **Bellek ve grup boyutu.** Bütçe `AGGREGATOR_MEMORY_BUDGET_GB` ile iş başladığında boşta olan bellek
+  (`MemAvailable`) arasından küçük olanıdır; grup boyutu, aynı anda ispatlanan grup sayısı ve birleştirme
+  `circuits::election::options_for_budget` ile seçilir. Grup boyutu ayrıca `AGGREGATOR_GROUP_SIZE`'ı ve
+  bildirgedeki `group_size`'ı aşmaz (verifier-cli bunu denetler). Birden çok grup her zaman birleştirilir:
+  zincire tek bir son ispat gider; bütçe birleştirmeye yetmezse iş `memory_budget` ile geri konur.
+- **Sonuç klasörü** `AGGREGATOR_RESULTS_PATH/<oylama hex>/`: `circuits::publish` düzeni ve sıralı
+  `nullifiers.bin`; imzadan sonra `result.bin` eklenir. Klasör önce geçici bir adla yazılır, sonra adı
+  değiştirilir; yarıda kalan bir iş eski klasörü bozmaz. Yönetim imzalamadan önce bu klasörü verifier-cli ile
+  doğrular.
+- **`results` satırı:** `eligible` = uygunluk kökünün `leaf_count`'u, `commitments` = oylama kökünün
+  `leaf_count`'u, `valid_ballots` = sayılan oy sayısı; sayım ve fiş taahhüdü (receipt commitment) ispatın
+  ifadesinden (statement) alınır.
+- **`chain_write`** klasöre `result.bin`'i yazar ve `aggregator chain write --network anvil <klasör>` ile aynı
+  kodu çağırır (bütün denetimler, geri okuma). Sonra aynı paketi `aggregate-proof` öğesi olarak Arweave
+  kuyruğuna koyar ve `results.chain_done`'ı işaretler. Döngü yalnızca `anvil`'e yazar; Sepolia (Faz 14) ve
+  ana ağ (sahibin kendi komutu) `network_not_allowed` ile reddedilir.
+- **Ortak yayın yardımcısı** `zkv_db::arweave::publish`: oylama sunucusu ve birleştirici aynı kodla
+  `arweave_items` satırı ve yükleme işi yazar.
+- **Test:** `make test-aggregator` (release; PostgreSQL ve Anvil), e2e.yml'nin `e2e` işinde çalışır.
+- **Bilinen sınırlar:**
+  - Hiç sayılan oy yoksa ispatlanacak bir şey yoktur; iş `no_ballots` ile geri konur ve oylama sonuçlanmaz.
+    Sıfır oylu bir oylamanın sonucu sonraki bir fazda ele alınır.
+  - Bildirgede `group_size = 1` desteklenmez (`group_size_unsupported`): bir grup en az 2 yuvadır.
+  - `aggregate` işi ispat sürerken işlemini (transaction) açık tutar (1.024 oyda dakikalar); yalnızca kendi iş
+    satırını kilitler.
+
+### devtool ve `make e2e` — teknik (2026-12-13)
+- **Komutlar sadeleşti:** planlanan `voters create`, `commit` ve `vote` ayrı komutlar olmadı; hepsi
+  `devtool scenario full`'un adımlarıdır. `devtool report <klasör>` raporu `summary.json` ve `timings.csv`'den
+  yeniden kurar. Ayrı komutlar bir koşunun yarısını başka bir süreçte sürdürmeyi gerektirirdi; ölçümler ve
+  e2e için bütün akış yeterli.
+- **Sahte seçmen cihazı** seçmen uygulamasının yaptığını yapar: e-Devlet'e kayıt (doğrudan, kimlikli dinleyici),
+  izin ispatı ve izin, taahhüt, oy ispatı ve oy, durum yoklaması; istemci denetimleri `zkv_api`'nin
+  (`verify_registration_ack`, `verify_permit`, `verify_eligibility_tree`, `verify_voting_tree`,
+  `verify_receipt`, `verify_ohttp_keys`). Seçmen istekleri varsayılan olarak aktarıcı (OHTTP relay)
+  üzerinden gider; açık okumalar (oylama bilgisi, ağaçlar, taslak) doğrudandır.
+- **Yönetim** (geliştirme admin seed'iyle) bildirgeyi önce e-Devlet'e, sonra oylama sunucusuna gönderir;
+  oylama ağacını `check_voting_tree` ile ve kabul edilen her taahhüdün içinde olduğunu denetleyerek kökü
+  imzalar; sonucu imzalamadan önce birleştiricinin klasörünü verifier-cli ile doğrular ve taslağın ispatın
+  ifadesiyle aynı olduğuna bakar.
+- **Enjeksiyonlar** (pay olarak): başka oy için ispat, yanlış oylama kökü, ikinci oy (aynı N_e), imzasız
+  taahhüt. İlk üçünde reddedilen oydan sonra doğrusu gönderilir, böylece beklenen sayım her oy veren sahte
+  seçmeni bir kez sayar; imzasız taahhüdün sahibi oy vermez. Oylar dağılıma en büyük kalan yöntemiyle
+  bölünür ve seçeneklere sırayla dağıtılır.
+- **Takvim** makinede ölçülen bir izin ispatının süresinden ve ispat eşzamanlılığından hesaplanır (kesim
+  şimdi + 15 s; hazırlık ve oylama pencereleri işin üç katı + 30 s). Ağaç derinliği seçmen sayısından bir
+  düzey fazladır (en çok 10).
+- **Son denetimler** (her biri `summary.json`'da ad, sonuç, ayrıntı): ispatlanan sayım = beklenen; sonuçtaki
+  sayılar ağaçlara ve sayılan oylara eşit; Anvil'den geri okunan paket klasördekiyle bayt bayt aynı; ArLocal'da
+  yayıncı ve etiketlerle bulunan öğeler beklenen kümeyle tam aynı (bildirge, iki ağaç, her sayılan oyun
+  ispatı, oy listesi, birleşik paket; ne eksik ne fazla); yayımlanan listeden kurulan fiş taahhüdü imzalı
+  sonuçtakiyle aynı; her sahte seçmenin (N_e, oy) çifti listede. turbo-dev'de Arweave'den geri okuma yapılmaz
+  (ar.io ağ geçidi TLS ister; Faz 14), fiş taahhüdü koşunun kendi listesinden denetlenir.
+- **Rapor** tek dosyalık `report.html`: satır içi CSS ve SVG, betik yok; değerler fareyle üzerine gelince SVG
+  `<title>` ile görünür ve her grafiğin aynı sayıları gösteren bir tablosu vardır. Renkler açık ve koyu temada
+  ayrı seçilir. `timings.csv` yalnızca (aşama, ms) satırlarıdır ve sıralıdır: olayların sırası kalmaz.
+- **Sahte seçmen sırları** (`voters.json`) koşu klasöründe kalır (`data/` git dışı; klasör 0700, dosya 0600);
+  `make e2e` CI artifact'ı olarak yalnızca `reports/e2e/`'ye kopyalanan dört açık dosyayı yükler.
+- **`scripts/e2e`** bütün servisleri release ikilileriyle kendi süreç gruplarında başlatır; devtool sürerken bir
+  servis çıkarsa koşu durdurulur ve servis loglarının sonu yazdırılır. Çıkış kodu devtool'unkidir. Postgres
+  kapsayıcısı açık kalır (öteki veritabanı hedefleri gibi). Anvil her koşuda yeni başlar ve açık test
+  anahtarıyla dağıtılan sözleşmelerin adresleri her seferinde aynıdır (`contracts/deployments/31337.json`).
+- **`make e2e-turbo-dev`** yalnızca sahibin: `.env` (ARWEAVE_PROFILE=turbo-dev, ETH anvil, APP_ENV=dev, şemalar
+  `public` değil), önce yazıcının `preflight`'ı, sonra terminalde "turbo-dev" yazılması. CI'da çalışmaz;
+  `.claude/settings.json` yapay zekâ araçlarına bu hedefi ve `preflight`'ı yasaklar.
+- **e2e.yml** artık servis, sözleşme ve betik değişikliklerinde de tetiklenir (ağır testler de bu yollarda
+  çalışır). `e2e` işi sırayla `make test-aggregator`, `make test-arweave` ve `make e2e`'yi çalıştırır; her
+  birinin sonuçları iş özetinde görünür (`scripts/test-summary.mjs` `devtool` biçimi), rapor artifact olarak
+  30 gün kalır.
+
+### Tek makinede hız sınırları — soru (2026-12-14)
+- **Bağlam:** 64 sahte seçmenli koşuda e-Devlet kaydı 152 s sürdü: kayıt ve kayıt durumu (parola
+  denetleyen uçlar, Argon2id) adres başına anlık 20, dakikada 20 deneme kabul eder; tek makineden bütün
+  sahte seçmenler 127.0.0.1'den gelir. 1.024 seçmende yalnızca kayıt ~50 dk sürerdi ve devtool'un yeniden
+  deneme sınırını (12 deneme, ~3,5 dk) aşardı.
+- **Seçenekler:** yalnızca dev'de muafiyet (önerilen) · `.env.e2e`'de sınırı yükseltmek · devtool'un
+  kendini yavaşlatması.
+- **Karar (kullanıcı):** yalnızca dev'de muafiyet: `EDEVLET_RATE_EXEMPT_ADDRS`, aktarıcıdaki
+  `RELAY_RATE_EXEMPT_ADDRS`'nin aynısı. Kullanıcı ekledi: gerçek bir oylamada 1.024 kişinin aynı IP'den
+  gelmesi beklenmez; mock denemelerde bu sınır olmasın.
+  - Muafiyet yalnızca adres kovasını atlar; kimlik başına yanlış parola beklemesi ve aynı anda en çok 4
+    Argon2 denetimi kalır.
+  - `APP_ENV=dev` dışında liste doluysa e-Devlet mock açılmaz (birim testi). `.env.example` ve `.env.e2e`'de
+    `127.0.0.1,::1`, `.env.ci`'de boş (`APP_ENV=ci`).
+  - Gerçek seçmenlerde: mobil operatörlerin ortak IP'si (CGNAT) arkasındaki seçmenler aynı kovayı paylaşır;
+    kayıt günlere yayıldığı için bu sınır bugün sorun değildir (Faz 6 bilinen sınırı).
+- **Aktarıcı (relay):** kullanıcı kararı: tek makineden 1.024 sahte seçmen, aynı IP'den bile olsa, mock
+  oylamada aktarıcı üzerinden oy verebilmelidir; muafiyetle yapılır. Muafiyetsiz 64 ve 1.024 koşuları
+  yapılmaz: aktarıcının IP başına sınırı (anlık 20, dakikada 60) seçmen başına ölçülen istek sayısıyla
+  hazırlık penceresine sığmaz; hesap `docs/METRICS.md`'de ("Faz 8 ölçümleri").
+
+### Aynı N_e'li oylar, rastgele bekleme ve 409 — soru (2026-12-14)
+- **Kullanıcının sorusu:** Rastgele bekleme oyların sunucuya varış sırasını karıştırıyorsa, sıra numarasıyla
+  karar veren kural aynı N_e'li iki oyu yarıştırmaz mı? Çift oyu akıllı sözleşmeler engelliyor; bunu HTTP
+  isteklerine bırakmak sözleşmenin güvenilirliğini azaltır mı? Sonradan gelen oyu ispatını doğrulamadan
+  elemek hata değil mi?
+- **Yanıt (kod ve testlerle doğrulandı):**
+  - Rastgele bekleme seçmenin cihazındadır (Faz 6, "Zamanlama"); aktarıcı istekleri bekletmez, karıştırmaz.
+    Amacı gizliliktir (IP ile isteğin zamanını eşleştirmeyi bulanıklaştırmak), sıralama değil.
+  - Aynı N_e'yi yalnızca s'yi bilen üretir (N_e = H(s ‖ oylama ‖ 4)); yarış yalnızca bir seçmenin kendi
+    oyları arasındadır (yeniden gönderme, iki cihaz, çalınmış s). Farklı seçmenler hiç yarışmaz; sıra
+    numarası hiçbir yerde yayımlanmaz (Arweave'e N_e sırasıyla yazılır).
+  - Çift sayımı ispat ve sözleşme engeller: birleşik ispat N_e'lerin bütün gruplar boyunca kesin artan
+    olduğunu kanıtlar ve her oyun ispatını kendi içinde doğrular; `NullifierRegistry` sırasız ya da tekrar
+    eden N_e'yi geri çevirir (`NotAscending`, `Duplicate`). Kötü niyetli bir sunucu da bir N_e'yi iki kez ya da
+    geçersiz bir oyu saydıramaz. Sunucunun işi, aynı seçmenin birden çok oyundan hangisinin listeye
+    gireceğini seçmektir; aynı N_e'yi iki kez içeren listenin ispatı üretilemeyeceği için bu seçim
+    birleştirmeden önce yapılmak zorundadır. Sözleşme tek tek oyları görmez (her oy ispatı ~120 KB).
+    Sunucu başka bir oyu seçerse seçmenin imzalı fişi yayımlanan listeyle uyuşmaz (devtool'un "her seçmenin
+    oyu listede" denetimi).
+  - Kural "önce varan geçerli oy sayılır"dır, çünkü fiş verildiği anda kesinleşir.
+- **409 için karar (kullanıcı):** sonradan gelen aynı N_e'li oyları elemeden önce, ilk gelenin ispatı
+  doğrulanmış olmalı; yoksa ilk geldi diye kabul edilen oyun ispatı geçersiz olabilir.
+  - Kod bunu zaten sağlar: 409 yalnızca ispatı doğrulanıp geçerli bulunmuş ve sayılmış (`verified` ya da
+    sonrası) bir oy varken verilir. `pending` (henüz doğrulanmamış) ya da `rejected` (geçersiz ispat) bir oy
+    409'a yol açmaz; yeni oy kaydedilir ve işçi aynı N_e'li oyları sıra numarasıyla, hepsi doğrulandıktan
+    sonra karara bağlar. Geçersiz ispat N_e'yi harcamaz.
+  - Testler (`services/voting-server/tests/ballots.rs`): geçersiz oydan sonra geçerli oy sayılır; ilk oy
+    beklerken ikincisi 409 almaz; ilk (geçersiz) oy ikinciden sonra doğrulansa da geçerli olan sayılır.
+  - `ballots.rs`'nin belgesine bu koşul açıkça yazıldı; davranış değişmedi.
+- **Aynı N_e'li iki geçerli oy için karar (kullanıcı):** önce varan sayılır + eşzamanlı test. devtool'a
+  `--race P` enjeksiyonu: bir sahte seçmen aynı N_e ile iki farklı oyu aynı anda, her biri 0–50 ms rastgele
+  beklemeyle aktarıcı üzerinden gönderir. Bekleme bir karardan (onlarca ms) kısadır: çoğu kez iki oy birlikte
+  beklemededir ve işçinin sıralı kuralı karar verir (`duplicate`), kimi zaman ilki sayılmışken ikincisi
+  varır (409); ilk denemede 0–1 s ile hep 409 yolu görüldü. Denetim: tam biri sayılır, diğeri `duplicate` (ya da ilki çoktan
+  sayıldıysa 409) ile reddedilir; beklenen sayım o seçmen için cihazın aldığı imzalı fişteki oyu sayar.
+  - Durum ucu N_e'ye göre yanıt verir: kaybeden oyun cihazı kazananın fişini görür; devtool bunu "ikinci oy
+    reddedildi" olarak sayar (seçmen uygulamasında aynı durum "bu N_e ile başka bir oy sayıldı" uyarısıdır,
+    Faz 9).
+  - Enjeksiyon paylarının üst sınırı %50'den %75'e çıktı: imzasız taahhüt dışındaki her enjeksiyonda seçmen
+    yine bir oyla sayılır; `make e2e` 8 seçmenle beş enjeksiyonu birer kez çalıştırır.
+
+### Çok iş parçacıklı ispat — soru (2026-12-14)
+- **Bulgu:** Plonky3'ün bütün döngüleri `p3-maybe-rayon` üzerinden çalışır ve yalnızca onun `parallel`
+  özelliğiyle (rayon) çok iş parçacıklı olur. Bu özellik Faz 2'den beri hiçbir yerde açık değildi: her ispat
+  ve doğrulama tek çekirdekte çalışıyordu (Faz 2'nin birleştirme ölçümleri dahil). "1.024 oy ispatı bütün
+  çekirdeklerde" ölçümü ayrı ispatların yan yana çalışmasıydı. Kullanıcı 1.024 seçmenli koşunun neden uzun
+  sürdüğünü sorunca bulundu.
+- **Seçenekler:** koşuyu durdurup özelliği açmak ve yeniden ölçmek (önerilen) · koşuyu bitirip sonra açmak ·
+  tek iş parçacıklı bırakmak.
+- **Karar (kullanıcı):** durdur, aç, yeniden ölç.
+  - `crates/circuits`: `p3-maybe-rayon` `parallel` özelliğiyle, yalnızca yerel derlemelerde
+    (`cfg(not(target_arch = "wasm32"))`): sunucular, doğrulama işçisi, birleştirici, devtool, verifier-cli.
+    Tarayıcının WASM ispatlayıcısı tek iş parçacıklı kalır (Faz 2 kararı; WASM ağacında rayon yok).
+  - Yeni bağımlılıklar: `rayon` 1.12, `rayon-core` 1.13, `crossbeam-deque`, `crossbeam-epoch` (MIT OR
+    Apache-2.0). Devreler ve ispat biçimi değişmez; yalnızca hesap çekirdeklere dağılır.
+  - Ölçüm (AVX2, 4 çekirdek / 8 iş parçacığı): 32'lik grup ispatı 51–54 s → 23–24 s, 64 oyluk birleştirme
+    131 s → 60 s; tepe bellek 9.340 → 9.463 MiB. 1.024 oy: `docs/METRICS.md` ("Faz 8 ölçümleri").
+
+### ArLocal'a yükleme hızı — teknik (2026-12-14)
+- Yazıcı her oy ispatını üç veri öğesi (iki parça + index) olarak yükler; ArLocal'da her öğe bir GraphQL
+  sorgusu, bir katman-1 işlemi ve bir `/mine` çağrısıdır. ArLocal tek iş parçacıklı bir Node sürecidir:
+  1.024 oyluk koşuda oy ispatı başına ~2 s (toplam ~33 dk), makinenin geri kalanı boştayken. Bu yerel test
+  düğümünün sınırıdır, sistemin değil; gerçek yükleme Turbo'yadır (Faz 14'te ölçülür). Değiştirilmedi.
+
+### Oylama sırasında N_e denetimi — soru (2026-12-16)
+- **Soru (kullanıcı):** aynı N_e'li ikinci oyu oylama sürerken yalnızca veritabanı ve doğrulama işçisi eliyor;
+  `NullifierRegistry` listeyi ancak birleştirmeden sonra görüyor. N_e'lerin elenmesi ya da en azından kabul
+  edilen oyların değişmez kaydı canlı oylamada zincirde olmalı mı?
+- **Bugünkü güven modeli (kodla doğrulandı):**
+  - Oylama sürerken kararı doğrulama işçisi (`decide_chain`: sıra numarası ve N_e kilidi) ve veritabanının
+    kısmi benzersiz dizini (`ballots_counted_once`) verir.
+  - Çift sayımı birleşik ispat (aggregate STARK; N_e'ler kesin artan, her oyun ispatı geçerli) ve sondaki
+    `NullifierRegistry` engeller. Veritabanı yanılıp aynı N_e'yi iki kez sayarsa birleşik ispat üretilemez.
+    Sunucu oy uyduramaz ve oyu değiştiremez: geçerli ispat s'yi gerektirir.
+  - Sunucu bir oyu **düşürebilir**. Seçmenin kanıtı sunucunun ML-DSA imzalı fişidir (receipt: N_e, oy); liste
+    oylama bitince yayımlandığı için düşürme ancak o zaman, fişini saklayan seçmen bakarsa yakalanır. Fiş hiç
+    verilmediyse seçmenin kanıtı yoktur.
+- **Seçenekler:**
+
+| | Güvence | Gizlilik | Maliyet | Gecikme |
+|---|---|---|---|---|
+| a) Sonda toplu yazım (bugünkü) | Çift sayım yok; düşürme sonda, fişle yakalanır | Zaman izi yok | 1.024 N_e: 1,69 M (Osaka) / 2,15 M (Amsterdam) gas, ölçüm | Fiş ~1 s |
+| b) Periyodik çapa (anchor), herkesin denetlediği | Geçmiş kayıt sonradan değiştirilemez | Her N_e'nin hangi aralıkta verildiği açığa çıkar | Çapa başına sabit (ölçülmedi) | Fiş ~1 s; çapa aralık + kesinlik |
+| c) Her N_e canlı (`slots`) | Tekrarı sözleşme reddeder; ispatsız yazımı ayırt edemez | En zayıf: N_e ve blok zamanı herkese açık | 1.024 N_e toplu işlemlerle 24,4 M / 114,9 M gas, ölçüm; oy başına ayrı işlemde daha çok | Blok ≥12 s; kesinlik (finality) ~13–15 dk |
+| d) Tuzlu (salted) çapa + seçmene özel Merkle yolu | b gibi; kapsamayı her seçmen kendi oyu için denetler | Zincirde yalnızca kök; N_e, oy ve sayı görünmez | b ile aynı | b ile aynı |
+
+- **Sözleşme oy ispatını doğrulayabilir mi?** Bugün hayır. İspat ~120 KB, BabyBear/Poseidon2 üzerinde hiding
+  FRI'dır; onaylı listede Solidity doğrulayıcısı yok, aramada bu yapı için ölçülmüş hazır bir doğrulayıcı
+  bulunmadı. Kendimiz yazmak ya da eliptik eğrili bir ispatla sarmalamak proje kurallarına aykırıdır. Yalnızca
+  veriyi göndermenin tabanı oy başına ~4,9 M (Osaka, bayt başına 40 gas) / ~7,9 M (Amsterdam, 64 gas) gas'tır
+  (hesap, ölçüm değil). Bu yüzden zincire yazan kurumdur; canlı yazım kaydı değişmez yapar, ama neyin
+  yazılacağına yine sunucu karar verir.
+- **Seçmen kendisi yazarsa** sunucunun oyu reddetmesi aşılır, ama Ethereum hesabı ve gas kaynağı N_e'ye bağlanır
+  (aktarıcının (relay) sağladığı IP gizliliği boşa gider). Sözleşme ispat doğrulamadığından, bekleyen işlemde
+  (mempool) N_e'yi gören biri onu önce yazıp seçmeni engelleyebilir.
+- **Karar (kullanıcı): şimdilik a.** N_e listesi bugünkü gibi oylama sonunda toplu yazılır; bu, sistemin bilinen
+  sınırı olarak belirtilir. Kod, sözleşme ve protokol değişmez.
+- **Gerekçe:** çift sayım zaten ispat ve sözleşmeyle engellidir; canlı yazım oy verme zamanını zincire sızdırır
+  (Faz 8'in N_e sırasıyla yazım ve zaman sütunu olmaması kararlarıyla çelişir); sözleşme arayüzünü ve protokolü
+  değiştiren, geri alması pahalı bir iştir ve gerçek ağ ölçümü olmadan karar verilemez.
+- **Bilinen sınırlar:** oylama sürerken sunucudan bağımsız, değişmez bir kayıt yoktur; düşürülen oy ancak liste
+  yayımlanınca yakalanır; sunucunun bir oyu baştan reddetmesi kanıtlanamaz; sözleşme oy ispatını doğrulamaz,
+  kurumun yazdığını saklar; zincirdeki N_e listesini ispatla karşılaştıran bağımsız doğrulayıcı Faz 11'dedir.
+- **Gelecek hedefi (kullanıcı): canlı akıllı sözleşme denetimi.** Oy veritabanına `pending` yazılır, N_e oylama
+  sürerken sözleşmeye gider, veritabanı sözleşmenin sonucunu "onaylandı" ya da "çift" (double) olarak kaydeder.
+  Başlamadan önce çözülecekler:
+  - gizlilik: blok zamanı N_e'nin ne zaman verildiğini açığa çıkarır (gruplama, sabit aralık ya da d'nin karışımı);
+  - kim yazar: ispatı doğruladıktan sonra kurum mu, başka bir yol mu;
+  - fişin ne zaman kesinleştiği (blok, kesinlik) ve zincir yeniden düzenlenirse (reorg) ne olacağı;
+  - maliyet: oy başına ayrı işlem, Osaka ve Amsterdam kurallarında yerel Anvil ölçümü.
+- **Faz önerisi:** Faz 14'ün Sepolia ölçümlerinden sonra ayrı bir faz; arayüz ve protokol değişeceği için önce
+  yeniden sorulur.
+- **Kaynaklar:** [ethereum.org: single slot finality](https://ethereum.org/en/roadmap/single-slot-finality/) (kesinlik
+  ~15 dk), [PoS](https://ethereum.org/developers/docs/consensus-mechanisms/pos/) (12 s'lik slot, 32 slotluk epoch),
+  [EIP-7976 raporu](https://eips.ethereum.org/assets/eip-7976/eip7976_empirical_analysis) (calldata tabanı 10/40 →
+  64/64); gas ölçümleri `docs/METRICS.md` (Faz 7).
+
+### standart-128 profili ne zaman — soru (2026-12-16)
+- **Bağlam:** ikinci bir ispat profili isteniyor: "standart-128". Hedef, ispatlarda NIST kategori 1'e denk güvenlik
+  düzeyi (≥ 128 bit tahmini), hash'lerde kategori 2'ye (SHA-256) denk çakışma direnci. İçeriği: BabyBear⁵, en az 9
+  elemanlı özet ve kapasite, özyinelemeli birleştirme yerine tam yeniden sayım. Mevcut profil yanında aynen kalır.
+- **Seçenekler:** tamamı Faz 9'dan önce · bölünmüş (biçim kararları Faz 9'dan önce, profil Faz 11'den sonra) ·
+  tamamı Faz 11'den sonra.
+- **Karar (kullanıcı): tamamı Faz 11'den sonraya kalır.** Yapılıp yapılmayacağına Faz 11'in sonunda, kalan zamana
+  göre karar verilir. Evet ise Faz 12'den önce ayrı bir faz olur (Faz 12 ölçümleri ve Faz 14 iki profili birlikte
+  kapsar); hayır ise raporda "gelecek çalışma" olarak yazılır.
+- **Gerekçe:** seçmenin, yöneticinin ve doğrulayanın arayüzleri henüz yok; profil güvenlik payını artırır, eksik bir
+  işlevi tamamlamaz. Mevcut sınırlar (101,5 / 90,2 / ~123,6 bit) README'de yazılı. Sonradan eklemek ucuz: bildirgede
+  `format_version` var (profil alanı sürüm 2 ile gelir, sürüm 1 mevcut profil demektir); WASM arayüzü özetleri ve
+  ispatları uzunluğu belirtilmemiş bayt dizileri olarak verir. Bu arada Plonky3-recursion BabyBear⁵ birleştirmeyi
+  destekleyebilir (kanarya testi `bb5_trial.rs`).
+- **Tam yeniden sayım öne alınır:** mevcut profil için `verifier-cli`'da Faz 11'de yapılır (önceden Faz 12). Yalnızca
+  birleşik ispata (90,2 bit) değil, oy ispatlarına (101,5 bit) dayanan doğrulamayı sağlar; standart-128'in de
+  temelidir. 1.024 oyluk ölçümü Faz 12'de kalır.
+- **Faz başında cevaplanacak sorular:**
+  - Merkle düğümü: genişlik 24'te 12 + 12 eleman alan ayırma etiketine yer bırakmaz. Seçenekler: genişlik 24, 11
+    eleman, etiketli (~170 bit çakışma) · genişlik 24, 12 eleman, etiketsiz (~185; bugünkü gibi sabit derinliğe ve
+    etiketli yapraklara dayanır) · genişlik 32, 12 eleman, etiketli (~185; daha çok tur).
+  - N_e 8 elemandan uzun olunca `bytes32`'ye sığmaz (9 eleman ~278 bit). Sözleşmeye SHA-256(N_e) yazmak arayüzü
+    korur; veritabanındaki 32 baytlık kısıtlar yine değişir. `oylama_id` (7 eleman, bytes28) değişmek zorunda değil.
+  - Birleşik ispat olmayınca Ethereum paketine ne yazılacağı; sunucu, toplayıcı ve devtool akışı.
+  - FRI: BabyBear⁵'te bağlayan terim sorgu terimidir (38 sorguda 128,4 bit); sorgu sayısı, batch grinding'in gerekip
+    gerekmediği ve kanıtlanabilir değer (bugün 72,9) hesaplanır.
+  - STARK'ın iç katmanı: genişlik-24 Poseidon2 ya da Plonky3'ün SHA-256 paketi (yeni bağımlılık, onay ister).
+  - Poseidon2 kriptanalizi (ör. ePrint 2026/306) ve NIST IR 8547 asıl kaynaktan okunur; Plonky3'ün tur sayıları
+    denetlenir.
+
+### AVX-512 — teknik (2026-12-16)
+- Plonky3 AVX-512 kodunu derleme anında seçer; tek iş parçacığında 8 oyun birleştirmesi 15,4 s (AVX2) → 10,9 s (B6
+  raporu). İspat doğrulamayı, derlemeyi, ArLocal'a yüklemeyi ve WASM'ı hızlandırmaz.
+- **Karar (kullanıcı):** şimdilik AVX2'de kalınır (CI ile aynı); testler iki ayarla tekrarlanmaz. Faz 12'nin ağır
+  birleştirmelerinden önce yeniden bakılır.

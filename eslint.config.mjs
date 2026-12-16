@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// ESLint flat config for the repo scripts. The web apps add their own configs in their phases.
+// ESLint flat config for the repo scripts and the Node services (services/arweave-writer). The web apps add
+// their own configs in their phases.
 
 import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
   {
-    ignores: ['**/node_modules/**', 'target/**', 'data/**', 'secrets/**', 'apps/**', 'services/**'],
+    ignores: ['**/node_modules/**', 'target/**', 'data/**', 'secrets/**', 'apps/**', 'services/*/target/**'],
   },
   js.configs.recommended,
   {

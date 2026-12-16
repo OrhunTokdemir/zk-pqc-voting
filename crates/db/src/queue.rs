@@ -3,11 +3,12 @@
 //! Job queue in the voting database's `jobs` table.
 //!
 //! Work that must survive a crash and may run on several workers goes through here: verifying
-//! commitments and ballots, uploading to Arweave, producing group and merge proofs, writing to the chain.
+//! commitments and ballots, uploading to Arweave, aggregating an election, writing to the chain.
 //!
 //! # Protocol
 //!
-//! The queue is plain SQL, so arweave-writer (Node, phase 8) follows the same steps:
+//! The queue is plain SQL, so arweave-writer (Node, `services/arweave-writer/src/queue.mjs`) follows the
+//! same steps:
 //!
 //! 1. **Enqueue**: `INSERT INTO jobs (kind, payload)`, normally inside the transaction that creates the
 //!    work (e.g. together with the pending ballot), so a job exists exactly when its row does.
@@ -71,23 +72,21 @@ pub enum JobKind {
     VerifyCommitment,
     /// Check a ballot proof and apply the sequential decision rule.
     VerifyBallot,
-    /// Upload one item to Arweave (taken by arweave-writer).
+    /// Upload one `arweave_items` row to Arweave (taken by arweave-writer).
     ArweaveUpload,
-    /// Produce one group proof (after the election closes).
-    ProveGroup,
-    /// Merge two proofs of the aggregation tree.
-    MergeGroups,
-    /// Write the result to Ethereum.
+    /// Aggregate a closed election: every group proof and the merge tree, in one job (taken by the
+    /// aggregator once every counted ballot is on Arweave).
+    Aggregate,
+    /// Write the signed result to Ethereum (taken by the aggregator).
     ChainWrite,
 }
 
 impl JobKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::VerifyCommitment,
         Self::VerifyBallot,
         Self::ArweaveUpload,
-        Self::ProveGroup,
-        Self::MergeGroups,
+        Self::Aggregate,
         Self::ChainWrite,
     ];
 
@@ -97,8 +96,7 @@ impl JobKind {
             Self::VerifyCommitment => "verify_commitment",
             Self::VerifyBallot => "verify_ballot",
             Self::ArweaveUpload => "arweave_upload",
-            Self::ProveGroup => "prove_group",
-            Self::MergeGroups => "merge_groups",
+            Self::Aggregate => "aggregate",
             Self::ChainWrite => "chain_write",
         }
     }

@@ -15,6 +15,7 @@ const PATHS = {
   SERVER_MLDSA_SEED_FILE: 'secrets/dev/server-mldsa.seed',
   DEV_ADMIN_MLDSA_SEED_FILE: 'secrets/dev/admin-mldsa.seed',
   OHTTP_GATEWAY_KEY_FILE: 'secrets/dev/ohttp-gateway.key',
+  DEV_SOLANA_SEED_FILE: 'secrets/dev/solana-publisher.seed',
 };
 
 async function generate(root, { env = NO_CI, confirm = async () => false } = {}) {

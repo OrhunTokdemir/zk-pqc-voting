@@ -6,13 +6,17 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
 
 - **Kural:** test içeren her dosya (`#[test]`, `#[tokio::test]` … içeren `.rs`, her `*.test.mjs`, her `*.t.sol`) burada
   `` ### `yol` `` başlığı ve bir `**Özet:**` satırıyla yer alır. Eksik ya da artık var olmayan bir dosya
-  `scripts/test/tests-catalog.test.mjs` testini, dolayısıyla CI'ın `node` işini kırar.
+  `scripts/test/tests-catalog.test.mjs` testini, dolayısıyla CI'ın `node` işini kırar. Tek istisna
+  `scripts/e2e`: test dosyası değildir, ama denetimleri CI özetinde bir dosya gibi görünür.
 - **İşler:** *Rust* = `cargo test --workspace` (ci.yml `rust`); *PostgreSQL* = `#[ignore]` işaretli
   veritabanı testleri, `make test-db` (ci.yml `db`); *Ağır* = `#[ignore]` işaretli özyinelemeli ispat
   testleri, `make test-heavy` (e2e.yml); *WebAssembly* = `make wasm-test` (ci.yml `wasm`); *Node* =
   `npm test` (ci.yml `node`); *Foundry* = `make forge-test`, *Zincir* = `#[ignore]` işaretli Anvil
-  testleri, `make test-chain` (ikisi de ci.yml `foundry`). Rust işinde PostgreSQL ve
-  ağır testler "atlandı" görünür; asıl işlerinde çalışırlar.
+  testleri, `make test-chain` (ikisi de ci.yml `foundry`); *Arweave* = PostgreSQL ve kendi başlattığı
+  ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`); *Birleştirici* = PostgreSQL ve Anvil ile
+  birleştiricinin kuyruk döngüsü, release derlemesiyle, `make test-aggregator` (e2e.yml `e2e`); *Uçtan uca* =
+  `make e2e`, sahte seçmenlerle bütün bir oylama (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
+  Node işinde Arweave testi "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
 
@@ -144,6 +148,15 @@ Başka anahtarla imzalanmış (ör. kendi anahtarını sunan bir aktarıcı), im
 süresi geçmiş ya da iki KEM içeren yapılandırma reddedilir. *İş:* Rust. *Karar:* Faz 6, "Ağ geçidi
 anahtar yapılandırması".
 
+
+### `crates/api/src/publication.rs`
+**Özet:** Arweave öğeleri: (N_e, oy) listesi kesin artan ve tekrarsız, kanonik olmayan bayt reddediliyor; index alanları birbiriyle tutarlı; etiket adları Node yazıcısıyla aynı.
+
+Liste imzasızdır ve kendi kendini doğrular; bu yüzden sırası ve kanonikliği okurken denetlenir. Index'te
+boyutlar toplanmalı, parça 100.000 baytı aşmamalı, `Proof-Id` yalnızca oy ispatında olmalı. Etiket ve tür
+adları `crates/api/fixtures/publication.json` üzerinden Node yazıcısıyla paylaşılır. *İş:* Rust.
+*Karar:* Faz 8, "Etiketler ve Kind değerleri", "Öğe biçimi", "(N_e, oy) listesi".
+
 ### `crates/api/src/voting.rs`
 **Özet:** Oy istekleri gidip dönüyor, bilinmeyen alan reddediliyor; fiş ve oylama ağacı denetimi sahte ya da eksik olanı yakalıyor.
 
@@ -154,10 +167,12 @@ yakalanır. Veritabanındaki durum ve neden adları serde adlarıyla aynı. *İ�
 "Oylama ağacı yayını".
 
 ### `crates/config/src/lib.rs`
-**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da `.env` hiç açılmıyor.
+**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da ve e2e katmanında `.env` hiç açılmıyor.
 
 Rust ve Node aynı `.env` kurallarını uygulamalı (`scripts/test/fixtures/envfile/cases.json`); sır alanları
-yalnızca dosya yolu olarak okunur. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar".
+yalnızca dosya yolu olarak okunur. `ZKV_CONFIG=e2e` repodaki açık `.env.e2e`'yi seçer, yalnızca anvil ve
+arlocal'ı kabul eder; bilinmeyen katman adı hatadır. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar";
+Faz 8, "e2e ayarları".
 
 ---
 
@@ -222,6 +237,20 @@ yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme den
 
 *İş:* Rust.
 
+
+### `crates/db/src/arweave.rs`
+**Özet:** Arweave yükleme işinin yükü yalnızca `arweave_items` satırının numarasını taşıyor.
+
+İş yükü seçmen verisi taşımaz; baytları Rust hazırlayıp `arweave_items`'a yazar, yazıcı oradan okur. Oylama
+sunucusu ve birleştirici aynı yardımcıyı kullanır. *İş:* Rust. *Karar:* Faz 5, S5.2; Faz 8, "Kuyruk işleri".
+
+### `crates/db/src/connect.rs`
+**Özet:** Şema adı ayardan geliyor ve yalnızca düz tanımlayıcı olabiliyor; şema sıfırlama `public`'i ve dev dışını reddediyor.
+
+Uçtan uca test kendi `e2e` şemasını sıfırlar; geliştirme verisi (`public`) ve dev dışı ortamlar bu komuta
+kapalıdır. Şema adı SQL'e yapıştırıldığı için tırnak, büyük harf ve ayırıcı reddedilir. *İş:* Rust.
+*Karar:* Faz 8, "e2e ayarları".
+
 ### `crates/db/src/queue.rs`
 **Özet:** İş kuyruğu hata türleri düz sözcük; tür adları gidip dönüyor.
 
@@ -252,9 +281,11 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 İşin yazımları işle birlikte onaylanır ya da geri alınır. *İş:* PostgreSQL. *Karar:* Faz 3, "Teknik kararlar".
 
 ### `crates/db/tests/uniqueness.rs`
-**Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt.
+**Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt, Arweave öğesi bir kez var.
 
-Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. *İş:* PostgreSQL.
+Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. Arweave
+öğesi oylama ve tür başına (oy ispatında N_e başına) bir kez bulunur; yüklenmeden baytı silinemez, index ve
+parça kimlikleri birlikte yazılır. *İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri".
 
 ### `crates/db/tests/voting.rs`
 **Özet:** Sayılan oyun her zaman geçerli ispatı ve fişi var; takvim sıralı; karar bildirimi işlemle gidiyor; aday başına sayım kapanıştan önce yok.
@@ -302,7 +333,7 @@ kimliksizliğini sessizce kaybetmesini önler. *İş:* Rust. *Karar:* Faz 6, "A�
 *İş:* Rust. *Karar:* Faz 4, "Bayt testleri ve istemci denetimleri".
 
 ### `crates/net/tests/client.rs`
-**Özet:** Servisler arası istemci: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası, POST'ta yalnızca en az başlık.
+**Özet:** Servisler arası istemci: loopback'te düz HTTP, başka adrese düz HTTP bağlanmadan reddediliyor, gövde sınırı, TLS'te yalnızca yapılandırılmış güven çapası, POST'ta yalnızca en az başlık (web uygulamasının yerine geçen istemci, ör. devtool, yalnızca sabit bir `Origin` ekleyebiliyor).
 
 Oylama sunucusu uygunluk ağacını e-Devlet'ten bununla çeker; içerik ayrıca ML-DSA imzasıyla denetlenir.
 Aktarıcı ve ağ geçidi istekleri POST ile iletir; gönderilen başlıklar asıl göndereni ele vermez.
@@ -378,7 +409,7 @@ KEM değişince eski yapılandırmayla gelen istek "bilinmeyen anahtar" alır. *
 Küçük sayılar tek tek seçmenleri belli edebilir. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
 ### `services/edevlet-mock/src/limiter.rs`
-**Özet:** Hız sınırı: adres kovası e-Devlet değerleriyle (20 / dakikada 20), kimlik başına bekleme artıyor ve üst sınırlı.
+**Özet:** Hız sınırı: adres kovası e-Devlet değerleriyle (20 / dakikada 20), kimlik başına bekleme artıyor ve üst sınırlı; geliştirme muafiyeti yalnızca adres kovasını atlıyor (kimlik beklemesi kalıyor) ve APP_ENV=dev dışında reddediliyor.
 
 Adres kovasının kendisi `crates/net/src/http/limiter.rs`'de sınanır.
 
@@ -405,12 +436,6 @@ kimliksiz uçlar".
 
 ## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
 
-### `services/voting-server/src/arweave.rs`
-**Özet:** Arweave yükleme işinin yükü yalnızca başvuru taşıyor: öğe adı, oylama kimliği, gerekiyorsa sıra numarası.
-
-İş yükü seçmen verisi taşımaz; yükleyici (Faz 8) baytları veritabanından okur. *İş:* Rust.
-*Karar:* Faz 5, S5.2.
-
 ### `services/voting-server/tests/elections.rs`
 **Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; uç kuralları ve hız sınırı.
 
@@ -432,8 +457,9 @@ gövdede sorulur. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 Sıralı karar kuralı (task.md §3.5) gerçek oy ispatları ve gerçek işçiyle sınanır: işçi bir işi
 atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Kapanışta reddedilen ispatlar silinir
-(S5.1), sayılan oylar Arweave kuyruğuna girer ve aday başına sayım ancak o zaman görünür (S5.2). Loglarda
-N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1, S5.2.
+(S5.1), sayılan oylar Arweave kuyruğuna N_e sırasıyla (oy verme sırasıyla değil) girer ve aday başına
+sayım ancak o zaman görünür (S5.2). Loglarda N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1,
+S5.2; Faz 8, "Etiketler ve Kind değerleri".
 
 ### `services/voting-server/tests/tampering.rs`
 **Özet:** Bit çevrilmiş taahhüt ve oy istekleri asla kabul edilmiyor ya da sayılmıyor; bozulmamış istek sonra çalışıyor.
@@ -446,6 +472,15 @@ ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 Okuma uçları ve yönetimin uçları doğrudan erişilebilir kalır; ağ geçidinin ortak tavanı ve adres başına
 sıkı sınır ayrı ayrı sınanır. *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar".
+
+
+### `services/voting-server/tests/result.rs`
+**Özet:** Birleştirme her oy ispatı ve liste Arweave'e çıkınca bir kez kuyruğa giriyor; admin tam olarak birleştirilen sonucu imzalıyor; oylama zincir ve Arweave bitince `final` oluyor.
+
+Sonuç imzalanmadan önce tam yeniden sayımın verisi Arweave'de olmalıdır. Başka anahtarla, başka oylama
+için ya da değiştirilmiş sayımla imzalanmış sonuç reddedilir; aynı sonucun tekrarı bir şey değiştirmez ve
+zincir yazımı bir kez kuyruğa girer. Birleştirici, zincir ve Arweave adımları SQL ile taklit edilir.
+*İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
@@ -468,6 +503,45 @@ taahhüt, oy ve durum istekleri ile 40–5.000 baytlık yanıtlar tel üzerinde 
 büyük istek (200 KB ispat ve imzalı izin) tek kovaya sığar. KEM ML-KEM-768'e geçince eski yapılandırmayla
 gelen istek reddedilir, yenisiyle geçer. Ağ geçidi imzasız, süresi geçmiş ya da başka anahtar için
 yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
+
+---
+
+## Arweave yazıcı: `services/arweave-writer`
+
+### `services/arweave-writer/test/format.test.mjs`
+**Özet:** Öğe biçimi: parça sayısı ve boyutları, index'in Rust'la aynı denetimi, birleştirmede her özetin denetlenmesi; etiketlerde zaman ve sıra yok.
+
+Ortak fikstür (`crates/api/fixtures/publication.json`) iki tarafın sabitlerini bağlar. Bir parçada çevrilen
+bit, yer değiştirmiş ya da eksik parça, değiştirilmiş bütün özeti birleştirmede reddedilir. `Proof-Id`
+yalnızca oy ispatındadır. *İş:* Node. *Karar:* Faz 8, "Öğe biçimi", "Etiketler ve Kind değerleri".
+
+### `services/arweave-writer/test/config.test.mjs`
+**Özet:** Profil uçları sabit; başka ağ geçidi, döngü dışı ArLocal ve CI/e2e'de arlocal dışı profil reddediliyor; sır dosyası 600 olmalı; ana ağ koruması ve komut satırı.
+
+Okuma ağ geçidi yalnızca aynı profilin listesindeki adrese değişebilir (benzer görünen alan adı da
+reddedilir). arweave-mainnet bütçesiz kapalıdır ve terminalde onay olmadan açılmaz. Testler gerçek `.env`'i
+açmaz: geçici kopyalar ya da `ZKV_CONFIG=e2e` kullanılır. *İş:* Node. *Karar:* Faz 8, "e2e ayarları"; CLAUDE.md §2.
+
+### `services/arweave-writer/test/signer.test.mjs`
+**Özet:** Yayıncı anahtarı RFC 8032 vektörüyle doğru; bozuk cüzdan anahtarı yankılanmadan reddediliyor; aynı öğe hep aynı veri öğesi kimliklerini veriyor.
+
+Belirlenimci kimlikler tekrar yüklemeyi zararsız kılar. Her veri öğesi geçerli bir ANS-104 öğesidir (imza
+türü 4, çapasız), owner'ı yayıncının anahtarıdır; index'teki kimliklerle parçalar öğeyi yeniden kurar.
+*İş:* Node. *Karar:* Faz 8, "Etiketler ve Kind değerleri" (yayıncı).
+
+### `services/arweave-writer/test/turbo.test.mjs`
+**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor.
+
+Gerçek ağa ve krediye dokunmaz. Yeniden denemeden önce Turbo'nun öğeyi almış olup olmadığına bakılır (iki kez
+ücret alınmasın). Yalnızca 429, 5xx ve ağ hataları yeniden denenir; URL ya da kimlik içindeki rakamlar
+durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1.
+
+### `services/arweave-writer/test/arlocal.integration.test.mjs`
+**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; bozuk yük ve yanlış yayıncı reddediliyor.
+
+Öğe owner ve etiketlerle GraphQL'den bulunur; yüklenen oy ispatının oyu `stored` olur. Saklanan yükte çevrilen
+bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Test
+kendi şemasında çalışır ve kendi ArLocal'ını başlatır. *İş:* Arweave. *Karar:* Faz 8, "Kuyruk işleri".
 
 ---
 
@@ -536,6 +610,19 @@ Bir yazım hatası bir sınırı sessizce düşürmemeli. *İş:* Rust.
 Doğrulayıcı, imzalı bildirgedeki kurum adresinin kayıtlarını, bildirgedeki sözleşmelerde okur; yazıcı da
 tam olarak bunlara yazmalı. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
 
+### `services/aggregator/src/worker.rs`
+**Özet:** Birleştirme planı: birden çok grup her zaman birleştiriliyor (merge), grup boyutu ayarla sınırlanıyor; sıfır oy ve birleştirmeye yetmeyen bellek sabit hata kelimesiyle reddediliyor; sonuç klasörü bütün olarak değişiyor; döngünün ayarları repodaki `.env.ci` ve `.env.e2e` katmanlarından okunabiliyor.
+
+Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gider. *İş:* Rust. *Karar:* Faz 8,
+"Birleştirici döngüsü".
+
+### `services/aggregator/tests/worker.rs`
+**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor ve paket Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; yanlış aşama, sıfır oy, Arweave'e yüklenmemiş oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
+
+Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
+tohumları (seed) kullanılır. Loglarda hiçbir N_e görünmez. *İş:* Birleştirici (`make test-aggregator`,
+release). *Karar:* Faz 8, "Birleştirici döngüsü".
+
 ---
 
 ## Akıllı sözleşmeler: `contracts/`
@@ -575,6 +662,62 @@ Foundry. *Karar:* Faz 7, S7.2.
 **Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor; her türlü oynanmış sonuç reddediliyor.
 
 Uçtan uca: 3 oy, 2'lik gruplar, birleştirme; sonra klasördeki her parça tek tek bozulur. *İş:* Ağır.
+
+---
+
+## Sahte seçmenlerle uçtan uca: `apps/devtool`, `scripts/e2e`
+
+Sistem gerçek seçmenler içindir; testler ve ölçümler devtool'un ürettiği sahte seçmenlerle tek makineden
+yapılır. Sahte seçmenin cihazı, seçmen uygulamasının isteklerini, ispatlarını ve denetimlerini kullanır;
+varsayılan olarak aktarıcı (OHTTP relay) üzerinden gider.
+
+### `apps/devtool/src/args.rs`
+**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2), sepolia Faz 14'e kalıyor; seçenekler tam okunuyor, yazım hataları ve sınır dışı değerler reddediliyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
+
+Kolaylıklar: aktarıcısız gönderim (`--direct`), beklemesiz istekler ve `TEST-` hesapları. Üretim
+profilleri gerçek seçmenler için tasarlanan sınırları korur. *İş:* Rust. *Karar:* Faz 8, "devtool".
+
+### `apps/devtool/src/store.rs`
+**Özet:** Sahte seçmen sırlarının klasörü 0700, dosyaları 0600; bir seçmen kaydı Debug çıktısında hiçbir değerini göstermiyor.
+
+Sırlar yalnızca git dışındaki `data/` altında kalır; raporlara ve loglara girmez. *İş:* Rust.
+
+### `apps/devtool/src/limits.rs`
+**Özet:** Aynı anda ispat sayısı çekirdeğe ve boş belleğe göre sınırlanıyor (en az 1, istenen sayı da bu sınırı aşamıyor); aynı anda istek sayısı aktarıcının sınırının altında.
+
+Tek makinede 1.024 sahte seçmen belleği tüketmemeli ve aktarıcıyı kendi kendine reddettirmemeli. *İş:* Rust.
+
+### `apps/devtool/src/stats.rs`
+**Özet:** Yüzdelikler (p50, p90, p99) en yakın sıra yöntemiyle; histogram her değeri bir kez sayıyor; aşama adları gidiş-dönüşte korunuyor.
+
+Raporun sayıları bunlardan gelir. *İş:* Rust.
+
+### `apps/devtool/src/scenario.rs`
+**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar (aynı anda iki oy dahil) her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki bir ana ağ profili de reddediliyor.
+
+Beklenen sayım (`expected.json`) ispatlanan sayımla karşılaştırılır; bu yüzden atamanın kendisi
+sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".
+
+### `apps/devtool/src/report.rs`
+**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
+
+Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir. *İş:* Rust. *Karar:* Faz 8, "devtool".
+
+### `apps/devtool/tests/cli.rs`
+**Özet:** `devtool` programı hiçbir servise dokunmadan reddediyor: ana ağ profilleri ve sepolia çıkış kodu 2; geliştirme dışında (CI ayarları) aktarıcısız gönderim ve `TEST-` hesapları çıkış kodu 2; kullanım hataları çıkış kodu 2.
+
+`CI=true` ile `.env.ci` okunur; `.env` hiç açılmaz. *İş:* Rust.
+
+### `scripts/e2e`
+**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, aynı anda gönderilen iki oydan tam biri sayılıyor, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı ve her sahte seçmenin oyu listede.
+
+Bir seçmen başka oy için ispat, bir seçmen yanlış oylama kökü, bir seçmen ikinci oy, bir seçmen imzasız
+taahhüt gönderir; hepsi reddedilir, sonra doğrusu sayılır (imzasız taahhüdün sahibi oy vermez). Bir seçmen de
+aynı N_e ile iki farklı oyu aynı anda gönderir: önce varan sayılır, diğeri reddedilir. Sonuç
+yönetim adına verifier-cli ile denetlenip imzalanır. Yalnızca `.env.e2e`'nin açık değerleri ve
+`make keys-dev` anahtarları kullanılır. Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
+değil; denetimleri CI özetinde bu başlık altında görünür. *İş:* Uçtan uca (`make e2e`, e2e.yml `e2e`).
+*Karar:* Faz 8, "devtool".
 
 ---
 
@@ -639,9 +782,9 @@ Rust yükleyicisiyle aynı ortak fikstürleri geçer (`crates/config/src/lib.rs`
 *İş:* Node.
 
 ### `scripts/test/licenses.test.mjs`
-**Özet:** npm lisans izin listesi: SPDX ifadeleri; GPL yalnızca arweave-writer zincirinden erişilebiliyorsa kabul.
+**Özet:** npm lisans izin listesi: SPDX ifadeleri; GPL yalnızca arweave-writer zincirinden erişilebiliyorsa kabul; lisans alanı olmayan iki paket için onaylı değerler.
 
-*İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi).
+*İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi); Faz 8, "Lisanslar ve sürümler".
 
 ### `scripts/test/test-summary.test.mjs`
 **Özet:** CI test özeti: cargo, node ve forge çıktısındaki testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.

@@ -9,7 +9,9 @@
 //! | fetch | `registration`, cutoff passed | eligibility tree from e-Devlet, checked, stored → `preparation` |
 //! | freeze | `preparation`, preparation ended, no commitment pending | voting tree of the accepted C_e, unsigned draft stored |
 //! | open | `preparation`, signed root in, voting started | → `voting` |
-//! | close | `voting`, voting ended, no ballot pending | → `counting`; rejected proofs deleted; ballots queued for Arweave |
+//! | close | `voting`, voting ended, no ballot pending | → `counting`; rejected proofs deleted; ballot proofs (N_e order) and the (N_e, vote) list published on Arweave |
+//! | aggregate | `counting`, every ballot proof and the list on Arweave, not aggregated, no job yet | `aggregate` job queued (the aggregator) |
+//! | finalize | `counting`, result signed and on Ethereum, every item on Arweave | → `final`; ballots `grouped` → `final` |
 //!
 //! A step that fails (e-Devlet unreachable, a tree that does not verify) is logged once per election
 //! and tried again at the next tick. Requests that record a commitment or a ballot hold a share lock on
@@ -22,14 +24,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use zkv_api::API_VERSION;
+use zkv_api::ProofBytes;
 use zkv_api::edevlet::{EligibilityTree, verify_eligibility_tree};
-use zkv_core::ElectionId;
+use zkv_api::publication::{BallotEntry, BallotList, BallotProofItem, Kind};
 use zkv_core::codec::to_canonical_bytes;
 use zkv_core::merkle::MerkleTree;
 use zkv_core::statement::VotingRoot;
+use zkv_core::{Digest, ElectionId, Nullifier, Vote};
 
 use crate::AppState;
-use crate::arweave::{self, Item};
+use crate::arweave;
+use crate::elections::ElectionJob;
 use crate::error::{AppError, AppResult};
 use crate::store::{self, Lock, db_time, digest_bytes, digests, queue_error};
 
@@ -43,6 +49,9 @@ pub struct Pass {
     pub frozen: usize,
     pub opened: usize,
     pub closed: usize,
+    /// Elections whose `aggregate` job was queued.
+    pub aggregating: usize,
+    pub finalized: usize,
 }
 
 /// Runs [`tick`] every [`TICK`] until the process ends.
@@ -64,6 +73,8 @@ pub async fn tick(state: &AppState) -> AppResult<Pass> {
         frozen: freeze_voting_trees(state, now).await?,
         opened: open_voting(state, now).await?,
         closed: close_elections(state, now).await?,
+        aggregating: queue_aggregations(state).await?,
+        finalized: finalize_elections(state).await?,
     })
 }
 
@@ -128,6 +139,8 @@ async fn fetch_eligibility_tree(state: &AppState, id: &ElectionId) -> AppResult<
     }
     let root = to_canonical_bytes(&tree.root).map_err(|_| AppError::internal())?;
     let leaves: Vec<_> = tree.leaves.iter().map(|l| *l.digest()).collect();
+    // Published as received: e-Devlet's signed root with every leaf (crates/api publication).
+    let tree_bytes = to_canonical_bytes(&tree).map_err(|_| AppError::internal())?;
 
     let mut tx = state.pool.begin().await?;
     let election = store::require(&mut *tx, id, Lock::Update).await?;
@@ -143,7 +156,7 @@ async fn fetch_eligibility_tree(state: &AppState, id: &ElectionId) -> AppResult<
     .bind(digest_bytes(&leaves))
     .execute(&mut *tx)
     .await?;
-    arweave::enqueue(&mut tx, Item::EligibilityTree, id, None)
+    arweave::publish(&mut tx, id, Kind::EligibilityTree, None, &tree_bytes)
         .await
         .map_err(queue_error)?;
     tx.commit().await?;
@@ -260,7 +273,10 @@ async fn close_elections(state: &AppState, now: u64) -> AppResult<usize> {
 }
 
 /// Closes one election: phase `counting`, rejected proofs deleted (S5.1), every counted ballot's proof
-/// and the (N_e, vote) list queued for Arweave (S5.2).
+/// and the (N_e, vote) list published on Arweave (S5.2).
+///
+/// The ballot proofs are inserted in N_e order, never in the order they were cast (`seq`): the rows'
+/// ids and the upload order must not tell when someone voted (docs/decisions.md, "Faz 8").
 async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
     let mut tx = state.pool.begin().await?;
     let election = store::require(&mut *tx, id, Lock::Update).await?;
@@ -284,19 +300,56 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
     ] {
         sqlx::query(sql).bind(&key).execute(&mut *tx).await?;
     }
-    let counted: Vec<i64> = sqlx::query_scalar(
-        "SELECT seq FROM ballots WHERE election_id = $1 AND state NOT IN ('pending', 'rejected') \
-         ORDER BY seq",
+    // (N_e, vote, row) of every counted ballot, sorted by N_e in Rust: the database orders bytea byte by
+    // byte, which is not the digest order of the list.
+    let rows: Vec<(Vec<u8>, i32, i64)> = sqlx::query_as(
+        "SELECT nullifier, vote, seq FROM ballots \
+         WHERE election_id = $1 AND state NOT IN ('pending', 'rejected')",
     )
     .bind(&key)
     .fetch_all(&mut *tx)
     .await?;
-    for seq in &counted {
-        arweave::enqueue(&mut tx, Item::BallotProof, id, Some(*seq))
-            .await
-            .map_err(queue_error)?;
+    let mut counted = rows
+        .into_iter()
+        .map(|(n, vote, seq)| {
+            let nullifier = Digest::from_bytes(&n).map(Nullifier).ok()?;
+            Some((nullifier, Vote(u32::try_from(vote).ok()?), seq))
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(AppError::internal)?;
+    counted.sort_by_key(|c| c.0);
+    for (nullifier, vote, seq) in &counted {
+        // One proof at a time: an election's proofs together can be large.
+        let proof: Vec<u8> = sqlx::query_scalar("SELECT proof FROM ballots WHERE seq = $1")
+            .bind(seq)
+            .fetch_one(&mut *tx)
+            .await?;
+        let item = BallotProofItem {
+            v: API_VERSION,
+            election_id: *id,
+            nullifier: *nullifier,
+            vote: *vote,
+            proof: ProofBytes(proof),
+        };
+        arweave::publish(
+            &mut tx,
+            id,
+            Kind::BallotProof,
+            Some(nullifier),
+            &item.to_bytes(),
+        )
+        .await
+        .map_err(queue_error)?;
     }
-    arweave::enqueue(&mut tx, Item::BallotList, id, None)
+    let entries = counted
+        .iter()
+        .map(|(nullifier, vote, _)| BallotEntry {
+            nullifier: *nullifier,
+            vote: *vote,
+        })
+        .collect();
+    let list = BallotList::new(*id, entries).map_err(|_| AppError::internal())?;
+    arweave::publish(&mut tx, id, Kind::BallotList, None, &list.to_bytes())
         .await
         .map_err(queue_error)?;
     tx.commit().await?;
@@ -306,4 +359,104 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
         counted.len()
     ));
     Ok(true)
+}
+
+/// Elections ready for aggregation: counting, every ballot proof and the list on Arweave (so a full
+/// recount is possible before the result is signed), no result yet and no `aggregate` job (a job that
+/// failed for good stays in the table for the admin panel and is not queued again). `$1`: one election,
+/// or NULL for all.
+const AGGREGATION_DUE: &str = "SELECT election_id FROM elections e WHERE phase = 'counting' \
+     AND ($1::bytea IS NULL OR e.election_id = $1) \
+     AND NOT EXISTS (SELECT 1 FROM results r WHERE r.election_id = e.election_id) \
+     AND EXISTS (SELECT 1 FROM arweave_items a \
+                 WHERE a.election_id = e.election_id AND a.kind = 'ballot-list') \
+     AND NOT EXISTS (SELECT 1 FROM arweave_items a WHERE a.election_id = e.election_id \
+                     AND a.kind IN ('ballot-proof', 'ballot-list') AND a.index_id IS NULL) \
+     AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'aggregate' \
+                     AND j.payload->>'election_id' = encode(e.election_id, 'hex'))";
+
+async fn queue_aggregations(state: &AppState) -> AppResult<usize> {
+    let due: Vec<Vec<u8>> = sqlx::query_scalar(AGGREGATION_DUE)
+        .bind(None::<Vec<u8>>)
+        .fetch_all(&state.pool)
+        .await?;
+    let mut done = 0;
+    for key in due {
+        let id = ElectionId::from_bytes(&key).map_err(|_| AppError::internal())?;
+        let mut tx = state.pool.begin().await?;
+        store::require(&mut *tx, &id, Lock::Update).await?;
+        // Checked again under the lock, so two server processes queue one job.
+        let still_due: Option<Vec<u8>> = sqlx::query_scalar(AGGREGATION_DUE)
+            .bind(&key)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if still_due.is_none() {
+            continue;
+        }
+        zkv_db::enqueue(
+            &mut *tx,
+            zkv_db::JobKind::Aggregate,
+            &ElectionJob {
+                election_id: id.to_hex(),
+            },
+        )
+        .await
+        .map_err(queue_error)?;
+        tx.commit().await?;
+        state.log(&format!(
+            "election {}: every ballot is on Arweave; aggregation queued",
+            id.to_hex()
+        ));
+        done += 1;
+    }
+    Ok(done)
+}
+
+/// Elections that are done: the administration signed the result, the `chain_write` job recorded it on
+/// Ethereum and published the aggregate proof, and every item of the election is on Arweave. `$1`: one
+/// election, or NULL for all.
+const FINAL_DUE: &str = "SELECT election_id FROM elections e WHERE phase = 'counting' \
+     AND ($1::bytea IS NULL OR e.election_id = $1) \
+     AND EXISTS (SELECT 1 FROM results r WHERE r.election_id = e.election_id \
+                 AND r.signed_result IS NOT NULL AND r.chain_done) \
+     AND EXISTS (SELECT 1 FROM arweave_items a \
+                 WHERE a.election_id = e.election_id AND a.kind = 'aggregate-proof') \
+     AND NOT EXISTS (SELECT 1 FROM arweave_items a \
+                     WHERE a.election_id = e.election_id AND a.index_id IS NULL)";
+
+async fn finalize_elections(state: &AppState) -> AppResult<usize> {
+    let due: Vec<Vec<u8>> = sqlx::query_scalar(FINAL_DUE)
+        .bind(None::<Vec<u8>>)
+        .fetch_all(&state.pool)
+        .await?;
+    let mut done = 0;
+    for key in due {
+        let id = ElectionId::from_bytes(&key).map_err(|_| AppError::internal())?;
+        let mut tx = state.pool.begin().await?;
+        store::require(&mut *tx, &id, Lock::Update).await?;
+        let still_due: Option<Vec<u8>> = sqlx::query_scalar(FINAL_DUE)
+            .bind(&key)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if still_due.is_none() {
+            continue;
+        }
+        sqlx::query("UPDATE elections SET phase = 'final' WHERE election_id = $1")
+            .bind(&key)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE ballots SET state = 'final' WHERE election_id = $1 AND state = 'grouped'",
+        )
+        .bind(&key)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        state.log(&format!(
+            "election {}: final (result on Ethereum and Arweave)",
+            id.to_hex()
+        ));
+        done += 1;
+    }
+    Ok(done)
 }

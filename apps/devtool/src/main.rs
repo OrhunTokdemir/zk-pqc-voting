@@ -1,10 +1,96 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Development tool: fake voters, scenarios and load
+//! `devtool`: whole elections with fake voters on this machine (see `devtool` without arguments).
+//! Run from the repository root; the configuration comes from the `.env` layers (`ZKV_CONFIG=e2e` for
+//! the end-to-end test).
 //!
-//! Placeholder: implemented in phase 8.
+//! Exit codes: 0 = every check passed, 1 = a check failed or the run could not go on, 2 = usage error,
+//! refused profile (devtool has no main-network profile) or refused development convenience.
 
-fn main() {
-    eprintln!("devtool: not implemented yet (phase 8)");
-    std::process::exit(1);
+use std::process::ExitCode;
+
+use zk_pqc_voting_devtool::args::{self, Command, Conveniences, EXIT_USAGE, USAGE};
+use zk_pqc_voting_devtool::{report, scenario};
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let command = match args::parse(&argv) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("devtool: {e}\n{USAGE}");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    let Ok(root) = std::env::current_dir() else {
+        eprintln!("devtool: no working directory");
+        return ExitCode::from(1);
+    };
+    match command {
+        Command::Report { dir } => match report::rebuild(&dir) {
+            Ok(()) => {
+                println!("{}", dir.join("report.html").display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("devtool: {e}");
+                ExitCode::from(1)
+            }
+        },
+        Command::Scenario(s) => {
+            let config = match zkv_config::load(&root) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("devtool: {}", e.message());
+                    return ExitCode::from(1);
+                }
+            };
+            // Refusals that need no network: main networks anywhere, conveniences outside development.
+            let profiles = scenario::resolve_profiles(
+                config.get("ETH_PROFILE"),
+                config.get("ARWEAVE_PROFILE"),
+                &s,
+            )
+            .and_then(|p| {
+                args::check_conveniences(
+                    config.get("APP_ENV"),
+                    Conveniences {
+                        direct: s.direct,
+                        zero_wait: s.jitter_secs == 0.0,
+                        test_accounts: true,
+                    },
+                )
+                .map(|()| p)
+            });
+            let (eth, arweave) = match profiles {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("devtool: {e}");
+                    return ExitCode::from(EXIT_USAGE);
+                }
+            };
+            match scenario::full(&config, &root, &s, eth, arweave).await {
+                Ok((summary, dir)) => {
+                    for c in &summary.checks {
+                        println!(
+                            "{} {} ({})",
+                            if c.ok { "ok  " } else { "FAIL" },
+                            c.name,
+                            c.detail
+                        );
+                    }
+                    println!("report: {}", dir.join("report.html").display());
+                    if summary.ok() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(1)
+                    }
+                }
+                Err(e) => {
+                    eprintln!("devtool: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+    }
 }

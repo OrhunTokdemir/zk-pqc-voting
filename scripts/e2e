@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# End-to-end test: a whole election on this machine, with devtool's fake voters (the system is for real
+# voters; tests and measurements use fake voters from one machine).
+#
+#   ZKV_CONFIG=e2e scripts/e2e [devtool options]   make e2e: Anvil + ArLocal, the committed public settings
+#                                                  of .env.e2e (no secret; .env is never opened)
+#   scripts/e2e --turbo-dev [devtool options]      make e2e-turbo-dev: the OWNER's own run with .env
+#                                                  (ARWEAVE_PROFILE=turbo-dev, the owner's Solana devnet key);
+#                                                  asks for the word "turbo-dev" on a terminal. Never in CI.
+#
+# Steps: missing development keys made (`make keys-dev`; existing ones kept) → Postgres (Docker) →
+# Anvil (+ ArLocal) → contracts deployed on Anvil → the run's own database schemas reset (never
+# `public`) → release builds of every service started in their own process groups →
+# `devtool scenario full` (8 voters by default, group size 4, one voter of each injection) → the report's
+# public files copied to reports/e2e/ → everything this script started is stopped (the Postgres container
+# keeps running, like the other database targets).
+#
+# The exit code is devtool's: 0 when every end check passed. When a service exits during the run, devtool
+# is stopped and the run fails. Service logs: data/e2e/logs/ (git-ignored); on failure their last lines are
+# printed. Settings come from scripts/config-shell.mjs (public values only); no secret passes through here.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+die() { echo "e2e: $*" >&2; exit 1; }
+
+turbo=0
+if [[ "${1:-}" == "--turbo-dev" ]]; then
+  turbo=1
+  shift
+fi
+if (( turbo )); then
+  [[ -z "${ZKV_CONFIG:-}" ]] || die "--turbo-dev uses .env; unset ZKV_CONFIG"
+  [[ "${CI:-}" != "true" && "${GITHUB_ACTIONS:-}" != "true" ]] || die "--turbo-dev never runs in CI"
+else
+  [[ "${ZKV_CONFIG:-}" == "e2e" ]] || die "run it as 'make e2e' (ZKV_CONFIG=e2e); the owner's turbo-dev run is 'make e2e-turbo-dev'"
+fi
+
+command -v node >/dev/null || die "node is not installed (see .nvmrc)"
+config="$(node scripts/config-shell.mjs)" || exit 1
+eval "$config"
+
+[[ "$APP_ENV" == "dev" ]] || die "the fake voters' conveniences need APP_ENV=dev, not '$APP_ENV'"
+[[ "$ETH_PROFILE" == "anvil" ]] || die "the end-to-end test runs on the local chain only (ETH_PROFILE=anvil)"
+if (( turbo )); then
+  [[ "$ARWEAVE_PROFILE" == "turbo-dev" ]] || die "--turbo-dev needs ARWEAVE_PROFILE=turbo-dev in .env"
+else
+  [[ "$ARWEAVE_PROFILE" == "arlocal" ]] || die "make e2e runs ArLocal only (ARWEAVE_PROFILE=arlocal)"
+fi
+
+command -v anvil >/dev/null || die "anvil is not installed (Foundry $(grep -E '^FOUNDRY_VERSION=' scripts/tool-versions | cut -d= -f2))"
+command -v forge >/dev/null || die "forge is not installed"
+command -v curl >/dev/null || die "curl is not installed"
+command -v setsid >/dev/null || die "setsid (util-linux) is not installed"
+arlocal_js="tools/arlocal/node_modules/arlocal/bin/index.js"
+if (( ! turbo )); then
+  [[ -f "$arlocal_js" ]] || die "ArLocal is not installed: run 'npm --prefix tools/arlocal ci --allow-git=all'"
+fi
+[[ -d node_modules/pg && -d node_modules/@ardrive/turbo-sdk ]] || die "the writer's packages are missing: run 'npm ci'"
+
+port_in_use() { [[ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]]; }
+
+ports=(ANVIL_PORT VOTING_SERVER_PORT EDEVLET_MOCK_PORT EDEVLET_ANON_PORT RELAY_PORT OHTTP_GATEWAY_PORT)
+(( turbo )) || ports+=(ARLOCAL_PORT)
+for p in "${ports[@]}"; do
+  port_in_use "${!p}" && die "port ${!p} ($p) is already in use"
+done
+
+# ---------------------------------------------------------------------------------------------------------
+# Processes: each in its own session and process group, so stopping it ends everything it started.
+
+logs="data/e2e/logs"
+pids=()
+names=()
+devtool=""
+
+stop_all() {
+  trap - EXIT INT TERM
+  local i
+  if [[ -n "$devtool" ]]; then
+    kill -TERM -- "-$devtool" 2>/dev/null || true
+    wait "$devtool" 2>/dev/null || true
+  fi
+  for i in "${!pids[@]}"; do
+    kill -TERM -- "-${pids[$i]}" 2>/dev/null || true
+  done
+  for i in "${!pids[@]}"; do
+    local n=0
+    while kill -0 -- "-${pids[$i]}" 2>/dev/null && (( n < 100 )); do sleep 0.1; n=$((n + 1)); done
+    kill -KILL -- "-${pids[$i]}" 2>/dev/null || true
+    wait "${pids[$i]}" 2>/dev/null || true
+  done
+  echo "e2e: stopped everything it started (the Postgres container keeps running)"
+}
+
+show_logs() {
+  local f
+  for f in "$logs"/*.log; do
+    [[ -s "$f" ]] || continue
+    echo "----- ${f#"$root"/} (last 40 lines)" >&2
+    tail -n 40 "$f" >&2
+  done
+}
+
+start() {
+  local name="$1"
+  shift
+  setsid "$@" >"$logs/$name.log" 2>&1 < /dev/null &
+  pids+=("$!")
+  names+=("$name")
+}
+
+wait_until() {
+  local what="$1" tries="$2"
+  shift 2
+  local n=0
+  until "$@" >/dev/null 2>&1; do
+    n=$((n + 1))
+    if (( n >= tries )); then
+      show_logs
+      die "$what did not become ready"
+    fi
+    sleep 0.2
+  done
+}
+
+alive() {
+  local i
+  for i in "${!pids[@]}"; do
+    if ! kill -0 "${pids[$i]}" 2>/dev/null; then
+      show_logs
+      die "${names[$i]} exited (see $logs/${names[$i]}.log)"
+    fi
+  done
+}
+
+anvil_ready() {
+  curl --silent --fail --max-time 1 -H 'content-type: application/json' \
+    --data '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' "http://127.0.0.1:$ANVIL_PORT"
+}
+arlocal_ready() { curl --silent --fail --max-time 1 "http://127.0.0.1:$ARLOCAL_PORT/info"; }
+
+# ---------------------------------------------------------------------------------------------------------
+
+if (( turbo )); then
+  [[ -t 0 ]] || die "--turbo-dev asks for confirmation; run it from a terminal"
+  echo "e2e: turbo-dev uploads the election's items with your Solana devnet key (free tier; the data is"
+  echo "     deleted after about three days). What the writer sees first (read only):"
+  node services/arweave-writer/src/main.mjs preflight || die "preflight failed"
+  read -r -p "Type 'turbo-dev' to run the election and upload its items: " answer
+  [[ "$answer" == "turbo-dev" ]] || die "cancelled"
+fi
+
+echo "e2e: building the services and devtool (release)"
+cargo build --locked --release \
+  -p zk-pqc-voting-db \
+  -p zk-pqc-voting-edevlet-mock -p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker \
+  -p zk-pqc-voting-relay-mock -p zk-pqc-voting-aggregator -p zk-pqc-voting-devtool
+bin="$root/target/release"
+(cd contracts && forge build)
+
+# Development keys and database passwords (secrets/dev/): without a terminal, keys-dev only creates the
+# missing files and keeps every existing one; it prints no value.
+node scripts/keys-dev.mjs < /dev/null
+
+mkdir -p "$logs" data/e2e/arlocal
+trap 'stop_all' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+scripts/dev db-up
+
+start anvil anvil --host 127.0.0.1 --port "$ANVIL_PORT" --hardfork "$ANVIL_HARDFORK" --gas-limit 60000000
+if (( ! turbo )); then
+  start arlocal bash -c 'cd data/e2e/arlocal && exec node --require "$1" "$2" "$3" --dbpath db --hidelogs' \
+    arlocal "$root/tools/arlocal/bind-localhost.cjs" "$root/$arlocal_js" "$ARLOCAL_PORT"
+  wait_until ArLocal 150 arlocal_ready
+fi
+wait_until Anvil 150 anvil_ready
+
+# A fresh Anvil and the public test key: the addresses are the same on every run.
+node scripts/deploy-contracts.mjs --network anvil >"$logs/deploy.log" 2>&1 || { show_logs; die "deploying the contracts failed"; }
+"$bin/zkv-db" reset-schema
+
+start edevlet-mock "$bin/edevlet-mock"
+wait_until "e-Devlet mock" 300 port_in_use "$EDEVLET_MOCK_PORT"
+wait_until "e-Devlet mock (anonymous listener)" 300 port_in_use "$EDEVLET_ANON_PORT"
+start voting-server "$bin/voting-server"
+wait_until "voting server" 300 port_in_use "$VOTING_SERVER_PORT"
+start verifier-worker "$bin/verifier-worker"
+start ohttp-gateway "$bin/ohttp-gateway"
+wait_until "OHTTP gateway" 300 port_in_use "$OHTTP_GATEWAY_PORT"
+start relay-mock "$bin/relay-mock"
+wait_until "relay" 300 port_in_use "$RELAY_PORT"
+start aggregator "$bin/aggregator" run
+start arweave-writer node services/arweave-writer/src/main.mjs run
+sleep 1
+alive
+echo "e2e: every service is up; logs in $logs/"
+
+# The run folder keeps the fake voters' secrets (voters.json, 0600); only the report's public files are
+# copied to reports/e2e/ (the CI artifact).
+run="data/e2e/run"
+rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html"
+args=("$@")
+(( ${#args[@]} )) || args=(--voters 8 --group-size 4 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
+setsid "$bin/devtool" scenario full --out "$root/$run" "${args[@]}" < /dev/null &
+devtool=$!
+
+# Wait for devtool, or for a service that exits first.
+status=0
+while :; do
+  done_pid=""
+  wait -n -p done_pid "$devtool" "${pids[@]}" || status=$?
+  if [[ "$done_pid" == "$devtool" ]]; then
+    devtool=""
+    break
+  fi
+  for i in "${!pids[@]}"; do
+    if [[ "${pids[$i]}" == "$done_pid" ]]; then
+      kill -TERM -- "-$devtool" 2>/dev/null || true
+      wait "$devtool" 2>/dev/null || true
+      devtool=""
+      show_logs
+      die "${names[$i]} exited during the run (status $status)"
+    fi
+  done
+done
+
+mkdir -p reports/e2e
+for f in summary.json expected.json timings.csv report.html; do
+  if [[ -f "$run/$f" ]]; then cp "$run/$f" reports/e2e/; fi
+done
+if (( status != 0 )); then
+  show_logs
+  echo "e2e: devtool exited with status $status" >&2
+  exit "$status"
+fi
+echo "e2e: every end check passed; report: reports/e2e/report.html"

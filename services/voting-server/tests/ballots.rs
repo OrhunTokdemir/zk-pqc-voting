@@ -8,8 +8,9 @@
 //!   is verified first;
 //! - the receipt verifies under the server's key and names exactly (election, N_e, vote).
 //!
-//! And the closing: rejected proofs are deleted, counted ballots enter the Arweave queue, the
-//! per-candidate count appears only then (docs/decisions.md, "Faz 5", S5.1, S5.2).
+//! And the closing: rejected proofs are deleted, counted ballots enter the Arweave queue in N_e order
+//! (not in the order they were cast), the per-candidate count appears only then (docs/decisions.md,
+//! "Faz 5", S5.1, S5.2; "Faz 8").
 
 mod common;
 
@@ -17,9 +18,10 @@ use axum::http::StatusCode;
 use common::*;
 use sqlx::Acquire as _;
 use zkv_api::API_VERSION;
+use zkv_api::publication::{BallotList, BallotProofItem};
 use zkv_api::voting::{BallotRejection, BallotResponse, BallotState, verify_receipt};
-use zkv_core::Vote;
 use zkv_core::merkle::MerkleTree;
+use zkv_core::{Digest, Nullifier, Vote};
 use zkv_db::voting::{turnout, unofficial_tally};
 
 /// An election in voting with voters 1–3 in the voting tree.
@@ -233,7 +235,7 @@ async fn closing_deletes_rejected_proofs_and_queues_the_ballots() {
     assert_eq!(t.ballots.rejected["invalid_proof"], 1);
     assert_eq!(t.commitments.accepted, 3);
     assert_eq!(unofficial_tally(&h.db.pool, &key, 3).await.unwrap(), None);
-    assert!(!h.arweave_items().await.contains(&"ballot_proof".to_owned()));
+    assert!(!h.arweave_items().await.contains(&"ballot-proof".to_owned()));
 
     // A ballot still pending at the end of voting holds the closing back.
     sqlx::query("INSERT INTO ballots (election_id, nullifier, vote) VALUES ($1, $2, 0)")
@@ -284,25 +286,50 @@ async fn closing_deletes_rejected_proofs_and_queues_the_ballots() {
     assert_eq!(
         items[items.len() - 4..],
         [
-            "ballot_proof",
-            "ballot_proof",
-            "ballot_proof",
-            "ballot_list"
+            "ballot-proof",
+            "ballot-proof",
+            "ballot-proof",
+            "ballot-list"
         ]
     );
-    let queued: Vec<i64> = sqlx::query_scalar(
-        "SELECT (payload->>'seq')::bigint FROM jobs WHERE payload->>'item' = 'ballot_proof' \
-         ORDER BY id",
-    )
-    .fetch_all(&h.db.pool)
-    .await
-    .unwrap();
-    let counted: Vec<i64> =
-        sqlx::query_scalar("SELECT seq FROM ballots WHERE state = 'verified' ORDER BY seq")
+    // Faz 8: the proofs are queued in N_e order, never in the order they were cast, and each one is the
+    // counted ballot's (N_e, vote, proof).
+    let counted: Vec<(Vec<u8>, i32, Vec<u8>)> =
+        sqlx::query_as("SELECT nullifier, vote, proof FROM ballots WHERE state = 'verified'")
             .fetch_all(&h.db.pool)
             .await
             .unwrap();
-    assert_eq!(queued, counted);
+    let mut expected: Vec<(Nullifier, Vote, Vec<u8>)> = counted
+        .into_iter()
+        .map(|(n, v, p)| {
+            (
+                Nullifier(Digest::from_bytes(&n).unwrap()),
+                Vote(v as u32),
+                p,
+            )
+        })
+        .collect();
+    expected.sort_by_key(|e| e.0);
+    let proofs = h.arweave_payloads("ballot-proof").await;
+    assert_eq!(proofs.len(), expected.len());
+    for ((proof_id, payload), (n, vote, proof)) in proofs.iter().zip(&expected) {
+        let item = BallotProofItem::from_bytes(payload).unwrap();
+        assert_eq!(proof_id.as_deref(), Some(n.0.to_bytes().as_slice()));
+        assert_eq!(
+            (item.election_id, item.nullifier, item.vote),
+            (election(), *n, *vote)
+        );
+        assert_eq!(&item.proof.0, proof);
+    }
+    let list = h.arweave_payloads("ballot-list").await;
+    let list = BallotList::from_bytes(&list[0].1).unwrap();
+    assert_eq!(
+        list.pairs(),
+        expected
+            .iter()
+            .map(|(n, v, _)| (*n, *v))
+            .collect::<Vec<_>>()
+    );
     assert_eq!(
         unofficial_tally(&h.db.pool, &key, 3).await.unwrap(),
         Some(vec![1, 2, 0])

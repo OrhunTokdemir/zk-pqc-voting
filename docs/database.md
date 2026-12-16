@@ -1,7 +1,7 @@
 # Veritabanı şeması
 
-Kaynak: [`crates/db/migrations/voting/0001_init.sql`](../crates/db/migrations/voting/0001_init.sql),
-[`crates/db/migrations/edevlet/0001_init.sql`](../crates/db/migrations/edevlet/0001_init.sql).
+Kaynak: [`crates/db/migrations/voting/`](../crates/db/migrations/voting/) (0001 temel şema, 0002 oylama
+sunucusu, 0003 Arweave yayını ve sonuç), [`crates/db/migrations/edevlet/`](../crates/db/migrations/edevlet/).
 Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
 
 ## Genel yapı
@@ -20,6 +20,9 @@ Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
   postcard `bytea`.
 - **Durum alanları** `text + CHECK`. Değerler `crates/api` enum adlarıyla aynıdır; bir birim test bunu
   denetler.
+- **Şema (schema):** servisler `VOTING_DB_SCHEMA` / `EDEVLET_DB_SCHEMA` şemasında çalışır (varsayılan
+  `public`). Uçtan uca test (`make e2e`, `.env.e2e`) kendi `e2e` şemasını kullanır ve yalnızca onu
+  sıfırlar (`zkv-db reset-schema`); testler `zkv_test_<pid>_<n>` şemalarında çalışır.
 
 ## `voting` veritabanı
 
@@ -28,7 +31,7 @@ erDiagram
     elections ||--o{ candidates : "adaylar"
     elections ||--o{ commitments : "taahhütler (C_e)"
     elections ||--o{ ballots : "oylar (N_e)"
-    elections ||--o{ groups : "birleştirme ağacı"
+    elections ||--o{ arweave_items : "Arweave'e yüklenen öğeler"
     elections ||--o| results : "sonuç"
     elections ||--o{ poll_responses : "anket"
     elections ||--o| voting_trees : "dondurulan oylama ağacı"
@@ -46,6 +49,7 @@ erDiagram
 | `eligibility_leaves` | bytea? | uygunluk yaprakları, 32'şer bayt, sıralı, dolgusuz; kökle birlikte yazılır |
 | `voting_root` | bytea? | admin imzalı oylama kökü (ağaç dondurulunca) |
 | `registration_cutoff`, `preparation_start`, `preparation_end`, `voting_start`, `voting_end` | bigint | bildirgenin açık takvimi (Unix saniye; göç 0002); seçmen eylemi zamanı değil |
+| `arweave_profile`, `arweave_publisher` | text? | bildirgedeki Arweave profili ve yayıncının Solana adresi (göç 0003); arweave-writer başka profille ya da başka anahtarla yüklemez |
 
 ### voting_trees
 | Alan | Tür | Not |
@@ -96,12 +100,24 @@ bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez. Sayılan oyun ispatı geç
 **Karar bildirimi:** bir taahhüt ya da oy `pending`'den çıkınca `NOTIFY zkv_decided_<şema>`
 (`commitments:<id>` / `ballots:<seq>`) gönderilir; oylama sunucusu bekleyen isteği böyle uyandırır.
 
-### groups
+### arweave_items (göç 0003)
 | Alan | Tür | Not |
 |---|---|---|
-| `election_id`, `level`, `idx` | | birincil anahtar; seviye 0 = en fazla 32 oyluk grup ispatı, üstü birleştirme |
-| `ballot_count` | int > 0 | alt ağaçtaki oy sayısı |
-| `proof` | bytea? | |
+| `id` | bigint | yükleme işinin başvurduğu satır (`arweave_upload {"item": id}`) |
+| `election_id` | bytea | |
+| `kind` | text | `manifest`, `eligibility-tree`, `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof` |
+| `proof_id` | bytea (32)? | yalnızca `ballot-proof`'ta: N_e (`Proof-Id` etiketi) |
+| `payload` | bytea? | kanonik baytlar; yüklendikten sonra boşaltılabilir |
+| `sha256` | bytea (32) | `payload`'un özeti; yüklemeden sonra da kalır |
+| `index_id`, `chunk_ids` | text, text[]? | yüklenen index ve parça veri öğelerinin kimlikleri; birlikte yazılır |
+
+**Tekillik:** `(election_id, kind, proof_id) NULLS NOT DISTINCT`: oylama başına bir bildirge, ağaç, liste
+ve birleşik ispat; N_e başına bir oy ispatı. Oy ispatları kapanışta N_e sırasıyla eklenir; ne satır
+numarası ne yükleme sırası oy verme sırasını izler. Baytları Rust (oylama sunucusu, birleştirici) yazar;
+arweave-writer yalnızca böler, imzalar, yükler ve kimlikleri kaydeder. Biçim: `crates/api/src/publication.rs`.
+
+Göç 0003 hiç kullanılmamış `groups` tablosunu kaldırdı: birleştirme tek bir `aggregate` işidir; grup ve
+birleştirme ispatları oylamanın sonuç klasörüne yazılır.
 
 ### results
 | Alan | Tür | Not |
@@ -111,6 +127,10 @@ bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez. Sayılan oyun ispatı geç
 | `eligible`, `commitments`, `valid_ballots` | int | sayılar |
 | `receipt_commitment` | bytea (32) | bütün fiş yapraklarının taahhüdü |
 | `aggregate_proof`, `signed_result` | bytea? | birleşik ispat, admin imzalı sonuç |
+| `chain_done` | bool | `chain_write` işi paketi Ethereum'a yazınca `true` (göç 0003) |
+
+Birleştirici imzasız sonucu yazar; admin imzası `POST /v1/elections/{id}/result` ile gelir; zincire yazım ve
+bütün Arweave öğeleri bitince oylama `final` olur.
 
 ### poll_responses
 `(election_id, nullifier)` birincil anahtar, `answer` = `confirm` / `dispute`. N_e başına bir yanıt;
@@ -120,7 +140,7 @@ IP ve zaman yok.
 | Alan | Tür | Not |
 |---|---|---|
 | `id` | bigint | |
-| `kind` | text | `verify_commitment`, `verify_ballot`, `arweave_upload`, `prove_group`, `merge_groups`, `chain_write` |
+| `kind` | text | `verify_commitment`, `verify_ballot`, `arweave_upload`, `aggregate`, `chain_write` (göç 0003) |
 | `payload` | jsonb | yalnızca satır referansı, ör. `{"seq": 42}` |
 | `attempts` | int | başarısız deneme sayısı |
 | `failed` | bool | 5 denemeden sonra `true`; panelde görünür |
@@ -128,6 +148,7 @@ IP ve zaman yok.
 
 İş `FOR UPDATE SKIP LOCKED` ile alınır. Bitince silinir. Ekleme ve yeniden denemede
 `NOTIFY zkv_jobs_<şema>` gönderilir. Ayrıntı: [`crates/db/src/queue.rs`](../crates/db/src/queue.rs).
+arweave-writer (Node) aynı adımları izler: `services/arweave-writer/src/queue.mjs`.
 
 ### admin_sessions, audit_log, wallets (seçmenle ilgisiz)
 - `admin_sessions`: `token_hash` (belirtecin SHA-256'sı; belirteç saklanmaz), `admin_key` (admin açık

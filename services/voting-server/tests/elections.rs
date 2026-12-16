@@ -71,6 +71,17 @@ async fn a_manifest_is_published_once_by_the_administration() {
     assert_eq!(h.count("SELECT count(*) FROM elections").await, 1);
     assert_eq!(h.count("SELECT count(*) FROM candidates").await, 2);
     assert_eq!(h.arweave_items().await, ["manifest"]);
+    // Where and as whom arweave-writer must upload, copied from the manifest.
+    let (profile, publisher): (String, String) =
+        sqlx::query_as("SELECT arweave_profile, arweave_publisher FROM elections")
+            .fetch_one(&h.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(profile, "arlocal");
+    assert_eq!(
+        publisher,
+        zkv_core::manifest::SolanaAddress([7; 32]).to_base58()
+    );
     let info: ElectionInfo = send(&h, get(&format!("/v1/elections/{}", election().to_hex())))
         .await
         .json();
@@ -136,7 +147,7 @@ async fn the_eligibility_tree_is_fetched_only_when_it_verifies() {
             .await,
         3 * 32
     );
-    assert_eq!(h.arweave_items().await, ["manifest", "eligibility_tree"]);
+    assert_eq!(h.arweave_items().await, ["manifest", "eligibility-tree"]);
 
     // Each problem is logged once, with the election id only.
     let logs = h.logs();
@@ -259,8 +270,12 @@ async fn the_voting_tree_is_frozen_signed_and_published() {
     .unwrap();
     assert_eq!(
         h.arweave_items().await,
-        ["manifest", "eligibility_tree", "voting_tree"]
+        ["manifest", "eligibility-tree", "voting-tree"]
     );
+    // The published voting tree is the one devices get, in canonical bytes.
+    let published = h.arweave_payloads("voting-tree").await;
+    let published: VotingTree = zkv_core::codec::from_canonical_bytes(&published[0].1).unwrap();
+    assert_eq!(published, tree);
 
     // Voting opens at the manifest's start, not before.
     assert_eq!(h.tick().await.opened, 0);

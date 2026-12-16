@@ -48,7 +48,12 @@ mod tests {
 
     use crate::JobKind;
 
-    const VOTING_SQL: &str = include_str!("../migrations/voting/0001_init.sql");
+    /// Every voting migration, in order: a CHECK list may be replaced by a later one.
+    const VOTING_SQL: &str = concat!(
+        include_str!("../migrations/voting/0001_init.sql"),
+        include_str!("../migrations/voting/0002_voting_server.sql"),
+        include_str!("../migrations/voting/0003_publication.sql"),
+    );
 
     /// The JSON (snake_case) name of a unit enum variant, e.g. `BallotRejection::WrongRoot` ->
     /// `wrong_root`. For the tagged state enums, the name is under the `state` key.
@@ -61,7 +66,7 @@ mod tests {
     }
 
     /// Every state, reason and kind the Rust code can write must be allowed by a CHECK list in the
-    /// migration, quoted exactly as the API spells it. (Catches a variant added to crates/api without a
+    /// migrations, quoted exactly as the API spells it. (Catches a variant added to crates/api without a
     /// migration.)
     #[test]
     fn check_lists_cover_the_api_enums() {
@@ -115,6 +120,7 @@ mod tests {
         );
         names.extend([SurveyAnswer::Confirm, SurveyAnswer::Dispute].map(name));
         names.extend(JobKind::ALL.map(|k| k.as_str().to_owned()));
+        names.extend(zkv_api::publication::Kind::ALL.map(|k| k.tag().to_owned()));
 
         for n in names {
             assert!(

@@ -13,6 +13,7 @@ import { ROOT } from './helpers.mjs';
 const ANVIL_PUBLIC_KEY_0 = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const schema = parseSchema(readFileSync(join(ROOT, '.env.example'), 'utf8'));
 const ci = parseEnv(readFileSync(join(ROOT, '.env.ci'), 'utf8'), '.env.ci');
+const e2e = parseEnv(readFileSync(join(ROOT, '.env.e2e'), 'utf8'), '.env.e2e');
 
 test('.env.example: every [SIR] value is empty or a file path', () => {
   for (const s of schema.values()) {
@@ -42,4 +43,27 @@ test('.env.ci: same keys as .env.example, CI profiles, public Anvil key only', (
   assert.equal(ci.get('ANVIL_PRIVATE_KEY'), ANVIL_PUBLIC_KEY_0);
   assert.equal(ci.get('MAINNET_BUDGET_ETH'), '0');
   assert.equal(ci.get('ARWEAVE_MAINNET_MAX_AR'), '0');
+});
+
+test('.env.e2e: known keys only, no secret, dev profile on anvil + arlocal, own schema and ports', () => {
+  for (const k of e2e.keys()) assert.ok(schema.has(k), `${k} is not in .env.example`);
+  // A real secret has no place in a committed file: none of them is set here, not even to an empty value.
+  for (const s of schema.values()) if (s.secret) assert.ok(!e2e.has(s.key), `${s.key} must not appear in .env.e2e`);
+  assert.equal(e2e.get('APP_ENV'), 'dev');
+  assert.equal(e2e.get('ETH_PROFILE'), 'anvil');
+  assert.equal(e2e.get('ARWEAVE_PROFILE'), 'arlocal');
+  assert.equal(e2e.get('ANVIL_PRIVATE_KEY'), ANVIL_PUBLIC_KEY_0);
+  // Never the development data: the end-to-end test resets its own schema.
+  assert.equal(e2e.get('VOTING_DB_SCHEMA'), 'e2e');
+  assert.equal(e2e.get('EDEVLET_DB_SCHEMA'), 'e2e');
+  // Its listeners never collide with a running `make dev` (the .env.example defaults).
+  for (const k of [...e2e.keys()].filter((key) => key.endsWith('_PORT'))) {
+    assert.notEqual(e2e.get(k), schema.get(k).example, `${k} must differ from the .env.example default`);
+  }
+});
+
+test('.env.ci: not the dev profile (the single-machine conveniences stay off)', () => {
+  assert.equal(ci.get('APP_ENV'), 'ci');
+  assert.equal(ci.get('RELAY_RATE_EXEMPT_ADDRS'), '');
+  assert.equal(ci.get('EDEVLET_RATE_EXEMPT_ADDRS'), '');
 });

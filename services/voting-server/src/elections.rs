@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Elections: publishing the manifest, reading it, the voting tree (draft and signed) and the
-//! administration's signed voting root.
+//! Elections: publishing the manifest, reading it, the voting tree (draft and signed), the
+//! administration's signed voting root, and the result (draft and signed).
 //!
-//! The two administration endpoints are authorized by the administration's ML-DSA signature on what
+//! The three administration endpoints are authorized by the administration's ML-DSA signature on what
 //! they carry, checked with the admin key this server trusts on its own (`ADMIN_MLDSA_PUBLIC_KEY_FILE`),
 //! never with a key taken from the request. Sending the same content again changes nothing; different
 //! content for something already fixed is refused (409). ML-DSA signing is randomized, so "the same"
@@ -17,15 +17,17 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use zkv_api::admin::PublishElectionRequest;
+use zkv_api::publication::Kind;
 use zkv_api::voting::{
-    ElectionInfo, ElectionPhase, VotingRootRequest, VotingTree, VotingTreeDraft,
+    ElectionInfo, ElectionPhase, ResultDraft, ResultRequest, VotingRootRequest, VotingTree,
+    VotingTreeDraft,
 };
 use zkv_api::{API_VERSION, Ack, ErrorCode};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::manifest::SignedManifest;
-use zkv_core::statement::VotingRoot;
+use zkv_core::statement::{ElectionResult, VotingRoot};
 
-use crate::arweave::{self, Item};
+use crate::arweave;
 use crate::error::{AppError, AppResult};
 use crate::store::{self, Lock, db_time, parse_election_id, queue_error};
 use crate::{AppState, parse_body};
@@ -60,8 +62,9 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
     let mut tx = state.pool.begin().await?;
     let inserted = sqlx::query(
         "INSERT INTO elections (election_id, manifest, registration_cutoff, preparation_start, \
-                                preparation_end, voting_start, voting_end) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (election_id) DO NOTHING",
+                                preparation_end, voting_start, voting_end, arweave_profile, \
+                                arweave_publisher) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (election_id) DO NOTHING",
     )
     .bind(&key)
     .bind(&bytes)
@@ -70,6 +73,9 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
     .bind(db_time(s.preparation_end))
     .bind(db_time(s.voting_start))
     .bind(db_time(s.voting_end))
+    // For arweave-writer, which checks that it uploads where and as whom the manifest says.
+    .bind(manifest.arweave.profile.as_str())
+    .bind(manifest.arweave.publisher.to_base58())
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -105,7 +111,7 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
         .execute(&mut *tx)
         .await?;
     }
-    arweave::enqueue(&mut tx, Item::Manifest, &id, None)
+    arweave::publish(&mut tx, &id, Kind::Manifest, None, &bytes)
         .await
         .map_err(queue_error)?;
     tx.commit().await?;
@@ -182,12 +188,12 @@ pub async fn voting_root(
 
     let mut tx = state.pool.begin().await?;
     let election = store::require(&mut *tx, &id, Lock::Update).await?;
-    let draft: Option<Vec<u8>> =
-        sqlx::query_scalar("SELECT draft FROM voting_trees WHERE election_id = $1")
+    let frozen: Option<(Vec<u8>, Vec<u8>)> =
+        sqlx::query_as("SELECT draft, leaves FROM voting_trees WHERE election_id = $1")
             .bind(election.key())
             .fetch_optional(&mut *tx)
             .await?;
-    let Some(draft) = draft else {
+    let Some((draft, stored_leaves)) = frozen else {
         return Err(state.refuse(AppError::wrong_phase("the voting tree is not frozen yet")));
     };
     let draft: VotingRoot = from_canonical_bytes(&draft).map_err(|_| AppError::internal())?;
@@ -207,7 +213,15 @@ pub async fn voting_root(
         .bind(&bytes)
         .execute(&mut *tx)
         .await?;
-    arweave::enqueue(&mut tx, Item::VotingTree, &id, None)
+    // The signed tree, exactly as devices get it from GET .../voting-tree: every C_e with its permit.
+    let leaves = store::leaves_with_permits(&mut *tx, &election.key(), &stored_leaves).await?;
+    let tree = VotingTree {
+        v: API_VERSION,
+        root: request.root,
+        leaves,
+    };
+    let tree_bytes = to_canonical_bytes(&tree).map_err(|_| AppError::internal())?;
+    arweave::publish(&mut tx, &id, Kind::VotingTree, None, &tree_bytes)
         .await
         .map_err(queue_error)?;
     tx.commit().await?;
@@ -241,6 +255,116 @@ pub async fn voting_tree(
         HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
     Ok(response)
+}
+
+/// The aggregator's unsigned result of an election and the administration's signed one, if any.
+async fn stored_result(
+    executor: impl sqlx::PgExecutor<'_>,
+    id: &zkv_core::ElectionId,
+) -> AppResult<Option<(ElectionResult, Option<Vec<u8>>)>> {
+    type Row = (Vec<i32>, i32, i32, i32, Vec<u8>, Option<Vec<u8>>);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment, signed_result          FROM results WHERE election_id = $1",
+    )
+    .bind(id.to_bytes().as_slice())
+    .fetch_optional(executor)
+    .await?;
+    let Some((tally, eligible, commitments, valid, receipt_commitment, signed)) = row else {
+        return Ok(None);
+    };
+    let count = |n: i32| u32::try_from(n).map_err(|_| AppError::internal());
+    let result = ElectionResult {
+        election_id: *id,
+        tally: tally.into_iter().map(count).collect::<AppResult<_>>()?,
+        eligible: count(eligible)?,
+        commitments: count(commitments)?,
+        valid_ballots: count(valid)?,
+        receipt_commitment: zkv_core::Digest::from_bytes(&receipt_commitment)
+            .map_err(|_| AppError::internal())?,
+    };
+    Ok(Some((result, signed)))
+}
+
+/// `GET /v1/elections/{election_id}/result/draft`: what the administration checks (with verifier-cli,
+/// on the aggregator's result folder) and signs.
+pub async fn result_draft(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<ResultDraft>> {
+    let id = parse_election_id(&election_id)?;
+    store::require(&state.pool, &id, Lock::None).await?;
+    let Some((result, _)) = stored_result(&state.pool, &id).await? else {
+        return Err(AppError::wrong_phase("the election is not aggregated yet"));
+    };
+    Ok(Json(ResultDraft {
+        v: API_VERSION,
+        result,
+    }))
+}
+
+/// `POST /v1/elections/{election_id}/result`: the administration's signature on exactly the draft. It
+/// queues the `chain_write` job (the aggregator writes the result packet to Ethereum and publishes it on
+/// Arweave); the election becomes final once both are done.
+pub async fn result(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+    body: Bytes,
+) -> AppResult<Json<Ack>> {
+    let id = parse_election_id(&election_id)?;
+    let request: ResultRequest =
+        parse_body(&body, |r: &ResultRequest| r.v).map_err(|e| state.refuse(e))?;
+    let signed = request.result.verify(&state.admin_key).map_err(|_| {
+        state.refuse(AppError::new(
+            ErrorCode::Forbidden,
+            "result is not signed by the administration",
+        ))
+    })?;
+    if signed.election_id != id {
+        return Err(state.refuse(AppError::bad_request("result is for another election")));
+    }
+
+    let mut tx = state.pool.begin().await?;
+    store::require(&mut *tx, &id, Lock::Update).await?;
+    let Some((draft, stored)) = stored_result(&mut *tx, &id).await? else {
+        return Err(state.refuse(AppError::wrong_phase("the election is not aggregated yet")));
+    };
+    if &draft != signed {
+        return Err(state.refuse(AppError::new(
+            ErrorCode::Conflict,
+            "result differs from the aggregated result",
+        )));
+    }
+    if stored.is_some() {
+        // Already handed in; it signed the same draft, so this is a repeat.
+        return Ok(Json(Ack::default()));
+    }
+    let bytes = to_canonical_bytes(&request.result).map_err(|_| AppError::internal())?;
+    sqlx::query("UPDATE results SET signed_result = $2 WHERE election_id = $1")
+        .bind(id.to_bytes().as_slice())
+        .bind(&bytes)
+        .execute(&mut *tx)
+        .await?;
+    zkv_db::enqueue(
+        &mut *tx,
+        zkv_db::JobKind::ChainWrite,
+        &ElectionJob {
+            election_id: id.to_hex(),
+        },
+    )
+    .await
+    .map_err(queue_error)?;
+    tx.commit().await?;
+    state.log(&format!(
+        "election {}: result signed; writing it to the chain",
+        id.to_hex()
+    ));
+    Ok(Json(Ack::default()))
+}
+
+/// Payload of the per-election jobs (`aggregate`, `chain_write`): the election id, lowercase hex.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ElectionJob {
+    pub election_id: String,
 }
 
 /// Whether `election` takes commitments now: its eligibility tree is in, it is in the preparation

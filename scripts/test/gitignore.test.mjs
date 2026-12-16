@@ -23,7 +23,7 @@ const MUST_IGNORE = [
 ];
 
 const MUST_TRACK = [
-  '.env.example', '.env.ci', 'apps/voter-web/.env.example',
+  '.env.example', '.env.ci', '.env.e2e', 'apps/voter-web/.env.example',
   '.gitignore', '.gitleaks.toml', '.nvmrc', '.claude/settings.json', 'CLAUDE.md',
   'Cargo.toml', 'Cargo.lock', 'package.json', 'package-lock.json', 'tools/arlocal/package-lock.json',
   'reports/2026-12-11-anvil-arlocal-8oy/summary.md', 'reports/x/run.json', '.sqlx/query-a.json',

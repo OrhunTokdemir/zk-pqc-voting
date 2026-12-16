@@ -8,6 +8,15 @@
 //! `pending` with a sequence number and a `verify_ballot` job, and the worker decides by the sequential
 //! rule (task.md §3.5): among the ballots with the same N_e, the valid one with the smallest sequence
 //! number counts, whichever verification finishes first; an invalid proof does not use N_e up.
+//!
+//! **The 409 never rests on an unverified proof.** "Counted" means a ballot of this N_e whose proof the
+//! worker has verified as valid (state `verified` or later). A ballot that is still `pending` (not
+//! verified yet) or `rejected` (invalid proof) never causes a 409: the new ballot is recorded and decided
+//! by the rule above, so a ballot that merely arrived first cannot block a later valid one
+//! (tests/ballots.rs). A later ballot refused this way could not have counted anyway: the counted one
+//! came first. That a voter is counted at most once does not depend on this check: the aggregate proof
+//! requires strictly increasing N_e and the chain's `NullifierRegistry` refuses a repeated or unordered
+//! N_e.
 
 use std::sync::Arc;
 
@@ -62,6 +71,7 @@ pub async fn submit(
     }
     let key = election.key();
     let n = request.nullifier.digest().to_bytes().to_vec();
+    // Only a ballot whose proof was verified as valid counts here (`pending` and `rejected` excluded).
     let counted: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ballots WHERE election_id = $1 AND nullifier = $2 \
                         AND state NOT IN ('pending', 'rejected'))",

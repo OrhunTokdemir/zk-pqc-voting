@@ -221,11 +221,25 @@ impl Harness {
             .unwrap()
     }
 
-    /// The `item` of every Arweave upload job, in queue order.
+    /// The kind of every queued Arweave upload (the `arweave_items` row each job names), in queue order.
     pub async fn arweave_items(&self) -> Vec<String> {
         sqlx::query_scalar(
-            "SELECT payload->>'item' FROM jobs WHERE kind = 'arweave_upload' ORDER BY id",
+            "SELECT a.kind FROM jobs j JOIN arweave_items a ON a.id = (j.payload->>'item')::bigint \
+             WHERE j.kind = 'arweave_upload' ORDER BY j.id",
         )
+        .fetch_all(&self.db.pool)
+        .await
+        .unwrap()
+    }
+
+    /// `(proof_id, payload)` of every queued Arweave item of `kind`, in queue order.
+    pub async fn arweave_payloads(&self, kind: &str) -> Vec<(Option<Vec<u8>>, Vec<u8>)> {
+        sqlx::query_as(
+            "SELECT a.proof_id, a.payload FROM jobs j \
+             JOIN arweave_items a ON a.id = (j.payload->>'item')::bigint \
+             WHERE j.kind = 'arweave_upload' AND a.kind = $1 ORDER BY j.id",
+        )
+        .bind(kind)
         .fetch_all(&self.db.pool)
         .await
         .unwrap()

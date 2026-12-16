@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -98,6 +98,37 @@ test-db: disk-check ## PostgreSQL tests: migrations, job queue, uniqueness, role
 test-chain: disk-check ## Chain: write/read back on local Anvils, resume, budget and mainnet guards, fork preview (needs Foundry)
 	cd contracts && forge build
 	cargo test --locked -p zk-pqc-voting-chain --test anvil -p zk-pqc-voting-aggregator --test chain_cli -- --ignored
+
+# The aggregator's queue loop on Postgres and a local Anvil: 8 fake voters' real ballot proofs aggregated
+# (two groups and a merge), verified, signed, written to the chain and read back. Release build (the
+# recursion circuits are unusably slow unoptimized), ~3 GB RAM, a few minutes.
+test-aggregator: disk-check ## Aggregator loop: aggregate, verify, sign, Anvil write/read back, Arweave item (release; Postgres + Foundry)
+	scripts/dev db-up
+	cd contracts && forge build
+	cargo test --locked --release -p zk-pqc-voting-aggregator --test worker -- --ignored --test-threads 1
+
+# The writer's test starts its own ArLocal on a free port (tools/arlocal must be installed:
+# npm --prefix tools/arlocal ci --allow-git=all) and works in its own schema of the voting database.
+test-arweave: ## Arweave writer on Postgres + its own ArLocal: byte-identical read-back, one upload per job, tampering refused
+	scripts/dev db-up
+	ZKV_TEST_ARWEAVE=1 node --test --test-reporter=spec --test-reporter-destination=stdout \
+		--test-reporter=./scripts/test-reporter.mjs \
+		--test-reporter-destination=$${NODE_TEST_REPORT:-$${TMPDIR:-/tmp}/zkv-arweave-test-report.jsonl} \
+		services/arweave-writer/test/arlocal.integration.test.mjs
+
+# A whole election with devtool's 8 fake voters (the system is for real voters; tests and measurements use
+# fake voters from one machine): Postgres, Anvil, ArLocal and every service on this machine, through the
+# relay, with one voter of each injection. Public settings of .env.e2e only (.env is never opened); the
+# database work happens in the `e2e` schemas. Release build; the report goes to reports/e2e/. Pass devtool
+# options with ARGS, e.g. ARGS="--voters 64 --group-size 32".
+e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + ArLocal; checks + reports/e2e/report.html
+	ZKV_CONFIG=e2e scripts/e2e $(ARGS)
+
+# The OWNER's own run on turbo-dev with their Solana devnet key from .env (ARWEAVE_PROFILE=turbo-dev,
+# ETH_PROFILE=anvil, APP_ENV=dev, VOTING_DB_SCHEMA and EDEVLET_DB_SCHEMA not `public`). Shows the writer's
+# preflight and asks for the word "turbo-dev" on a terminal. Never in CI; AI tools are denied this target.
+e2e-turbo-dev: disk-check ## (owner only) The same election with its items uploaded to turbo-dev; asks first
+	scripts/e2e --turbo-dev $(ARGS)
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test

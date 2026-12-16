@@ -20,13 +20,20 @@ workspace = true
 
 [dependencies]
 hex.workspace = true
+serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+# The job queue loop (`aggregator run`): aggregate and chain_write jobs.
+sqlx.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+zkv-api.workspace = true
 zkv-chain.workspace = true
 zkv-circuits = { workspace = true, features = ["aggregation"] }
 zkv-config.workspace = true
 zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-db.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# The loop test checks the result folder the way the administration does (tests/worker.rs).
+zk-pqc-voting-verifier-cli = { path = "../../apps/verifier-cli" }
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
