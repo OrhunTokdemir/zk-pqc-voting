@@ -12,10 +12,11 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ['**/*.mjs', '**/*.js'],
+    files: ['**/*.mjs', '**/*.js', '**/*.jsx'],
     languageOptions: {
       ecmaVersion: 2025,
       sourceType: 'module',
+      parserOptions: { ecmaFeatures: { jsx: true } },
       globals: { ...globals.node },
     },
     rules: {
@@ -26,7 +27,7 @@ export default [
   },
   {
     // The voter application's core runs in a browser: no Node globals, so that using one is an error.
-    files: ['apps/voter-web/src/**/*.mjs'],
+    files: ['apps/voter-web/src/**/*.{mjs,jsx}'],
     languageOptions: { globals: { ...globals.browser, ...Object.fromEntries(Object.keys(globals.node).filter((k) => !(k in globals.browser)).map((k) => [k, 'off'])) } },
   },
   {

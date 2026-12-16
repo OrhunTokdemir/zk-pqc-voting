@@ -51,6 +51,7 @@ async function start() {
     net: createNet(config.services),
     store: await openStore(),
     maxDelayMs: config.maxDelayMs,
+    verifier: config.verifier,
     onProgress: (event) => self.postMessage(event),
   });
 }

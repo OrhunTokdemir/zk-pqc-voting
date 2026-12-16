@@ -85,10 +85,12 @@ make dev            # PostgreSQL (Docker) + Anvil + ArLocal; Ctrl+C hepsini kapa
 make test           # testler
 make test-db        # PostgreSQL testleri (göçler, iş kuyruğu, erişim ayrımı; Postgres'i başlatır)
 make e2e            # 8 sahte seçmenle bütün bir oylama (Anvil + ArLocal); rapor: reports/e2e/report.html
+make e2e-web        # aynı oylama, bir seçmen de tarayıcıdaki uygulamayla (ARGS=--manual: tarayıcıyı siz kullanırsınız)
 make help           # bütün hedefler
 ```
 
 Testler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir. Araçların kullanımı:
+[`apps/voter-web`](apps/voter-web/README.md) (seçmen uygulaması),
 [`apps/devtool`](apps/devtool/README.md) (sahte seçmenlerle oylama ve rapor),
 [`services/aggregator`](services/aggregator/README.md) (birleştirme ve zincir komutları),
 [`services/arweave-writer`](services/arweave-writer/README.md) (Arweave yüklemesi).

@@ -90,7 +90,7 @@ test('status, body and retry-after come back; any network error is one code', as
 
 test('the built-in settings are checked', () => {
   assert.deepEqual(parseConfig(raw), {
-    adminKey: 'QQ==', edevletKey: 'Qg==', services, maxDelayMs: MAX_DELAY_MS,
+    adminKey: 'QQ==', edevletKey: 'Qg==', services, maxDelayMs: MAX_DELAY_MS, verifier: null,
   });
   const bad = (change) =>
     assert.throws(() => parseConfig({ ...raw, ...change }), { message: 'bad_config' }, JSON.stringify(change));
@@ -98,6 +98,8 @@ test('the built-in settings are checked', () => {
   bad({ adminKey: '' });
   bad({ edevletKey: undefined });
   bad({ extra: 1 });
+  bad({ verifier: 'https://verifier.example/verify' });
+  bad({ verifier: 'http://verifier.example' });
   for (const relay of [undefined, 'relay.example', 'http://relay.example', 'https://relay.example/path',
     'https://user@relay.example', 'ftp://127.0.0.1']) {
     bad({ services: { ...services, relay } });
@@ -105,6 +107,7 @@ test('the built-in settings are checked', () => {
   assert.throws(() => parseConfig(null), { message: 'bad_config' });
   const tls = parseConfig({ ...raw, services: { ...services, relay: 'https://relay.example' } });
   assert.equal(tls.services.relay, 'https://relay.example');
+  assert.equal(parseConfig({ ...raw, verifier: 'https://verifier.example' }).verifier, 'https://verifier.example');
 });
 
 test('only a development build shortens the random wait', () => {

@@ -18,6 +18,7 @@ pub mod admin;
 pub mod args;
 pub mod arweave;
 pub mod device;
+pub mod guest;
 pub mod limits;
 pub mod net;
 pub mod report;

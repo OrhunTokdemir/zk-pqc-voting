@@ -15,7 +15,8 @@ import { parseCatalog } from '../test-summary.mjs';
 // A Rust file holds tests when it has a test attribute: #[test], #[tokio::test], #[sqlx::test], ...
 // (#[cfg(test)] alone does not count: `mod tests;` declarations point at the file that has them.)
 // Foundry tests are the `*.t.sol` files under contracts/test (forge-std's own, inside the git submodule, are not
-// files of this repository and are not listed by git ls-files).
+// files of this repository and are not listed by git ls-files). `*.e2e.mjs` needs the running system of
+// `make e2e-web`, so its name keeps it out of every other run.
 const RUST_TEST_ATTR = /#\[(\w+::)*test\b/;
 
 /**
@@ -26,7 +27,7 @@ const RUNS = ['scripts/e2e'];
 
 /** The repo's test files, from git (tracked and new, not ignored): paths relative to the repo root. */
 function testFiles() {
-  const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.rs', '*.test.mjs', '*.test.js', '*.t.sol'], { cwd: ROOT, encoding: 'utf8' });
+  const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.rs', '*.test.mjs', '*.e2e.mjs', '*.test.js', '*.t.sol'], { cwd: ROOT, encoding: 'utf8' });
   const files = out.split('\0').filter(Boolean).filter((f) => {
     if (!f.endsWith('.rs')) return true;
     try {

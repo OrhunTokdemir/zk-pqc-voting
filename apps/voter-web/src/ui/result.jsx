@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useFormatter, useTranslations } from 'use-intl';
+import { useDevice } from './device.jsx';
+import { useChoiceName, VerifyLink } from './elections.jsx';
+import { Code, ErrorNotice, Notice, Screen } from './parts.jsx';
+
+/** The signed result (checked by the core before it comes here) and where the election is published. */
+export function Result({ id, onBack }) {
+  const t = useTranslations('result');
+  const kind = useTranslations('kind');
+  const format = useFormatter();
+  const name = useChoiceName();
+  const { call, elections } = useDevice();
+  const [result, setResult] = useState(null);
+  const [publication, setPublication] = useState(null);
+  const [errors, setErrors] = useState({});
+  const election = elections?.find((e) => e.id === id);
+  useEffect(() => {
+    const failed = (what) => (e) => setErrors((all) => ({ ...all, [what]: e.message }));
+    call('result', id).then(setResult, failed('result'));
+    call('publication', id).then(setPublication, failed('publication'));
+  }, [id]);
+  if (!election) return null;
+  const { ethereum, arweave, ballot } = election;
+  const share = (part, whole) => (whole > 0 ? format.number(part / whole, { style: 'percent', maximumFractionDigits: 1 }) : '–');
+
+  return (
+    <Screen title={t('title')} back={election.name} onBack={onBack}>
+      <ErrorNotice code={errors.result} />
+      {!result && !errors.result && <p aria-live="polite">{t('loading')}</p>}
+      {result && (
+        <>
+          <Notice kind="success">{t('signed')}</Notice>
+          <table>
+            <caption>{t('tally')}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t('choice')}</th>
+                <th scope="col" className="number">{t('votes')}</th>
+                <th scope="col" className="number">{t('share')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.tally.map((votes, vote) => (
+                <tr key={vote}>
+                  <th scope="row">
+                    {name(election, vote)}
+                    <progress max={Math.max(1, result.valid_ballots)} value={votes} aria-hidden="true" />
+                  </th>
+                  <td className="number">{format.number(votes)}</td>
+                  <td className="number">{share(votes, result.valid_ballots)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <dl>
+            {[['eligible', result.eligible], ['commitments', result.commitments], ['valid_ballots', result.valid_ballots]].map(
+              ([key, value]) => (
+                <div key={key}>
+                  <dt>{t(key)}</dt>
+                  <dd>{format.number(value)}</dd>
+                </div>
+              ),
+            )}
+            <div>
+              <dt>{t('turnout')}</dt>
+              <dd>{share(result.valid_ballots, result.eligible)}</dd>
+            </div>
+          </dl>
+          <p>{t('not_verified_here')}</p>
+        </>
+      )}
+      {(ballot.step === 'counted' || ballot.step === 'other') && (
+        <Notice title={t('check_title')}>
+          <p>{t('check')}</p>
+          <VerifyLink id={id} />
+        </Notice>
+      )}
+
+      <h2>{t('publication')}</h2>
+      <ErrorNotice code={errors.publication} />
+      {publication && (
+        <>
+          <p>{t(publication.on_ethereum ? 'on_ethereum' : 'not_on_ethereum', { profile: ethereum.profile, chain: String(ethereum.chain_id) })}</p>
+          <details>
+            <summary>{t('contracts')}</summary>
+            <dl>
+              <div>
+                <dt>{t('institution')}</dt>
+                <dd><Code>{ethereum.institution}</Code></dd>
+              </div>
+              {Object.entries(ethereum.contracts).map(([contract, address]) => (
+                <div key={contract}>
+                  <dt>{contract}</dt>
+                  <dd><Code>{address}</Code></dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+          <details>
+            <summary>{t('items', { profile: arweave.profile })}</summary>
+            <dl>
+              {publication.items.map((item) => (
+                <div key={`${item.kind}-${item.sha256}`}>
+                  <dt>{kind.has(item.kind) ? kind(item.kind) : item.kind}</dt>
+                  <dd>
+                    {item.arweave_id ? <Code>{item.arweave_id}</Code> : t('not_uploaded')}
+                    <small>SHA-256: <Code>{item.sha256}</Code></small>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </>
+      )}
+    </Screen>
+  );
+}

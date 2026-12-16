@@ -5,11 +5,15 @@
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { buildCore } from '../scripts/build-core.mjs';
+import { OUT } from '../scripts/headers.mjs';
+import { serve } from '../scripts/serve.mjs';
 
 export const ROOT = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 
@@ -68,5 +72,24 @@ export async function startServices(binary = join(ROOT, 'target/debug/examples/v
     set: (change) => ask('POST', '/set', change),
     seen: () => ask('GET', '/seen'),
     close: () => child.stdin.end(),
+  };
+}
+
+/**
+ * Serves the built application (`next build`) with other settings than it was built with: a copy of its
+ * files whose `voter/` folder has `config`. The headers follow the settings, as in a real installation.
+ */
+export async function serveApp(config) {
+  if (!existsSync(join(OUT, 'index.html'))) throw new Error(`${OUT} is missing: make voter-web`);
+  const folder = mkdtempSync(join(tmpdir(), 'zkv-app-'));
+  cpSync(OUT, folder, { recursive: true });
+  buildCore({ config, out: join(folder, 'voter') });
+  const site = await serve({ out: folder });
+  return {
+    origin: site.origin,
+    close() {
+      site.close();
+      rmSync(folder, { recursive: true, force: true });
+    },
   };
 }

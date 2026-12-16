@@ -6,6 +6,11 @@
 #
 #   ZKV_CONFIG=e2e scripts/e2e [devtool options]   make e2e: Anvil + ArLocal, the committed public settings
 #                                                  of .env.e2e (no secret; .env is never opened)
+#   ZKV_CONFIG=e2e scripts/e2e --web [--manual] [devtool options]
+#                                                  make e2e-web: the same system with the voter application
+#                                                  (127.0.0.1:VOTER_WEB_PORT) and one more voter, the guest,
+#                                                  who uses it in a browser: a Playwright test, or with
+#                                                  --manual the person at the terminal
 #   scripts/e2e --turbo-dev [devtool options]      make e2e-turbo-dev: the OWNER's own run with .env
 #                                                  (ARWEAVE_PROFILE=turbo-dev, the owner's Solana devnet key);
 #                                                  asks for the word "turbo-dev" on a terminal. Never in CI.
@@ -28,9 +33,19 @@ cd "$root"
 die() { echo "e2e: $*" >&2; exit 1; }
 
 turbo=0
+web=0
+manual=0
 if [[ "${1:-}" == "--turbo-dev" ]]; then
   turbo=1
   shift
+elif [[ "${1:-}" == "--web" ]]; then
+  web=1
+  shift
+  if [[ "${1:-}" == "--manual" ]]; then
+    manual=1
+    shift
+    [[ -t 0 ]] || die "--manual is for a person: run it from a terminal"
+  fi
 fi
 if (( turbo )); then
   [[ -z "${ZKV_CONFIG:-}" ]] || die "--turbo-dev uses .env; unset ZKV_CONFIG"
@@ -65,6 +80,11 @@ port_in_use() { [[ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]]; }
 
 ports=(ANVIL_PORT VOTING_SERVER_PORT EDEVLET_MOCK_PORT EDEVLET_ANON_PORT RELAY_PORT OHTTP_GATEWAY_PORT)
 (( turbo )) || ports+=(ARLOCAL_PORT)
+if (( web )); then
+  ports+=(VOTER_WEB_PORT)
+  [[ -f apps/voter-web/out/index.html && -f target/wasm-pkg/web/zk_pqc_voting_wasm_bg.wasm ]] \
+    || die "the voter application is not built: run it as 'make e2e-web'"
+fi
 for p in "${ports[@]}"; do
   port_in_use "${!p}" && die "port ${!p} ($p) is already in use"
 done
@@ -76,10 +96,15 @@ logs="data/e2e/logs"
 pids=()
 names=()
 devtool=""
+browser=""
 
 stop_all() {
   trap - EXIT INT TERM
   local i
+  if [[ -n "$browser" ]]; then
+    kill -TERM -- "-$browser" 2>/dev/null || true
+    wait "$browser" 2>/dev/null || true
+  fi
   if [[ -n "$devtool" ]]; then
     kill -TERM -- "-$devtool" 2>/dev/null || true
     wait "$devtool" 2>/dev/null || true
@@ -197,6 +222,19 @@ start relay-mock "$bin/relay-mock"
 wait_until "relay" 300 port_in_use "$RELAY_PORT"
 start aggregator "$bin/aggregator" run
 start arweave-writer node services/arweave-writer/src/main.mjs run
+if (( web )); then
+  # A copy of the built application with this run's public settings (trust anchors, service addresses).
+  # The test shortens the random wait before requests; a person sees the real one.
+  app="$root/data/e2e/web"
+  rm -rf "$app"
+  cp -r apps/voter-web/out "$app"
+  delay=(--max-delay 500)
+  (( manual )) && delay=()
+  "$bin/devtool" voter-config --out "$root/data/e2e/voter-config.json" "${delay[@]}"
+  node apps/voter-web/scripts/build-core.mjs --config "$root/data/e2e/voter-config.json" --out "$app/voter" >/dev/null
+  start voter-web node apps/voter-web/scripts/serve.mjs --port "$VOTER_WEB_PORT" --out "$app"
+  wait_until "voter application" 100 port_in_use "$VOTER_WEB_PORT"
+fi
 sleep 1
 alive
 echo "e2e: every service is up; logs in $logs/"
@@ -204,20 +242,44 @@ echo "e2e: every service is up; logs in $logs/"
 # The run folder keeps the fake voters' secrets (voters.json, 0600); only the report's public files are
 # copied to reports/e2e/ (the CI artifact).
 run="data/e2e/run"
-rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html"
+rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html" \
+  "$run/guest.json" "$run/guest-receipt.json"
 args=("$@")
 (( ${#args[@]} )) || args=(--voters 8 --group-size 4 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
+if (( web )); then
+  # How much longer both windows stay open for the guest (seconds).
+  if (( manual )); then args+=(--guest 300); else args+=(--guest 60); fi
+fi
 setsid "$bin/devtool" scenario full --out "$root/$run" "${args[@]}" < /dev/null &
 devtool=$!
+
+if (( manual )); then
+  echo "e2e: the voter application: http://127.0.0.1:$VOTER_WEB_PORT"
+  echo "e2e: your test account is in $run/guest.json as soon as devtool waits for your registration."
+  echo "e2e: preparation and voting stay open about five minutes each; use 'Yenile' to see the next phase."
+elif (( web )); then
+  # shellcheck disable=SC2086 # the reporters are several options
+  E2E_ORIGIN="http://127.0.0.1:$VOTER_WEB_PORT" E2E_RUN="$root/$run" \
+    setsid node --test ${E2E_WEB_REPORTERS:-} apps/voter-web/browser/election.e2e.mjs < /dev/null &
+  browser=$!
+fi
 
 # Wait for devtool, or for a service that exits first.
 status=0
 while :; do
   done_pid=""
-  wait -n -p done_pid "$devtool" "${pids[@]}" || status=$?
+  wait -n -p done_pid "$devtool" $browser "${pids[@]}" || status=$?
   if [[ "$done_pid" == "$devtool" ]]; then
     devtool=""
     break
+  fi
+  if [[ -n "$browser" && "$done_pid" == "$browser" ]]; then
+    browser=""
+    if (( status != 0 )); then
+      show_logs
+      die "the voter in the browser did not get through (status $status)"
+    fi
+    continue
   fi
   for i in "${!pids[@]}"; do
     if [[ "${pids[$i]}" == "$done_pid" ]]; then
@@ -230,13 +292,23 @@ while :; do
   done
 done
 
+# The guest still looks at the result: the services stay up for that.
+if [[ -n "$browser" ]] && (( status == 0 )); then
+  wait "$browser" || status=$?
+  browser=""
+  (( status == 0 )) || echo "e2e: the voter in the browser did not see the result" >&2
+fi
+if (( manual && status == 0 )); then
+  read -r -p "e2e: the election is finished. Look at the result in the browser, then press Enter to stop everything. " _ || true
+fi
+
 mkdir -p reports/e2e
 for f in summary.json expected.json timings.csv report.html; do
   if [[ -f "$run/$f" ]]; then cp "$run/$f" reports/e2e/; fi
 done
 if (( status != 0 )); then
   show_logs
-  echo "e2e: devtool exited with status $status" >&2
+  echo "e2e: the run ended with status $status" >&2
   exit "$status"
 fi
 echo "e2e: every end check passed; report: reports/e2e/report.html"

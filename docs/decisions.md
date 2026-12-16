@@ -1587,6 +1587,9 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
 - **Gerekçe:** standart ve sınanmış bir biçim; 8 bitlik sağlama (checksum) yazım hatalarının çoğunu yakalar. Türkçe
   liste BIP-39'da yoktur: listeyi ve biçimi bizim tanımlamamız gerekirdi. İfade olmasaydı kesimden sonra cihazını
   kaybeden o oylamada oy veremezdi.
+- **Dosya olarak indirme (kullanıcı, 2026-12-16):** seçmen kelimeleri `recovery-words.txt` olarak da indirebilir (kurulumda ve
+  Ayarlar'da PIN'le). Dosyada yalnızca kelimeler vardır; geri yükleme ekranına olduğu gibi yapıştırılır. Dosya **şifreli
+  değildir**: eline geçiren s'yi de alır. Düğmenin üstündeki uyarı bunu söyler.
 
 ### PIN kuralları — soru (2026-12-16)
 - **Seçenekler:** en az 8 karakter · 6 haneli PIN · en az 12 karakterlik parola.
@@ -1659,3 +1662,34 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
 - **Uygulama statik çıktıdır** (Next.js `output: 'export'`), kendi sunucu kodu yoktur; düz JavaScript, sistem yazı tipleri.
 - **Bilinen sınırlar:** uygulamayı sunan site ya da tarayıcı ele geçirilmişse PIN ve s korunmaz; fiş oyu gösterir,
   baskıya karşı koruma yoktur.
+
+### Seçmen ekranları — teknik (2026-12-16)
+- **Tek sayfa:** ekranlar bellekte seçilir, adres hiç değişmez. Adımlar ayrı adreslerde olsaydı oylama kimliği tarayıcı
+  geçmişine, istenen sayfa da siteyi sunan sunucuya kalırdı. Tarayıcının geri tuşu yine çalışır.
+- **Tarayıcıda şifresiz duran tek ekran verisi** seçilen dildir (`localStorage`).
+- **Güvenlik başlıkları** (`scripts/headers.mjs`) derlenmiş dosyalardan hesaplanır: satır içi betikler yalnızca SHA-256 ile,
+  bağlantılar yalnızca dört servise, `'unsafe-inline'` ve `'unsafe-eval'` yok. Uygulamayı sunan her sunucu aynı başlıkları
+  bütün dosyalarla göndermelidir. `scripts/serve.mjs` yalnızca 127.0.0.1'de dinler ve günlük (log) tutmaz.
+- **Next.js:** telemetri kapalı; `agentRules` ve `agentUpgrade` kapalı (yoksa `next dev` repoya `AGENTS.md` yazar).
+- **Verilmiş oyu arama (`findBallot`):** 24 kelimeyle geri yüklenen cihaz, oylama kapandıktan sonra da N_e ile fişini alabilir.
+  Yeni uç gerekmez; var olan durum sorgusu aktarıcı üzerinden kullanılır.
+- **Misafir seçmen (`devtool scenario full --guest S`, `make e2e-web`):** sahte seçmenlerin yanında oyunu tarayıcıdan veren bir
+  deneme seçmeni. (Planda adı `--guests 1` idi; S, pencerelerin kaç saniye uzayacağıdır.) devtool misafirin s'sini bilmez: yalnızca
+  `TEST-` hesabını açar, kaydını bekler ve oyunu yayımlanan listede bulur (hiçbir sahte seçmene ait olmayan tek kayıt). Tarayıcı
+  testinin indirdiği fiş bu kayıtla karşılaştırılır; `--manual` koşusunda fiş dosyası verilmezse yalnızca liste denetlenir.
+  Yalnızca geliştirmede (`APP_ENV=dev`) ve ArLocal ile çalışır; servislerde ve oy kurallarında değişiklik yoktur.
+- **Doğrulama bağlantısı:** `<doğrulayıcı>/verify#e=<oylama>&n=<N_e>`. Doğrulayıcının adresi ayar dosyasında isteğe bağlı
+  `verifier` alanıdır; sayfası Faz 11'de yapılır. Tanımlı değilse bağlantının yalnızca `#` sonrası gösterilir.
+- **Bilinen sınır:** parmak izi onayında seçmen, cihazdaki K parmak izini e-Devlet hesabında görünenle karşılaştırır; e-Devlet
+  mock'unun ekranı yoktur, yalnızca API yanıtı vardır. Cihaz, imzalı onaydaki K'yi kendisi de denetler.
+
+### Aday resmi — soru (2026-12-16)
+- **Soru:** Kurum adaylara ad ve açıklama verebiliyor; resim de koyabilsin mi?
+- **Seçenekler:** resim yok · bildirgede dış adres (URL) · bildirgede resmin özeti (hash), resim oylama sunucusundan.
+- **Karar (kullanıcı):** **özet bildirgede, resim oylama sunucusundan.** Faz 10'un başında, "Yeni oylama" ekranından önce
+  yapılır; Faz 9'a eklenmez.
+- **Gerekçe:** imzalı bildirgedeki SHA-256 özeti sayesinde resim sonradan değiştirilemez; özeti tutmayan resim gösterilmez.
+  Dış adres, resmi barındıran siteye seçmenlerin IP adreslerini verirdi. Her seçmen bütün resimleri indirir; hangi adaya
+  baktığı anlaşılmaz.
+- **Faz 10'un planında sorulacaklar:** bildirgenin yeni biçim sürümü, resim türleri ve en büyük boyut, resmin Arweave'de de
+  yayımlanıp yayımlanmayacağı.

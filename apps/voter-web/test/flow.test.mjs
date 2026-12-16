@@ -20,7 +20,7 @@ const ok = (inner) => ({ status: 200, body: inner, retryAfter: null });
  * A voter, a network, a storage and a clock that write everything they are asked into `log`.
  * `relay(request, n)` answers the n-th relay request (default: `accepted`, everything counts at once).
  */
-function world({ relay, ohttpKeys = () => ok('keys'), record = null } = {}) {
+function world({ relay, ohttpKeys = () => ok('keys'), record = null, verifier } = {}) {
   const log = [];
   const state = { commitment: 'none', ballot: 'none', vote: null, keys: false, pin: '28461937' };
   const stored = { record, attempts: NO_ATTEMPTS };
@@ -62,7 +62,7 @@ function world({ relay, ohttpKeys = () => ok('keys'), record = null } = {}) {
     protect = (key) => log.push(`protect ${key}`);
     save = async () => ({ commitment: state.commitment, ballot: state.ballot });
     election = () =>
-      JSON.stringify({ commitment: { step: state.commitment }, ballot: { step: state.ballot, vote: state.vote } });
+      JSON.stringify({ commitment: { step: state.commitment }, ballot: { step: state.ballot, vote: state.vote, receipt: state.receipt } });
     acceptEligibilityTree = () => log.push('check eligibility');
     provePermit = () => {
       log.push('prove permit');
@@ -133,6 +133,7 @@ function world({ relay, ohttpKeys = () => ok('keys'), record = null } = {}) {
     net,
     store,
     maxDelayMs: 10_000,
+    verifier,
     now: () => clock,
     async sleep(ms) {
       waits.push(ms);
@@ -168,6 +169,30 @@ test('a ballot that counted from another device is shown instead of proving a ne
   assert.equal((await w.flow.vote(ID, 1)).ballot.step, 'other');
   assert.ok(!w.log.some((l) => l.startsWith('prove')));
   assert.equal(w.log.at(-1), 'save none/other');
+});
+
+test('an earlier ballot can be looked for without casting one', async () => {
+  const none = world();
+  assert.equal((await none.flow.findBallot(ID)).ballot.step, 'none');
+  assert.deepEqual(none.log, ['get keys', 'relay ballot status']);
+  const found = world({ relay: () => ok({ status: 200, state: 'counted', vote: 0 }) });
+  assert.equal((await found.flow.findBallot(ID)).ballot.step, 'other');
+  assert.equal(found.log.at(-1), 'save none/other');
+  // With a ballot of its own the device asks for that one (`resumeBallot`).
+  await assert.rejects(found.flow.findBallot(ID), { message: 'wrong_step' });
+});
+
+test('the verification link carries the election and N_e after the #, and needs a receipt', () => {
+  const w = world({ verifier: 'https://verifier.example' });
+  assert.throws(() => w.flow.verifyLink(ID), { message: 'wrong_step' });
+  // Any text: nothing here knows how long an N_e is.
+  w.state.receipt = { nullifier: 'a0&n=1' };
+  assert.deepEqual(w.flow.verifyLink(ID), {
+    url: `https://verifier.example/verify#e=${ID}&n=a0%26n%3D1`, fragment: `#e=${ID}&n=a0%26n%3D1`,
+  });
+  const without = world();
+  without.state.receipt = { nullifier: 'a0' };
+  assert.equal(without.flow.verifyLink(ID).url, null);
 });
 
 test('a ballot refused as a conflict brings the receipt of the one that counted', async () => {

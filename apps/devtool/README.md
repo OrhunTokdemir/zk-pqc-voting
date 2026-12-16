@@ -72,6 +72,7 @@ git'e girmez. `--max-delay MS` uygulamanın istekler arasındaki rastgele beklem
 | `--unsigned P` | e-Devlet imzası olmayan taahhüt gönderenlerin payı (bunlar oy vermez) |
 | `--concurrency K` | aynı anda ispat sayısı (varsayılan: çekirdek ve boş belleğe göre) |
 | `--jitter S` | her cihazın isteklerinden önce 0–S saniye rastgele bekleme (varsayılan 0) |
+| `--guest S` | bir misafir seçmen: oyunu tarayıcıdan, seçmen uygulamasıyla verir; hazırlık ve oylama S saniye (10–3.600) uzar. `make e2e-web` kullanır |
 | `--direct` | aktarıcı yerine doğrudan servislere (yalnızca geliştirme) |
 | `--eth anvil` | Ethereum profili; yalnızca `anvil` (sepolia Faz 14'te gelir) |
 | `--arweave arlocal\|turbo-dev` | Arweave profili; yazıcının ayarıyla aynı olmalı |
@@ -113,8 +114,9 @@ Koşu klasöründe:
 | `expected.json` | beklenen sayım ve enjeksiyon sayıları |
 | `timings.csv` | `aşama,ms` satırları, sıralı (olayların sırası kalmaz) |
 | `voters.json` | **sahte seçmenlerin sırları** (0600; klasör 0700). Yalnızca bu makinede kalır. |
+| `guest.json`, `guest-receipt.json` | `--guest` ile: misafirin `TEST-` hesabı ve indirdiği fiş (0600 klasörde). Yalnızca bu makinede kalır. |
 
-`voters.json` dışındaki dosyalarda hiçbir seçmen değeri (s, K, N_e, C_e, kimlik, IP) yoktur. `make e2e`
+`voters.json` ve misafirin iki dosyası dışında hiçbir seçmen değeri (s, K, N_e, C_e, kimlik, IP) yoktur. `make e2e`
 yalnızca bu dört açık dosyayı `reports/e2e/`'ye kopyalar.
 
 Çıkış kodları: 0 her denetim geçti, 1 bir denetim kaldı ya da koşu sürdürülemedi, 2 kullanım hatası,

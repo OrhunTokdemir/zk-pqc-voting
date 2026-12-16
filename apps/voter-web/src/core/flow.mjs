@@ -41,6 +41,7 @@ function unless(code, check) {
  * @param net         createNet(...)
  * @param store       openStore()
  * @param maxDelayMs  longest random wait
+ * @param verifier    origin of the verifier's site, or null
  * @param onProgress  called with `{ election, step }` as a longer operation moves on
  */
 export function createFlow({
@@ -49,6 +50,7 @@ export function createFlow({
   net,
   store,
   maxDelayMs,
+  verifier = null,
   onProgress = () => {},
   now = () => Date.now(),
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -212,16 +214,20 @@ export function createFlow({
     return view(id);
   }
 
-  async function vote(id, choice) {
+  /** Whether a ballot with this N_e counted already; if so, the device keeps its receipt. */
+  async function findBallot(id) {
     const { step } = view(id).ballot;
     if (step !== 'none' && step !== 'rejected') throw failure('wrong_step');
     onProgress({ election: id, step: 'earlier_ballot' });
     const asked = await anonymous(() => voter.ballotStatusRequest(id));
     unless('server_not_found', () => voter.ballotAnswer(id, asked));
-    if (view(id).ballot.step === 'other') {
-      await save();
-      return view(id);
-    }
+    if (view(id).ballot.step === 'other') await save();
+    return view(id);
+  }
+
+  async function vote(id, choice) {
+    const found = await findBallot(id);
+    if (found.ballot.step === 'other') return found;
     onProgress({ election: id, step: 'voting_tree' });
     await pause();
     const { status, body } = await net.votingTree(id);
@@ -330,7 +336,21 @@ export function createFlow({
     /** Sends the stored ballot again (it may have been sent) and waits for its receipt. */
     resumeBallot: (id) => alone(id, () => sendBallot(id, true)),
 
+    /** Asks for an earlier ballot without casting one: a restored device after voting closed. */
+    findBallot: (id) => alone(id, () => findBallot(id)),
+
     receiptFile: (id) => voter.receiptFile(id),
+
+    /**
+     * The verifier's link for this device's receipt: `<verifier>/verify#e=<election>&n=<N_e>`. What comes
+     * after the `#` stays in the browser. Without a configured verifier, only that part.
+     */
+    verifyLink(id) {
+      const { receipt } = view(id).ballot;
+      if (!receipt) throw failure('wrong_step');
+      const fragment = `#e=${encodeURIComponent(id)}&n=${encodeURIComponent(receipt.nullifier)}`;
+      return { url: verifier && `${verifier}/verify${fragment}`, fragment };
+    },
 
     // --- Result ------------------------------------------------------------------------------------------------
 

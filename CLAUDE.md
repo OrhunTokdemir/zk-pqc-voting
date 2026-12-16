@@ -63,6 +63,8 @@ Yapay zekâ kodlama araçları (Claude Code dahil) için kurallar. **Her oturumd
   da koduna bak.
 - Bağımlılık lisans izin listesi: MIT, Apache-2.0, BSD-2/3-Clause, ISC, 0BSD, Unlicense, CC0-1.0, Zlib,
   Unicode-3.0, MPL-2.0. GPL/LGPL yalnızca `services/arweave-writer` içinde, Turbo SDK zinciri üzerinden.
+  Adıyla iki istisna (Next.js ile gelir, yayımlanan çıktıda yoktur): `caniuse-lite` (CC-BY-4.0) ve `sharp`'ın
+  libvips dosyaları (LGPL-3.0-or-later).
 
 ## 5. Komutlar
 
