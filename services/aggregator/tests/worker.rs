@@ -4,8 +4,9 @@
 //! release build): an election of 8 fake voters with real ballot proofs is aggregated (two groups and a
 //! merge), the result folder verifies with verifier-cli, the administration's signature is written to the
 //! chain and read back byte for byte, and the packet is queued as the aggregate-proof Arweave item. Each
-//! job run twice changes nothing; the refusals (wrong phase, no ballots, a ballot not yet on Arweave, no
-//! signature, a network other than anvil) leave a fixed error word on the job. Tests and measurements use
+//! job run twice changes nothing; the refusals (wrong phase, a ballot not yet on Arweave, no signature, a
+//! network other than anvil) leave a fixed error word on the job. An election in which nobody voted takes
+//! the same way to the chain with an all-zero result and no proof. Tests and measurements use
 //! fake voters; only Anvil's public test keys and fixed test seeds are used.
 
 use std::path::{Path, PathBuf};
@@ -17,11 +18,13 @@ use sqlx::PgPool;
 use zk_pqc_voting_aggregator::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
 use zk_pqc_voting_aggregator::worker::{self, ElectionJob, Worker};
 use zk_pqc_voting_verifier_cli::verify_result;
-use zkv_api::publication::Kind;
+use zkv_api::publication::{BallotEntry, BallotList, Kind};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::secret::Secret as ChainSecret;
 use zkv_chain::{Chain, Contracts, Fork, Settings, contracts};
+use zkv_circuits::publish::BALLOT_LIST;
 use zkv_circuits::stark::{BallotInput, prove_ballot, serialize};
+use zkv_core::ChainPacket;
 use zkv_core::codec::to_canonical_bytes;
 use zkv_core::derive::Secret;
 use zkv_core::election::{ElectionId, Vote};
@@ -322,6 +325,16 @@ async fn insert_ballot(
     .unwrap();
 }
 
+/// The (N_e, vote) list the voting server publishes at closing.
+async fn publish_list(pool: &PgPool, e: &Election, entries: &[BallotEntry]) -> Vec<u8> {
+    let bytes = BallotList::new(e.id, entries.to_vec()).unwrap().to_bytes();
+    let mut conn = pool.acquire().await.unwrap();
+    zkv_db::arweave::publish(&mut conn, &e.id, Kind::BallotList, None, &bytes)
+        .await
+        .unwrap();
+    bytes
+}
+
 /// Collects the worker's log lines.
 type Lines = Arc<Mutex<Vec<String>>>;
 
@@ -402,11 +415,33 @@ async fn refusals_leave_a_fixed_word_and_change_nothing() {
     enqueue(&db.pool, JobKind::Aggregate, &voting).await;
     assert_eq!(run_one(&w).await.as_deref(), Some("wrong_phase"));
 
-    // Closed without a counted ballot: nothing to prove (known limit).
+    // Without a counted ballot the published list must be there and empty; a ballot that is neither
+    // counted nor rejected holds the result back.
     let empty = Election::new(2, 2, None);
     empty.insert(&db.pool, "counting").await;
     enqueue(&db.pool, JobKind::Aggregate, &empty).await;
-    assert_eq!(run_one(&w).await.as_deref(), Some("no_ballots"));
+    assert_eq!(run_one(&w).await.as_deref(), Some("ballot_list"));
+    let undecided = Election::new(2, 2, None);
+    undecided.insert(&db.pool, "counting").await;
+    publish_list(&db.pool, &undecided, &[]).await;
+    sqlx::query("INSERT INTO ballots (election_id, nullifier, vote) VALUES ($1, $2, 0)")
+        .bind(undecided.key())
+        .bind([8u8; 32].as_slice())
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    enqueue(&db.pool, JobKind::Aggregate, &undecided).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("ballots_left"));
+    // A published list with a ballot in it, while no ballot is counted.
+    let differs = Election::new(2, 2, None);
+    differs.insert(&db.pool, "counting").await;
+    let entry = BallotEntry {
+        nullifier: differs.voters[0].nullifier(&differs.id),
+        vote: Vote(0),
+    };
+    publish_list(&db.pool, &differs, &[entry]).await;
+    enqueue(&db.pool, JobKind::Aggregate, &differs).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("ballot_list"));
 
     // A counted ballot whose proof is not on Arweave yet holds the aggregation back.
     let waiting = Election::new(2, 2, None);
@@ -475,7 +510,8 @@ async fn refusals_leave_a_fixed_word_and_change_nothing() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!((results, items), (0, 0));
+    // (The two items are the test's own lists.)
+    assert_eq!((results, items), (0, 2));
     assert!(!root.join("results").exists());
     assert!(
         lines
@@ -529,7 +565,8 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     let dir = root.join("results").join(e.hex());
     let report = verify_result(&dir, Some(e.admin.public_key()), &mut |_| {}).unwrap();
     assert!(report.valid(), "{:?}", report.checks);
-    assert_eq!(report.statement.as_ref().unwrap().tally(), vec![3, 3, 2]);
+    let outcome = report.outcome.clone().unwrap();
+    assert_eq!(outcome.tally, vec![3, 3, 2]);
     let election: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("election.json")).unwrap()).unwrap();
     assert_eq!(
@@ -555,15 +592,7 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
         (tally.clone(), eligible, commitments, valid),
         (vec![3, 3, 2], 8, 8, 8)
     );
-    assert_eq!(
-        receipt,
-        report
-            .statement
-            .as_ref()
-            .unwrap()
-            .receipt_commitment()
-            .to_bytes()
-    );
+    assert_eq!(receipt, outcome.receipt_commitment.to_bytes());
     let grouped: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ballots WHERE election_id = $1 AND state = 'grouped'",
     )
@@ -665,6 +694,119 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     for n in &nullifiers {
         assert!(!log.contains(&hex::encode(n)), "an N_e in the log");
     }
+    std::fs::remove_dir_all(&root).unwrap();
+    db.cleanup().await.unwrap();
+}
+
+/// Nobody voted: the folder holds the empty ballot list and no proof, verifier-cli accepts it, the signed
+/// all-zero result goes to Anvil and is read back, and no nullifier is recorded.
+#[tokio::test]
+#[ignore = "needs PostgreSQL, anvil and forge build (make test-aggregator)"]
+async fn an_election_without_a_ballot_reaches_the_chain() {
+    let db = TestDb::new(Database::Voting).await.unwrap();
+    let root = scratch("empty");
+    let chain = chain_env(&root).await;
+    let (w, lines) = worker(
+        &db.pool,
+        chain.settings.clone(),
+        chain.paths.clone(),
+        &root,
+        EthProfile::Anvil,
+    );
+    let e = Election::new(3, 4, Some(&chain.contracts));
+    e.insert(&db.pool, "counting").await;
+    let list = publish_list(&db.pool, &e, &[]).await;
+    // One ballot came in and was rejected.
+    sqlx::query(
+        "INSERT INTO ballots (election_id, nullifier, vote, state, reject_reason) \
+         VALUES ($1, $2, 0, 'rejected', 'invalid_proof')",
+    )
+    .bind(e.key())
+    .bind([3u8; 32].as_slice())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    // Twice: the second changes nothing.
+    for _ in 0..2 {
+        enqueue(&db.pool, JobKind::Aggregate, &e).await;
+        assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+    }
+    let dir = root.join("results").join(e.hex());
+    let report = verify_result(&dir, Some(e.admin.public_key()), &mut |_| {}).unwrap();
+    assert!(report.valid(), "{:?}", report.checks);
+    let outcome = report.outcome.unwrap();
+    assert_eq!((outcome.valid_ballots, &outcome.tally), (0, &vec![0, 0, 0]));
+    assert_eq!(std::fs::read(dir.join(BALLOT_LIST)).unwrap(), list);
+    type Row = (Vec<i32>, i32, i32, i32, Vec<u8>);
+    let row: Row = sqlx::query_as(
+        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment FROM results",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(row, (vec![0, 0, 0], 3, 3, 0, vec![0; 32]));
+
+    // A signed result that claims votes does not go with a folder without a proof.
+    let result = |tally: Vec<u32>, valid_ballots| {
+        let result = ElectionResult {
+            election_id: e.id,
+            tally,
+            eligible: 3,
+            commitments: 3,
+            valid_ballots,
+            receipt_commitment: outcome.receipt_commitment,
+        };
+        to_canonical_bytes(&Signed::sign(result, &e.admin).unwrap()).unwrap()
+    };
+    std::fs::write(dir.join(SIGNED_RESULT), result(vec![2, 0, 0], 2)).unwrap();
+    assert!(chain_cmd::load_folder(&dir).is_err());
+
+    let signed = result(vec![0, 0, 0], 0);
+    sqlx::query("UPDATE results SET signed_result = $1")
+        .bind(&signed)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    enqueue(&db.pool, JobKind::ChainWrite, &e).await;
+    assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+    let folder = chain_cmd::load_folder(&dir).unwrap();
+    assert!(folder.nullifiers.is_none());
+    let packet = ChainPacket::from_bytes(&folder.packet).unwrap();
+    assert_eq!(
+        (packet.groups, packet.statement.len(), packet.proof.len()),
+        (0, 0, 0)
+    );
+    let file = root.join("packet.bin");
+    let mut out = Vec::new();
+    chain_cmd::run(
+        Command::Read {
+            network: EthProfile::Anvil,
+            writer: institution().to_hex(),
+            election: e.hex(),
+            out: Some(file.clone()),
+        },
+        &chain.settings,
+        &chain.paths,
+        &mut NoTerminal,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), folder.packet);
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("nullifiers: 0 recorded, closed: false"),
+        "{out}"
+    );
+    let (item, done): (Vec<u8>, bool) = sqlx::query_as(
+        "SELECT a.payload, r.chain_done FROM arweave_items a JOIN results r USING (election_id) \
+         WHERE a.kind = 'aggregate-proof'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!((item, done), (folder.packet, true));
     std::fs::remove_dir_all(&root).unwrap();
     db.cleanup().await.unwrap();
 }

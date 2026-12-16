@@ -339,16 +339,11 @@ pub async fn sign_result(
             lines.join("\n")
         ));
     }
-    // The server's draft must say exactly what the proof proves: same election, same tally, same receipt
-    // commitment, and a valid-ballot count that is the tally's sum. Otherwise nothing is signed.
-    let statement = report.statement.ok_or("verifier-cli: no statement")?;
-    let r = &draft.result;
-    if r.election_id != *id
-        || r.tally != statement.tally()
-        || r.receipt_commitment != statement.receipt_commitment()
-        || r.valid_ballots as usize != r.tally.iter().map(|&t| t as usize).sum::<usize>()
-    {
-        return Err("the result draft is not the folder's proven result".into());
+    // The server's draft must say exactly what the folder shows: same election, same tally, same receipt
+    // commitment, same number of valid ballots. Otherwise nothing is signed.
+    let outcome = report.outcome.ok_or("verifier-cli: no outcome")?;
+    if !outcome.matches(&draft.result, id) {
+        return Err("the result draft is not the folder's result".into());
     }
     let signed = Signed::sign(draft.result.clone(), &keys.admin).map_err(|e| e.to_string())?;
     let a = net

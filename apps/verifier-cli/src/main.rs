@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use zk_pqc_voting_verifier_cli::{read_key, tally_lines, verify_result};
+use zk_pqc_voting_verifier_cli::{NO_BALLOTS, read_key, tally_lines, verify_result};
 
 const USAGE: &str = "usage: verifier-cli verify <result folder> [--admin-key <key file>]";
 
@@ -53,10 +53,13 @@ fn main() -> ExitCode {
     };
     match verify_result(&dir, key.as_ref(), &mut |line| println!("{line}")) {
         Ok(report) => {
-            if let (Some(st), Some(m)) = (&report.statement, &report.manifest) {
-                println!("ballots: {}", st.count);
-                for line in tally_lines(m, &st.tally()) {
+            if let (Some(o), Some(m)) = (&report.outcome, &report.manifest) {
+                println!("ballots: {}", o.valid_ballots);
+                for line in tally_lines(m, &o.tally) {
                     println!("  {line}");
+                }
+                if o.valid_ballots == 0 {
+                    println!("note: {NO_BALLOTS}");
                 }
             }
             let valid = report.valid();

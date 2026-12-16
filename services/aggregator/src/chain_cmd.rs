@@ -11,7 +11,8 @@
 //!
 //! The result folder is the one `circuits::publish` writes, plus `result.bin` (the administration-signed
 //! [`ElectionResult`], canonical bytes) and, when present, `nullifiers.bin` (the election's N_e, 32 bytes
-//! each); the aggregation loop of phase 8 writes both. Before anything is sent, the folder must hold
+//! each); the aggregation loop of phase 8 writes both. An election without a counted ballot has neither a
+//! proof nor a nullifier list: only its packet goes to the chain. Before anything is sent, the folder must hold
 //! together: the manifest and the result are signed by the manifest's admin key, the result names the
 //! manifest's election, `final.json` is `election.json`'s statement, and the manifest's chain id,
 //! contract addresses and institution address are the network's, the deployment's and the signer's: the
@@ -25,6 +26,7 @@ use zkv_chain::client::Spent;
 use zkv_chain::guard::{Confirm, Policy, margin};
 use zkv_chain::preview::{self, PreviewInput};
 use zkv_chain::{Chain, Contracts, Flags, Settings, reader, units, writer};
+pub use zkv_circuits::publish::SIGNED_RESULT;
 use zkv_circuits::publish::{ELECTION, ElectionFile, FINAL, FORMAT, MANIFEST};
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::{Manifest, SignedManifest};
@@ -32,8 +34,6 @@ use zkv_core::profile::EthProfile;
 use zkv_core::statement::{ElectionResult, Signed};
 use zkv_core::{CHAIN_PACKET_VERSION, ChainPacket, ElectionId};
 
-/// The signed result in the folder.
-pub const SIGNED_RESULT: &str = "result.bin";
 /// The election's nullifiers, 32 bytes each, in any order.
 pub const NULLIFIERS: &str = "nullifiers.bin";
 
@@ -168,18 +168,32 @@ pub fn load_folder(dir: &Path) -> Result<Folder, String> {
     if e.format != FORMAT {
         return Err(format!("{ELECTION}: unknown format {}", e.format));
     }
-    let statement: Vec<u32> = serde_json::from_slice(&read(dir, &format!("{FINAL}.json"))?)
-        .map_err(|e| format!("{FINAL}.json: {e}"))?;
-    if statement != e.statement {
-        return Err(format!("{FINAL}.json is not {ELECTION}'s statement"));
+    // Without a counted ballot there is no proof; then the signed result must say so too.
+    let empty = e
+        .is_empty_election()
+        .ok_or_else(|| format!("{ELECTION}: zero groups with a statement or group roots"))?;
+    if empty != result.statement.is_empty() {
+        return Err(format!(
+            "{SIGNED_RESULT} and {ELECTION} disagree on whether any ballot was counted"
+        ));
     }
+    let (statement, proof) = if empty {
+        (Vec::new(), Vec::new())
+    } else {
+        let statement: Vec<u32> = serde_json::from_slice(&read(dir, &format!("{FINAL}.json"))?)
+            .map_err(|e| format!("{FINAL}.json: {e}"))?;
+        if statement != e.statement {
+            return Err(format!("{FINAL}.json is not {ELECTION}'s statement"));
+        }
+        (statement, read(dir, &format!("{FINAL}.bin"))?)
+    };
     let packet = ChainPacket {
         version: CHAIN_PACKET_VERSION,
         result,
         group_depth: u8::try_from(e.group_depth).map_err(|_| format!("{ELECTION}: group_depth"))?,
         groups: u32::try_from(e.groups).map_err(|_| format!("{ELECTION}: groups"))?,
         statement,
-        proof: read(dir, &format!("{FINAL}.bin"))?,
+        proof,
     }
     .to_bytes()
     .map_err(|e| format!("packet: {e}"))?;
@@ -197,6 +211,11 @@ pub fn load_folder(dir: &Path) -> Result<Folder, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("{NULLIFIERS}: {e}")),
     };
+    if empty && nullifiers.is_some() {
+        return Err(format!(
+            "{NULLIFIERS}: an election without a ballot has no list"
+        ));
+    }
     Ok(Folder {
         election: manifest.election_id,
         manifest,

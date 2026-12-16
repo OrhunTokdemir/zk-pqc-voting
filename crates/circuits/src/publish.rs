@@ -13,7 +13,12 @@
 //!   final.bin, final.json        the final proof (merged, or the only group) and its statement
 //!   groups/group-<i>.bin|json    every group proof and statement
 //!   merges/merge-<level>-<i>.bin|json   the merge tree (absent without merging)
+//!   result.bin                   the administration-signed result (written once it is signed)
 //! ```
+//!
+//! An election in which no valid ballot was counted has nothing to prove: its folder ([`save_empty`])
+//! holds no `final`, `groups` or `merges`, `election.json` says 0 groups with an empty statement, and
+//! `ballot-list.bin` is the published, empty (N_e, vote) list.
 //!
 //! Proofs are postcard bytes ([`crate::aggregate::serialize_agg`]); statements are JSON arrays of
 //! canonical `u32`s ([`AggregateStatement::to_u32s`]); digests are hex.
@@ -34,8 +39,12 @@ pub const ELECTION: &str = "election.json";
 pub const FINAL: &str = "final";
 pub const GROUPS: &str = "groups";
 pub const MERGES: &str = "merges";
+/// The administration-signed result (canonical `Signed<ElectionResult>`).
+pub const SIGNED_RESULT: &str = "result.bin";
+/// Only in the folder of an election without a counted ballot: the published, empty ballot list.
+pub const BALLOT_LIST: &str = "ballot-list.bin";
 
-/// `election.json`.
+/// `election.json`. Zero groups: no valid ballot was counted ([`save_empty`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElectionFile {
     pub format: String,
@@ -135,4 +144,43 @@ pub fn save_result(
     };
     let json = serde_json::to_vec_pretty(&file).map_err(|e| io(dir, e))?;
     write(&dir.join(ELECTION), &json)
+}
+
+/// Write the folder of an election without a counted ballot. There is no proof in it: that no ballot was
+/// left out is not proven (a voter whose ballot was counted holds the server's signed receipt).
+/// `ballot_list` is the published list, in canonical bytes.
+pub fn save_empty(
+    dir: &Path,
+    manifest: &[u8],
+    voting_root: &[u8],
+    ballot_list: &[u8],
+) -> Result<(), String> {
+    write(&dir.join(MANIFEST), manifest)?;
+    write(&dir.join(VOTING_ROOT), voting_root)?;
+    write(&dir.join(BALLOT_LIST), ballot_list)?;
+    let file = ElectionFile {
+        format: FORMAT.into(),
+        group_depth: 0,
+        groups: 0,
+        merged: None,
+        statement: Vec::new(),
+        group_roots: Vec::new(),
+    };
+    let json = serde_json::to_vec_pretty(&file).map_err(|e| io(dir, e))?;
+    write(&dir.join(ELECTION), &json)
+}
+
+impl ElectionFile {
+    /// Whether this is the file of an election without a counted ballot: zero groups and nothing about
+    /// any. `None` if it says zero groups but carries something a proof would need.
+    pub fn is_empty_election(&self) -> Option<bool> {
+        if self.groups != 0 {
+            return Some(false);
+        }
+        (self.group_depth == 0
+            && self.merged.is_none()
+            && self.statement.is_empty()
+            && self.group_roots.is_empty())
+        .then_some(true)
+    }
 }

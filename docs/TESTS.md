@@ -487,13 +487,14 @@ geçerliyse sayılır ve ikinci cihaz onun fişini görür; ilk varanın ispatı
 *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar"; Faz 9, "Aynı N_e'li iki oy, farklı cihazlar".
 
 ### `services/voting-server/tests/result.rs`
-**Özet:** Birleştirme her oy ispatı ve liste Arweave'e çıkınca bir kez kuyruğa giriyor; admin tam olarak birleştirilen sonucu imzalıyor; imzalı sonuç ve yayın bilgisi N_e içermeden okunuyor; oylama zincir ve Arweave bitince `final` oluyor.
+**Özet:** Birleştirme her oy ispatı ve liste Arweave'e çıkınca bir kez kuyruğa giriyor; admin tam olarak birleştirilen sonucu imzalıyor; imzalı sonuç ve yayın bilgisi N_e içermeden okunuyor; oylama zincir ve Arweave bitince `final` oluyor; hiç oy kullanılmamış oylama da aynı yoldan `final` oluyor.
 
 Sonuç imzalanmadan önce tam yeniden sayımın verisi Arweave'de olmalıdır. Başka anahtarla, başka oylama
 için ya da değiştirilmiş sayımla imzalanmış sonuç reddedilir; aynı sonucun tekrarı bir şey değiştirmez ve
 zincir yazımı bir kez kuyruğa girer. Birleştirici, zincir ve Arweave adımları SQL ile taklit edilir.
-Cihazın sonuç denetimi (imza, oylama, seçenek sayısı, toplamlar) da burada sınanır.
-*İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri"; Faz 9, "Oylama sunucusuna üç okuma ucu".
+Cihazın sonuç denetimi (imza, oylama, seçenek sayısı, toplamlar) da burada sınanır. Sıfır oylu oylamada
+yayımlanan oy listesi boştur ve sayım sıfırdır; imza geçidi ve zincir yazımı yine aynıdır.
+*İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri"; Faz 9, "Oylama sunucusuna üç okuma ucu"; Faz 10, "Sıfır oy".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
@@ -630,11 +631,12 @@ Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gi
 "Birleştirici döngüsü".
 
 ### `services/aggregator/tests/worker.rs`
-**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor ve paket Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; yanlış aşama, sıfır oy, Arweave'e yüklenmemiş oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
+**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor ve paket Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
 
 Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
-tohumları (seed) kullanılır. Loglarda hiçbir N_e görünmez. *İş:* Birleştirici (`make test-aggregator`,
-release). *Karar:* Faz 8, "Birleştirici döngüsü".
+tohumları (seed) kullanılır. Loglarda hiçbir N_e görünmez. Sıfır oyda N_e kaydı zincire yazılmaz
+(sözleşme boş listeyi kabul etmez); paket 0 grupludur ve içinde ispat yoktur. *İş:* Birleştirici
+(`make test-aggregator`, release). *Karar:* Faz 8, "Birleştirici döngüsü"; Faz 10, "Sıfır oy".
 
 ---
 
@@ -672,9 +674,12 @@ Foundry. *Karar:* Faz 7, S7.2.
 ## Bağımsız doğrulayıcı: `apps/verifier-cli`
 
 ### `apps/verifier-cli/tests/verify_result.rs`
-**Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor; her türlü oynanmış sonuç reddediliyor.
+**Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor; her türlü oynanmış sonuç reddediliyor; hiç oy kullanılmamış oylamanın klasörü yalnızca boş ve o oylamaya ait oy listesiyle geçerli.
 
-Uçtan uca: 3 oy, 2'lik gruplar, birleştirme; sonra klasördeki her parça tek tek bozulur. *İş:* Ağır.
+Uçtan uca: 3 oy, 2'lik gruplar, birleştirme; sonra klasördeki her parça tek tek bozulur. Klasörde
+yönetimin imzaladığı sonuç (`result.bin`) varsa tam olarak doğrulanan sonucu söylemelidir. Sıfır oylu klasörde
+ispat yoktur: listede tek bir oy, başka oylamanın listesi ya da ispat dosyası varsa reddedilir. *İş:* Ağır;
+sıfır oy testi Rust. *Karar:* Faz 10, "Sıfır oy".
 
 ---
 

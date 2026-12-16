@@ -173,6 +173,62 @@ async fn aggregation_waits_for_every_ballot_on_arweave_and_is_queued_once() {
     h.cleanup().await;
 }
 
+/// Nobody voted: the empty list is published, the aggregation is queued all the same, and the election
+/// becomes final with the signed all-zero result, which the device's check accepts.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn an_election_without_a_ballot_becomes_final() {
+    let h = Harness::new().await;
+    to_preparation(&h, &[1, 2]).await;
+    accept_directly(&h, &[1]).await;
+    to_voting(&h).await;
+    h.set_time(VOTE_END);
+    assert_eq!(h.tick().await.closed, 1);
+    let list = h.arweave_payloads("ballot-list").await;
+    let list = zkv_api::publication::BallotList::from_bytes(&list[0].1).unwrap();
+    assert!(list.entries.is_empty());
+    uploaded(&h, &["ballot-list"]).await;
+    assert_eq!(h.tick().await.aggregating, 1);
+
+    // What the aggregator stores for it (services/aggregator/tests/worker.rs).
+    let result = ElectionResult {
+        election_id: election(),
+        tally: vec![0, 0, 0],
+        eligible: 2,
+        commitments: 1,
+        valid_ballots: 0,
+        receipt_commitment: Digest::ZERO,
+    };
+    assert!(result.is_empty());
+    sqlx::query(
+        "INSERT INTO results (election_id, tally, eligible, commitments, valid_ballots, \
+                              receipt_commitment) VALUES ($1, '{0,0,0}', 2, 1, 0, $2)",
+    )
+    .bind(election().to_bytes().as_slice())
+    .bind([0u8; 32].as_slice())
+    .execute(&h.db.pool)
+    .await
+    .unwrap();
+    let a = sign_and_send(&h, result.clone(), &h.admin).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    let response: ResultResponse = send(&h, get(&result_path(""))).await.json();
+    assert_eq!(
+        verify_result(&response, h.admin.public_key(), &manifest(election())).unwrap(),
+        &result
+    );
+    for sql in [
+        "UPDATE results SET chain_done = true",
+        "INSERT INTO arweave_items (election_id, kind, payload, sha256) \
+         SELECT election_id, 'aggregate-proof', '\\x01', decode(repeat('07', 32), 'hex') FROM elections",
+        "UPDATE arweave_items SET index_id = repeat('A', 43), chunk_ids = ARRAY[repeat('B', 43)]",
+    ] {
+        sqlx::query(sql).execute(&h.db.pool).await.unwrap();
+    }
+    assert_eq!(h.tick().await.finalized, 1);
+    assert_eq!(h.phase().await, "final");
+    h.cleanup().await;
+}
+
 #[tokio::test]
 #[ignore = "needs PostgreSQL: make test-db"]
 async fn the_administration_signs_exactly_the_aggregated_result() {
