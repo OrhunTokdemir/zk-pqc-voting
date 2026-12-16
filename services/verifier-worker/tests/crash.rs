@@ -58,6 +58,7 @@ fn manifest() -> Manifest {
                 number: n,
                 name: format!("Aday {n}"),
                 description: String::new(),
+                image: None,
             })
             .collect(),
         blank_vote: true,

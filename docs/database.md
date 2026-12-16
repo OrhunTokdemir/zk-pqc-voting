@@ -1,7 +1,8 @@
 # Veritabanı şeması
 
 Kaynak: [`crates/db/migrations/voting/`](../crates/db/migrations/voting/) (0001 temel şema, 0002 oylama
-sunucusu, 0003 Arweave yayını ve sonuç), [`crates/db/migrations/edevlet/`](../crates/db/migrations/edevlet/).
+sunucusu, 0003 Arweave yayını ve sonuç, 0004 aday resimleri),
+[`crates/db/migrations/edevlet/`](../crates/db/migrations/edevlet/).
 Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
 
 ## Genel yapı
@@ -66,6 +67,7 @@ Hazırlık bitip bekleyen taahhüt kalmayınca bir kez yazılır, değişmez (g�
 | `election_id`, `idx` | bytea, int 0–254 | birincil anahtar; `idx` oy değeridir |
 | `number` | int > 0 | pusuladaki numara |
 | `name`, `description` | text | |
+| `image` | bytea? (en çok 100.000) | adayın resmi (JPEG ya da PNG); özeti imzalı bildirgede, Arweave'e gitmez (göç 0004) |
 
 ### commitments
 | Alan | Tür | Not |

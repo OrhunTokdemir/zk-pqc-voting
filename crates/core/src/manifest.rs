@@ -21,8 +21,9 @@ use crate::election::{ElectionId, Vote};
 use crate::merkle::{MAX_ELECTION_DEPTH, MIN_DEPTH};
 use crate::profile::{ArweaveProfile, EthProfile};
 
-/// Current manifest format.
-pub const FORMAT_VERSION: u16 = 1;
+/// Current manifest format, the only one this code reads. Version 2 added [`Candidate::image`]
+/// (docs/decisions.md, "Faz 10"). Below 128, so that it is the first byte of the canonical bytes.
+pub const FORMAT_VERSION: u16 = 2;
 /// Largest number of candidates.
 pub const MAX_CANDIDATES: usize = 255;
 /// Largest group of ballots in one group proof (2^5, `MAX_GROUP_DEPTH` in the source repository).
@@ -59,6 +60,9 @@ pub struct Candidate {
     pub number: u32,
     pub name: String,
     pub description: String,
+    /// SHA-256 of the candidate's picture, if there is one. The picture itself comes from the voting
+    /// server (`zkv_api::images`) and is shown only if it has this digest.
+    pub image: Option<ImageDigest>,
 }
 
 /// Who is eligible. Age is evaluated on the registration cutoff date, when e-Devlet builds the
@@ -232,6 +236,7 @@ impl Manifest {
     }
 
     pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        check_format(bytes)?;
         from_canonical_bytes(bytes)
     }
 
@@ -284,7 +289,19 @@ impl SignedManifest {
     }
 
     pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        check_format(bytes)?;
         from_canonical_bytes(bytes)
+    }
+}
+
+/// The canonical bytes start with the format version. Another one is refused before the rest is read:
+/// the encoding is positional, so the fields of another format would be taken for something else.
+fn check_format(bytes: &[u8]) -> Result<(), Error> {
+    const { assert!(FORMAT_VERSION < 128) };
+    match bytes.first() {
+        Some(&v) if u16::from(v) == FORMAT_VERSION => Ok(()),
+        Some(_) => Err(Error::Codec("unsupported manifest format version")),
+        None => Err(Error::Codec("malformed input")),
     }
 }
 
@@ -393,6 +410,37 @@ impl FromStr for SolanaAddress {
     }
 }
 
+/// SHA-256 of a candidate's picture. Text form: 64 hex digits.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ImageDigest(pub [u8; 32]);
+
+impl ImageDigest {
+    /// The digest of a picture's bytes.
+    pub fn of(image: &[u8]) -> Self {
+        Self(zkv_pq_crypto::hash::sha256(image))
+    }
+
+    pub fn to_hex(&self) -> String {
+        hex::encode(self.0)
+    }
+}
+
+impl FromStr for ImageDigest {
+    type Err = Error;
+    fn from_str(s: &str) -> Result<Self, Error> {
+        let what = "image digest";
+        let bytes: [u8; 32] = hex::decode(s)
+            .map_err(|_| Error::Hex { what })?
+            .try_into()
+            .map_err(|v: Vec<u8>| Error::Length {
+                what,
+                expected: 32,
+                got: v.len(),
+            })?;
+        Ok(Self(bytes))
+    }
+}
+
 macro_rules! text_or_bytes_serde {
     ($t:ty, $n:expr, $to_text:ident) => {
         impl fmt::Debug for $t {
@@ -432,6 +480,7 @@ macro_rules! text_or_bytes_serde {
 
 text_or_bytes_serde!(EthAddress, 20, to_hex);
 text_or_bytes_serde!(SolanaAddress, 32, to_base58);
+text_or_bytes_serde!(ImageDigest, 32, to_hex);
 
 #[cfg(all(test, feature = "aws-lc"))]
 mod tests {
@@ -452,11 +501,13 @@ mod tests {
                     number: 1,
                     name: "Aday A".into(),
                     description: "".into(),
+                    image: None,
                 },
                 Candidate {
                     number: 2,
                     name: "Aday B".into(),
                     description: "Bölüm temsilcisi".into(),
+                    image: Some(ImageDigest::of(b"a picture")),
                 },
             ],
             blank_vote: true,
@@ -541,6 +592,20 @@ mod tests {
             Err(Error::ManifestSignature)
         );
 
+        // A picture cannot be added, replaced or taken away after the signature.
+        for (candidate, image) in [
+            (0, Some(ImageDigest::of(b"a picture"))),
+            (1, Some(ImageDigest::of(b"another picture"))),
+            (1, None),
+        ] {
+            let mut changed = signed.clone();
+            changed.manifest.candidates[candidate].image = image;
+            assert_eq!(
+                changed.verify(admin.public_key()),
+                Err(Error::ManifestSignature)
+            );
+        }
+
         let mut changed = signed.clone();
         changed.manifest.blank_vote = false;
         assert_eq!(
@@ -572,7 +637,9 @@ mod tests {
             f(&mut m);
             m.validate()
         };
-        assert!(check(&|m| m.format_version = 2).is_err());
+        for other in [0, 1, 3] {
+            assert!(check(&|m| m.format_version = other).is_err());
+        }
         assert!(check(&|m| m.name = " ".into()).is_err());
         assert!(check(&|m| m.name = "a\u{0}b".into()).is_err());
         assert!(check(&|m| m.candidates[1].number = 3).is_err());
@@ -656,6 +723,40 @@ mod tests {
         );
         assert!("111".parse::<SolanaAddress>().is_err());
         assert!("0OIl".parse::<SolanaAddress>().is_err());
+    }
+
+    /// Format 1 had no picture field: its bytes are refused by their first byte, not misread.
+    #[test]
+    fn other_formats_are_refused_before_decoding() {
+        let refused = Error::Codec("unsupported manifest format version");
+        let admin = key(2);
+        let signed = sample(&admin).sign(&admin).unwrap();
+        let mut bin = signed.to_canonical_bytes().unwrap();
+        assert_eq!(u16::from(bin[0]), FORMAT_VERSION);
+        for other in [0, 1, 3, 0x82] {
+            bin[0] = other;
+            assert_eq!(
+                SignedManifest::from_canonical_bytes(&bin),
+                Err(refused.clone())
+            );
+            assert_eq!(Manifest::from_canonical_bytes(&bin), Err(refused.clone()));
+        }
+        assert!(SignedManifest::from_canonical_bytes(&[]).is_err());
+        // JSON has no position to go by; the rules of a valid manifest refuse it.
+        let mut old = signed;
+        old.manifest.format_version = 1;
+        assert!(old.manifest.validate().is_err());
+    }
+
+    #[test]
+    fn image_digests() {
+        let d = ImageDigest::of(b"abc");
+        let hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(d.to_hex(), hex);
+        assert_eq!(hex.parse::<ImageDigest>().unwrap(), d);
+        assert_eq!(serde_json::to_string(&d).unwrap(), format!("\"{hex}\""));
+        assert!(hex[2..].parse::<ImageDigest>().is_err());
+        assert!("xy".repeat(32).parse::<ImageDigest>().is_err());
     }
 
     #[test]

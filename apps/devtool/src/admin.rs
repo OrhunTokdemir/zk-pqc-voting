@@ -12,17 +12,18 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use zkv_api::API_VERSION;
 use zkv_api::admin::PublishElectionRequest;
 use zkv_api::edevlet::EligibilityRequest;
+use zkv_api::images::CandidateImage;
 use zkv_api::voting::{
     ElectionInfo, ElectionPhase, ResultDraft, ResultRequest, VotingRootRequest, VotingTreeDraft,
     check_voting_tree,
 };
+use zkv_api::{API_VERSION, ImageBytes};
 use zkv_config::Config;
 use zkv_core::manifest::{
-    ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, Manifest,
-    ManifestKeys, NamedAddress, Schedule, SignedManifest, SolanaAddress, VoterCriteria,
+    ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, ImageDigest,
+    Manifest, ManifestKeys, NamedAddress, Schedule, SignedManifest, SolanaAddress, VoterCriteria,
 };
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_core::statement::{ElectionResult, Signed};
@@ -81,6 +82,16 @@ pub struct ManifestSpec {
     pub province: u8,
 }
 
+/// The test picture of candidate `n`: drawings made for this project. Not every candidate has one, so that
+/// the screens are seen with and without.
+fn picture(n: usize) -> Option<&'static [u8]> {
+    match n {
+        1 => Some(include_bytes!("../../../crates/api/fixtures/candidate.png")),
+        3 => Some(include_bytes!("../../../crates/api/fixtures/candidate.jpg")),
+        _ => None,
+    }
+}
+
 /// The manifest of a scenario, signed by the administration.
 ///
 /// Candidates are named "Aday 1", "Aday 2", …; a blank vote is always offered (the last choice). Voters
@@ -98,6 +109,7 @@ pub fn manifest(spec: &ManifestSpec, keys: &Keys) -> Result<SignedManifest, Stri
                 number: n as u32,
                 name: format!("Aday {n}"),
                 description: String::new(),
+                image: picture(n).map(ImageDigest::of),
             })
             .collect(),
         blank_vote: true,
@@ -132,7 +144,8 @@ pub fn manifest(spec: &ManifestSpec, keys: &Keys) -> Result<SignedManifest, Stri
 ///
 /// Both are the administration's own requests, sent directly (not through the relay). Each service
 /// checks the administration's signature itself; e-Devlet will build the tree at the cutoff, the voting
-/// server takes the election into its schedule and publishes the manifest on Arweave.
+/// server takes the election into its schedule and publishes the manifest on Arweave. The candidates'
+/// pictures go to the voting server only.
 pub async fn publish(net: &Net, signed: &SignedManifest) -> Result<(), String> {
     let a = net
         .direct_post(
@@ -154,6 +167,17 @@ pub async fn publish(net: &Net, signed: &SignedManifest) -> Result<(), String> {
             &PublishElectionRequest {
                 v: API_VERSION,
                 manifest: signed.clone(),
+                images: signed
+                    .manifest
+                    .candidates
+                    .iter()
+                    .filter_map(|c| {
+                        Some(CandidateImage {
+                            number: c.number,
+                            data: ImageBytes(picture(c.number as usize)?.to_vec()),
+                        })
+                    })
+                    .collect(),
             },
         )
         .await?;
