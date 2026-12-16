@@ -1679,3 +1679,14 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
   `verifier` alanıdır; sayfası Faz 11'de yapılır. Tanımlı değilse bağlantının yalnızca `#` sonrası gösterilir.
 - **Bilinen sınır:** parmak izi onayında seçmen, cihazdaki K parmak izini e-Devlet hesabında görünenle karşılaştırır; e-Devlet
   mock'unun ekranı yoktur, yalnızca API yanıtı vardır. Cihaz, imzalı onaydaki K'yi kendisi de denetler.
+
+### Aday resmi — soru (2026-12-16)
+- **Soru:** Kurum adaylara ad ve açıklama verebiliyor; resim de koyabilsin mi?
+- **Seçenekler:** resim yok · bildirgede dış adres (URL) · bildirgede resmin özeti (hash), resim oylama sunucusundan.
+- **Karar (kullanıcı):** **özet bildirgede, resim oylama sunucusundan.** Faz 10'un başında, "Yeni oylama" ekranından önce
+  yapılır; Faz 9'a eklenmez.
+- **Gerekçe:** imzalı bildirgedeki SHA-256 özeti sayesinde resim sonradan değiştirilemez; özeti tutmayan resim gösterilmez.
+  Dış adres, resmi barındıran siteye seçmenlerin IP adreslerini verirdi. Her seçmen bütün resimleri indirir; hangi adaya
+  baktığı anlaşılmaz.
+- **Faz 10'un planında sorulacaklar:** bildirgenin yeni biçim sürümü, resim türleri ve en büyük boyut, resmin Arweave'de de
+  yayımlanıp yayımlanmayacağı.

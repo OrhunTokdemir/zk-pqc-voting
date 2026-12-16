@@ -309,6 +309,10 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `make e2e` sisteminde baştan sona tarayıcı testi (`make e2e-web`, `devtool scenario full --guest S`): misafir seçmen
       kayıttan imzalı sonuca kadar gidiyor, indirdiği fiş yayımlanan listeyle aynı. `ARGS=--manual` ile tarayıcıyı bir kişi
       kullanır. README'ler.
+- Sonraya bırakılanlar:
+  - Aday resmi: SHA-256 özeti imzalı bildirgede, resim oylama sunucusundan → Faz 10'un başı (karar kaydı, "Aday resmi").
+  - Doğrulama bağlantısının açtığı sayfa → Faz 11. Düşük güçlü cihazda süre ölçümü → Faz 12.
+  - Arayüzlerin görsel incelemesi → son fazda ya da sonrasında.
 
 ## Bakım (fazlar arası)
 
