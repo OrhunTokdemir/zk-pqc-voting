@@ -16,7 +16,7 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
   testleri, `make test-chain` (ikisi de ci.yml `foundry`); *Arweave* = PostgreSQL ve kendi başlattığı
   ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`); *Birleştirici* = PostgreSQL ve Anvil ile
   birleştiricinin kuyruk döngüsü, release derlemesiyle, `make test-aggregator` (e2e.yml `e2e`); *Uçtan uca* =
-  `make e2e`, sahte seçmenlerle bütün bir oylama (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
+  `make e2e`, sahte seçmenlerle bütün bir oylama, ve `make e2e-web`, aynısı tarayıcıdaki bir seçmenle (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
   Node işinde Arweave testi "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
@@ -701,6 +701,11 @@ Raporun sayıları bunlardan gelir. *İş:* Rust.
 Beklenen sayım (`expected.json`) ispatlanan sayımla karşılaştırılır; bu yüzden atamanın kendisi
 sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".
 
+### `apps/devtool/src/guest.rs`
+**Özet:** Misafir seçmenin oyu, yayımlanan listede hiçbir sahte seçmene ait olmayan tek kayıttır; sahipsiz ikinci bir kayıt koşuyu durdurur.
+
+Misafirin hesap dosyası 0600'dür; hesap dosyası ve eski fiş yeni koşudan önce silinir. *İş:* Rust. *Karar:* Faz 9, "Misafir seçmen".
+
 ### `apps/devtool/src/report.rs`
 **Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
 
@@ -788,6 +793,12 @@ Tarayıcının gönderdiği her istek gövdesiyle, servislerin şifreyi çözdü
 Sınananlar: K yalnızca e-Devlet'e gidiyor; depo şifreli; beş yanlış PIN'den sonra bekleme sayfa yenilense de sürüyor;
 oy gönderildikten sonra kapanan sayfa fişi sonraki açılışta alıyor; tek sekme kuralı. Servisler
 `apps/devtool/examples/voter_fixture.rs`'tir: bellekte, açık test anahtarlarıyla. *İş:* Tarayıcı.
+
+### `apps/voter-web/browser/election.e2e.mjs`
+**Özet:** `make e2e-web`: gerçek servislerdeki bütün bir oylamaya bir seçmen tarayıcıdan katılıyor; indirdiği fiş yayımlanan listeyle aynı.
+
+Kayıt, hazırlık, oy, fiş ve imzalı sonuç ekranlardan geçilerek yapılır; 8 sahte seçmen aynı anda oy verir. İndirilen fişi
+devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e`).
 
 ### `apps/voter-web/browser/screens.test.mjs`
 **Özet:** Seçmen ekranlarda ilk açılıştan sonuca kadar iki dilde ilerliyor; kilit, geri yükleme ve "başka bir oy sayıldı" uyarısı çalışıyor.

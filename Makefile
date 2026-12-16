@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -124,6 +124,11 @@ test-arweave: ## Arweave writer on Postgres + its own ArLocal: byte-identical re
 e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + ArLocal; checks + reports/e2e/report.html
 	ZKV_CONFIG=e2e scripts/e2e $(ARGS)
 
+# The same system, and one more voter who uses the voter application in a browser (the guest). ARGS=--manual
+# leaves the browser to you: registration, preparation, ballot and result by hand.
+e2e-web: disk-check wasm-pkg voter-web ## make e2e plus a voter in a real browser (Playwright; ARGS=--manual: yourself)
+	ZKV_CONFIG=e2e E2E_WEB_REPORTERS="$(NODE_TEST_REPORTERS)" scripts/e2e --web $(ARGS)
+
 # The OWNER's own run on turbo-dev with their Solana devnet key from .env (ARWEAVE_PROFILE=turbo-dev,
 # ETH_PROFILE=anvil, APP_ENV=dev, VOTING_DB_SCHEMA and EDEVLET_DB_SCHEMA not `public`). Shows the writer's
 # preflight and asks for the word "turbo-dev" on a terminal. Never in CI; AI tools are denied this target.
@@ -152,9 +157,10 @@ wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device
 
 WASM_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
 
+# RUSTFLAGS is emptied: a setting for this machine's processor (AVX2 in e2e.yml) means nothing to wasm32.
 wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests) and target/wasm-pkg/web (with the worker)
 	@command -v wasm-bindgen >/dev/null || { echo "wasm-bindgen is not installed: make install-tools" >&2; exit 1; }
-	cargo build --locked --release -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
+	RUSTFLAGS= cargo build --locked --release -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
 	wasm-bindgen --target nodejs --out-dir target/wasm-pkg/node $(WASM_OUT)
 	echo '{ "type": "commonjs" }' > target/wasm-pkg/node/package.json
 	wasm-bindgen --target web --out-dir target/wasm-pkg/web $(WASM_OUT)
