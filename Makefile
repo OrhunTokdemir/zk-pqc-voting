@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -173,10 +173,15 @@ wasm-test: wasm-pkg ## wasm build in Node: the voter's object, both proofs, the 
 	cargo run --locked -q -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json
 	node --test $(NODE_TEST_REPORTERS) "crates/wasm/test/*.test.mjs"
 
-# The voter application's core in a real browser (docs/TESTS.md): worker, WebCrypto, IndexedDB, and HTTP to
-# in-memory services with public test keys. BROWSER=firefox picks another browser; install them once with
+# The screens as static files in apps/voter-web/out. The settings of an installation (keys, addresses) and the
+# wasm core are added by `npm run build -w apps/voter-web`; the browser tests add their own.
+voter-web: ## Voter application: static files without settings (Next.js)
+	cd apps/voter-web && NEXT_TELEMETRY_DISABLED=1 npx --no next build
+
+# The voter application in a real browser (docs/TESTS.md): the core with its worker, WebCrypto and IndexedDB,
+# then the screens; HTTP to in-memory services with public test keys. BROWSER=firefox picks another browser; install them once with
 # `npx playwright install chromium firefox`.
-browser-test: wasm-pkg ## Voter core in a real browser (Playwright): flow, storage, what leaves the device
+browser-test: wasm-pkg voter-web ## Voter application in a real browser (Playwright): flow, storage, what leaves the device, screens
 	cargo build --locked -p zk-pqc-voting-devtool --example voter_fixture
 	node --test $(NODE_TEST_REPORTERS) "apps/voter-web/browser/*.test.mjs"
 

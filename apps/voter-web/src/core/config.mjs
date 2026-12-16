@@ -10,7 +10,7 @@ import { failure } from './errors.mjs';
 export const MAX_DELAY_MS = 10_000;
 
 const SERVICES = ['edevlet', 'edevletAnon', 'voting', 'relay'];
-const FIELDS = ['v', 'environment', 'adminKey', 'edevletKey', 'services', 'maxDelayMs'];
+const FIELDS = ['v', 'environment', 'adminKey', 'edevletKey', 'services', 'maxDelayMs', 'verifier'];
 
 /** An origin such as `https://relay.example`; plain http only on this machine. */
 function origin(value) {
@@ -42,5 +42,7 @@ export function parseConfig(raw) {
     if (raw.environment !== 'dev' || !ok) throw failure('bad_config');
     maxDelayMs = raw.maxDelayMs;
   }
-  return { adminKey: raw.adminKey, edevletKey: raw.edevletKey, services, maxDelayMs };
+  // The independent verifier's site, for links only: the application never asks it anything.
+  const verifier = raw.verifier === undefined ? null : origin(raw.verifier);
+  return { adminKey: raw.adminKey, edevletKey: raw.edevletKey, services, maxDelayMs, verifier };
 }

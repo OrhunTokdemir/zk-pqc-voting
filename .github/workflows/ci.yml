@@ -80,7 +80,7 @@ jobs:
         run: node scripts/test-summary.mjs --title "PostgreSQL tests (make test-db)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"
 
   wasm:
-    name: WebAssembly (the voter's core in Node and in Chromium)
+    name: WebAssembly (the voter's core in Node, the voter application in Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -106,7 +106,7 @@ jobs:
         run: |
           npm ci
           npx --no playwright install --with-deps chromium
-      - name: The voter's core in Chromium (in-memory services, public test keys)
+      - name: The voter application in Chromium (in-memory services, public test keys)
         run: make browser-test NODE_TEST_REPORT="$RUNNER_TEMP/browser-tests.jsonl"
       - name: Browser test summary
         if: ${{ !cancelled() }}
