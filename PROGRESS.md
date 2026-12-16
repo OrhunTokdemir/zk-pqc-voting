@@ -334,7 +334,10 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Hazırlık imzalı iletiyle erken bitirilebilir (e-Devlet ve oylama sunucusu). Göç 0005 (`voting`), 0003 (`edevlet`).
 - [x] Testte gönderilen her bayt kaydedildi: anahtar, parola ve anahtar dosyası hiçbirinde yok.
 
-**3. PR: panel ekranları** — panel, yeni oylama sihirbazı, oylama listeleri, `make e2e-admin`.
+**3. PR: panel ekranları ve butonla imza** — `admin-cli panel` (yerel imza servisi), temel ekranlar, yeni oylama sihirbazı, seçmen
+uygulamasının oylama listesi, paneli elle deneme.
+
+**4. PR: panelin ek özellikleri** — ana sayfa, zaman çizelgesi, denetim kaydı, kopyalama, arama, dışa aktarma, `make e2e-admin`.
 
 ## Bakım (fazlar arası)
 

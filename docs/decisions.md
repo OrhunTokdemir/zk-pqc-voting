@@ -1820,3 +1820,18 @@ karar planla birlikte soruldu (2026-12-16).
 - Kullanıcı panelde tablo ve grafik olup olmadığını sordu. **Öneri (3. PR):** yeni kütüphane yok; uygun / hazırlanan / oy kullanan
   çubukları; kapanıştan sonra aday başına tablo ve yatay çubuk, resmî olmayan ile imzalı sonuç ayrı etiketli. Saate göre oy grafiği
   yok: oy verme zamanı hiçbir yere yazılmıyor.
+
+### İmzalar panelden, anahtar `admin-cli`'da — soru (2026-12-16)
+- **Bağlam (kullanıcı):** imza için panelden çıkıp komut yazmak yerine butonlar olsun; panel çok özellikli, gerçek bir yönetim paneli
+  olsun.
+- **Seçenekler:** imza tarayıcıda · panel yalnızca komutu gösterir (ilk plan) · paneli `admin-cli` açar, buton onun imzasını ister.
+- **Karar: paneli `admin-cli` açar.** `admin-cli panel` yönetimin bilgisayarında, yalnızca yerel adreste çalışır; panelin dosyalarını
+  kendisi sunar, yönetim API'sine istekleri iletir, imzaları kendi sürecinde atar. Panelde "İncele ve imzala", sonra "Onayla ve
+  imzala". Özel anahtar ve parola tarayıcıya girmez: Faz 2'deki karar (imza `aws-lc-rs` ile, CLI'da) değişmez.
+- **Gerekçe:** anahtar tarayıcıda dursaydı paneli sunan sunucuyu ele geçiren, sayfanın kodunu değiştirip anahtarı alabilir ya da
+  gösterilenden başka bir şey imzalatabilirdi. Panelin dosyaları da yönetimin kendi bilgisayarından gelince bu yol kapanır.
+- **Sınır:** kötü niyetli bir tarayıcı eklentisi ekranda gösterileni değiştirebilir. Terminaldeki `admin-cli sign …` komutları bu
+  yüzden kalır; en güvenli yol onlardır.
+- **Ek ekranlar:** ana sayfa (imza bekleyenler, uyarılar, sıradaki tarihler), oylama zaman çizelgesi, denetim kaydı, eski oylamadan
+  kopyalama, arama ve filtre, sonucu dosya olarak indirme. Kimin oy verdiğini ya da oyların saatini gösteren ekran yok: kaydedilmiyor.
+- **PR'lar:** üçüncü PR ikiye bölündü: temel ekranlar ve butonla imza; sonra ek özellikler ve baştan sona tarayıcı testi.
