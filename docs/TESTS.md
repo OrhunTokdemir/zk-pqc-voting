@@ -62,10 +62,11 @@ Kanonik olmayan bir kodlama aynı değeri iki farklı baytla temsil eder. *İş:
 *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre incelemesi".
 
 ### `crates/core/src/manifest.rs`
-**Özet:** Oylama bildirgesi doğrulama kuralları, ML-DSA imzası ve kanonik bayt denetimi.
+**Özet:** Oylama bildirgesi doğrulama kuralları, ML-DSA imzası, kanonik bayt denetimi; sürüm 2'den başka biçim reddediliyor.
 
 Bildirge oylamanın kamuya açık tanımıdır; bozuk ya da imzasız bir bildirge kabul edilmemeli. Sözleşme
-adları yalnızca bilinen üç addan biri olabilir; yanlış yazılmış bir ad reddedilir. *İş:* Rust.
+adları yalnızca bilinen üç addan biri olabilir; yanlış yazılmış bir ad reddedilir. Aday resminin özeti de imzanın
+altındadır: eklenen, silinen ya da değişen özet imzayı bozar. *İş:* Rust.
 
 ### `crates/core/src/packet.rs`
 **Özet:** Zincir paketi gidip dönüyor ve imzası doğrulanıyor; başka sürüm, fazla bayt ve kesik paket reddediliyor; sayım değişince imza tutmuyor.
@@ -141,6 +142,12 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 (`verify_eligibility_tree`) başka anahtarla imzalı, başka oylama ya da derinlik için, yaprağı eksik,
 yer değiştirmiş, tekrarlanmış ya da değiştirilmiş ağacı yakalar; oylama sunucusu ağacı e-Devlet'ten
 çekerken bunu kullanır. *İş:* Rust. *Karar:* Faz 4, "Tehdit modeli"; Faz 5.
+
+### `crates/api/src/images.rs`
+**Özet:** Aday resimleri: yalnızca JPEG ve PNG, boyut sınırlı ve bildirgedeki özetle aynı; eksik, fazla ya da yeri değişmiş resim reddediliyor.
+
+Aynı denetimi sunucu, yönetimin aracı ve seçmen cihazı kullanır. SVG, GIF ve WebP, imzalı bile olsa kabul edilmez.
+*İş:* Rust. *Karar:* Faz 10, "Aday resminin türü, boyutu ve yeri".
 
 ### `crates/api/src/ohttp.rs`
 **Özet:** Cihaz, ağ geçidi anahtarını yalnızca yönetimin imzaladığı, süresi geçmemiş, tek anahtarlı ve izinli takımlı bir yapılandırmadan kabul ediyor.
@@ -270,7 +277,7 @@ Oylama servisleri e-Devlet'in kimlik ↔ K tablosunu hiçbir koşulda okuyamamal
 *Karar:* Faz 3, "Teknik kararlar".
 
 ### `crates/db/tests/migrations.rs`
-**Özet:** Göçler uygulanıyor ve ikinci kez çalışınca bir şey değişmiyor; IP sütunu yok; zaman damgası yalnızca admin tablolarında.
+**Özet:** Göçler uygulanıyor ve ikinci kez çalışınca bir şey değişmiyor; IP sütunu yok; zaman damgası yalnızca admin tablolarında; eski biçimli bildirge varsa göç duruyor.
 
 Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabitler. *İş:* PostgreSQL.
 *Karar:* "Önceden alınmış kararlar" (oy işleme).
@@ -438,13 +445,14 @@ kimliksiz uçlar".
 ## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
 
 ### `services/voting-server/tests/elections.rs`
-**Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; oylama listesi imzalı bildirgeleri en son bitenden başlayarak veriyor; uç kuralları ve hız sınırı.
+**Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; oylama listesi imzalı bildirgeleri en son bitenden başlayarak veriyor; aday resimleri bildirgeyle birlikte gelip topluca veriliyor; uç kuralları ve hız sınırı.
 
 Faz 4'ten devreden iş: oylama sunucusu e-Devlet'in ağacını kesimden sonra çeker; sahte imzalı, yaprağı
 değiştirilmiş ya da eksik, başka derinlikli ağaç saklanmaz, her sorun bir kez loglanır. Bekleyen bir
 taahhüt ağacın dondurulmasını bekletir; admin'in kökü taslakla birebir aynı olmalıdır; yayımlanan ağaçta
 her yaprak e-Devlet izniyle doğrulanır (ballot stuffing'e karşı). Kimliksiz dinleyici Cookie/Authorization
-ve yabancı Origin kabul etmez; POST'lar adres başına sınırlıdır. *İş:* PostgreSQL. *Karar:* Faz 5.
+ve yabancı Origin kabul etmez; POST'lar adres başına sınırlıdır. Resmi eksik, başka ya da fazla olan bildirge hiç
+yayımlanmaz; resimler Arweave kuyruğuna girmez. *İş:* PostgreSQL. *Karar:* Faz 5, Faz 10.
 
 ### `services/voting-server/tests/commitments.rs`
 **Özet:** Taahhüt gerçek uygunluk ispatıyla bir kez kabul ediliyor; ucuz denetimler kaydetmeden reddediyor; geçersiz ispat geçerliyi engellemiyor; aynı anda iki kopyadan biri kabul.
@@ -756,7 +764,7 @@ Anahtar PIN'e, salt'a ve maliyete bağlıdır; başlık ek doğrulanan veridir (
 Gerçek ispatlarla kayıttan sonuca bir oylama. s hiçbir istekte yok; K yalnızca kayıtta; C_e ve N_e yalnızca aktarıcıdan
 geçiyor. Reddedilenler: sahte ya da değişen bildirge, başka e-Devlet anahtarı, sahte ya da süresi geçmiş ağ geçidi anahtarı,
 başka K'nin onayı, sahte ağaç, seçmenin yer almadığı ağaç, sahte fiş ve sonuç. Aynı N_e ile başka bir oy sayıldıysa cihaz
-bunu fişiyle bildiriyor. Servisler `crates/wasm/tests/world`'dedir ve tarayıcı testleriyle ortaktır. *İş:* Rust.
+bunu fişiyle bildiriyor. Aday resimlerinden yalnızca özeti imzalı olan çıkıyor. Servisler `crates/wasm/tests/world`'dedir ve tarayıcı testleriyle ortaktır. *İş:* Rust.
 
 ### `crates/wasm/test/wasm.test.mjs`
 **Özet:** Tarayıcı paketi Node'da: dışa açılan işlevlerde s yok, kayıt yalnızca PIN'le açılıyor, iki ispat üretiliyor.
@@ -801,10 +809,11 @@ Kayıt, hazırlık, oy, fiş ve imzalı sonuç ekranlardan geçilerek yapılır;
 devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e`).
 
 ### `apps/voter-web/browser/screens.test.mjs`
-**Özet:** Seçmen ekranlarda ilk açılıştan sonuca kadar iki dilde ilerliyor; kilit, geri yükleme ve "başka bir oy sayıldı" uyarısı çalışıyor.
+**Özet:** Seçmen ekranlarda ilk açılıştan sonuca kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor.
 
 Derlenmiş uygulama kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Adres çubuğunun
-hiç değişmediği (oylama kimliği geçmişe yazılmaz) ve doğrulama bağlantısının biçimi de denetlenir. `SCREENSHOTS=<klasör>`
+hiç değişmediği (oylama kimliği geçmişe yazılmaz) ve doğrulama bağlantısının biçimi de denetlenir. Değiştirilmiş resmin
+yerine uyarı çıkar, resimler hiç gelmese de oy verilir; başka adresteki bir resmi CSP engeller. `SCREENSHOTS=<klasör>`
 ekran görüntülerini kaydeder. *İş:* Tarayıcı.
 
 ---
