@@ -1,6 +1,6 @@
 [package]
 name = "zk-pqc-voting-wasm"
-description = "WebAssembly bindings for the browser: proving and verification"
+description = "The voter's device in the browser (WebAssembly): secret, proofs, checks of every signed answer, OHTTP requests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,18 +15,31 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bip39.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 wasm-bindgen.workspace = true
+zeroize.workspace = true
+zkv-api = { workspace = true, features = ["libcrux"] }
 # Voter proofs only: aggregation is native (default features off).
 zkv-circuits.workspace = true
 # The browser verifies ML-DSA signatures with libcrux; it never signs (docs/decisions.md).
 zkv-core = { workspace = true, features = ["libcrux"] }
+zkv-ohttp.workspace = true
 zkv-pq-crypto = { workspace = true, features = ["libcrux"] }
 
 [dev-dependencies]
 zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+base64.workspace = true
 hex.workspace = true
 
-[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# WebCrypto (AES-256-GCM) from Rust.
+js-sys.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = ["Crypto", "CryptoKey", "SubtleCrypto"] }
 # Randomness from the browser's crypto.getRandomValues; enabled only in this crate.
 getrandom = { workspace = true, features = ["wasm_js"] }

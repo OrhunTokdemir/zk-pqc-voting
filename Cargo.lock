@@ -1308,6 +1308,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bip39"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4559bb9225f8401dcea601cf8dc9ed81ea0dadd9cf7755fdefdd93ef7961e19e"
+dependencies = [
+ "bitcoin_hashes",
+ "zeroize",
+]
+
+[[package]]
 name = "bit-vec"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5696,7 +5706,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6577,10 +6587,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7703,6 +7713,7 @@ dependencies = [
 name = "zk-pqc-voting-devtool"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.23.1",
  "hex",
  "serde",
@@ -7879,11 +7890,22 @@ dependencies = [
 name = "zk-pqc-voting-wasm"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "bip39",
  "getrandom 0.4.4",
  "hex",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "thiserror",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "zeroize",
+ "zk-pqc-voting-api",
  "zk-pqc-voting-circuits",
  "zk-pqc-voting-core",
+ "zk-pqc-voting-ohttp",
  "zk-pqc-voting-pq-crypto",
 ]
 

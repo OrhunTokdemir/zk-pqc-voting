@@ -1,89 +1,116 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Writes the JSON fixture the wasm tests use (`make wasm-test`): one election with signed
-//! eligibility and voting roots and a voter's paths. Natively signed with aws-lc under **public test
-//! keys** derived from fixed seeds; nothing here is secret.
+//! Writes the JSON fixture the wasm tests and the measurements use (`make wasm-test`): the answers of the
+//! test services (`tests/world`) for one prepared voter, and both proofs of that voter made natively, for
+//! the public `verify_*` functions. Everything is signed with **public test keys** derived from fixed
+//! seeds, and the voter's secret is a fixed test value; nothing here is secret.
 //!
 //! `cargo run -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json`
 
-use zkv_core::codec::to_canonical_bytes;
-use zkv_core::derive::Secret;
-use zkv_core::election::ElectionId;
-use zkv_core::merkle::{MerklePath, MerkleTree};
-use zkv_core::statement::{EligibilityRoot, Signed, VotingRoot};
-use zkv_pq_crypto::mldsa::{Seed, SigningKey};
+#[path = "../tests/world/mod.rs"]
+mod world;
 
-const DEPTH: usize = 3;
-const VOTERS: u8 = 5;
-const CHOICES: u32 = 4;
+use world::{CHOICES, DEPTH, IDENTITY, PASSWORD, World, election_id};
+use zkv_api::edevlet::EligibilityTree;
+use zkv_api::voting::{ElectionPhase, VotingTree};
+use zkv_circuits::stark::{BallotInput, PermitInput, prove_ballot, prove_permit, serialize};
+use zkv_core::merkle::MerkleTree;
+use zkv_core::{Secret, Vote};
 
-fn hex_path(p: &MerklePath) -> (String, usize) {
-    let siblings: Vec<u8> = p.siblings.iter().flat_map(|d| d.to_bytes()).collect();
-    (hex::encode(siblings), p.index())
+/// The vote of the native proof 2.
+const VOTE: u32 = 2;
+
+/// An answer's JSON body as text: the tests hand it to the device byte for byte.
+fn text((status, body): world::Answer) -> String {
+    assert_eq!(status, 200);
+    String::from_utf8(body).unwrap()
 }
 
 fn main() {
-    // Public test keys (fixed seeds); never use these outside tests.
-    let edevlet = SigningKey::from_seed(&Seed::from_bytes([0xE1; 32])).unwrap();
-    let admin = SigningKey::from_seed(&Seed::from_bytes([0xA1; 32])).unwrap();
-    let rogue = SigningKey::from_seed(&Seed::from_bytes([0x66; 32])).unwrap();
+    let id = election_id();
+    let secret = Secret::from_bytes([0x5E; 32]);
+    let mut w = World::new();
+    w.phase = ElectionPhase::Voting;
+    w.add_prepared_voter(&secret);
 
-    let id = ElectionId::from_bytes(&[7; 28]).unwrap();
-    let voters: Vec<Secret> = (1..=VOTERS).map(|i| Secret::from_bytes([i; 32])).collect();
-    let eligibility = MerkleTree::build_sorted(
-        voters
+    let of = |what: &str| format!("/v1/elections/{}/{what}", id.to_hex());
+    let elections = text(w.voting(false, "GET", "/v1/elections", &[]));
+    let eligibility = text(w.edevlet_anonymous(false, "GET", &of("eligibility"), &[]));
+    let voting = text(w.voting(false, "GET", &of("voting-tree"), &[]));
+    let ohttp_keys = text(w.ohttp_keys());
+
+    // The same voter's proofs, made natively against the same trees.
+    let depth = usize::from(DEPTH);
+    let published: EligibilityTree = serde_json::from_str(&eligibility).unwrap();
+    let tree = MerkleTree::build_sorted(
+        published.leaves.iter().map(|l| *l.digest()).collect(),
+        depth,
+    )
+    .unwrap();
+    let leaf = secret.registration_key().eligibility_leaf(&id);
+    let path = tree.path(tree.position(leaf.digest()).unwrap()).unwrap();
+    let (permit_proof, _) = prove_permit(&PermitInput {
+        secret: &secret,
+        election_id: &id,
+        path: &path,
+        eligibility_root: tree.root(),
+    })
+    .unwrap();
+    let eligibility_root = tree.root();
+
+    let published: VotingTree = serde_json::from_str(&voting).unwrap();
+    let tree = MerkleTree::build_sorted(
+        published
+            .leaves
             .iter()
-            .map(|s| s.registration_key().eligibility_leaf(&id).0)
+            .map(|l| *l.commitment.digest())
             .collect(),
-        DEPTH,
+        depth,
     )
     .unwrap();
-    let voting =
-        MerkleTree::build_sorted(voters.iter().map(|s| s.commitment(&id).0).collect(), DEPTH)
-            .unwrap();
-    let signed_eligibility = Signed::sign(
-        EligibilityRoot {
-            election_id: id,
-            root: eligibility.root(),
-            leaf_count: u32::from(VOTERS),
-            tree_depth: DEPTH as u8,
-        },
-        &edevlet,
-    )
-    .unwrap();
-    let signed_voting = Signed::sign(
-        VotingRoot {
-            election_id: id,
-            root: voting.root(),
-            leaf_count: u32::from(VOTERS),
-            tree_depth: DEPTH as u8,
-        },
-        &admin,
-    )
+    let path = tree
+        .path(tree.position(secret.commitment(&id).digest()).unwrap())
+        .unwrap();
+    let (ballot_proof, _) = prove_ballot(&BallotInput {
+        secret: &secret,
+        election_id: &id,
+        path: &path,
+        voting_root: tree.root(),
+        vote: Vote(VOTE),
+        choices: CHOICES,
+    })
     .unwrap();
 
-    let s = &voters[2];
-    let e_leaf = s.registration_key().eligibility_leaf(&id).0;
-    let (e_siblings, e_index) = hex_path(
-        &eligibility
-            .path(eligibility.position(&e_leaf).unwrap())
-            .unwrap(),
-    );
-    let (v_siblings, v_index) = hex_path(
-        &voting
-            .path(voting.position(&s.commitment(&id).0).unwrap())
-            .unwrap(),
-    );
-    println!(
-        "{{\n  \"note\": \"public test keys and secrets: test fixture only\",\n  \"depth\": {DEPTH},\n  \"choices\": {CHOICES},\n  \"election_id\": \"{}\",\n  \"secret\": \"{}\",\n  \"edevlet_key\": \"{}\",\n  \"admin_key\": \"{}\",\n  \"rogue_key\": \"{}\",\n  \"signed_eligibility_root\": \"{}\",\n  \"signed_voting_root\": \"{}\",\n  \"eligibility_root\": \"{}\",\n  \"voting_root\": \"{}\",\n  \"eligibility_siblings\": \"{e_siblings}\",\n  \"eligibility_index\": {e_index},\n  \"voting_siblings\": \"{v_siblings}\",\n  \"voting_index\": {v_index}\n}}",
-        hex::encode(id.to_bytes()),
-        hex::encode(s.expose_bytes()),
-        hex::encode(edevlet.public_key().as_bytes()),
-        hex::encode(admin.public_key().as_bytes()),
-        hex::encode(rogue.public_key().as_bytes()),
-        hex::encode(to_canonical_bytes(&signed_eligibility).unwrap()),
-        hex::encode(to_canonical_bytes(&signed_voting).unwrap()),
-        hex::encode(eligibility.root().to_bytes()),
-        hex::encode(voting.root().to_bytes()),
-    );
+    let (admin_key, edevlet_key) = w.anchors();
+    let fixture = serde_json::json!({
+        "note": "public test keys and secrets: test fixture only",
+        "anchors": { "admin": admin_key, "edevlet": edevlet_key },
+        "rogue_key": world::key(9).public_key().to_base64(),
+        "identity": IDENTITY,
+        "password": PASSWORD,
+        "election": id.to_hex(),
+        // The words, the secret and what is derived from it: what the tests look for in stored records.
+        "phrase": zk_pqc_voting_wasm::phrase::to_words(&secret).unwrap().as_str(),
+        "secret": hex::encode(secret.expose_bytes()),
+        "fingerprint": secret.registration_key().fingerprint(),
+        "now": world::CUTOFF,
+        "answers": {
+            "elections": elections,
+            "eligibility": eligibility,
+            "voting_tree": voting,
+            "ohttp_keys": ohttp_keys,
+        },
+        "statement": {
+            "depth": DEPTH,
+            "choices": CHOICES,
+            "vote": VOTE,
+            "commitment": secret.commitment(&id).to_hex(),
+            "nullifier": secret.nullifier(&id).to_hex(),
+            "eligibility_root": eligibility_root.to_hex(),
+            "voting_root": tree.root().to_hex(),
+            "permit_proof": hex::encode(serialize(&permit_proof)),
+            "ballot_proof": hex::encode(serialize(&ballot_proof)),
+        },
+    });
+    println!("{}", serde_json::to_string_pretty(&fixture).unwrap());
 }
