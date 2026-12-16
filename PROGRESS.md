@@ -27,7 +27,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
-| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi) |
+| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
@@ -316,7 +316,7 @@ verilebilecek, kolay ayrılan işlerdir.
 
 ## Faz 10 — Yönetim API'si, admin CLI ve panel (sürüyor)
 
-**1. PR: aday resmi**
+**1. PR: aday resmi** (bitti; PR #19)
 
 - [x] Sorular karar kaydında ("Faz 10").
 - [x] Bildirge biçimi sürüm 2: adayın isteğe bağlı resminin SHA-256 özeti imzanın altında; başka sürüm reddedilir.
