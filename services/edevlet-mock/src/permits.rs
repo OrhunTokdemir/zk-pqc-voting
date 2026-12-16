@@ -24,7 +24,7 @@ use zkv_core::EligibilityLeaf;
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::field::Digest;
 use zkv_core::manifest::SignedManifest;
-use zkv_core::statement::{EligibilityRoot, Permit, Signed};
+use zkv_core::statement::{EligibilityRoot, Permit, PreparationEnd, Signed};
 
 use crate::counters::Counters;
 use crate::elections::parse_election_id;
@@ -86,14 +86,14 @@ pub async fn permit(
     let election_id = request.election_id.to_bytes().to_vec();
     let commitment = request.commitment.digest().to_bytes().to_vec();
 
-    let row: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT e.signed_manifest, t.signed_root \
+    let row: Option<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT e.signed_manifest, t.signed_root, e.preparation_end \
          FROM elections e JOIN eligibility_trees t USING (election_id) WHERE election_id = $1",
     )
     .bind(&election_id)
     .fetch_optional(&state.pool)
     .await?;
-    let Some((manifest_bytes, root_bytes)) = row else {
+    let Some((manifest_bytes, root_bytes, early_end)) = row else {
         return Err(refused(AppError::wrong_phase(
             "no eligibility tree for this election",
         )));
@@ -102,8 +102,16 @@ pub async fn permit(
         .map_err(|_| AppError::internal())?
         .manifest;
     let now = state.now();
-    let schedule = manifest.schedule;
-    if now < schedule.preparation_start || now >= schedule.preparation_end {
+    // The announced end, or the earlier one the administration signed (checked when it arrived).
+    let ends_at = match early_end {
+        Some(bytes) => {
+            let order: Signed<PreparationEnd> =
+                from_canonical_bytes(&bytes).map_err(|_| AppError::internal())?;
+            order.statement.ends_at
+        }
+        None => manifest.schedule.preparation_end,
+    };
+    if now < manifest.schedule.preparation_start || now >= ends_at {
         return Err(refused(AppError::wrong_phase(
             "permits are issued only during the preparation period",
         )));

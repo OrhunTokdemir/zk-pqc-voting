@@ -36,6 +36,7 @@ export function Result({ id, onBack }) {
       {result && (
         <>
           <Notice kind="success">{t('signed')}</Notice>
+          {result.valid_ballots === 0 && <Notice kind="warning">{t('no_valid_ballots')}</Notice>}
           <table>
             <caption>{t('tally')}</caption>
             <thead>

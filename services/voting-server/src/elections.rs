@@ -6,8 +6,8 @@
 //! Every read answers the same bytes to everyone and carries nothing about a single voter before the
 //! election is closed (no N_e at any time: those are in the ballot list on Arweave).
 //!
-//! The three administration endpoints are authorized by the administration's ML-DSA signature on what
-//! they carry, checked with the admin key this server trusts on its own (`ADMIN_MLDSA_PUBLIC_KEY_FILE`),
+//! The administration endpoints (manifest, preparation end, voting root, result) are authorized by the
+//! administration's ML-DSA signature on what they carry, checked with the admin key this server trusts on its own (`ADMIN_MLDSA_PUBLIC_KEY_FILE`),
 //! never with a key taken from the request. Sending the same content again changes nothing; different
 //! content for something already fixed is refused (409). ML-DSA signing is randomized, so "the same"
 //! compares what was signed, not the signature bytes.
@@ -23,11 +23,11 @@ use zkv_api::admin::PublishElectionRequest;
 use zkv_api::images::{CandidateImage, CandidateImages, check_images};
 use zkv_api::publication::Kind;
 use zkv_api::voting::{
-    ElectionInfo, ElectionList, ElectionPhase, ListedElection, MAX_LISTED_ELECTIONS, Publication,
-    PublishedCount, PublishedItem, ResultDraft, ResultRequest, ResultResponse, VotingRootRequest,
-    VotingTree, VotingTreeDraft,
+    ElectionInfo, ElectionList, ElectionPhase, MAX_LISTED_ELECTIONS, PreparationEndRequest,
+    Publication, PublishedCount, PublishedItem, ResultDraft, ResultRequest, ResultResponse,
+    VotingRootRequest, VotingTree, VotingTreeDraft, verify_preparation_end,
 };
-use zkv_api::{API_VERSION, Ack, ErrorCode, ImageBytes};
+use zkv_api::{API_VERSION, Ack, ClientCheckError, ErrorCode, ImageBytes};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::manifest::SignedManifest;
 use zkv_core::statement::{ElectionResult, VotingRoot};
@@ -137,10 +137,7 @@ pub async fn list(State(state): State<Arc<AppState>>) -> AppResult<Json<Election
     let elections = store::newest(&state.pool, MAX_LISTED_ELECTIONS).await?;
     Ok(Json(ElectionList {
         v: API_VERSION,
-        elections: elections
-            .into_iter()
-            .map(|(manifest, phase)| ListedElection { manifest, phase })
-            .collect(),
+        elections,
     }))
 }
 
@@ -155,6 +152,7 @@ pub async fn info(
         v: API_VERSION,
         manifest: election.signed,
         phase: election.phase,
+        preparation_end: election.preparation_end,
     }))
 }
 
@@ -197,6 +195,73 @@ fn immutable(body: impl serde::Serialize) -> Response {
         HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
     response
+}
+
+/// `POST /v1/elections/{election_id}/preparation-end`: the administration ends the preparation before the
+/// announced time (docs/decisions.md, "Faz 10"). From the signed time on no commitment is accepted, and
+/// the voting tree is frozen as soon as none is pending; voting still opens at the announced time. Once
+/// per election: the same order again is fine, another one is not.
+pub async fn preparation_end(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+    body: Bytes,
+) -> AppResult<Json<Ack>> {
+    let id = parse_election_id(&election_id)?;
+    let request: PreparationEndRequest =
+        parse_body(&body, |r: &PreparationEndRequest| r.v).map_err(|e| state.refuse(e))?;
+
+    // Under the row's lock: a commitment being recorded either sees the new end or is already in.
+    let mut tx = state.pool.begin().await?;
+    let election = store::require(&mut *tx, &id, Lock::Update).await?;
+    let ends_at = verify_preparation_end(&request.end, &state.admin_key, election.manifest())
+        .map_err(|e| {
+            state.refuse(match e {
+                ClientCheckError::BadSignature => AppError::new(
+                    ErrorCode::Forbidden,
+                    "preparation end is not signed by the administration",
+                ),
+                _ => AppError::bad_request(
+                    "preparation end is not inside this election's announced preparation",
+                ),
+            })
+        })?;
+    if let Some(stored) = &election.preparation_end {
+        if stored.statement == request.end.statement {
+            return Ok(Json(Ack::default()));
+        }
+        return Err(state.refuse(AppError::new(
+            ErrorCode::Conflict,
+            "the preparation of this election was already ended early",
+        )));
+    }
+    let now = state.now();
+    if election.phase != ElectionPhase::Preparation
+        || now < election.manifest().schedule.preparation_start
+        || ends_at <= now
+    {
+        return Err(state.refuse(AppError::wrong_phase(
+            "only a running preparation can be ended, at a time still ahead",
+        )));
+    }
+    let bytes = to_canonical_bytes(&request.end).map_err(|_| AppError::internal())?;
+    sqlx::query(
+        "UPDATE elections SET preparation_end = $2, preparation_end_signed = $3 \
+         WHERE election_id = $1",
+    )
+    .bind(election.key())
+    .bind(db_time(ends_at))
+    .bind(&bytes)
+    .execute(&mut *tx)
+    .await?;
+    arweave::publish(&mut tx, &id, Kind::PreparationEnd, None, &bytes)
+        .await
+        .map_err(queue_error)?;
+    tx.commit().await?;
+    state.log(&format!(
+        "election {}: the administration ends the preparation early",
+        id.to_hex()
+    ));
+    Ok(Json(Ack::default()))
 }
 
 /// The frozen tree of an election: the unsigned root and the leaves (32 bytes each, tree order).
@@ -496,13 +561,14 @@ pub struct ElectionJob {
 }
 
 /// Whether `election` takes commitments now: its eligibility tree is in, it is in the preparation
-/// phase and inside the manifest's preparation window.
+/// phase, and the preparation has started and not ended (at the announced time, or at the earlier one the
+/// administration signed).
 pub fn accepts_commitments(election: &store::Election, now: u64) -> bool {
     let s = election.manifest().schedule;
     election.phase == ElectionPhase::Preparation
         && election.eligibility_root.is_some()
         && s.preparation_start <= now
-        && now < s.preparation_end
+        && now < election.preparation_ends_at()
 }
 
 /// Whether `election` takes ballots now: voting is open (signed root) and inside the voting window.

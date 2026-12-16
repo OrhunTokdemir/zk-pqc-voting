@@ -262,6 +262,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/elections/{election_id}", get(elections::info))
         .route("/v1/elections/{election_id}/images", get(elections::images))
         .route(
+            "/v1/elections/{election_id}/preparation-end",
+            post(elections::preparation_end),
+        )
+        .route(
             "/v1/elections/{election_id}/voting-tree",
             get(elections::voting_tree),
         )

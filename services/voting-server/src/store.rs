@@ -8,11 +8,11 @@
 use std::collections::HashMap;
 
 use sqlx::PgExecutor;
-use zkv_api::voting::{ElectionPhase, VotingLeaf};
+use zkv_api::voting::{ElectionPhase, ListedElection, VotingLeaf};
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::field::Digest;
 use zkv_core::manifest::{Manifest, SignedManifest};
-use zkv_core::statement::{EligibilityRoot, Permit, Signed, VotingRoot};
+use zkv_core::statement::{EligibilityRoot, Permit, PreparationEnd, Signed, VotingRoot};
 use zkv_core::{Commitment, ElectionId};
 
 use crate::error::{AppError, AppResult};
@@ -26,11 +26,21 @@ pub struct Election {
     pub eligibility_root: Option<Signed<EligibilityRoot>>,
     /// The administration's signed voting root, once it was handed in.
     pub voting_root: Option<Signed<VotingRoot>>,
+    /// The administration's order to end the preparation early, if it gave one.
+    pub preparation_end: Option<Signed<PreparationEnd>>,
 }
 
 impl Election {
     pub fn manifest(&self) -> &Manifest {
         &self.signed.manifest
+    }
+
+    /// When the preparation ends: the administration's earlier time if it gave one, else the announced.
+    pub fn preparation_ends_at(&self) -> u64 {
+        match &self.preparation_end {
+            Some(order) => order.statement.ends_at,
+            None => self.manifest().schedule.preparation_end,
+        }
     }
 
     /// The election's database key.
@@ -39,8 +49,14 @@ impl Election {
     }
 }
 
-/// `manifest, phase, eligibility_root, voting_root` of an `elections` row.
-type ElectionRow = (Vec<u8>, String, Option<Vec<u8>>, Option<Vec<u8>>);
+/// `manifest, phase, eligibility_root, voting_root, preparation_end_signed` of an `elections` row.
+type ElectionRow = (
+    Vec<u8>,
+    String,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+);
 
 /// Row lock taken while loading (inside a transaction).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,23 +77,23 @@ pub async fn load<'e>(
 ) -> AppResult<Option<Election>> {
     let sql = match lock {
         Lock::None => {
-            "SELECT manifest, phase, eligibility_root, voting_root FROM elections \
-             WHERE election_id = $1"
+            "SELECT manifest, phase, eligibility_root, voting_root, preparation_end_signed \
+             FROM elections WHERE election_id = $1"
         }
         Lock::Share => {
-            "SELECT manifest, phase, eligibility_root, voting_root FROM elections \
-             WHERE election_id = $1 FOR SHARE"
+            "SELECT manifest, phase, eligibility_root, voting_root, preparation_end_signed \
+             FROM elections WHERE election_id = $1 FOR SHARE"
         }
         Lock::Update => {
-            "SELECT manifest, phase, eligibility_root, voting_root FROM elections \
-             WHERE election_id = $1 FOR UPDATE"
+            "SELECT manifest, phase, eligibility_root, voting_root, preparation_end_signed \
+             FROM elections WHERE election_id = $1 FOR UPDATE"
         }
     };
     let row: Option<ElectionRow> = sqlx::query_as(sql)
         .bind(id.to_bytes().as_slice())
         .fetch_optional(executor)
         .await?;
-    let Some((manifest, phase, eligibility_root, voting_root)) = row else {
+    let Some((manifest, phase, eligibility_root, voting_root, preparation_end)) = row else {
         return Ok(None);
     };
     Ok(Some(Election {
@@ -93,28 +109,37 @@ pub async fn load<'e>(
             .map(|b| from_canonical_bytes(&b))
             .transpose()
             .map_err(|_| AppError::internal())?,
+        preparation_end: preparation_end
+            .map(|b| from_canonical_bytes(&b))
+            .transpose()
+            .map_err(|_| AppError::internal())?,
     }))
 }
 
-/// The signed manifest and phase of the `limit` elections whose voting ends last, latest first (ties by
-/// election id, so the order is the same on every request).
+/// The `limit` elections whose voting ends last, latest first (ties by election id, so the order is the
+/// same on every request), as devices get them.
 pub async fn newest<'e>(
     executor: impl PgExecutor<'e>,
     limit: usize,
-) -> AppResult<Vec<(SignedManifest, ElectionPhase)>> {
-    let rows: Vec<(Vec<u8>, String)> = sqlx::query_as(
-        "SELECT manifest, phase FROM elections ORDER BY voting_end DESC, election_id LIMIT $1",
+) -> AppResult<Vec<ListedElection>> {
+    let rows: Vec<(Vec<u8>, String, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT manifest, phase, preparation_end_signed FROM elections \
+         ORDER BY voting_end DESC, election_id LIMIT $1",
     )
     .bind(i64::try_from(limit).map_err(|_| AppError::internal())?)
     .fetch_all(executor)
     .await?;
     rows.into_iter()
-        .map(|(manifest, phase)| {
-            Ok((
-                SignedManifest::from_canonical_bytes(&manifest)
+        .map(|(manifest, phase, preparation_end)| {
+            Ok(ListedElection {
+                manifest: SignedManifest::from_canonical_bytes(&manifest)
                     .map_err(|_| AppError::internal())?,
-                ElectionPhase::from_name(&phase).ok_or_else(AppError::internal)?,
-            ))
+                phase: ElectionPhase::from_name(&phase).ok_or_else(AppError::internal)?,
+                preparation_end: preparation_end
+                    .map(|b| from_canonical_bytes(&b))
+                    .transpose()
+                    .map_err(|_| AppError::internal())?,
+            })
         })
         .collect()
 }

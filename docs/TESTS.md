@@ -90,7 +90,7 @@ Devre içindeki hash ile devre dışındaki aynı olmalı. *İş:* Rust. *Karar:
 *İş:* Rust. *Karar:* Faz 1, "Varsayılan profil".
 
 ### `crates/core/src/statement.rs`
-**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması, OHTTP anahtar yapılandırmasının imzası ve sıkı JSON biçimi.
+**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması, OHTTP anahtar yapılandırmasının imzası ve sıkı JSON biçimi; erken bitirme iletisinin yalnızca ilan edilen hazırlığı kısaltabilmesi.
 
 *İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş); Faz 6, "Ağ geçidi anahtar yapılandırması".
 
@@ -429,10 +429,11 @@ Adres kovasının kendisi `crates/net/src/http/limiter.rs`'de sınanır.
 Yanlış parola ile bilinmeyen kimlik dışarıdan ayırt edilemez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
 
 ### `services/edevlet-mock/tests/permits.rs`
-**Özet:** Oylama yolu: uygunluk talebi, kesimde ağaç, kimliksiz uç kuralları, izinler ve sayılar, bit çevrilmiş izin istekleri.
+**Özet:** Oylama yolu: uygunluk talebi, kesimde ağaç, kimliksiz uç kuralları, izinler ve sayılar, bit çevrilmiş izin istekleri; hazırlığın yönetim imzasıyla erken bitmesi.
 
 Kimliksiz uç Cookie/Authorization başlığı kabul etmez; bir izin isteğinin hiçbir biti bozulmuşken izin
-verilmez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
+verilmez. Erken bitirmede başka imza, geçmiş ya da ilan edilen aralığın dışındaki an, başka oylama ve farklı ikinci
+ileti reddedilir; imzalı andan sonra izin verilmez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli"; Faz 10.
 
 ### `services/edevlet-mock/tests/gateway.rs`
 **Özet:** Dev dışında izin isteği yalnızca ağ geçidinin adresinden kabul ediliyor, doğrudan bağlanan cihaz 403 alıyor; uygunluk ağacı herkese açık; iki hız sınırı uygulanıyor.
@@ -455,11 +456,12 @@ ve yabancı Origin kabul etmez; POST'lar adres başına sınırlıdır. Resmi ek
 yayımlanmaz; resimler Arweave kuyruğuna girmez. *İş:* PostgreSQL. *Karar:* Faz 5, Faz 10.
 
 ### `services/voting-server/tests/commitments.rs`
-**Özet:** Taahhüt gerçek uygunluk ispatıyla bir kez kabul ediliyor; ucuz denetimler kaydetmeden reddediyor; geçersiz ispat geçerliyi engellemiyor; aynı anda iki kopyadan biri kabul.
+**Özet:** Taahhüt gerçek uygunluk ispatıyla bir kez kabul ediliyor; ucuz denetimler kaydetmeden reddediyor; geçersiz ispat geçerliyi engellemiyor; aynı anda iki kopyadan biri kabul; hazırlık yönetim imzasıyla erken bitiyor.
 
 Bozuk izin, sonda fazladan baytlı ya da çöp ispat hiç kaydedilmez; başka seçmenin ispatı kaydedilip
 `invalid_proof` ile reddedilir. Bekleyen sınırı aşılınca cevap "meşgul"dür. Durum, C_e URL'de değil
-gövdede sorulur. *İş:* PostgreSQL. *Karar:* Faz 5.
+gövdede sorulur. Erken bitirmede kabul edilmiş taahhütler dondurulan ağaçtadır, imzalı andan sonra gelen alınmaz ve
+oylama ilan edilen saatten önce açılmaz. *İş:* PostgreSQL. *Karar:* Faz 5, Faz 10.
 
 ### `services/voting-server/tests/ballots.rs`
 **Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
@@ -764,7 +766,8 @@ Anahtar PIN'e, salt'a ve maliyete bağlıdır; başlık ek doğrulanan veridir (
 Gerçek ispatlarla kayıttan sonuca bir oylama. s hiçbir istekte yok; K yalnızca kayıtta; C_e ve N_e yalnızca aktarıcıdan
 geçiyor. Reddedilenler: sahte ya da değişen bildirge, başka e-Devlet anahtarı, sahte ya da süresi geçmiş ağ geçidi anahtarı,
 başka K'nin onayı, sahte ağaç, seçmenin yer almadığı ağaç, sahte fiş ve sonuç. Aynı N_e ile başka bir oy sayıldıysa cihaz
-bunu fişiyle bildiriyor. Aday resimlerinden yalnızca özeti imzalı olan çıkıyor. Servisler `crates/wasm/tests/world`'dedir ve tarayıcı testleriyle ortaktır. *İş:* Rust.
+bunu fişiyle bildiriyor. Aday resimlerinden yalnızca özeti imzalı olan çıkıyor. Hazırlığın erken
+bitişi yalnızca yönetimin imzasıyla gösteriliyor. Servisler `crates/wasm/tests/world`'dedir ve tarayıcı testleriyle ortaktır. *İş:* Rust.
 
 ### `crates/wasm/test/wasm.test.mjs`
 **Özet:** Tarayıcı paketi Node'da: dışa açılan işlevlerde s yok, kayıt yalnızca PIN'le açılıyor, iki ispat üretiliyor.

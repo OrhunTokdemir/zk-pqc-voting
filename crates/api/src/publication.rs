@@ -11,6 +11,7 @@
 //! |---|---|---|
 //! | `manifest` | `zkv_core::manifest::SignedManifest` | the election is published |
 //! | `eligibility-tree` | [`crate::edevlet::EligibilityTree`] | the voting server fetched and checked it |
+//! | `preparation-end` | `Signed<PreparationEnd>` (`zkv_core::statement`) | only if the administration ended the preparation early |
 //! | `voting-tree` | [`crate::voting::VotingTree`] (every C_e with its permit) | the administration signed its root |
 //! | `ballot-proof` | [`BallotProofItem`], one per counted ballot | at closing, in N_e order |
 //! | `ballot-list` | [`BallotList`], every counted (N_e, vote) | at closing |
@@ -75,6 +76,7 @@ pub mod tag {
 pub enum Kind {
     Manifest,
     EligibilityTree,
+    PreparationEnd,
     VotingTree,
     BallotProof,
     BallotList,
@@ -83,9 +85,10 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in publication order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Manifest,
         Self::EligibilityTree,
+        Self::PreparationEnd,
         Self::VotingTree,
         Self::BallotProof,
         Self::BallotList,
@@ -97,6 +100,7 @@ impl Kind {
         match self {
             Self::Manifest => "manifest",
             Self::EligibilityTree => "eligibility-tree",
+            Self::PreparationEnd => "preparation-end",
             Self::VotingTree => "voting-tree",
             Self::BallotProof => "ballot-proof",
             Self::BallotList => "ballot-list",

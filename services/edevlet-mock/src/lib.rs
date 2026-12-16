@@ -195,6 +195,10 @@ pub fn identified_router(state: Arc<AppState>) -> Router {
         .route("/v1/registration/status", post(registration::status))
         .route("/v1/elections", post(elections::request_eligibility))
         .route("/v1/elections/{election_id}/counts", get(elections::counts))
+        .route(
+            "/v1/elections/{election_id}/preparation-end",
+            post(elections::preparation_end),
+        )
         .fallback(guard::not_found)
         .with_state(state)
         .layer(DefaultBodyLimit::max(IDENTIFIED_BODY_LIMIT))

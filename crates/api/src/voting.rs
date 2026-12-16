@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 use zkv_core::manifest::SignedManifest;
-use zkv_core::statement::{ElectionResult, Permit, Receipt, Signed, VotingRoot};
+use zkv_core::statement::{ElectionResult, Permit, PreparationEnd, Receipt, Signed, VotingRoot};
 use zkv_core::{Commitment, ElectionId, Nullifier, Vote};
 
 #[cfg(any(feature = "aws-lc", feature = "libcrux"))]
@@ -70,6 +70,9 @@ pub struct ElectionInfo {
     pub v: u16,
     pub manifest: SignedManifest,
     pub phase: ElectionPhase,
+    /// The administration's order to end the preparation early, if it gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preparation_end: Option<Signed<PreparationEnd>>,
 }
 
 /// Most elections one `GET /v1/elections` answer lists.
@@ -91,6 +94,21 @@ pub struct ElectionList {
 pub struct ListedElection {
     pub manifest: SignedManifest,
     pub phase: ElectionPhase,
+    /// The administration's order to end the preparation early, if it gave one. Devices check it with
+    /// [`verify_preparation_end`] and show its time instead of the announced one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preparation_end: Option<Signed<PreparationEnd>>,
+}
+
+/// `POST /v1/elections/{election_id}/preparation-end`, on e-Devlet's identified listener and on the
+/// voting server: the administration ends the preparation before the announced time (docs/decisions.md,
+/// "Faz 10"). Each service checks the signature and the time itself; the administration's tool sends it
+/// to e-Devlet first, so that no permit is given that the voting server would no longer take.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparationEndRequest {
+    pub v: u16,
+    pub end: Signed<PreparationEnd>,
 }
 
 /// `POST /v1/commitments` (relay): C_e (inside e-Devlet's permit) with the eligibility proof.
@@ -463,6 +481,24 @@ pub fn verify_result<'a>(
         return Err(ClientCheckError::WrongValue);
     }
     Ok(result)
+}
+
+/// Checks the administration's order to end `manifest`'s preparation early and returns its time: signed
+/// with the administration's key, for this election, strictly inside the announced preparation. The
+/// services run it on what arrives, devices on what the voting server lists.
+#[cfg(any(feature = "aws-lc", feature = "libcrux"))]
+pub fn verify_preparation_end(
+    end: &Signed<PreparationEnd>,
+    admin_key: &zkv_pq_crypto::mldsa::PublicKey,
+    manifest: &zkv_core::manifest::Manifest,
+) -> Result<u64, ClientCheckError> {
+    let order = end
+        .verify(admin_key)
+        .map_err(|_| ClientCheckError::BadSignature)?;
+    if !order.check(manifest) {
+        return Err(ClientCheckError::WrongValue);
+    }
+    Ok(order.ends_at)
 }
 
 /// Checks a voting tree against its (unsigned) root: the root is for `election_id` at the manifest's

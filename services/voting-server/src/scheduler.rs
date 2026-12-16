@@ -19,7 +19,9 @@
 //!
 //! The voting tree is the accepted commitments only, sorted (`MerkleTree::build_sorted`). If the
 //! administration's signature comes after the manifest's voting start, voting opens late; it still ends
-//! at the manifest's voting end.
+//! at the manifest's voting end. The preparation ends at the announced time, or earlier if the
+//! administration signed an earlier one (`elections.preparation_end` holds the time in force); that moves
+//! only the freeze, never the opening.
 
 use std::sync::Arc;
 use std::time::Duration;
