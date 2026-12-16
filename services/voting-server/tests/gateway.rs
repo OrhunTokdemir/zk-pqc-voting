@@ -294,7 +294,8 @@ impl Device {
         through(&self.relay, &self.config, "/v1/ballots", &body).await
     }
 
-    /// Asks by N_e until no ballot of this N_e waits for a decision (as the voter application does).
+    /// Asks by N_e until the server has an answer (as the voter application does). Once a ballot counts, that
+    /// is the answer, even while another ballot of the same N_e still waits: see [`settled`].
     async fn decision(&self) -> BallotResponse {
         let status = serde_json::json!({
             "v": API_VERSION,
@@ -323,6 +324,21 @@ fn receipt_for(h: &Harness, response: &BallotResponse, vote: u32) -> Result<(), 
         &voter(SHARED).nullifier(&election()),
         Vote(vote),
     )
+}
+
+/// Waits until every ballot is decided. A ballot that counts is answered at once; another one with the same
+/// N_e becomes `duplicate` only when the worker has checked its own proof, which can be a moment later.
+async fn settled(h: &Harness) {
+    for _ in 0..600 {
+        if h.count("SELECT count(*) FROM ballots WHERE state = 'pending'")
+            .await
+            == 0
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("a ballot stayed pending");
 }
 
 /// Each ballot of the election in the order the server recorded them: (vote, state, reason).
@@ -375,6 +391,7 @@ async fn of_two_devices_with_one_secret_the_first_valid_ballot_counts() {
         receipt_for(&h, &seen_by_second, 0),
         Err(ClientCheckError::WrongValue)
     );
+    settled(&h).await;
     assert_eq!(
         recorded(&h).await,
         [
@@ -423,6 +440,7 @@ async fn of_two_devices_with_one_secret_an_invalid_first_ballot_gives_way_to_the
         receipt_for(&h, &first.decision().await, 1),
         Err(ClientCheckError::WrongValue)
     );
+    settled(&h).await;
     assert_eq!(
         recorded(&h).await,
         [
