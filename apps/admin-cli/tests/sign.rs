@@ -368,7 +368,6 @@ fn the_gateways_key_configuration_is_signed_for_the_devices() {
                 clock: Arc::new(|| START),
             },
             key: KeySource::File(key_file.clone()),
-            panel: String::new(),
             terminal,
         }
         .sign_ohttp_keys(&input, &output, days, replace)

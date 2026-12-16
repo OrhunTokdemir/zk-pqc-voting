@@ -22,6 +22,8 @@ pub trait Terminal {
     fn password(&mut self, prompt: &str) -> Result<Zeroizing<String>, String>;
     /// Asks for `word` before something is signed. `Err` unless exactly that word is typed.
     fn confirm(&mut self, lang: Lang, word: &str) -> Result<(), String>;
+    /// Waits until Enter is pressed. `Err` when nobody can press it (any more).
+    fn wait_for_enter(&mut self) -> Result<(), String>;
 }
 
 /// What a refused or missing confirmation says.
@@ -156,6 +158,18 @@ impl Terminal for Tty {
             Err(not_confirmed(lang))
         }
     }
+
+    fn wait_for_enter(&mut self) -> Result<(), String> {
+        let mut byte = [0u8; 1];
+        loop {
+            match self.0.read(&mut byte) {
+                Ok(1) if byte[0] == b'\n' => return Ok(()),
+                Ok(1) => {}
+                Ok(_) => return Err("the terminal was closed".into()),
+                Err(e) => return Err(e.kind().to_string()),
+            }
+        }
+    }
 }
 
 /// Development only (`--yes` with `--dev-seed`): shows everything and confirms by itself. Used by the
@@ -174,6 +188,10 @@ impl Terminal for Unattended {
     fn confirm(&mut self, _: Lang, word: &str) -> Result<(), String> {
         println!("{word} (--yes)");
         Ok(())
+    }
+
+    fn wait_for_enter(&mut self) -> Result<(), String> {
+        Err("nobody is at the terminal".into())
     }
 }
 

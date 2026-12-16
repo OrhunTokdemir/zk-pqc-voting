@@ -17,6 +17,8 @@ use zk_pqc_voting_admin_cli::clients::Clients;
 use zk_pqc_voting_admin_cli::commands::{App, KeySource};
 use zk_pqc_voting_admin_cli::flow::Flow;
 use zk_pqc_voting_admin_cli::keyfile;
+use zk_pqc_voting_admin_cli::panel::files::{BUILD, Files};
+use zk_pqc_voting_admin_cli::panel::{self, Address};
 use zk_pqc_voting_admin_cli::sign::Trust;
 use zk_pqc_voting_admin_cli::terminal::{Terminal, Tty, Unattended};
 use zk_pqc_voting_admin_cli::text::Lang;
@@ -83,7 +85,7 @@ fn keygen(path: &Path, lang: Lang, terminal: &mut dyn Terminal) -> Result<(), St
 }
 
 async fn run(args: Args, lang: Lang, config: &Config) -> Result<(), String> {
-    let mut terminal: Box<dyn Terminal> = if args.yes {
+    let mut terminal: Box<dyn Terminal + Send> = if args.yes {
         Box::new(Unattended)
     } else {
         Box::new(Tty::open()?)
@@ -106,23 +108,26 @@ async fn run(args: Args, lang: Lang, config: &Config) -> Result<(), String> {
     } else {
         KeySource::File(key_path)
     };
+    let flow = Flow {
+        trust: Trust::from_config(config)?,
+        clients: Clients::from_config(config)?,
+        clock: Arc::new(settings::now),
+    };
+    if args.command == Command::Panel {
+        let url = config
+            .require("ADMIN_PANEL_URL")
+            .map_err(settings::message)?;
+        let files = Files::load(&config.root().join(BUILD))?;
+        return panel::run(flow, Address::parse(url)?, files, key, lang, terminal).await;
+    }
     let mut app = App {
         lang,
-        flow: Flow {
-            trust: Trust::from_config(config)?,
-            clients: Clients::from_config(config)?,
-            clock: Arc::new(settings::now),
-        },
+        flow,
         key,
-        panel: config
-            .require("ADMIN_PANEL_URL")
-            .map_err(settings::message)?
-            .to_owned(),
         terminal: terminal.as_mut(),
     };
     match args.command {
-        Command::Help | Command::Keygen => Ok(()),
-        Command::Login => app.login().await,
+        Command::Help | Command::Keygen | Command::Panel => Ok(()),
         Command::Pending => app.pending().await,
         Command::SignElection(id) => app.sign_election(&id).await,
         Command::SignPreparationEnd { id, at } => app.sign_preparation_end(&id, at).await,

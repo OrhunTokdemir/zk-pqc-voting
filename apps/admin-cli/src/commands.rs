@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use zkv_api::API_VERSION;
-use zkv_api::admin::{DraftList, ElectionSummaries, LOGIN_FRAGMENT, SignatureGate};
+use zkv_api::admin::{DraftList, ElectionSummaries, SignatureGate};
 use zkv_api::images::{CandidateImage, ImageType};
 use zkv_api::ohttp::{OhttpKeysResponse, verify_ohttp_keys};
 use zkv_core::ElectionId;
@@ -17,7 +17,7 @@ use zkv_core::statement::{KeyConfigBytes, OhttpKeys, Signed};
 use zkv_pq_crypto::hash::sha256;
 use zkv_pq_crypto::mldsa::{PublicKey, SigningKey};
 
-use crate::clients::{Failure, Session, login};
+use crate::clients::{Failure, Session};
 use crate::flow::{self, Flow, Kind, NotSent, Prepared, Scratch};
 use crate::keyfile;
 use crate::terminal::Terminal;
@@ -68,8 +68,6 @@ pub struct App<'a> {
     pub lang: Lang,
     pub flow: Flow,
     pub key: KeySource,
-    /// The panel's address, for the login link.
-    pub panel: String,
     pub terminal: &'a mut dyn Terminal,
 }
 
@@ -104,30 +102,6 @@ impl App<'_> {
     fn confirm(&mut self) -> Result<(), String> {
         self.terminal
             .confirm(self.lang, self.lang.confirmation_word())
-    }
-
-    /// `login`: a link that opens the panel once.
-    pub async fn login(&mut self) -> Result<(), String> {
-        let key = self.unlock()?;
-        let login = login(&self.flow.clients.admin_api, &key)
-            .await
-            .map_err(Failure::into_text)?;
-        let minutes = login.expires_in / 60;
-        self.terminal.say(&match self.lang {
-            Lang::Tr => format!(
-                "Panel bağlantısı ({minutes} dakika geçerli, bir kez kullanılır; kimseyle paylaşmayın):"
-            ),
-            Lang::En => format!(
-                "Panel link (valid for {minutes} minutes, works once; do not share it):"
-            ),
-        });
-        // The part after `#` stays in the browser: it is in no request line and no server's log.
-        self.terminal.say(&format!(
-            "{}/{LOGIN_FRAGMENT}{}",
-            self.panel.trim_end_matches('/'),
-            clean(&login.token)
-        ));
-        Ok(())
     }
 
     /// `pending`: what waits for the administration's signature, with the command for each.

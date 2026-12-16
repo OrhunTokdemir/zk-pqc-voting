@@ -107,6 +107,14 @@ async fn post_sends_only_the_minimal_headers() {
         "connection,content-length,content-type,host,origin|{}"
     );
     assert!(client.clone().with_origin("bad\norigin").is_err());
+    // Only the administration's panel marks its requests as made by the page itself.
+    let reply = client
+        .in_background()
+        .post("/echo", "application/json", "x".into())
+        .await
+        .unwrap();
+    let text = String::from_utf8(reply.body.to_vec()).unwrap();
+    assert!(text.contains("x-zkv-background"), "{text}");
 }
 
 #[tokio::test]

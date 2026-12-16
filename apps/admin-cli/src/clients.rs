@@ -5,10 +5,13 @@
 
 use std::time::Duration;
 
+use axum::body::Bytes;
+use axum::http::StatusCode;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use zkv_api::admin::{
-    AdminLoginRequest, AdminLoginResponse, ChallengeResponse, EmptyRequest, SessionRequest,
+    AdminLoginRequest, AdminLoginResponse, ChallengeResponse, EmptyRequest, SessionInfo,
+    SessionRequest,
 };
 use zkv_api::{API_VERSION, ApiError};
 use zkv_config::Config;
@@ -46,6 +49,7 @@ fn first_origin<'a>(config: &'a Config, key: &str) -> Result<&'a str, String> {
 }
 
 impl Clients {
+    /// The addresses and trust anchors of the settings.
     pub fn from_config(config: &Config) -> Result<Self, String> {
         let client = |url: &str, ca: &str| settings::upstream(config, url, ca, TIMEOUT, MAX_ANSWER);
         // The admin API and e-Devlet's identified listener take a POST only from an allowed web origin.
@@ -78,6 +82,7 @@ pub enum Failure {
 }
 
 impl Failure {
+    /// The words for the administration.
     pub fn into_text(self) -> String {
         match self {
             Self::Refused(t) | Self::Unreachable(t) => t,
@@ -111,6 +116,7 @@ pub async fn get_bytes(c: &Client, who: &str, path: &str) -> Result<Vec<u8>, Fai
     Ok(body.to_vec())
 }
 
+/// The JSON answer of `GET path`.
 pub async fn get<T: DeserializeOwned>(c: &Client, who: &str, path: &str) -> Result<T, Failure> {
     decode(who, &get_bytes(c, who, path).await?)
 }
@@ -164,9 +170,15 @@ pub async fn login(admin_api: &Client, key: &SigningKey) -> Result<AdminLoginRes
 }
 
 /// A session of this tool with the admin API; [`Session::close`] ends it.
-pub struct Session(Client);
+#[derive(Clone)]
+pub struct Session {
+    /// Sends the session's cookie.
+    client: Client,
+    info: SessionInfo,
+}
 
 impl Session {
+    /// Logs in with `key` and opens a session.
     pub async fn open(admin_api: &Client, key: &SigningKey) -> Result<Self, Failure> {
         let login = login(admin_api, key).await?;
         let reply = post(
@@ -182,25 +194,59 @@ impl Session {
         let cookie = reply
             .set_cookie
             .ok_or_else(|| Failure::Unreachable(format!("{ADMIN_API}: no session cookie")))?;
-        admin_api
+        let client = admin_api
             .clone()
             .with_cookie(&cookie)
-            .map(Self)
-            .map_err(|e| Failure::Unreachable(format!("{ADMIN_API}: {e}")))
+            .map_err(|e| Failure::Unreachable(format!("{ADMIN_API}: {e}")))?;
+        Ok(Self {
+            client,
+            info: decode(ADMIN_API, &reply.body)?,
+        })
     }
 
+    /// When the session ends.
+    pub fn info(&self) -> &SessionInfo {
+        &self.info
+    }
+
+    /// One request of the panel: a `POST` with a JSON `body`, or a `GET`. Returns whatever the admin API
+    /// answers; `Err` only without an answer. `background`: the page asked by itself, which does not keep the
+    /// session alive.
+    pub async fn forward(
+        &self,
+        path: &str,
+        body: Option<Bytes>,
+        background: bool,
+    ) -> Result<(StatusCode, Bytes), Failure> {
+        let client = if background {
+            &self.client.clone().in_background()
+        } else {
+            &self.client
+        };
+        let answer = match body {
+            None => client.get(path).await,
+            Some(body) => client
+                .post(path, "application/json", body)
+                .await
+                .map(|r| (r.status, r.body)),
+        };
+        answer.map_err(|e| Failure::Unreachable(format!("{ADMIN_API}: {e}")))
+    }
+
+    /// The answer of `GET path`.
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
-        get(&self.0, ADMIN_API, path).await
+        get(&self.client, ADMIN_API, path).await
     }
 
+    /// The bytes of `GET path`.
     pub async fn get_bytes(&self, path: &str) -> Result<Vec<u8>, Failure> {
-        get_bytes(&self.0, ADMIN_API, path).await
+        get_bytes(&self.client, ADMIN_API, path).await
     }
 
     /// Ends the session. A failure changes nothing for the caller: the session runs out by itself.
     pub async fn close(self) {
         let _ = post(
-            &self.0,
+            &self.client,
             ADMIN_API,
             "/v1/admin/logout",
             &EmptyRequest::default(),

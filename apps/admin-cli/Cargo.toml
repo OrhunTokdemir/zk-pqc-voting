@@ -19,6 +19,8 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+# The panel's local server (src/panel).
+axum.workspace = true
 # Salts and the name of the download folder.
 getrandom.workspace = true
 hex.workspace = true
@@ -38,7 +40,6 @@ zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 
 [dev-dependencies]
 # tests/network.rs: the real services in this process, and the result folder of an election without a ballot.
-axum.workspace = true
 base64.workspace = true
 sqlx.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
