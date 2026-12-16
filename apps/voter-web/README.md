@@ -6,6 +6,7 @@ Türkçe ve İngilizce. **Denetlenmemiş araştırma kodudur; gerçek bir seçim
 Statik dosyalardan oluşur (Next.js `output: 'export'`); kendi sunucu kodu yoktur. Gizli değer (s) yalnızca Web
 Worker'daki WebAssembly'de (`crates/wasm`) durur ve cihazda PIN ile şifreli saklanır. Kararlar:
 [`docs/decisions.md`](../../docs/decisions.md), "Faz 9".
+Ekran görüntüleri: [`docs/screens`](../../docs/screens/README.md).
 
 ## Denemek
 

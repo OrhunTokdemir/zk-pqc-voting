@@ -105,12 +105,15 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
 test('locking hides everything; the PIN brings it back; the words show again for the PIN', async () => {
   const words = await setUp();
   await button(tr.app.settings).click();
+  await heading(tr.settings.title);
+  await picture('settings');
   await page.getByLabel(tr.settings.current_pin, { exact: true }).last().fill(PIN);
   await button(tr.settings.show_words).click();
   await page.locator('.words').waitFor();
   assert.deepEqual(await readWords(tr), words);
   await button(tr.app.lock).click();
   await heading(tr.unlock.title);
+  await picture('unlock');
   assert.equal(await page.locator('.words').count(), 0);
   const unlock = async (pin) => {
     await page.getByLabel(tr.unlock.pin, { exact: true }).fill(pin);
@@ -139,6 +142,8 @@ test('a restored device finds the ballot that the first one cast', async () => {
 
   await open('tr-TR');
   await button(tr.setup.have_words).click();
+  await heading(tr.setup.restore);
+  await picture('restore');
   await page.getByLabel(tr.setup.restore_label).fill(words.slice(0, 23).join(' '));
   await button(tr.setup.restore_submit).click();
   await text(tr.errors.phrase_length);
