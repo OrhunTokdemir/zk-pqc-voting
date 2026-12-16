@@ -2,22 +2,23 @@
 
 //! The administration's part of a scenario, with the development admin key (`make keys-dev`): the
 //! manifest, its publication to e-Devlet and the voting server, the voting root and the result. Each
-//! signature comes only after the same checks the administration's tool makes:
+//! signature comes only after the checks of the administration's own tool (`apps/admin-cli`, module
+//! `sign`):
 //!
-//! - **voting root:** the draft tree's leaves are sorted, carry e-Devlet's permits and rebuild the root
-//!   ([`check_voting_tree`]); every commitment this run saw accepted is a leaf;
+//! - **voting root:** the draft tree's leaves are sorted, carry e-Devlet's permits and rebuild the root;
+//!   here also: every commitment this run saw accepted is a leaf;
 //! - **result:** verifier-cli accepts the aggregator's result folder from scratch, and the draft is
-//!   exactly the folder's statement (tally, receipt commitment, count).
+//!   exactly what it shows (tally, receipt commitment, counts).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use zk_pqc_voting_admin_cli::sign::{check_result, check_voting_root};
 use zkv_api::admin::PublishElectionRequest;
 use zkv_api::edevlet::EligibilityRequest;
 use zkv_api::images::CandidateImage;
 use zkv_api::voting::{
     ElectionInfo, ElectionPhase, ResultDraft, ResultRequest, VotingRootRequest, VotingTreeDraft,
-    check_voting_tree,
 };
 use zkv_api::{API_VERSION, ImageBytes};
 use zkv_config::Config;
@@ -260,10 +261,7 @@ pub async fn sign_voting_root(
     )
     .await?;
     let draft: VotingTreeDraft = a.json()?;
-    // The draft's leaves must be sorted and unique, each with a valid e-Devlet permit for this election,
-    // and must rebuild the drafted root at the manifest's depth.
-    check_voting_tree(&draft.root, &draft.leaves, id, depth, &keys.edevlet)
-        .map_err(|e| format!("voting tree draft refused: {e}"))?;
+    check_voting_root(&draft, id, depth, &keys.edevlet)?;
     // No accepted commitment may be left out (the leaves are sorted, so a binary search finds each).
     let missing = accepted
         .iter()
@@ -297,45 +295,27 @@ pub async fn sign_voting_root(
     Ok(draft.leaves.len())
 }
 
-/// Checks the aggregator's folder with verifier-cli and the draft against it, then signs the result.
-/// Returns the signed result and the verifier's check lines.
+/// Checks the aggregator's folder and the draft against it, then signs the result. `eligible` is the number
+/// of leaves of e-Devlet's signed tree. Returns the signed result and the verifier's check lines.
 pub async fn sign_result(
     net: &Net,
     keys: &Keys,
-    id: &ElectionId,
+    manifest: &Manifest,
     folder: &Path,
+    eligible: u32,
     limit: Duration,
 ) -> Result<(Signed<ElectionResult>, Vec<String>), String> {
-    let hex = id.to_hex();
+    let hex = manifest.election_id.to_hex();
     let a = poll(net, &format!("/v1/elections/{hex}/result/draft"), limit).await?;
     let draft: ResultDraft = a.json()?;
-    // verifier-cli checks the whole folder from scratch (manifest signature, every group and merge proof,
-    // the final proof's statement against the manifest and the voting root). It is CPU work, so it runs
-    // off the async threads.
-    let admin_pk = keys.admin.public_key().clone();
-    let dir = folder.to_path_buf();
-    let report = tokio::task::spawn_blocking(move || {
-        zk_pqc_voting_verifier_cli::verify_result(&dir, Some(&admin_pk), &mut |_| {})
+    // Seconds of CPU work (every proof in the folder is verified), so it runs off the async threads.
+    let (dir, checked_manifest, result) =
+        (folder.to_path_buf(), manifest.clone(), draft.result.clone());
+    let lines = tokio::task::spawn_blocking(move || {
+        check_result(&dir, &checked_manifest, &result, eligible)
     })
     .await
     .map_err(|_| "verifier task failed")??;
-    let lines: Vec<String> = report
-        .checks
-        .iter()
-        .map(|(what, ok, detail)| format!("{} {what} {detail}", if *ok { "ok  " } else { "FAIL" }))
-        .collect();
-    if !report.valid() {
-        return Err(format!(
-            "verifier-cli refused the result folder:\n{}",
-            lines.join("\n")
-        ));
-    }
-    // The server's draft must say exactly what the folder shows: same election, same tally, same receipt
-    // commitment, same number of valid ballots. Otherwise nothing is signed.
-    let outcome = report.outcome.ok_or("verifier-cli: no outcome")?;
-    if !outcome.matches(&draft.result, id) {
-        return Err("the result draft is not the folder's result".into());
-    }
     let signed = Signed::sign(draft.result.clone(), &keys.admin).map_err(|e| e.to_string())?;
     let a = net
         .direct_post(

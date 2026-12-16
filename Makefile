@@ -88,11 +88,11 @@ test-node:
 
 # The database tests are #[ignore]d so that `make test` needs no Docker; each runs in its own schema of the
 # development database and leaves the data in `public` alone.
-test-db: disk-check ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet mock, voting server, admin API (starts Postgres)
+test-db: disk-check ## PostgreSQL tests: migrations, job queue, uniqueness, roles, e-Devlet mock, voting server, admin API and CLI (starts Postgres)
 	scripts/dev db-up
 	cargo test --locked -p zk-pqc-voting-db -p zk-pqc-voting-edevlet-mock \
 		-p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker \
-		-p zk-pqc-voting-admin-api -- --ignored
+		-p zk-pqc-voting-admin-api -p zk-pqc-voting-admin-cli -- --ignored
 
 # Like the database tests, the chain tests are #[ignore]d so that `make test` needs no Foundry; each starts its
 # own Anvil on a free port (osaka and amsterdam rules) and deploys from Foundry's build output.

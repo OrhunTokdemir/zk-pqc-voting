@@ -54,6 +54,8 @@ pub struct Report {
     /// What the folder shows, once the group chain (or the empty ballot list) verified.
     pub outcome: Option<Outcome>,
     pub manifest: Option<Manifest>,
+    /// The folder's voting root, once its signature verified.
+    pub voting_root: Option<VotingRoot>,
 }
 
 /// The outcome of an election: proven by the group chain, or all zeros with an empty ballot list.
@@ -132,6 +134,7 @@ pub fn verify_result(
         checks: Vec::new(),
         outcome: None,
         manifest: None,
+        voting_root: None,
     };
 
     // 1. Manifest.
@@ -185,6 +188,7 @@ pub fn verify_result(
             return Ok(r);
         }
     };
+    r.voting_root = Some(root.clone());
     let same = root.election_id == manifest.election_id && root.tree_depth == manifest.tree_depth;
     check(
         &mut r,

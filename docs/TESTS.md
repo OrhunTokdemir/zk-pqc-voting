@@ -734,6 +734,58 @@ sıfır oy testi Rust. *Karar:* Faz 10, "Sıfır oy".
 
 ---
 
+## Admin CLI: `apps/admin-cli`
+
+Yönetimin imza aracı, kurumun kendi bilgisayarında çalışır. Anahtar o bilgisayardan çıkmaz; sunucudan gelen her
+şey imzadan önce denetlenir ve ekranda gösterilir.
+
+### `apps/admin-cli/src/keyfile.rs`
+**Özet:** Anahtar dosyası yalnızca kendi parolasıyla açılıyor; değiştirilmiş her alanı fark ediliyor; var olan dosyanın üzerine yazılmıyor; başkasının okuyabildiği dosya reddediliyor.
+
+Seed, Argon2id ve AES-256-GCM ile şifrelidir; dosyanın öteki alanları doğrulanan veridir (AAD). *İş:* Rust.
+*Karar:* Faz 10, "Admin CLI".
+
+### `apps/admin-cli/src/terminal.rs`
+**Özet:** Gizli yazılan parola düzeltilebiliyor (çok baytlı harf dahil) ve Ctrl-C ile iptal edilebiliyor.
+
+*İş:* Rust.
+
+### `apps/admin-cli/src/text.rs`
+**Özet:** Dışarıdan gelen metin terminali yönetemiyor (kaçış dizileri, görünmez ve yön değiştiren karakterler kodla yazılıyor); tarihler Türkiye saatiyle doğru.
+
+*İş:* Rust.
+
+### `apps/admin-cli/src/show.rs`
+**Özet:** Sayılar ve yüzdeler iki dilde doğru yazılıyor.
+
+*İş:* Rust.
+
+### `apps/admin-cli/src/args.rs`
+**Özet:** Komutlar ve seçenekler doğru okunuyor; komuta ait olmayan seçenek, hatalı kimlik ve geliştirme anahtarı dışında onaysız imza (`--yes`) reddediliyor.
+
+*İş:* Rust.
+
+### `apps/admin-cli/src/commands.rs`
+**Özet:** OHTTP ağ geçidinin çıktısı kendisiyle tutarlı değilse ya da birden çok anahtar içeriyorsa okunmuyor; indirme klasörü kişiye özel ve iş bitince siliniyor.
+
+*İş:* Rust.
+
+### `apps/admin-cli/tests/sign.rs`
+**Özet:** Sunucu ne gönderirse göndersin imzalanmayanlar: başka anahtar ya da ağ adı taşıyan bildirge, uymayan resim, e-Devlet izni olmayan yaprak, eksik yaprak, klasörün göstermediği sonuç.
+
+İmzalanan her alanın ekranda göründüğü de denetlenir. OHTTP anahtar yapılandırması baştan sona imzalanır ve seçmen
+cihazının denetimiyle okunur. *İş:* Rust. *Karar:* Faz 10, "Admin CLI".
+
+### `apps/admin-cli/tests/network.rs`
+**Özet:** Bir oylama panelin taslağından imzalı sonuca yalnızca bu araçla ilerliyor; gönderilen hiçbir baytta seed, parola ya da anahtar dosyası yok; imzasız hiçbir geçit açılmıyor; bozuk sonuç klasörü imzalanmıyor.
+
+Gerçek servisler (admin-api, oylama sunucusu, e-Devlet mock) aynı süreçte çalışır; araç onlara gönderilen her baytı
+saklayan kaydediciler üzerinden bağlanır. Anahtar ham, hex, base64 (üç hizada) ve sayı listesi olarak aranır;
+aramanın çalıştığı, gönderildiği bilinen değerlerle gösterilir. Oylama sunucusu yanıt vermezse aynı komut işi
+tamamlar. *İş:* PostgreSQL. *Karar:* Faz 10, "Admin CLI", "Hazırlığın erken bitirilmesi".
+
+---
+
 ## Sahte seçmenlerle uçtan uca: `apps/devtool`, `scripts/e2e`
 
 Sistem gerçek seçmenler içindir; testler ve ölçümler devtool'un ürettiği sahte seçmenlerle tek makineden

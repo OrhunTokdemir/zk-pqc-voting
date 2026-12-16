@@ -1,0 +1,50 @@
+[package]
+name = "zk-pqc-voting-admin-cli"
+description = "The administration's signing tool: shows, checks and signs; the key never leaves this computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "admin-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Salts and the name of the download folder.
+getrandom.workspace = true
+hex.workspace = true
+rustix.workspace = true
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+zeroize.workspace = true
+# The check of the aggregator's result folder before the result is signed.
+zk-pqc-voting-verifier-cli = { path = "../verifier-cli" }
+zkv-api = { workspace = true, features = ["aws-lc"] }
+zkv-config.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-net.workspace = true
+zkv-ohttp.workspace = true
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[dev-dependencies]
+# tests/network.rs: the real services in this process, and the result folder of an election without a ballot.
+axum.workspace = true
+base64.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
+zk-pqc-voting-admin-api = { path = "../../services/admin-api" }
+zk-pqc-voting-edevlet-mock = { path = "../../services/edevlet-mock" }
+zk-pqc-voting-voting-server = { path = "../../services/voting-server" }
+zkv-chain.workspace = true
+zkv-circuits = { workspace = true, features = ["aggregation"] }
+zkv-db.workspace = true

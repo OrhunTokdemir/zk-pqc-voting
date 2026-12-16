@@ -1051,8 +1051,15 @@ pub async fn full(
     let folder = results_dir.join(&hex);
     // Only a guard against a hang: the Arweave upload of every ballot proof comes first, and the
     // aggregation of 1,024 ballots alone takes about 40 minutes on 8 cores (docs/METRICS.md).
-    let (signed_result, verifier_lines) =
-        admin::sign_result(&net, &keys, &id, &folder, RESULT_WAIT).await?;
+    let (signed_result, verifier_lines) = admin::sign_result(
+        &net,
+        &keys,
+        &signed.manifest,
+        &folder,
+        eligibility.leaves.len() as u32,
+        RESULT_WAIT,
+    )
+    .await?;
     summary.verifier = verifier_lines;
     clock.phase("Ethereum ve Arweave yayını");
     admin::wait_for(&net, &id, ElectionPhase::Final, Duration::from_secs(1800)).await?;
