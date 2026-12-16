@@ -35,11 +35,14 @@ use zkv_core::merkle::MerkleTree;
 use zkv_core::statement::VotingRoot;
 use zkv_core::{Digest, ElectionId, Nullifier, Vote};
 
+use zkv_api::voting::ElectionPhase;
+use zkv_db::audit::{self, Action};
+
 use crate::AppState;
 use crate::arweave;
 use crate::elections::ElectionJob;
 use crate::error::{AppError, AppResult};
-use crate::store::{self, Lock, db_time, digest_bytes, digests, queue_error};
+use crate::store::{self, Lock, db_error, db_time, digest_bytes, digests};
 
 /// Time between two passes.
 pub const TICK: Duration = Duration::from_secs(2);
@@ -78,6 +81,23 @@ pub async fn tick(state: &AppState) -> AppResult<Pass> {
         aggregating: queue_aggregations(state).await?,
         finalized: finalize_elections(state).await?,
     })
+}
+
+/// Records that the system moved `id` on to `phase`, in the transaction that does it.
+async fn record_phase(
+    tx: &mut sqlx::PgConnection,
+    id: &ElectionId,
+    phase: ElectionPhase,
+) -> AppResult<()> {
+    audit::record(
+        tx,
+        None,
+        Action::PhaseChange,
+        Some(id),
+        &[("phase", phase.as_str())],
+    )
+    .await
+    .map_err(db_error)
 }
 
 /// Election ids returned by `sql` (one `$1`: the time).
@@ -160,7 +180,8 @@ async fn fetch_eligibility_tree(state: &AppState, id: &ElectionId) -> AppResult<
     .await?;
     arweave::publish(&mut tx, id, Kind::EligibilityTree, None, &tree_bytes)
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
+    record_phase(&mut tx, id, ElectionPhase::Preparation).await?;
     tx.commit().await?;
     state.log(&format!(
         "election {}: eligibility tree fetched and checked",
@@ -231,6 +252,9 @@ async fn freeze_voting_tree(state: &AppState, id: &ElectionId) -> AppResult<bool
         .bind(digest_bytes(&tree.leaves()[..count]))
         .execute(&mut *tx)
         .await?;
+    audit::record(&mut *tx, None, Action::VotingTreeFrozen, Some(id), &[])
+        .await
+        .map_err(db_error)?;
     tx.commit().await?;
     state.log(&format!(
         "election {}: voting tree frozen; waiting for the administration's signature",
@@ -240,18 +264,25 @@ async fn freeze_voting_tree(state: &AppState, id: &ElectionId) -> AppResult<bool
 }
 
 async fn open_voting(state: &AppState, now: u64) -> AppResult<usize> {
+    let mut tx = state.pool.begin().await?;
     let opened: Vec<Vec<u8>> = sqlx::query_scalar(
         "UPDATE elections SET phase = 'voting' \
          WHERE phase = 'preparation' AND voting_root IS NOT NULL AND voting_start <= $1 \
          RETURNING election_id",
     )
     .bind(db_time(now))
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *tx)
     .await?;
+    let opened = opened
+        .iter()
+        .map(|id| ElectionId::from_bytes(id).map_err(|_| AppError::internal()))
+        .collect::<AppResult<Vec<_>>>()?;
     for id in &opened {
-        if let Ok(id) = ElectionId::from_bytes(id) {
-            state.log(&format!("election {}: voting opened", id.to_hex()));
-        }
+        record_phase(&mut tx, id, ElectionPhase::Voting).await?;
+    }
+    tx.commit().await?;
+    for id in &opened {
+        state.log(&format!("election {}: voting opened", id.to_hex()));
     }
     Ok(opened.len())
 }
@@ -289,13 +320,14 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
     .bind(&key)
     .fetch_one(&mut *tx)
     .await?;
-    if election.phase != zkv_api::voting::ElectionPhase::Voting || pending {
+    if election.phase != ElectionPhase::Voting || pending {
         return Ok(false);
     }
     sqlx::query("UPDATE elections SET phase = 'counting' WHERE election_id = $1")
         .bind(&key)
         .execute(&mut *tx)
         .await?;
+    record_phase(&mut tx, id, ElectionPhase::Counting).await?;
     for sql in [
         "UPDATE commitments SET proof = NULL WHERE election_id = $1 AND state = 'rejected'",
         "UPDATE ballots SET proof = NULL WHERE election_id = $1 AND state = 'rejected'",
@@ -341,7 +373,7 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
             &item.to_bytes(),
         )
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
     }
     let entries = counted
         .iter()
@@ -353,7 +385,7 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
     let list = BallotList::new(*id, entries).map_err(|_| AppError::internal())?;
     arweave::publish(&mut tx, id, Kind::BallotList, None, &list.to_bytes())
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
     tx.commit().await?;
     state.log(&format!(
         "election {}: closed; {} counted ballots queued for Arweave",
@@ -403,7 +435,7 @@ async fn queue_aggregations(state: &AppState) -> AppResult<usize> {
             },
         )
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
         tx.commit().await?;
         state.log(&format!(
             "election {}: every ballot is on Arweave; aggregation queued",
@@ -453,6 +485,7 @@ async fn finalize_elections(state: &AppState) -> AppResult<usize> {
         .bind(&key)
         .execute(&mut *tx)
         .await?;
+        record_phase(&mut tx, &id, ElectionPhase::Final).await?;
         tx.commit().await?;
         state.log(&format!(
             "election {}: final (result on Ethereum and Arweave)",

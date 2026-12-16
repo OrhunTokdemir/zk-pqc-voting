@@ -6,7 +6,8 @@
 //! - a job is not lost when its worker crashes (tested with a real process killed by SIGKILL);
 //! - a failed attempt is counted and the job is released, up to MAX_ATTEMPTS;
 //! - a finished job is deleted, together with the job's own writes;
-//! - an idle worker is woken by NOTIFY, before its poll interval.
+//! - an idle worker is woken by NOTIFY, before its poll interval;
+//! - a failed job runs again once the administration puts it back.
 
 mod common;
 
@@ -20,7 +21,7 @@ use common::{add_election, election_id, test_db};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
-use zk_pqc_voting_db::queue::MAX_ATTEMPTS;
+use zk_pqc_voting_db::queue::{MAX_ATTEMPTS, failed_jobs, requeue};
 use zk_pqc_voting_db::testing::TestDb;
 use zk_pqc_voting_db::{Database, JobKind, Retry, Waiter, enqueue, next_job, take};
 
@@ -360,6 +361,48 @@ async fn an_idle_worker_wakes_on_notify() {
             .await
             .expect("the retry did not wake the waiting worker")
     );
+    t.cleanup().await.unwrap();
+}
+
+/// The administration puts a failed job back: its attempts count from 0 again and an idle worker wakes.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn a_requeued_job_wakes_a_worker() {
+    let t = test_db(Database::Voting).await;
+    let hex = format!("01{}", "00".repeat(27));
+    let id = enqueue(&t.pool, JobKind::ChainWrite, &json!({ "election_id": hex }))
+        .await
+        .unwrap();
+    for _ in 0..MAX_ATTEMPTS {
+        let job = take(&t.pool, &[JobKind::ChainWrite]).await.unwrap();
+        job.unwrap().retry("rpc_timeout").await.unwrap();
+    }
+    let waiter = Waiter::with_poll(&t.pool, Duration::from_secs(30))
+        .await
+        .unwrap();
+    let failed = failed_jobs(&t.pool, 10).await.unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(
+        (failed[0].id, failed[0].election_id.clone()),
+        (id, Some(election_id(1)))
+    );
+
+    let mut conn = t.pool.acquire().await.unwrap();
+    assert_eq!(
+        requeue(&mut conn, id).await.unwrap().as_ref(),
+        Some(&failed[0])
+    );
+    // Not failed any more: a second click does nothing.
+    assert_eq!(requeue(&mut conn, id).await.unwrap(), None);
+    drop(conn);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(10), waiter.wait())
+            .await
+            .expect("the requeued job did not wake the waiting worker")
+    );
+    let job = take(&t.pool, &JobKind::ALL).await.unwrap().unwrap();
+    assert_eq!((job.id(), job.attempts()), (id, 0));
+    drop(job);
     t.cleanup().await.unwrap();
 }
 

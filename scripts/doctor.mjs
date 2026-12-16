@@ -31,7 +31,13 @@ export const PUBLIC_RPC = {
 
 
 /** Secret files that may be left unset. */
-const OPTIONAL_SECRET_FILES = new Set(['EDEVLET_TLS_KEY_FILE', 'VOTING_SERVER_TLS_KEY_FILE']);
+const OPTIONAL_SECRET_FILES = new Set([
+  'EDEVLET_TLS_KEY_FILE',
+  'VOTING_SERVER_TLS_KEY_FILE',
+  'RELAY_TLS_KEY_FILE',
+  'OHTTP_GATEWAY_TLS_KEY_FILE',
+  'ADMIN_API_TLS_KEY_FILE',
+]);
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const B64URL = /^[A-Za-z0-9_-]+$/;
 

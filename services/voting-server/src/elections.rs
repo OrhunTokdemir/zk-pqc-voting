@@ -10,7 +10,8 @@
 //! administration's ML-DSA signature on what they carry, checked with the admin key this server trusts on its own (`ADMIN_MLDSA_PUBLIC_KEY_FILE`),
 //! never with a key taken from the request. Sending the same content again changes nothing; different
 //! content for something already fixed is refused (409). ML-DSA signing is randomized, so "the same"
-//! compares what was signed, not the signature bytes.
+//! compares what was signed, not the signature bytes. Each accepted signature leaves an entry in the audit
+//! log (`zkv_db::audit`).
 
 use std::sync::Arc;
 
@@ -24,18 +25,34 @@ use zkv_api::images::{CandidateImage, CandidateImages, check_images};
 use zkv_api::publication::Kind;
 use zkv_api::voting::{
     ElectionInfo, ElectionList, ElectionPhase, MAX_LISTED_ELECTIONS, PreparationEndRequest,
-    Publication, PublishedCount, PublishedItem, ResultDraft, ResultRequest, ResultResponse,
-    VotingRootRequest, VotingTree, VotingTreeDraft, verify_preparation_end,
+    Publication, ResultDraft, ResultRequest, ResultResponse, VotingRootRequest, VotingTree,
+    VotingTreeDraft, verify_preparation_end,
 };
 use zkv_api::{API_VERSION, Ack, ClientCheckError, ErrorCode, ImageBytes};
+use zkv_core::ElectionId;
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::manifest::SignedManifest;
-use zkv_core::statement::{ElectionResult, VotingRoot};
+use zkv_core::statement::VotingRoot;
+use zkv_db::audit::{self, Action};
+use zkv_db::voting::stored_result;
 
 use crate::arweave;
 use crate::error::{AppError, AppResult};
-use crate::store::{self, Lock, db_time, parse_election_id, queue_error};
+use crate::store::{self, Lock, db_error, db_time, parse_election_id};
 use crate::{AppState, parse_body};
+
+/// Records an accepted signature of the administration in the audit log, in the transaction that stores it.
+async fn record(
+    tx: &mut sqlx::PgConnection,
+    state: &AppState,
+    action: Action,
+    election: &ElectionId,
+    detail: &[(&str, &str)],
+) -> AppResult<()> {
+    audit::record(tx, Some(&state.admin_hash), action, Some(election), detail)
+        .await
+        .map_err(db_error)
+}
 
 /// `POST /v1/elections`: the administration's signed manifest with the candidates' pictures. It must name
 /// this server's receipt key and arrive before the registration cutoff (the eligibility tree is fetched
@@ -124,7 +141,8 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
     }
     arweave::publish(&mut tx, &id, Kind::Manifest, None, &bytes)
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
+    record(&mut tx, &state, Action::PublishElection, &id, &[]).await?;
     tx.commit().await?;
     state.log(&format!("election {}: manifest published", id.to_hex()));
     Ok(Json(Ack::default()))
@@ -255,7 +273,16 @@ pub async fn preparation_end(
     .await?;
     arweave::publish(&mut tx, &id, Kind::PreparationEnd, None, &bytes)
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
+    let ends_at = ends_at.to_string();
+    record(
+        &mut tx,
+        &state,
+        Action::EndPreparation,
+        &id,
+        &[("ends_at", &ends_at)],
+    )
+    .await?;
     tx.commit().await?;
     state.log(&format!(
         "election {}: the administration ends the preparation early",
@@ -354,7 +381,8 @@ pub async fn voting_root(
     let tree_bytes = to_canonical_bytes(&tree).map_err(|_| AppError::internal())?;
     arweave::publish(&mut tx, &id, Kind::VotingTree, None, &tree_bytes)
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
+    record(&mut tx, &state, Action::SignVotingRoot, &id, &[]).await?;
     tx.commit().await?;
     state.log(&format!("election {}: voting root signed", id.to_hex()));
     Ok(Json(Ack::default()))
@@ -382,34 +410,6 @@ pub async fn voting_tree(
     }))
 }
 
-/// The aggregator's unsigned result of an election and the administration's signed one, if any.
-async fn stored_result(
-    executor: impl sqlx::PgExecutor<'_>,
-    id: &zkv_core::ElectionId,
-) -> AppResult<Option<(ElectionResult, Option<Vec<u8>>)>> {
-    type Row = (Vec<i32>, i32, i32, i32, Vec<u8>, Option<Vec<u8>>);
-    let row: Option<Row> = sqlx::query_as(
-        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment, signed_result          FROM results WHERE election_id = $1",
-    )
-    .bind(id.to_bytes().as_slice())
-    .fetch_optional(executor)
-    .await?;
-    let Some((tally, eligible, commitments, valid, receipt_commitment, signed)) = row else {
-        return Ok(None);
-    };
-    let count = |n: i32| u32::try_from(n).map_err(|_| AppError::internal());
-    let result = ElectionResult {
-        election_id: *id,
-        tally: tally.into_iter().map(count).collect::<AppResult<_>>()?,
-        eligible: count(eligible)?,
-        commitments: count(commitments)?,
-        valid_ballots: count(valid)?,
-        receipt_commitment: zkv_core::Digest::from_bytes(&receipt_commitment)
-            .map_err(|_| AppError::internal())?,
-    };
-    Ok(Some((result, signed)))
-}
-
 /// `GET /v1/elections/{election_id}/result/draft`: what the administration checks (with verifier-cli,
 /// on the aggregator's result folder) and signs.
 pub async fn result_draft(
@@ -418,7 +418,7 @@ pub async fn result_draft(
 ) -> AppResult<Json<ResultDraft>> {
     let id = parse_election_id(&election_id)?;
     store::require(&state.pool, &id, Lock::None).await?;
-    let Some((result, _)) = stored_result(&state.pool, &id).await? else {
+    let Some((result, _)) = stored_result(&state.pool, &id).await.map_err(db_error)? else {
         return Err(AppError::wrong_phase("the election is not aggregated yet"));
     };
     Ok(Json(ResultDraft {
@@ -434,12 +434,12 @@ pub async fn signed_result(
 ) -> AppResult<Json<ResultResponse>> {
     let id = parse_election_id(&election_id)?;
     store::require(&state.pool, &id, Lock::None).await?;
-    let Some((_, Some(signed))) = stored_result(&state.pool, &id).await? else {
+    let Some((_, Some(result))) = stored_result(&state.pool, &id).await.map_err(db_error)? else {
         return Err(AppError::wrong_phase("the result is not signed yet"));
     };
     Ok(Json(ResultResponse {
         v: API_VERSION,
-        result: from_canonical_bytes(&signed).map_err(|_| AppError::internal())?,
+        result,
     }))
 }
 
@@ -451,48 +451,11 @@ pub async fn publication(
     Path(election_id): Path<String>,
 ) -> AppResult<Json<Publication>> {
     let id = parse_election_id(&election_id)?;
-    let key = store::require(&state.pool, &id, Lock::None).await?.key();
-    let on_ethereum: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM results WHERE election_id = $1 AND chain_done)",
-    )
-    .bind(&key)
-    .fetch_one(&state.pool)
-    .await?;
-    let rows: Vec<(String, Vec<u8>, Option<String>)> = sqlx::query_as(
-        "SELECT kind, sha256, index_id FROM arweave_items \
-         WHERE election_id = $1 AND proof_id IS NULL",
-    )
-    .bind(&key)
-    .fetch_all(&state.pool)
-    .await?;
-    let mut items = rows
-        .into_iter()
-        .map(|(kind, sha256, arweave_id)| {
-            Ok(PublishedItem {
-                kind: Kind::from_tag(&kind).ok_or_else(AppError::internal)?,
-                sha256: sha256.iter().map(|b| format!("{b:02x}")).collect(),
-                arweave_id,
-            })
-        })
-        .collect::<AppResult<Vec<_>>>()?;
-    items.sort_by_key(|i| i.kind);
-    let (total, uploaded): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(index_id) FROM arweave_items \
-         WHERE election_id = $1 AND proof_id IS NOT NULL",
-    )
-    .bind(&key)
-    .fetch_one(&state.pool)
-    .await?;
-    let count = |n: i64| u32::try_from(n).map_err(|_| AppError::internal());
-    Ok(Json(Publication {
-        v: API_VERSION,
-        on_ethereum,
-        items,
-        ballot_proofs: PublishedCount {
-            total: count(total)?,
-            uploaded: count(uploaded)?,
-        },
-    }))
+    store::require(&state.pool, &id, Lock::None).await?;
+    zkv_db::voting::publication(&state.pool, &id)
+        .await
+        .map(Json)
+        .map_err(db_error)
 }
 
 /// `POST /v1/elections/{election_id}/result`: the administration's signature on exactly the draft. It
@@ -518,7 +481,7 @@ pub async fn result(
 
     let mut tx = state.pool.begin().await?;
     store::require(&mut *tx, &id, Lock::Update).await?;
-    let Some((draft, stored)) = stored_result(&mut *tx, &id).await? else {
+    let Some((draft, stored)) = stored_result(&mut *tx, &id).await.map_err(db_error)? else {
         return Err(state.refuse(AppError::wrong_phase("the election is not aggregated yet")));
     };
     if &draft != signed {
@@ -545,7 +508,8 @@ pub async fn result(
         },
     )
     .await
-    .map_err(queue_error)?;
+    .map_err(db_error)?;
+    record(&mut tx, &state, Action::SignResult, &id, &[]).await?;
     tx.commit().await?;
     state.log(&format!(
         "election {}: result signed; writing it to the chain",

@@ -31,7 +31,7 @@ use zkv_db::JobKind;
 
 use crate::elections::accepts_ballots;
 use crate::error::{AppError, AppResult};
-use crate::store::{self, Lock, queue_error};
+use crate::store::{self, Lock, db_error};
 use crate::{
     AppState, Counters, DECISION_WAIT, MAX_PENDING_PER_ELECTION, MAX_PENDING_PER_VALUE, parse_body,
 };
@@ -121,7 +121,7 @@ pub async fn submit(
     .await?;
     zkv_db::enqueue(&mut *tx, JobKind::VerifyBallot, &json!({ "seq": seq }))
         .await
-        .map_err(queue_error)?;
+        .map_err(db_error)?;
     let ticket = state.decisions.register("ballots", seq);
     tx.commit().await?;
     Counters::bump(&state.counters.ballots_recorded);

@@ -157,6 +157,35 @@ async fn round_trip(fork: Fork) {
     // A second run finds the record and sends nothing.
     let again = writer::plan_packet(&chain, &c, &id, bytes).await.unwrap();
     assert_eq!(again.txs(), 0);
+
+    // The writer's transactions are found by their events, newest first, with what they cost.
+    let who = chain.sender().unwrap();
+    let recent = reader::recent_transactions(&chain, &c, who, 100)
+        .await
+        .unwrap();
+    let sent: Vec<_> = spent
+        .txs
+        .iter()
+        .rev()
+        .map(|t| (t.hash, t.fee_wei))
+        .collect();
+    let seen: Vec<_> = recent
+        .iter()
+        .map(|t| (t.hash, t.fee_wei.unwrap()))
+        .collect();
+    assert_eq!(seen, sent);
+    assert!(recent.iter().all(|t| t.election == Some(id)));
+    let newest = reader::recent_transactions(&chain, &c, who, 1)
+        .await
+        .unwrap();
+    assert_eq!(newest, recent[..1]);
+    let nobody = Address::repeat_byte(7);
+    assert!(
+        reader::recent_transactions(&chain, &c, nobody, 100)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]

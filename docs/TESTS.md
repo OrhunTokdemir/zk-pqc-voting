@@ -130,9 +130,9 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 *İş:* Rust.
 
 ### `crates/api/src/admin.rs`
-**Özet:** Admin girişi: ML-DSA meydan okuma ve yanıt (challenge-response) imzası gidip dönüyor.
+**Özet:** Admin girişi: ML-DSA meydan okuma ve yanıt (challenge-response) imzası gidip dönüyor; belirteçler `Debug`'da görünmüyor; sonuç klasöründeki dosya adları klasörün dışına çıkamıyor.
 
-*İş:* Rust. *Karar:* "Önceden alınmış kararlar" (admin girişi).
+*İş:* Rust. *Karar:* "Önceden alınmış kararlar" (admin girişi); Faz 10, "Yönetim API'si".
 
 ### `crates/api/src/edevlet.rs`
 **Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay, izin ve uygunluk ağacı denetimleri.
@@ -243,8 +243,13 @@ yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme den
 ### `crates/db/src/migrate.rs`
 **Özet:** Göçlerdeki CHECK listeleri API'deki durum türlerinin hepsini kapsıyor.
 
-*İş:* Rust.
+Bütün göç dosyaları servislerin kullandığı listeden okunur; yeni bir dosya testte ayrıca yazılmaz. *İş:* Rust.
 
+### `crates/db/src/audit.rs`
+**Özet:** Denetim kaydının eylem adları birbirinden farklı, sabit ve veritabanı kuralına uygun sözcükler.
+
+Kaydın zamanı vardır; bu yüzden içinde bir seçmenin yaptığı hiçbir şey yer almaz. *İş:* Rust.
+*Karar:* Faz 10, "Denetim kaydı".
 
 ### `crates/db/src/arweave.rs`
 **Özet:** Arweave yükleme işinin yükü yalnızca `arweave_items` satırının numarasını taşıyor.
@@ -277,13 +282,13 @@ Oylama servisleri e-Devlet'in kimlik ↔ K tablosunu hiçbir koşulda okuyamamal
 *Karar:* Faz 3, "Teknik kararlar".
 
 ### `crates/db/tests/migrations.rs`
-**Özet:** Göçler uygulanıyor ve ikinci kez çalışınca bir şey değişmiyor; IP sütunu yok; zaman damgası yalnızca admin tablolarında; eski biçimli bildirge varsa göç duruyor.
+**Özet:** Göçler uygulanıyor ve ikinci kez çalışınca bir şey değişmiyor; IP sütunu yok; zaman damgası yalnızca yönetim tablolarında; eski biçimli bildirge varsa göç duruyor.
 
 Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabitler. *İş:* PostgreSQL.
 *Karar:* "Önceden alınmış kararlar" (oy işleme).
 
 ### `crates/db/tests/queue.rs`
-**Özet:** İş kuyruğu: eşzamanlı işçiler her işi tam bir kez alıyor, çöken işçi iş kaybettirmiyor, NOTIFY ile uyanma, başarısızlık sayacı.
+**Özet:** İş kuyruğu: eşzamanlı işçiler her işi tam bir kez alıyor, çöken işçi iş kaybettirmiyor, NOTIFY ile uyanma, başarısızlık sayacı; yönetimin geri koyduğu iş sıfırdan sayılıyor ve bekleyen işçiyi uyandırıyor.
 
 Çökme, gerçek bir alt sürecin `SIGKILL` ile öldürülmesiyle denenir (`crash child` testi o alt süreçtir).
 İşin yazımları işle birlikte onaylanır ya da geri alınır. *İş:* PostgreSQL. *Karar:* Faz 3, "Teknik kararlar".
@@ -493,7 +498,8 @@ Sonuç imzalanmadan önce tam yeniden sayımın verisi Arweave'de olmalıdır. B
 için ya da değiştirilmiş sayımla imzalanmış sonuç reddedilir; aynı sonucun tekrarı bir şey değiştirmez ve
 zincir yazımı bir kez kuyruğa girer. Birleştirici, zincir ve Arweave adımları SQL ile taklit edilir.
 Cihazın sonuç denetimi (imza, oylama, seçenek sayısı, toplamlar) da burada sınanır. Sıfır oylu oylamada
-yayımlanan oy listesi boştur ve sayım sıfırdır; imza geçidi ve zincir yazımı yine aynıdır.
+yayımlanan oy listesi boştur ve sayım sıfırdır; imza geçidi ve zincir yazımı yine aynıdır. O oylamanın
+denetim kaydı baştan sona okunur: yönetimin her imzası ve sistemin her evre geçişi bir kez, reddedilen imza hiç.
 *İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri"; Faz 9, "Oylama sunucusuna üç okuma ucu"; Faz 10, "Sıfır oy".
 
 ### `services/verifier-worker/tests/crash.rs`
@@ -502,6 +508,51 @@ yayımlanan oy listesi boştur ve sayım sıfırdır; imza geçidi ve zincir yaz
 İşçi gerçek bir alt süreçtir; ikinci süreç bütün bekleyenleri bitirir: bir C_e bir kez kabul, her N_e'nin
 ilk geçerli oyu sayılır, fişler doğrulanır, kuyrukta iş kalmaz. Alt süreçlerin stderr'i hex ve base64
 olarak seçmen değeri için taranır. *İş:* PostgreSQL. *Karar:* Faz 5.
+
+---
+
+## Yönetim API'si: `services/admin-api`
+
+Panelin ve admin CLI'ın sorduğu servis. Özel anahtar tutmaz ve hiçbir geçidi kendisi açmaz; imzaları e-Devlet ve
+oylama sunucusu kendileri doğrular.
+
+### `services/admin-api/src/auth.rs`
+**Özet:** Giriş sorusu bir kez kullanılıyor ve süresi doluyor; bekleyen soru sayısı sınırlı; oturum çerezi iki kez gelirse kabul edilmiyor.
+
+*İş:* Rust. *Karar:* Faz 10, "Panel oturumu".
+
+### `services/admin-api/src/files.rs`
+**Özet:** Sonuç klasöründen yalnızca sonuç dosyaları listeleniyor; bağlantı (symlink), gizli dosya ve derin klasör atlanıyor.
+
+*İş:* Rust. *Karar:* Faz 10, "Sonuç imzası".
+
+### `services/admin-api/tests/login.rs`
+**Özet:** Giriş bağlantısı iki dakika içinde tek oturum açıyor; oturum süreyle, boşta kalınca ve çıkışla bitiyor; yalnızca yönetimin imzası giriyor; başka hiçbir uç oturumsuz yanıt vermiyor.
+
+Veritabanında belirteçlerin yalnızca SHA-256'sı durur. Kendini yenileyen ekranın istekleri oturumu kullanılmış
+saymaz. Oturum varken bile başka siteden başlatılan POST, `Origin`'i yüzünden reddedilir. *İş:* PostgreSQL.
+*Karar:* Faz 10, "Panel oturumu".
+
+### `services/admin-api/tests/drafts.rs`
+**Özet:** Panelin taslağı geçerli, imzasız bir bildirgeye tamamlanıyor; hatalı takvim, aday ve resim reddediliyor; taslak yayımlanana kadar silinebiliyor.
+
+Oylama kimliğini, ağları, sözleşmeleri, hesapları ve üç açık anahtarı sunucu ekler; sözleşme ya da hesap
+bilinmiyorsa neyin eksik olduğunu söyler. Taslak hiçbir şey yayımlamaz. *İş:* PostgreSQL.
+*Karar:* Faz 10, "Yönetim API'si".
+
+### `services/admin-api/tests/elections.rs`
+**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa okunuyor.
+
+Canlı durum yalnızca toplamları söyler: N_e, oy satırının numarası ve oy hiçbir yanıtta yoktur. Sonuç
+dosyaları listeyle eşleştirilir; `..` ve kodlanmış yol ayırıcıları klasörün dışına çıkmaz. *İş:* PostgreSQL.
+*Karar:* "Önceden alınmış kararlar" (admin'in göremedikleri); Faz 10, "Yönetim API'si".
+
+### `services/admin-api/tests/wallets.rs`
+**Özet:** Cüzdan ve parmak izi yanıtlarında özel anahtar, seed, JWK alanı ve RPC adresi yok; bakiyeler düğümden okunuyor ve eşiğin altında uyarıyor; ulaşılamayan düğüm yalnızca boşluk bırakıyor.
+
+Düğümler yerel bir taklittir; adreslerinde sahte bir API anahtarı vardır ve hata metinleri bu adresi yankılar.
+30 saniye içindeki ikinci istek düğüme gitmez. OHTTP parmak izi yalnızca yönetimin imzaladığı yapılandırma için
+gösterilir. *İş:* PostgreSQL. *Karar:* Faz 10, "Cüzdanlar".
 
 ---
 
@@ -576,9 +627,9 @@ Sağlayıcı URL'leri API anahtarı taşır ve aktarım hataları URL'yi yazar. 
 Bir yuvarlama hatası bütçeyi aştırmamalı. *İş:* Rust.
 
 ### `crates/chain/src/profile.rs`
-**Özet:** Profiller doğru ağa gidiyor: anvil yalnızca geri döngü (loopback) adresine, Sepolia anahtarsız genel uca, ana ağ yalnızca keystore ya da Ledger ile; CI'da anvil dışı reddediliyor.
+**Özet:** Profiller doğru ağa gidiyor: anvil yalnızca geri döngü (loopback) adresine, Sepolia anahtarsız genel uca, ana ağ yalnızca keystore ya da Ledger ile; CI'da anvil dışı reddediliyor; yalnızca okuyan programa özel anahtar hiç verilmiyor.
 
-*İş:* Rust. *Karar:* Faz 7, S7.1.
+*İş:* Rust. *Karar:* Faz 7, S7.1; Faz 10, "Cüzdanlar".
 
 ### `crates/chain/src/guard.rs`
 **Özet:** Ana ağ tavanlar sıfırken kapalı; bayrak, terminal ve yazılı "mainnet" olmadan çalışmıyor; Sepolia bayrakları sınırları yalnızca düşürüyor; bütçe ve fiyat tavanı hesabı.
@@ -606,7 +657,7 @@ Bir yuvarlama hatası bütçeyi aştırmamalı. *İş:* Rust.
 Kayıtlı yanıt örnekleriyle; ağa çıkılmaz. *İş:* Rust.
 
 ### `crates/chain/tests/anvil.rs`
-**Özet:** Osaka ve Amsterdam kurallarında paket bayt bayt geri okunuyor; kesilen yazım sürüyor; yazarlar ayrık; bütçe ve tavan hiçbir şey göndermeden durduruyor; ana ağ korumaları ve `cast` imzası; iki N_e modu; fork önizlemesi kaynağa bir şey göndermiyor.
+**Özet:** Osaka ve Amsterdam kurallarında paket bayt bayt geri okunuyor; kesilen yazım sürüyor; yazarlar ayrık; bütçe ve tavan hiçbir şey göndermeden durduruyor; ana ağ korumaları ve `cast` imzası; iki N_e modu; fork önizlemesi kaynağa bir şey göndermiyor; kurumun son işlemleri sözleşme olaylarından, ücretleriyle bulunuyor.
 
 Her test kendi Anvil'ini açar; yalnızca Anvil'in açık test anahtarları kullanılır (ana ağ imza yolu için
 anahtar #1 geçici bir keystore'a aktarılır). Ana ağ testi chain id'si 1 olan yerel bir düğüme karşı
@@ -634,7 +685,7 @@ Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gi
 **Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor ve paket Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
 
 Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
-tohumları (seed) kullanılır. Loglarda hiçbir N_e görünmez. Sıfır oyda N_e kaydı zincire yazılmaz
+tohumları (seed) kullanılır. Birleştirici yazdığı hesabın adresini yönetim API'si için bildirir. Loglarda hiçbir N_e görünmez. Sıfır oyda N_e kaydı zincire yazılmaz
 (sözleşme boş listeyi kabul etmez); paket 0 grupludur ve içinde ispat yoktur. *İş:* Birleştirici
 (`make test-aggregator`, release). *Karar:* Faz 8, "Birleştirici döngüsü"; Faz 10, "Sıfır oy".
 

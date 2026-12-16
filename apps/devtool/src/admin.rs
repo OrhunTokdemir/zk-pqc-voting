@@ -28,7 +28,8 @@ use zkv_core::manifest::{
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_core::statement::{ElectionResult, Signed};
 use zkv_core::{Commitment, ElectionId};
-use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
+use zkv_net::settings::signing_key;
+use zkv_pq_crypto::mldsa::{PublicKey, SigningKey};
 
 use crate::net::Net;
 
@@ -40,27 +41,17 @@ pub struct Keys {
     pub server: PublicKey,
 }
 
-/// The ML-DSA-65 key whose 32-byte seed (FIPS 204 ξ) is in the file named by `key`. The config refuses
-/// a seed file other users can read; errors name the key, never the bytes.
-fn seed_key(config: &Config, key: &str) -> Result<SigningKey, String> {
-    let bytes = config
-        .read_secret_file(key)
-        .map_err(|e| e.message().to_owned())?;
-    let seed = Seed::from_slice(&bytes).map_err(|_| format!("{key}: not a 32-byte seed"))?;
-    SigningKey::from_seed(&seed).map_err(|_| format!("{key}: unusable seed"))
-}
-
 impl Keys {
     /// Loads the three development keys. Only the administration's signing key is kept as a signing
     /// key; for e-Devlet and the voting server devtool needs only their public keys, to check their
     /// signatures (the services sign with their own copies of the same seeds).
     pub fn load(config: &Config) -> Result<Self, String> {
         Ok(Self {
-            admin: seed_key(config, "DEV_ADMIN_MLDSA_SEED_FILE")?,
-            edevlet: seed_key(config, "EDEVLET_MLDSA_SEED_FILE")?
+            admin: signing_key(config, "DEV_ADMIN_MLDSA_SEED_FILE")?,
+            edevlet: signing_key(config, "EDEVLET_MLDSA_SEED_FILE")?
                 .public_key()
                 .clone(),
-            server: seed_key(config, "SERVER_MLDSA_SEED_FILE")?
+            server: signing_key(config, "SERVER_MLDSA_SEED_FILE")?
                 .public_key()
                 .clone(),
         })

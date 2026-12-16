@@ -18,12 +18,14 @@
 //! PostgreSQL instead (docs/decisions.md, phase 3).
 
 pub mod arweave;
+pub mod audit;
 pub mod connect;
 pub mod migrate;
 pub mod queue;
 #[doc(hidden)]
 pub mod testing;
 pub mod voting;
+pub mod wallets;
 
 pub use connect::{Database, configured_schema, connect, reset_schema};
 pub use migrate::migrate;

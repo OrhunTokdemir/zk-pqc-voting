@@ -46,14 +46,8 @@ mod tests {
         SurveyAnswer,
     };
 
-    use crate::JobKind;
-
-    /// Every voting migration, in order: a CHECK list may be replaced by a later one.
-    const VOTING_SQL: &str = concat!(
-        include_str!("../migrations/voting/0001_init.sql"),
-        include_str!("../migrations/voting/0002_voting_server.sql"),
-        include_str!("../migrations/voting/0003_publication.sql"),
-    );
+    use super::migrator;
+    use crate::{Database, JobKind};
 
     /// The JSON (snake_case) name of a unit enum variant, e.g. `BallotRejection::WrongRoot` ->
     /// `wrong_root`. For the tagged state enums, the name is under the `state` key.
@@ -122,9 +116,14 @@ mod tests {
         names.extend(JobKind::ALL.map(|k| k.as_str().to_owned()));
         names.extend(zkv_api::publication::Kind::ALL.map(|k| k.tag().to_owned()));
 
+        // Every migration there is, as the services run them: a new file needs no change here.
+        let sql: String = migrator(Database::Voting)
+            .iter()
+            .map(|m| m.sql.as_str())
+            .collect();
         for n in names {
             assert!(
-                VOTING_SQL.contains(&format!("'{n}'")),
+                sql.contains(&format!("'{n}'")),
                 "'{n}' is missing from a CHECK list in migrations/voting"
             );
         }

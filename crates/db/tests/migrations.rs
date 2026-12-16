@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The migrations apply cleanly, are idempotent, and the voting schema keeps the privacy rules:
-//! timestamps only in the three admin tables, no network address columns anywhere.
+//! timestamps only in the administration's tables, no network address columns anywhere.
 
 mod common;
 
@@ -72,12 +72,15 @@ async fn the_expected_tables_exist() {
     assert_eq!(
         tables(&t.pool).await,
         set(&[
+            "admin_login_links",
             "admin_sessions",
             "arweave_items",
             "audit_log",
             "ballots",
             "candidates",
             "commitments",
+            "election_draft_images",
+            "election_drafts",
             "elections",
             "jobs",
             "poll_responses",
@@ -129,8 +132,8 @@ async fn elections_of_an_older_manifest_format_stop_the_migration() {
     t.cleanup().await.unwrap();
 }
 
-/// Privacy rule: nothing in the voting database records when a voter did something. Only the admin
-/// session, audit and wallet tables (no voter data) may have time columns.
+/// Privacy rule: nothing in the voting database records when a voter did something. Only the
+/// administration's login, draft, audit and wallet tables (no voter data) may have time columns.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: make test-db"]
 async fn voting_times_only_in_admin_tables() {
@@ -146,9 +149,12 @@ async fn voting_times_only_in_admin_tables() {
     assert_eq!(
         columns_of_type(&t.pool, &time_types).await,
         set(&[
+            "admin_login_links.expires_at",
             "admin_sessions.created_at",
             "admin_sessions.expires_at",
+            "admin_sessions.last_used_at",
             "audit_log.at",
+            "election_drafts.created_at",
             "wallets.updated_at",
         ])
     );

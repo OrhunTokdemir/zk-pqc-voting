@@ -9,12 +9,20 @@
 //! - [`unofficial_tally`] (votes per choice) is available only once the election is closed: the
 //!   administration sees no per-candidate numbers while people still vote. It is "unofficial" until the
 //!   aggregate proof is done and the result is signed.
+//! - [`stored_result`] is the aggregated result and the administration's signature on it, once there is
+//!   one; [`publication`] tells what of an election is on Arweave and Ethereum.
 
 use std::collections::BTreeMap;
 
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
+use zkv_api::API_VERSION;
+use zkv_api::publication::Kind;
+use zkv_api::voting::{Publication, PublishedCount, PublishedItem};
+use zkv_core::codec::from_canonical_bytes;
+use zkv_core::statement::{ElectionResult, Signed};
+use zkv_core::{Digest, ElectionId};
 
-use crate::Result;
+use crate::{Error, Result};
 
 /// Counts of one kind of submission (commitments or ballots) in one election.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -106,6 +114,88 @@ pub async fn unofficial_tally(
         *slot += n;
     }
     Ok(Some(tally))
+}
+
+/// The aggregator's result of `election`, and the same result signed by the administration once it is.
+/// `None` until the election is aggregated.
+pub async fn stored_result<'e>(
+    executor: impl PgExecutor<'e>,
+    election: &ElectionId,
+) -> Result<Option<(ElectionResult, Option<Signed<ElectionResult>>)>> {
+    type Row = (Vec<i32>, i32, i32, i32, Vec<u8>, Option<Vec<u8>>);
+    const BAD: Error = Error::Invalid("a stored result does not decode");
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment, signed_result \
+         FROM results WHERE election_id = $1",
+    )
+    .bind(election.to_bytes().as_slice())
+    .fetch_optional(executor)
+    .await?;
+    let Some((tally, eligible, commitments, valid, receipt_commitment, signed)) = row else {
+        return Ok(None);
+    };
+    let count = |n: i32| u32::try_from(n).map_err(|_| BAD);
+    let result = ElectionResult {
+        election_id: *election,
+        tally: tally.into_iter().map(count).collect::<Result<_>>()?,
+        eligible: count(eligible)?,
+        commitments: count(commitments)?,
+        valid_ballots: count(valid)?,
+        receipt_commitment: Digest::from_bytes(&receipt_commitment).map_err(|_| BAD)?,
+    };
+    let signed = signed
+        .map(|bytes| from_canonical_bytes(&bytes))
+        .transpose()
+        .map_err(|_| BAD)?;
+    Ok(Some((result, signed)))
+}
+
+/// Which of `election`'s items are on Arweave (and their ids), and whether the result is on Ethereum.
+/// Ballot proofs are only counted: their rows are named by N_e.
+pub async fn publication(pool: &PgPool, election: &ElectionId) -> Result<Publication> {
+    const BAD: Error = Error::Invalid("a stored Arweave item is malformed");
+    let key = election.to_bytes().to_vec();
+    let on_ethereum: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM results WHERE election_id = $1 AND chain_done)",
+    )
+    .bind(&key)
+    .fetch_one(pool)
+    .await?;
+    let rows: Vec<(String, Vec<u8>, Option<String>)> = sqlx::query_as(
+        "SELECT kind, sha256, index_id FROM arweave_items \
+         WHERE election_id = $1 AND proof_id IS NULL",
+    )
+    .bind(&key)
+    .fetch_all(pool)
+    .await?;
+    let mut items = rows
+        .into_iter()
+        .map(|(kind, sha256, arweave_id)| {
+            Ok(PublishedItem {
+                kind: Kind::from_tag(&kind).ok_or(BAD)?,
+                sha256: sha256.iter().map(|b| format!("{b:02x}")).collect(),
+                arweave_id,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    items.sort_by_key(|i| i.kind);
+    let (total, uploaded): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(index_id) FROM arweave_items \
+         WHERE election_id = $1 AND proof_id IS NOT NULL",
+    )
+    .bind(&key)
+    .fetch_one(pool)
+    .await?;
+    let count = |n: i64| u32::try_from(n).map_err(|_| BAD);
+    Ok(Publication {
+        v: API_VERSION,
+        on_ethereum,
+        items,
+        ballot_proofs: PublishedCount {
+            total: count(total)?,
+            uploaded: count(uploaded)?,
+        },
+    })
 }
 
 #[cfg(test)]

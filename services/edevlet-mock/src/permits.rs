@@ -86,7 +86,9 @@ pub async fn permit(
     let election_id = request.election_id.to_bytes().to_vec();
     let commitment = request.commitment.digest().to_bytes().to_vec();
 
-    let row: Option<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+    // The signed manifest, the signed eligibility root and, if there is one, the signed early end.
+    type Row = (Vec<u8>, Vec<u8>, Option<Vec<u8>>);
+    let row: Option<Row> = sqlx::query_as(
         "SELECT e.signed_manifest, t.signed_root, e.preparation_end \
          FROM elections e JOIN eligibility_trees t USING (election_id) WHERE election_id = $1",
     )

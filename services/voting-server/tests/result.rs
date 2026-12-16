@@ -209,8 +209,13 @@ async fn an_election_without_a_ballot_becomes_final() {
     .execute(&h.db.pool)
     .await
     .unwrap();
-    let a = sign_and_send(&h, result.clone(), &h.admin).await;
-    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    // Another signer first, then the administration twice: the audit log (below) holds one signature.
+    let a = sign_and_send(&h, result.clone(), &h.edevlet).await;
+    assert_eq!(a.code(), "forbidden");
+    for _ in 0..2 {
+        let a = sign_and_send(&h, result.clone(), &h.admin).await;
+        assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    }
     let response: ResultResponse = send(&h, get(&result_path(""))).await.json();
     assert_eq!(
         verify_result(&response, h.admin.public_key(), &manifest(election())).unwrap(),
@@ -226,6 +231,34 @@ async fn an_election_without_a_ballot_becomes_final() {
     }
     assert_eq!(h.tick().await.finalized, 1);
     assert_eq!(h.phase().await, "final");
+
+    // The audit log tells the whole election: what the administration signed (the actor is its key's
+    // SHA-256) and when the system moved on, each once and nothing of a voter.
+    let admin = zkv_pq_crypto::hash::sha256(h.admin.public_key().as_bytes()).to_vec();
+    let log = zkv_db::audit::page(&h.db.pool, None, 100).await.unwrap();
+    let entries: Vec<(&str, bool, &str)> = log
+        .iter()
+        .rev()
+        .map(|e| {
+            assert_eq!(e.election_id, Some(election().to_bytes().to_vec()));
+            assert!(e.actor.is_none() || e.actor.as_ref() == Some(&admin));
+            let phase = e.detail.get("phase").map_or("", String::as_str);
+            (e.action.as_str(), e.actor.is_some(), phase)
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("publish_election", true, ""),
+            ("phase_change", false, "preparation"),
+            ("voting_tree_frozen", false, ""),
+            ("sign_voting_root", true, ""),
+            ("phase_change", false, "voting"),
+            ("phase_change", false, "counting"),
+            ("sign_result", true, ""),
+            ("phase_change", false, "final"),
+        ]
+    );
     h.cleanup().await;
 }
 

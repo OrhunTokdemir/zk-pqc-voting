@@ -137,6 +137,31 @@ impl From<zkv_db::Error> for Failure {
     }
 }
 
+/// Reports the public address this deployment writes results from, for the admin API (`wallets` table) and
+/// for the manifests it prepares. Nothing to report for a key that is opened only for a write (mainnet).
+pub async fn report_wallet(
+    pool: &PgPool,
+    settings: &Settings,
+    profile: EthProfile,
+) -> Result<(), String> {
+    if profile == EthProfile::AnvilFork {
+        return Ok(()); // a preview on a local copy; nothing is written from it
+    }
+    let target = settings.target(profile).map_err(|e| e.to_string())?;
+    if let Some(address) = target.key_address().map_err(|e| e.to_string())? {
+        zkv_db::wallets::report(
+            pool,
+            zkv_db::wallets::CHAIN_WRITER,
+            "ethereum",
+            profile.as_str(),
+            &address.to_checksum(None),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Takes jobs one at a time until the process ends.
 pub async fn run(worker: Arc<Worker>) -> Result<(), zkv_db::Error> {
     let waiter = Waiter::new(&worker.pool).await?;

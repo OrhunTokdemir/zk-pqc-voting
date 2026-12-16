@@ -165,8 +165,8 @@ pub fn db_time(t: u64) -> i64 {
     i64::try_from(t).unwrap_or(i64::MAX)
 }
 
-/// Any job-queue error: the cause stays on the server.
-pub fn queue_error(_: zkv_db::Error) -> AppError {
+/// Any error of crates/db: the cause stays on the server.
+pub fn db_error(_: zkv_db::Error) -> AppError {
     AppError::internal()
 }
 

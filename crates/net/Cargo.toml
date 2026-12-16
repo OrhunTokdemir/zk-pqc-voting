@@ -29,6 +29,9 @@ tokio = { workspace = true, features = ["net"] }
 tokio-rustls.workspace = true
 tower.workspace = true
 zkv-api.workspace = true
+# The services' network settings and ML-DSA keys (src/settings.rs).
+zkv-config.workspace = true
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 
 [dev-dependencies]
 # Self-signed test certificates (ECDSA: TLS certificates are an allowed elliptic-curve exception,

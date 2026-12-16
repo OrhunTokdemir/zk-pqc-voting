@@ -538,6 +538,24 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
         EthProfile::Anvil,
     );
 
+    // The address the results are written from, for the admin API.
+    worker::report_wallet(&db.pool, &chain.settings, EthProfile::Anvil)
+        .await
+        .unwrap();
+    let wallets = zkv_db::wallets::reported(&db.pool, &["anvil"])
+        .await
+        .unwrap();
+    assert_eq!(wallets.len(), 1);
+    assert_eq!(
+        (wallets[0].role.as_str(), wallets[0].chain.as_str()),
+        (zkv_db::wallets::CHAIN_WRITER, "ethereum")
+    );
+    // Anvil's public test account #0.
+    assert_eq!(
+        wallets[0].address,
+        "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+    );
+
     // 8 fake voters, groups of 4: two group proofs and a merge. Votes 0,1,2,0,1,2,0,1 → [3, 3, 2].
     let e = Election::new(8, 4, Some(&chain.contracts));
     e.insert(&db.pool, "counting").await;

@@ -8,9 +8,35 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "admin-api"
 path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+# Balances by public address; its HTTP client also asks the Solana and Arweave nodes.
+alloy.workspace = true
+axum.workspace = true
+# Challenges and session tokens.
+getrandom.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["fs", "net", "signal"] }
+zkv-api = { workspace = true, features = ["aws-lc"] }
+zkv-chain.workspace = true
+zkv-config.workspace = true
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-db.workspace = true
+zkv-net = { workspace = true, features = ["sqlx"] }
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tower.workspace = true
