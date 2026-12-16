@@ -1862,3 +1862,12 @@ karar planla birlikte soruldu (2026-12-16).
 - `make e2e-admin ARGS=--manual` bütün servisleri ve 8 sahte seçmeni başlatır; yönetim kişinin kendisidir. devtool (`--panel`) hiçbir şey
   imzalamaz: yayımlanan oylamayı, oylama kökünü ve sonucu bekler, imzaları denetler. Son denetimler `make e2e` ile aynıdır.
 - Sahte seçmenlerin katılamayacağı bir oylama (ör. başka il, çok kısa süre) nedeniyle birlikte terminalde söylenir.
+
+### Sayılan oydan sonra ispat doğrulanmaz — kural (kullanıcı, 2026-12-17)
+- **Kural:** bir N_e'nin en küçük numaralı geçerli oyu sayıldıktan sonra aynı N_e'li öteki oyların ispatı doğrulanmaz. Sonuç
+  değişemeyeceği için bu yalnızca işlemci harcardı.
+- **Uygulama:** işçi, oyu saydığı veritabanı işleminde (transaction) o N_e'nin bekleyen bütün oylarını `duplicate` ile reddeder.
+  İşi sonradan gelen oyda da önce sayılmış oy var mı diye bakar. Yalnızca o anda sürmekte olan doğrulama biter; sonucu değiştirmez.
+- **Sonuçları:** böyle bir oyun ispatı geçersiz olsa da ret nedeni `duplicate` görünür (`proof_valid` boş kalır). Bir oy sayılmışken
+  aynı N_e'nin başka bir oyu artık "bekliyor" görünmez; CI'da bir testi düşüren ara durum buydu.
+- **Değişmeyen:** hangi oyun sayılacağı, fiş ve geçersiz ispatın N_e'yi tüketmemesi.

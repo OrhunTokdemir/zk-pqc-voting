@@ -469,7 +469,7 @@ gövdede sorulur. Erken bitirmede kabul edilmiş taahhütler dondurulan ağaçta
 oylama ilan edilen saatten önce açılmaz. *İş:* PostgreSQL. *Karar:* Faz 5, Faz 10.
 
 ### `services/voting-server/tests/ballots.rs`
-**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
+**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; biri sayılınca aynı N_e'nin öteki ispatları doğrulanmıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
 
 Sıralı karar kuralı (task.md §3.5) gerçek oy ispatları ve gerçek işçiyle sınanır: işçi bir işi
 atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Kapanışta reddedilen ispatlar silinir

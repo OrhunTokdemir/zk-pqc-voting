@@ -6,6 +6,7 @@
 //! - the same N_e first with an invalid proof, then with a valid one: the valid one counts;
 //! - two valid ballots with the same N_e: the smaller sequence number counts, even when the larger one
 //!   is verified first;
+//! - once a ballot counts, no proof of another ballot with its N_e is verified;
 //! - the receipt verifies under the server's key and names exactly (election, N_e, vote).
 //!
 //! And the closing: rejected proofs are deleted, counted ballots enter the Arweave queue in N_e order
@@ -202,6 +203,73 @@ async fn the_smaller_sequence_number_counts_whatever_finishes_first() {
         Vote(1),
     )
     .unwrap();
+    h.cleanup().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn once_a_ballot_counts_no_other_proof_of_its_nullifier_is_verified() {
+    let h = Harness::new().await;
+    let tree = voting(&h).await;
+
+    // Three ballots wait: the first is valid, and so is the third. The second carries a proof for another
+    // vote; verified, it would be `invalid_proof`.
+    let valid = ballot_proof(2, &tree, 0);
+    submit(&h, 2, 0, &valid).await;
+    submit(&h, 2, 1, &valid).await;
+    submit(&h, 2, 2, &ballot_proof(2, &tree, 2)).await;
+    let [a, b, c] = seqs(&h, 2).await[..] else {
+        panic!("three ballots")
+    };
+
+    // One job, the first ballot's: it counts, and the others are decided with it, unverified.
+    let held = (hold_job(&h, b).await, hold_job(&h, c).await);
+    assert!(zkv_verifier_worker::process_one(&h.worker).await.unwrap());
+    assert_eq!(row(&h, a).await, ("verified".into(), Some(true)));
+    held.0.rollback().await.unwrap();
+    held.1.rollback().await.unwrap();
+    // Their own jobs then have nothing left to do.
+    h.process_all().await;
+
+    // A ballot recorded while the first one was being counted: the server's check came too early to refuse
+    // it. Its proof would not verify either, and is not looked at.
+    let mut tx = h.db.pool.begin().await.unwrap();
+    let late: i64 = sqlx::query_scalar(
+        "INSERT INTO ballots (election_id, nullifier, vote, proof) \
+         SELECT election_id, nullifier, vote, proof FROM ballots WHERE seq = $1 RETURNING seq",
+    )
+    .bind(b)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    zkv_db::enqueue(
+        &mut *tx,
+        zkv_db::JobKind::VerifyBallot,
+        &serde_json::json!({ "seq": late }),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    h.process_all().await;
+
+    for seq in [b, c, late] {
+        let refused: (String, Option<String>, Option<bool>) =
+            sqlx::query_as("SELECT state, reject_reason, proof_valid FROM ballots WHERE seq = $1")
+                .bind(seq)
+                .fetch_one(&h.db.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            refused,
+            ("rejected".into(), Some("duplicate".into()), None),
+            "ballot {seq}"
+        );
+    }
+    assert_eq!(
+        h.count("SELECT count(*) FROM jobs WHERE kind = 'verify_ballot'")
+            .await,
+        0
+    );
     h.cleanup().await;
 }
 
