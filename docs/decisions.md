@@ -1534,3 +1534,39 @@ bekleme, `TEST-` kimlikleri) yalnızca dev profilinde açıktır.
   ~15 dk), [PoS](https://ethereum.org/developers/docs/consensus-mechanisms/pos/) (12 s'lik slot, 32 slotluk epoch),
   [EIP-7976 raporu](https://eips.ethereum.org/assets/eip-7976/eip7976_empirical_analysis) (calldata tabanı 10/40 →
   64/64); gas ölçümleri `docs/METRICS.md` (Faz 7).
+
+### standart-128 profili ne zaman — soru (2026-12-16)
+- **Bağlam:** ikinci bir ispat profili isteniyor: "standart-128". Hedef, ispatlarda NIST kategori 1'e denk güvenlik
+  düzeyi (≥ 128 bit tahmini), hash'lerde kategori 2'ye (SHA-256) denk çakışma direnci. İçeriği: BabyBear⁵, en az 9
+  elemanlı özet ve kapasite, özyinelemeli birleştirme yerine tam yeniden sayım. Mevcut profil yanında aynen kalır.
+- **Seçenekler:** tamamı Faz 9'dan önce · bölünmüş (biçim kararları Faz 9'dan önce, profil Faz 11'den sonra) ·
+  tamamı Faz 11'den sonra.
+- **Karar (kullanıcı): tamamı Faz 11'den sonraya kalır.** Yapılıp yapılmayacağına Faz 11'in sonunda, kalan zamana
+  göre karar verilir. Evet ise Faz 12'den önce ayrı bir faz olur (Faz 12 ölçümleri ve Faz 14 iki profili birlikte
+  kapsar); hayır ise raporda "gelecek çalışma" olarak yazılır.
+- **Gerekçe:** seçmenin, yöneticinin ve doğrulayanın arayüzleri henüz yok; profil güvenlik payını artırır, eksik bir
+  işlevi tamamlamaz. Mevcut sınırlar (101,5 / 90,2 / ~123,6 bit) README'de yazılı. Sonradan eklemek ucuz: bildirgede
+  `format_version` var (profil alanı sürüm 2 ile gelir, sürüm 1 mevcut profil demektir); WASM arayüzü özetleri ve
+  ispatları uzunluğu belirtilmemiş bayt dizileri olarak verir. Bu arada Plonky3-recursion BabyBear⁵ birleştirmeyi
+  destekleyebilir (kanarya testi `bb5_trial.rs`).
+- **Tam yeniden sayım öne alınır:** mevcut profil için `verifier-cli`'da Faz 11'de yapılır (önceden Faz 12). Yalnızca
+  birleşik ispata (90,2 bit) değil, oy ispatlarına (101,5 bit) dayanan doğrulamayı sağlar; standart-128'in de
+  temelidir. 1.024 oyluk ölçümü Faz 12'de kalır.
+- **Faz başında cevaplanacak sorular:**
+  - Merkle düğümü: genişlik 24'te 12 + 12 eleman alan ayırma etiketine yer bırakmaz. Seçenekler: genişlik 24, 11
+    eleman, etiketli (~170 bit çakışma) · genişlik 24, 12 eleman, etiketsiz (~185; bugünkü gibi sabit derinliğe ve
+    etiketli yapraklara dayanır) · genişlik 32, 12 eleman, etiketli (~185; daha çok tur).
+  - N_e 8 elemandan uzun olunca `bytes32`'ye sığmaz (9 eleman ~278 bit). Sözleşmeye SHA-256(N_e) yazmak arayüzü
+    korur; veritabanındaki 32 baytlık kısıtlar yine değişir. `oylama_id` (7 eleman, bytes28) değişmek zorunda değil.
+  - Birleşik ispat olmayınca Ethereum paketine ne yazılacağı; sunucu, toplayıcı ve devtool akışı.
+  - FRI: BabyBear⁵'te bağlayan terim sorgu terimidir (38 sorguda 128,4 bit); sorgu sayısı, batch grinding'in gerekip
+    gerekmediği ve kanıtlanabilir değer (bugün 72,9) hesaplanır.
+  - STARK'ın iç katmanı: genişlik-24 Poseidon2 ya da Plonky3'ün SHA-256 paketi (yeni bağımlılık, onay ister).
+  - Poseidon2 kriptanalizi (ör. ePrint 2026/306) ve NIST IR 8547 asıl kaynaktan okunur; Plonky3'ün tur sayıları
+    denetlenir.
+
+### AVX-512 — teknik (2026-12-16)
+- Plonky3 AVX-512 kodunu derleme anında seçer; tek iş parçacığında 8 oyun birleştirmesi 15,4 s (AVX2) → 10,9 s (B6
+  raporu). İspat doğrulamayı, derlemeyi, ArLocal'a yüklemeyi ve WASM'ı hızlandırmaz.
+- **Karar (kullanıcı):** şimdilik AVX2'de kalınır (CI ile aynı); testler iki ayarla tekrarlanmaz. Faz 12'nin ağır
+  birleştirmelerinden önce yeniden bakılır.
