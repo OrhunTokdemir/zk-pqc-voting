@@ -25,6 +25,7 @@ use zkv_api::edevlet::{
     EligibilityTree, Password, PermitRequest, PermitResponse, RegisterRequest, RegisterResponse,
     StatusRequest, StatusResponse, verify_eligibility_tree, verify_permit, verify_registration_ack,
 };
+use zkv_api::images::{CandidateImages, check_image};
 use zkv_api::ohttp::{OhttpKeysResponse, verify_ohttp_keys};
 use zkv_api::voting::{
     BallotRejection, BallotRequest, BallotResponse, BallotState, BallotStatusRequest,
@@ -774,6 +775,37 @@ impl Device {
             .map_err(Error::from)
     }
 
+    /// The candidates' pictures that are the ones the manifest signs. Any other is left out: the screen
+    /// shows a placeholder and says so. A picture never decides whether the voter can vote.
+    pub fn accept_images(
+        &self,
+        id: &ElectionId,
+        status: u16,
+        body: &[u8],
+    ) -> Result<Vec<VerifiedImage>> {
+        let answer: CandidateImages = answer(status, body, |r: &CandidateImages| r.v)?;
+        let manifest = self.manifest(id)?;
+        let mut verified: Vec<VerifiedImage> = Vec::new();
+        for image in answer.images {
+            let found = (0u32..)
+                .zip(&manifest.candidates)
+                .find(|(_, c)| c.number == image.number);
+            let Some((vote, candidate)) = found else {
+                continue;
+            };
+            if let Ok(kind) = check_image(candidate, &image.data.0)
+                && verified.iter().all(|v| v.vote != Vote(vote))
+            {
+                verified.push(VerifiedImage {
+                    vote: Vote(vote),
+                    media_type: kind.media_type(),
+                    data: image.data.0,
+                });
+            }
+        }
+        Ok(verified)
+    }
+
     /// Where the election is published: the server's word (the items themselves are checked by the
     /// verifier).
     pub fn accept_publication(status: u16, body: &[u8]) -> Result<Publication> {
@@ -835,6 +867,7 @@ impl Device {
                     number: c.number,
                     name: c.name.clone(),
                     description: c.description.clone(),
+                    image: c.image.is_some(),
                 })
                 .collect(),
             blank_vote: m.blank_vote,
@@ -884,6 +917,17 @@ pub struct CandidateView {
     pub number: u32,
     pub name: String,
     pub description: String,
+    /// The manifest names a picture. Its bytes come from [`Device::accept_images`].
+    pub image: bool,
+}
+
+/// A candidate's picture whose digest is the signed one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedImage {
+    /// The candidate's place on the ballot.
+    pub vote: Vote,
+    pub media_type: &'static str,
+    pub data: Vec<u8>,
 }
 
 #[derive(Clone, Debug, Serialize)]

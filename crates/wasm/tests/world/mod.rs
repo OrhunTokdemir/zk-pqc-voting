@@ -22,21 +22,22 @@ use zkv_api::edevlet::{
     EligibilityTree, PermitRequest, PermitResponse, RegisterRequest, RegisterResponse,
     StatusRequest, StatusResponse,
 };
+use zkv_api::images::{CandidateImage, CandidateImages};
 use zkv_api::ohttp::OhttpKeysResponse;
 use zkv_api::voting::{
     BallotRequest, BallotResponse, BallotState, BallotStatusRequest, CommitmentRequest,
     CommitmentResponse, CommitmentState, CommitmentStatusRequest, ElectionList, ElectionPhase,
     ListedElection, Publication, PublishedCount, ResultResponse, VotingLeaf, VotingTree,
 };
-use zkv_api::{API_VERSION, ApiError, ErrorCode};
+use zkv_api::{API_VERSION, ApiError, ErrorCode, ImageBytes};
 use zkv_circuits::ballot::BallotPublic;
 use zkv_circuits::permit::PermitPublic;
 use zkv_circuits::stark::{deserialize, verify_ballot, verify_permit};
 use zkv_core::derive::EligibilityLeaf;
 use zkv_core::field::Digest;
 use zkv_core::manifest::{
-    ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, Manifest,
-    ManifestKeys, NamedAddress, Schedule, SignedManifest, SolanaAddress, VoterCriteria,
+    ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, ImageDigest,
+    Manifest, ManifestKeys, NamedAddress, Schedule, SignedManifest, SolanaAddress, VoterCriteria,
 };
 use zkv_core::merkle::MerkleTree;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
@@ -87,10 +88,12 @@ pub enum Fault {
     RivalBallot,
     /// The result is signed by someone else than the administration.
     ForgedResult,
+    /// The voting server serves another picture than the one the manifest signs.
+    ForgedImage,
 }
 
 impl Fault {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::ForgedManifest,
         Self::ForeignEdevletKey,
         Self::ChangedManifest,
@@ -105,6 +108,7 @@ impl Fault {
         Self::ReceiptOfAnotherElection,
         Self::RivalBallot,
         Self::ForgedResult,
+        Self::ForgedImage,
     ];
 
     /// The name the browser tests use (`ForgedManifest`).
@@ -142,6 +146,11 @@ fn others() -> [Secret; 3] {
     [21u8, 22, 23].map(|b| Secret::from_bytes([b; 32]))
 }
 
+/// The first candidate's picture; the second one has none.
+pub const PICTURE: &[u8] = include_bytes!("../../../api/fixtures/candidate.png");
+/// A valid picture that no manifest here names.
+const OTHER_PICTURE: &[u8] = include_bytes!("../../../api/fixtures/candidate.jpg");
+
 pub fn manifest() -> Manifest {
     Manifest {
         format_version: FORMAT_VERSION,
@@ -154,6 +163,7 @@ pub fn manifest() -> Manifest {
                 number,
                 name: name.into(),
                 description: String::new(),
+                image: (number == 1).then(|| ImageDigest::of(PICTURE)),
             })
             .collect(),
         blank_vote: true,
@@ -502,6 +512,17 @@ impl World {
         let of = |what: &str| format!("/v1/elections/{}/{what}", election_id().to_hex());
         match (method, path) {
             ("GET", "/v1/elections") => self.elections(),
+            ("GET", p) if p == of("images") => ok(&CandidateImages {
+                v: API_VERSION,
+                images: vec![CandidateImage {
+                    number: 1,
+                    data: ImageBytes(if self.faulty(Fault::ForgedImage) {
+                        OTHER_PICTURE.to_vec()
+                    } else {
+                        PICTURE.to_vec()
+                    }),
+                }],
+            }),
             ("GET", p) if p == of("voting-tree") => self.voting_tree(),
             ("GET", p) if p == of("result") => self.result(),
             ("GET", p) if p == of("publication") => ok(&Publication {
