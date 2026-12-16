@@ -1,7 +1,7 @@
 # Veritabanı şeması
 
 Kaynak: [`crates/db/migrations/voting/`](../crates/db/migrations/voting/) (0001 temel şema, 0002 oylama
-sunucusu, 0003 Arweave yayını ve sonuç, 0004 aday resimleri),
+sunucusu, 0003 Arweave yayını ve sonuç, 0004 aday resimleri, 0005 hazırlığın erken bitişi, 0006 yönetim),
 [`crates/db/migrations/edevlet/`](../crates/db/migrations/edevlet/).
 Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
 
@@ -14,7 +14,8 @@ Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
 
 - Tek PostgreSQL sunucusu, yalnızca `127.0.0.1`. `voting` rolü `edevlet` veritabanına bağlanamaz
   (`crates/db/tests/access.rs`).
-- **Gizlilik:** zaman damgası yalnızca `audit_log`, `admin_sessions` ve `wallets`'ta (seçmenle ilgisiz).
+- **Gizlilik:** zaman damgası yalnızca yönetim tablolarında (`audit_log`, `admin_login_links`, `admin_sessions`,
+  `election_drafts`, `wallets`; seçmenle ilgisiz).
   Hiçbir tabloda IP, user-agent ya da kimlik sütunu yok (`voting`). Oylar zamana göre değil sıra
   numarasına (`seq`) göre sıralanır.
 - **Kodlamalar:** oylama_id 28 bayt; özetler (C_e, N_e, K, kökler) 32 bayt; imzalı nesneler kanonik
@@ -38,7 +39,7 @@ erDiagram
     elections ||--o| voting_trees : "dondurulan oylama ağacı"
 ```
 
-`jobs`, `admin_sessions`, `audit_log` ve `wallets` bağımsız tablolardır.
+`jobs`, `admin_login_links`, `admin_sessions`, `election_drafts`, `audit_log` ve `wallets` bağımsız tablolardır.
 
 ### elections
 | Alan | Tür | Not |
@@ -50,6 +51,7 @@ erDiagram
 | `eligibility_leaves` | bytea? | uygunluk yaprakları, 32'şer bayt, sıralı, dolgusuz; kökle birlikte yazılır |
 | `voting_root` | bytea? | admin imzalı oylama kökü (ağaç dondurulunca) |
 | `registration_cutoff`, `preparation_start`, `preparation_end`, `voting_start`, `voting_end` | bigint | bildirgenin açık takvimi (Unix saniye; göç 0002); seçmen eylemi zamanı değil |
+| `preparation_end_signed` | bytea? | yönetimin imzaladığı erken bitiş (`PreparationEnd`); varsa taahhüt alımı ve dondurma ona göredir (göç 0005) |
 | `arweave_profile`, `arweave_publisher` | text? | bildirgedeki Arweave profili ve yayıncının Solana adresi (göç 0003); arweave-writer başka profille ya da başka anahtarla yüklemez |
 
 ### voting_trees
@@ -107,7 +109,7 @@ bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez. Sayılan oyun ispatı geç
 |---|---|---|
 | `id` | bigint | yükleme işinin başvurduğu satır (`arweave_upload {"item": id}`) |
 | `election_id` | bytea | |
-| `kind` | text | `manifest`, `eligibility-tree`, `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof` |
+| `kind` | text | `manifest`, `eligibility-tree`, `preparation-end` (göç 0005), `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof` |
 | `proof_id` | bytea (32)? | yalnızca `ballot-proof`'ta: N_e (`Proof-Id` etiketi) |
 | `payload` | bytea? | kanonik baytlar; yüklendikten sonra boşaltılabilir |
 | `sha256` | bytea (32) | `payload`'un özeti; yüklemeden sonra da kalır |
@@ -128,7 +130,7 @@ birleştirme ispatları oylamanın sonuç klasörüne yazılır.
 | `tally` | int[] | seçenek başına oy (boş oy sonda) |
 | `eligible`, `commitments`, `valid_ballots` | int | sayılar |
 | `receipt_commitment` | bytea (32) | bütün fiş yapraklarının taahhüdü |
-| `aggregate_proof`, `signed_result` | bytea? | birleşik ispat, admin imzalı sonuç |
+| `aggregate_proof`, `signed_result` | bytea? | birleşik ispat (hiç oy yoksa boş), admin imzalı sonuç |
 | `chain_done` | bool | `chain_write` işi paketi Ethereum'a yazınca `true` (göç 0003) |
 
 Birleştirici imzasız sonucu yazar; admin imzası `POST /v1/elections/{id}/result` ile gelir; zincire yazım ve
@@ -152,11 +154,17 @@ IP ve zaman yok.
 `NOTIFY zkv_jobs_<şema>` gönderilir. Ayrıntı: [`crates/db/src/queue.rs`](../crates/db/src/queue.rs).
 arweave-writer (Node) aynı adımları izler: `services/arweave-writer/src/queue.mjs`.
 
-### admin_sessions, audit_log, wallets (seçmenle ilgisiz)
+### Yönetim tabloları (seçmenle ilgisiz; göç 0001 ve 0006)
+- `admin_login_links`: CLI'ın girişiyle verilen tek kullanımlık belirteç: `token_hash` (SHA-256; belirteç
+  saklanmaz), `admin_key`, `expires_at`. Oturum açılınca satır silinir.
 - `admin_sessions`: `token_hash` (belirtecin SHA-256'sı; belirteç saklanmaz), `admin_key` (admin açık
-  anahtarının SHA-256'sı), `created_at`, `expires_at`.
-- `audit_log`: `id`, `at`, `actor` (admin anahtar özeti ya da sistem için boş), `action` (sabit kelime),
-  `election_id?`, `detail` (jsonb).
+  anahtarının SHA-256'sı), `created_at`, `expires_at`, `last_used_at` (boşta kalma süresi).
+- `election_drafts`: panelde hazırlanan, henüz imzalanmamış bildirge: `election_id`, `manifest` (kanonik baytlar,
+  imzasız), `created_by`, `created_at`; resimleri `election_draft_images`'ta. Yayımlanınca `elections`'ta aynı
+  kimlikli satır olur.
+- `audit_log`: `id`, `at`, `actor` (admin anahtar özeti ya da sistem için boş), `action` (12 sabit sözcükten biri,
+  [`crates/db/src/audit.rs`](../crates/db/src/audit.rs)), `election_id?`, `detail` (jsonb). İmzalar ve evre geçişleri,
+  kaydettikleri değişiklikle aynı veritabanı işleminde yazılır.
 - `wallets`: `(role, chain, profile)` birincil anahtar, `address`, `balance`, `credit`, `updated_at`.
   Yalnızca açık bilgi; hiçbir anahtar tutulmaz.
 
@@ -211,6 +219,7 @@ Kimlik, IP ve zaman yok: e-Devlet hangi C_e'yi onayladığını bilir, kime ait 
 | `election_id` | bytea (28) | birincil anahtar |
 | `signed_manifest` | bytea | admin imzalı bildirge, alındığı gibi |
 | `registration_cutoff` | bigint | bildirgedeki kayıt kesim zamanı (Unix saniyesi); kesim görevi için |
+| `preparation_end` | bytea? | yönetimin imzaladığı erken bitiş; varsa izin vermeyi o an keser (göç 0003) |
 | `eligible_counts` | jsonb? | kesimde il ve yaş bandına göre uygun seçmen sayıları |
 
 Oturum tablosu yok: kayıt oturumsuzdur, her istek kimlik ve parolayı birlikte taşır (karar kaydı, "Faz 4").
