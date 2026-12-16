@@ -1659,3 +1659,18 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
 - **Uygulama statik çıktıdır** (Next.js `output: 'export'`), kendi sunucu kodu yoktur; düz JavaScript, sistem yazı tipleri.
 - **Bilinen sınırlar:** uygulamayı sunan site ya da tarayıcı ele geçirilmişse PIN ve s korunmaz; fiş oyu gösterir,
   baskıya karşı koruma yoktur.
+
+### Seçmen ekranları — teknik (2026-12-16)
+- **Tek sayfa:** ekranlar bellekte seçilir, adres hiç değişmez. Adımlar ayrı adreslerde olsaydı oylama kimliği tarayıcı
+  geçmişine, istenen sayfa da siteyi sunan sunucuya kalırdı. Tarayıcının geri tuşu yine çalışır.
+- **Tarayıcıda şifresiz duran tek ekran verisi** seçilen dildir (`localStorage`).
+- **Güvenlik başlıkları** (`scripts/headers.mjs`) derlenmiş dosyalardan hesaplanır: satır içi betikler yalnızca SHA-256 ile,
+  bağlantılar yalnızca dört servise, `'unsafe-inline'` ve `'unsafe-eval'` yok. Uygulamayı sunan her sunucu aynı başlıkları
+  bütün dosyalarla göndermelidir. `scripts/serve.mjs` yalnızca 127.0.0.1'de dinler ve günlük (log) tutmaz.
+- **Next.js:** telemetri kapalı; `agentRules` ve `agentUpgrade` kapalı (yoksa `next dev` repoya `AGENTS.md` yazar).
+- **Verilmiş oyu arama (`findBallot`):** 24 kelimeyle geri yüklenen cihaz, oylama kapandıktan sonra da N_e ile fişini alabilir.
+  Yeni uç gerekmez; var olan durum sorgusu aktarıcı üzerinden kullanılır.
+- **Doğrulama bağlantısı:** `<doğrulayıcı>/verify#e=<oylama>&n=<N_e>`. Doğrulayıcının adresi ayar dosyasında isteğe bağlı
+  `verifier` alanıdır; sayfası Faz 11'de yapılır. Tanımlı değilse bağlantının yalnızca `#` sonrası gösterilir.
+- **Bilinen sınır:** parmak izi onayında seçmen, cihazdaki K parmak izini e-Devlet hesabında görünenle karşılaştırır; e-Devlet
+  mock'unun ekranı yoktur, yalnızca API yanıtı vardır. Cihaz, imzalı onaydaki K'yi kendisi de denetler.

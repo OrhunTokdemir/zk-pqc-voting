@@ -26,7 +26,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 6 | Aktarıcı (OHTTP) | bitti (PR #14) |
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
-| 9 | Seçmen uygulaması | sürüyor (1. PR: güvenlik çekirdeği) |
+| 9 | Seçmen uygulaması | sürüyor (1. PR birleşti: PR #17; 2. PR: ekranlar) |
 | 10 | Admin API ve paneli | — |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
@@ -280,7 +280,7 @@ verilebilecek, kolay ayrılan işlerdir.
 
 ## Faz 9 — Seçmen uygulaması (sürüyor)
 
-**1. PR: güvenlik çekirdeği** (`faz-9-secmen-cekirdek`)
+**1. PR: güvenlik çekirdeği** (bitti; PR #17)
 
 - [x] Sorular karar kaydında ("Faz 9": kurtarma ifadesi BIP-39 İngilizce 24 kelime, PIN kuralları, `use-intl`,
       Playwright, üç okuma ucu, Next.js'in iki lisans istisnası).
@@ -301,7 +301,12 @@ verilebilecek, kolay ayrılan işlerdir.
 
 **2. PR: ekranlar** (`faz-9-secmen-ekranlar`)
 
-- [ ] Next.js ekranları (Türkçe + İngilizce), güvenlik başlıkları (CSP), `make e2e` sisteminde baştan sona tarayıcı testi.
+- [x] Next.js statik uygulaması (Türkçe + İngilizce): kurulum ve 24 kelime, PIN, e-Devlet mock kaydı ve parmak izi onayı,
+      oylama listesi, hazırlık, oy, fiş, sonuç, doğrulama bağlantısı, ayarlar; "denetlenmemiş araştırma kodu" ve "bu N_e ile
+      başka bir oy sayıldı" uyarıları.
+- [x] Güvenlik başlıkları (CSP) ve yerel statik sunucu; iki lisans istisnası (`scripts/licenses.mjs`, CLAUDE.md).
+- [x] Ekranların tarayıcı testi (`make browser-test`, sınama servisleriyle).
+- [ ] `make e2e` sisteminde baştan sona tarayıcı testi (`make e2e-web`, `devtool scenario full --guests 1`), README.
 
 ## Bakım (fazlar arası)
 

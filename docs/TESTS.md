@@ -775,6 +775,12 @@ sonraki artan bekleme ve aynı anda ikinci işlemin reddi de denetlenir. *İş:*
 
 *İş:* Node.
 
+### `apps/voter-web/test/app.test.mjs`
+**Özet:** Türkçe ve İngilizce metinler eksiksiz, her hata kodunun bir cümlesi var; güvenlik başlıkları yalnızca bilinenlere izin veriyor.
+
+Hata kodları Rust ve JavaScript kaynaklarından okunur: yeni bir kod metinsiz kalırsa test düşer. CSP derlenmiş dosyalardan
+hesaplanır (satır içi betikler SHA-256 ile, bağlantılar yalnızca dört servise). *İş:* Node.
+
 ### `apps/voter-web/browser/core.test.mjs`
 **Özet:** Gerçek tarayıcıda baştan sona oylama: s hiçbir istekte ve depoda yok, sahte yanıtlar reddediliyor.
 
@@ -782,6 +788,13 @@ Tarayıcının gönderdiği her istek gövdesiyle, servislerin şifreyi çözdü
 Sınananlar: K yalnızca e-Devlet'e gidiyor; depo şifreli; beş yanlış PIN'den sonra bekleme sayfa yenilense de sürüyor;
 oy gönderildikten sonra kapanan sayfa fişi sonraki açılışta alıyor; tek sekme kuralı. Servisler
 `apps/devtool/examples/voter_fixture.rs`'tir: bellekte, açık test anahtarlarıyla. *İş:* Tarayıcı.
+
+### `apps/voter-web/browser/screens.test.mjs`
+**Özet:** Seçmen ekranlarda ilk açılıştan sonuca kadar iki dilde ilerliyor; kilit, geri yükleme ve "başka bir oy sayıldı" uyarısı çalışıyor.
+
+Derlenmiş uygulama kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Adres çubuğunun
+hiç değişmediği (oylama kimliği geçmişe yazılmaz) ve doğrulama bağlantısının biçimi de denetlenir. `SCREENSHOTS=<klasör>`
+ekran görüntülerini kaydeder. *İş:* Tarayıcı.
 
 ---
 
