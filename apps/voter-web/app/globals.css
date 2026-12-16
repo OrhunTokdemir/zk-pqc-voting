@@ -69,6 +69,7 @@ small.image-problem.refused { color: var(--danger); font-weight: 600; }
 .notice { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 0.5rem; padding: 0.75rem 1rem; margin: 1rem 0; }
 .notice > strong { display: block; }
 .notice p { margin: 0.35rem 0; }
+.notice .detail { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .notice.danger { border-left-color: var(--danger); }
 .notice.warning { border-left-color: var(--warning); }
 .notice.success { border-left-color: var(--success); }

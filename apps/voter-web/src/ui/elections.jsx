@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { useDevice } from './device.jsx';
 import { CandidateImage, ImageProblem, useCandidateImages } from './images.jsx';
-import { ActionForm, Code, ErrorNotice, Notice, saveFile, Screen, Time } from './parts.jsx';
+import { ActionForm, Code, ErrorNotice, Notice, saveFile, Screen, Time, useNow } from './parts.jsx';
+import { grouped, nextDate, preparation } from '../core/groups.mjs';
 
 /** The name of choice `vote`: a candidate, or the blank vote after the last one. */
 export function useChoiceName() {
@@ -20,6 +21,8 @@ export function Elections({ open, go }) {
   const t = useTranslations('elections');
   const phase = useTranslations('phase');
   const { elections, refused, loadElections, status } = useDevice();
+  const group = useTranslations('group');
+  const now = useNow();
   const [error, setError] = useState(null);
   useEffect(() => {
     loadElections().catch((e) => setError(e.message));
@@ -39,17 +42,23 @@ export function Elections({ open, go }) {
       {refused > 0 && <Notice kind="danger">{t('refused', { count: refused })}</Notice>}
       {elections === null && !error && <p aria-live="polite">{t('loading')}</p>}
       {elections?.length === 0 && <p>{t('none')}</p>}
-      <ul className="cards">
-        {elections?.map((e) => (
-          <li key={e.id}>
-            <button type="button" className="card" onClick={() => open(e.id)}>
-              <strong>{e.name}</strong>
-              <span className={`phase ${e.phase}`}>{phase(e.phase)}</span>
-              <NextStep election={e} />
-            </button>
-          </li>
-        ))}
-      </ul>
+      {grouped(elections ?? [], now).map(([key, all]) => (
+        <section key={key}>
+          <h2>{group(key)}</h2>
+          <ul className="cards">
+            {all.map((e) => (
+              <li key={e.id}>
+                <button type="button" className="card" onClick={() => open(e.id)}>
+                  <strong>{e.name}</strong>
+                  <span className={`phase ${e.phase}`}>{phase(e.phase)}</span>
+                  <NextStep election={e} now={now} />
+                  <NextDate election={e} now={now} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <ActionForm
         submit={t('refresh')}
         onSubmit={async () => {
@@ -62,15 +71,29 @@ export function Elections({ open, go }) {
 }
 
 /** One sentence: what the voter can do now, or what happened. */
-function NextStep({ election }) {
+function NextStep({ election, now }) {
   const t = useTranslations('next');
-  const { phase, commitment, ballot } = election;
+  const { phase, schedule, commitment, ballot } = election;
   if (election.changed_manifest) return <span>{t('changed')}</span>;
   if (ballot.step === 'counted') return <span>{t('counted')}</span>;
   if (ballot.step === 'other') return <span>{t('other')}</span>;
   if (ballot.step === 'cast') return <span>{t('waiting_receipt')}</span>;
-  if (phase === 'preparation') return <span>{t(commitment.step === 'accepted' ? 'prepared' : 'prepare')}</span>;
+  if (phase === 'preparation') {
+    if (commitment.step === 'accepted') return <span>{t('prepared')}</span>;
+    return <span>{t({ before: 'prepare_soon', running: 'prepare', over: 'prepare_over' }[preparation(schedule, now)])}</span>;
+  }
   return <span>{t(phase)}</span>;
+}
+
+/** The next time of the schedule, with its name. */
+function NextDate({ election, now }) {
+  const t = useTranslations('election');
+  const next = nextDate(election, now);
+  return next ? (
+    <small>
+      {t(next.key)}: <Time seconds={next.at} />
+    </small>
+  ) : null;
 }
 
 export function Election({ id, onBack, openResult }) {
@@ -143,7 +166,8 @@ function Step({ election }) {
   const t = useTranslations('election');
   const reason = useTranslations('rejected');
   const { operate, status } = useDevice();
-  const { id, phase, commitment, ballot } = election;
+  const now = useNow();
+  const { id, phase, schedule, commitment, ballot } = election;
 
   // A ballot that was sent and has no receipt yet is asked for first, also after the election closed.
   if (ballot.step === 'cast') {
@@ -160,6 +184,18 @@ function Step({ election }) {
   if (phase === 'registration') return <p>{t(status.registered ? 'registration_done' : 'registration_open')}</p>;
   if (phase === 'preparation') {
     if (commitment.step === 'accepted') return <Notice kind="success">{t('prepared')}</Notice>;
+    const when = preparation(schedule, now);
+    if (when === 'before') {
+      return (
+        <p>
+          {t('prepare_from')} <Time seconds={schedule.preparation_start} />
+        </p>
+      );
+    }
+    // A commitment that was sent in time may still wait for its answer.
+    if (when === 'over' && (commitment.step === 'none' || commitment.step === 'rejected')) {
+      return <Notice kind="warning">{t('prepare_over')}</Notice>;
+    }
     return (
       <>
         {commitment.step === 'rejected' && <Notice kind="danger">{reason(commitment.reason)}</Notice>}

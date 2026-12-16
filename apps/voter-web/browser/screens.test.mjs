@@ -17,6 +17,10 @@ import en from '../messages/en.json' with { type: 'json' };
 const PIN = '28461937';
 const VERIFIER = 'https://verifier.example';
 const PICTURES = process.env.SCREENSHOTS;
+/** The test election's registration cutoff (crates/wasm/tests/world): also the start of its preparation. */
+const CUTOFF = 1_800_000_000;
+/** A time inside each phase of its schedule. The screens go by the schedule, so the page's clock moves too. */
+const TIMES = { registration: CUTOFF - 60, preparation: CUTOFF + 60, voting: CUTOFF + 7_260, counting: CUTOFF + 10_860, final: CUTOFF + 20_000 };
 
 let services, site, browser, context, page, problems;
 
@@ -37,6 +41,7 @@ after(async () => {
 async function open(locale) {
   await context?.close();
   context = await browser.newContext({ locale, viewport: { width: 900, height: 900 } });
+  await context.clock.setFixedTime(TIMES.registration * 1000);
   page = await context.newPage();
   // Anything the policy blocked, and any error of the page, fails the test that caused it.
   problems = [];
@@ -56,6 +61,7 @@ const { button, heading, text, picture, setUp, setPin, readWords, prepare: prepa
 /** Moves the election on and shows it. */
 async function openIn(phase, m = tr) {
   await services.set({ phase });
+  await context.clock.setFixedTime(TIMES[phase] * 1000);
   await showElection(m, phase);
 }
 async function prepare(m = tr) {
@@ -101,6 +107,32 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     assert.deepEqual(problems.filter((p) => !/401/.test(p)), []);
   });
 }
+
+test('the list says what comes next, and nobody is told to prepare too early or too late', async () => {
+  await setUp();
+  const group = (name) => page.getByRole('heading', { name, exact: true, level: 2 }).waitFor();
+  await page.locator('.card').waitFor();
+  await group(tr.group.upcoming);
+  await text(tr.election.registration_cutoff);
+  // The server closed the registration, the preparation has not begun.
+  await services.set({ phase: 'preparation' });
+  await showElection(tr, 'preparation');
+  await text(tr.election.prepare_from);
+  assert.equal(await button(tr.election.prepare).count(), 0);
+  await openIn('preparation');
+  await button(tr.election.prepare).waitFor();
+  // Its end passed without this device.
+  await context.clock.setFixedTime((CUTOFF + 3_700) * 1000);
+  await button(`← ${tr.election.back}`).click();
+  await group(tr.group.open);
+  await text(tr.next.prepare_over);
+  await page.locator('.card').click();
+  await text(tr.election.prepare_over);
+  assert.equal(await button(tr.election.prepare).count(), 0);
+  await openIn('counting');
+  await button(`← ${tr.election.back}`).click();
+  await group(tr.group.finished);
+});
 
 test('candidates have their pictures; a changed or missing one never stops the voter', async () => {
   await setUp();

@@ -82,6 +82,11 @@
     "not_registered_text": "To vote, register with e-Devlet before the registration cutoff.",
     "register": "Register"
   },
+  "group": {
+    "open": "Open",
+    "upcoming": "Upcoming",
+    "finished": "Closed and final"
+  },
   "phase": {
     "registration": "Registration",
     "preparation": "Preparation",
@@ -96,6 +101,8 @@
     "waiting_receipt": "Your ballot was sent; the receipt is missing.",
     "prepared": "You are ready. Wait for voting to start.",
     "prepare": "Prepare now.",
+    "prepare_soon": "The preparation has not started yet.",
+    "prepare_over": "The preparation is over; this device did not prepare.",
     "registration": "Registration is open.",
     "voting": "You can vote now.",
     "counting": "The ballots are being counted.",
@@ -117,6 +124,8 @@
     "registration_done": "You are registered. Come back when preparation starts; without preparing you cannot vote.",
     "registration_open": "To vote, register with e-Devlet first.",
     "prepare_text": "Your device proves that you are an eligible voter without saying who you are, and leaves an anonymous commitment for this election. This must be done during the preparation period.",
+    "prepare_from": "Registration is closed. The preparation starts at:",
+    "prepare_over": "The preparation is over, and this device has no finished preparation. If you prepared on another device with the same 24 words, you can vote when voting starts.",
     "prepare": "Prepare",
     "prepare_resume": "Go on preparing",
     "prepared": "You are ready. You can vote from this device when voting starts.",

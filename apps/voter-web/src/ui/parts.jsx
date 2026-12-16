@@ -36,9 +36,26 @@ export function Notice({ kind = 'info', title, children }) {
   );
 }
 
-export function ErrorNotice({ code }) {
+/** An error as a sentence. `detail` is what a service said about it, word for word. */
+export function ErrorNotice({ code, detail }) {
   const text = useErrorText();
-  return code ? <Notice kind="danger">{text(code)}</Notice> : null;
+  return code ? (
+    <Notice kind="danger">
+      {text(code)}
+      {detail && <small className="detail">{detail}</small>}
+    </Notice>
+  ) : null;
+}
+
+/** The current time in Unix seconds, read again every `every` seconds: screens change with the schedule. */
+export function useNow(every = 5) {
+  const read = () => Math.floor(Date.now() / 1000);
+  const [now, setNow] = useState(read);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(read()), every * 1000);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
 }
 
 export function Field({ label, hint, ...input }) {
@@ -75,14 +92,14 @@ export function ActionForm({ submit, onSubmit, children, danger = false }) {
     try {
       await onSubmit(Object.fromEntries(new FormData(form)));
     } catch (e) {
-      if (mounted.current) setError(e.message);
+      if (mounted.current) setError(e);
     }
     if (mounted.current) setRunning(false);
   }
   return (
     <form onSubmit={run} autoComplete="off">
       {children}
-      <ErrorNotice code={error} />
+      <ErrorNotice code={error?.message} detail={error?.detail} />
       <button type="submit" className={danger ? 'danger' : 'primary'} disabled={running} aria-busy={running}>
         {submit}
       </button>
