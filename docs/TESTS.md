@@ -437,7 +437,7 @@ kimliksiz uçlar".
 ## Oylama sunucusu ve doğrulama işçisi: `services/voting-server`, `services/verifier-worker`
 
 ### `services/voting-server/tests/elections.rs`
-**Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; uç kuralları ve hız sınırı.
+**Özet:** Bildirge yalnızca admin imzasıyla ve bir kez yayımlanıyor; uygunluk ağacı ancak doğrulanınca alınıyor; oylama ağacı dondurulup imzalanıyor; oylama listesi imzalı bildirgeleri en son bitenden başlayarak veriyor; uç kuralları ve hız sınırı.
 
 Faz 4'ten devreden iş: oylama sunucusu e-Devlet'in ağacını kesimden sonra çeker; sahte imzalı, yaprağı
 değiştirilmiş ya da eksik, başka derinlikli ağaç saklanmaz, her sorun bir kez loglanır. Bekleyen bir
@@ -476,12 +476,13 @@ geçerliyse sayılır ve ikinci cihaz onun fişini görür; ilk varanın ispatı
 *İş:* PostgreSQL. *Karar:* Faz 6, "Ağ geçidi ve kimliksiz uçlar"; Faz 9, "Aynı N_e'li iki oy, farklı cihazlar".
 
 ### `services/voting-server/tests/result.rs`
-**Özet:** Birleştirme her oy ispatı ve liste Arweave'e çıkınca bir kez kuyruğa giriyor; admin tam olarak birleştirilen sonucu imzalıyor; oylama zincir ve Arweave bitince `final` oluyor.
+**Özet:** Birleştirme her oy ispatı ve liste Arweave'e çıkınca bir kez kuyruğa giriyor; admin tam olarak birleştirilen sonucu imzalıyor; imzalı sonuç ve yayın bilgisi N_e içermeden okunuyor; oylama zincir ve Arweave bitince `final` oluyor.
 
 Sonuç imzalanmadan önce tam yeniden sayımın verisi Arweave'de olmalıdır. Başka anahtarla, başka oylama
 için ya da değiştirilmiş sayımla imzalanmış sonuç reddedilir; aynı sonucun tekrarı bir şey değiştirmez ve
 zincir yazımı bir kez kuyruğa girer. Birleştirici, zincir ve Arweave adımları SQL ile taklit edilir.
-*İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri".
+Cihazın sonuç denetimi (imza, oylama, seçenek sayısı, toplamlar) da burada sınanır.
+*İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri"; Faz 9, "Oylama sunucusuna üç okuma ucu".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.

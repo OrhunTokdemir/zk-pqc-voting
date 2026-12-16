@@ -96,6 +96,29 @@ pub async fn load<'e>(
     }))
 }
 
+/// The signed manifest and phase of the `limit` elections whose voting ends last, latest first (ties by
+/// election id, so the order is the same on every request).
+pub async fn newest<'e>(
+    executor: impl PgExecutor<'e>,
+    limit: usize,
+) -> AppResult<Vec<(SignedManifest, ElectionPhase)>> {
+    let rows: Vec<(Vec<u8>, String)> = sqlx::query_as(
+        "SELECT manifest, phase FROM elections ORDER BY voting_end DESC, election_id LIMIT $1",
+    )
+    .bind(i64::try_from(limit).map_err(|_| AppError::internal())?)
+    .fetch_all(executor)
+    .await?;
+    rows.into_iter()
+        .map(|(manifest, phase)| {
+            Ok((
+                SignedManifest::from_canonical_bytes(&manifest)
+                    .map_err(|_| AppError::internal())?,
+                ElectionPhase::from_name(&phase).ok_or_else(AppError::internal)?,
+            ))
+        })
+        .collect()
+}
+
 /// [`load`], answering 404 for an unknown election.
 pub async fn require<'e>(
     executor: impl PgExecutor<'e>,

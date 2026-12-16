@@ -250,7 +250,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             voter_access,
         ));
     Router::new()
-        .route("/v1/elections", post(elections::publish))
+        .route(
+            "/v1/elections",
+            get(elections::list).post(elections::publish),
+        )
         .route("/v1/elections/{election_id}", get(elections::info))
         .route(
             "/v1/elections/{election_id}/voting-tree",
@@ -270,7 +273,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/v1/elections/{election_id}/result",
-            post(elections::result),
+            get(elections::signed_result).post(elections::result),
+        )
+        .route(
+            "/v1/elections/{election_id}/publication",
+            get(elections::publication),
         )
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),

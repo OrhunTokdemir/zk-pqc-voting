@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Elections: publishing the manifest, reading it, the voting tree (draft and signed), the
-//! administration's signed voting root, and the result (draft and signed).
+//! Elections: publishing the manifest, listing and reading them, the voting tree (draft and signed), the
+//! administration's signed voting root, the result (draft and signed), and where it is all published.
+//!
+//! Every read answers the same bytes to everyone and carries nothing about a single voter before the
+//! election is closed (no N_e at any time: those are in the ballot list on Arweave).
 //!
 //! The three administration endpoints are authorized by the administration's ML-DSA signature on what
 //! they carry, checked with the admin key this server trusts on its own (`ADMIN_MLDSA_PUBLIC_KEY_FILE`),
@@ -19,8 +22,9 @@ use axum::response::{IntoResponse, Response};
 use zkv_api::admin::PublishElectionRequest;
 use zkv_api::publication::Kind;
 use zkv_api::voting::{
-    ElectionInfo, ElectionPhase, ResultDraft, ResultRequest, VotingRootRequest, VotingTree,
-    VotingTreeDraft,
+    ElectionInfo, ElectionList, ElectionPhase, ListedElection, MAX_LISTED_ELECTIONS, Publication,
+    PublishedCount, PublishedItem, ResultDraft, ResultRequest, ResultResponse, VotingRootRequest,
+    VotingTree, VotingTreeDraft,
 };
 use zkv_api::{API_VERSION, Ack, ErrorCode};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
@@ -117,6 +121,20 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
     tx.commit().await?;
     state.log(&format!("election {}: manifest published", id.to_hex()));
     Ok(Json(Ack::default()))
+}
+
+/// `GET /v1/elections`: the signed manifests and current phases, the elections whose voting ends last
+/// first. There is no filter and no paging: a device that asked for one election only would tell the
+/// server which election its voter looks at.
+pub async fn list(State(state): State<Arc<AppState>>) -> AppResult<Json<ElectionList>> {
+    let elections = store::newest(&state.pool, MAX_LISTED_ELECTIONS).await?;
+    Ok(Json(ElectionList {
+        v: API_VERSION,
+        elections: elections
+            .into_iter()
+            .map(|(manifest, phase)| ListedElection { manifest, phase })
+            .collect(),
+    }))
 }
 
 /// `GET /v1/elections/{election_id}`: the signed manifest and the current phase.
@@ -299,6 +317,74 @@ pub async fn result_draft(
     Ok(Json(ResultDraft {
         v: API_VERSION,
         result,
+    }))
+}
+
+/// `GET /v1/elections/{election_id}/result`: the result once the administration signed it.
+pub async fn signed_result(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<ResultResponse>> {
+    let id = parse_election_id(&election_id)?;
+    store::require(&state.pool, &id, Lock::None).await?;
+    let Some((_, Some(signed))) = stored_result(&state.pool, &id).await? else {
+        return Err(AppError::wrong_phase("the result is not signed yet"));
+    };
+    Ok(Json(ResultResponse {
+        v: API_VERSION,
+        result: from_canonical_bytes(&signed).map_err(|_| AppError::internal())?,
+    }))
+}
+
+/// `GET /v1/elections/{election_id}/publication`: which of the election's items are on Arweave (and
+/// their ids), and whether the result is on Ethereum. Ballot proofs are only counted: their rows are
+/// named by N_e.
+pub async fn publication(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<Publication>> {
+    let id = parse_election_id(&election_id)?;
+    let key = store::require(&state.pool, &id, Lock::None).await?.key();
+    let on_ethereum: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM results WHERE election_id = $1 AND chain_done)",
+    )
+    .bind(&key)
+    .fetch_one(&state.pool)
+    .await?;
+    let rows: Vec<(String, Vec<u8>, Option<String>)> = sqlx::query_as(
+        "SELECT kind, sha256, index_id FROM arweave_items \
+         WHERE election_id = $1 AND proof_id IS NULL",
+    )
+    .bind(&key)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = rows
+        .into_iter()
+        .map(|(kind, sha256, arweave_id)| {
+            Ok(PublishedItem {
+                kind: Kind::from_tag(&kind).ok_or_else(AppError::internal)?,
+                sha256: sha256.iter().map(|b| format!("{b:02x}")).collect(),
+                arweave_id,
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    items.sort_by_key(|i| i.kind);
+    let (total, uploaded): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(index_id) FROM arweave_items \
+         WHERE election_id = $1 AND proof_id IS NOT NULL",
+    )
+    .bind(&key)
+    .fetch_one(&state.pool)
+    .await?;
+    let count = |n: i64| u32::try_from(n).map_err(|_| AppError::internal());
+    Ok(Json(Publication {
+        v: API_VERSION,
+        on_ethereum,
+        items,
+        ballot_proofs: PublishedCount {
+            total: count(total)?,
+            uploaded: count(uploaded)?,
+        },
     }))
 }
 

@@ -19,6 +19,7 @@ use zkv_core::{Commitment, ElectionId, Nullifier, Vote};
 #[cfg(any(feature = "aws-lc", feature = "libcrux"))]
 use crate::ClientCheckError;
 use crate::ProofBytes;
+use crate::publication::Kind;
 
 /// Where an election is, by the manifest's schedule and the administration's gates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -67,6 +68,27 @@ impl ElectionPhase {
 #[serde(deny_unknown_fields)]
 pub struct ElectionInfo {
     pub v: u16,
+    pub manifest: SignedManifest,
+    pub phase: ElectionPhase,
+}
+
+/// Most elections one `GET /v1/elections` answer lists.
+pub const MAX_LISTED_ELECTIONS: usize = 100;
+
+/// `GET /v1/elections`: the elections whose voting ends last come first, at most
+/// [`MAX_LISTED_ELECTIONS`]. The same answer for everyone. A device shows an election only after it
+/// checked the administration's signature on its manifest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ElectionList {
+    pub v: u16,
+    pub elections: Vec<ListedElection>,
+}
+
+/// One election of an [`ElectionList`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListedElection {
     pub manifest: SignedManifest,
     pub phase: ElectionPhase,
 }
@@ -210,6 +232,48 @@ pub struct ResultDraft {
 pub struct ResultRequest {
     pub v: u16,
     pub result: Signed<ElectionResult>,
+}
+
+/// `GET /v1/elections/{election_id}/result`: the result the administration signed. A device checks the
+/// signature with the administration's key ([`verify_result`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultResponse {
+    pub v: u16,
+    pub result: Signed<ElectionResult>,
+}
+
+/// `GET /v1/elections/{election_id}/publication`: what of the election is published outside the voting
+/// server, and where. Only counts for the ballot proofs: their items are named by N_e, and an answer
+/// that listed them would put every N_e in caches and logs on the way.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Publication {
+    pub v: u16,
+    /// The result packet is on Ethereum (the manifest names the contracts and the writing account).
+    pub on_ethereum: bool,
+    /// Every item except the ballot proofs, in the order of [`Kind::ALL`].
+    pub items: Vec<PublishedItem>,
+    pub ballot_proofs: PublishedCount,
+}
+
+/// One logical item of a [`Publication`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedItem {
+    pub kind: Kind,
+    /// SHA-256 of the item's canonical bytes, lowercase hex.
+    pub sha256: String,
+    /// The Arweave data item id of its index (base64url, 43 characters); absent until it is uploaded.
+    pub arweave_id: Option<String>,
+}
+
+/// How many of the ballot proofs are on Arweave.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedCount {
+    pub total: u32,
+    pub uploaded: u32,
 }
 
 /// `POST /v1/ballots` (relay).
@@ -374,6 +438,31 @@ pub fn verify_receipt(
         return Err(ClientCheckError::WrongValue);
     }
     Ok(())
+}
+
+/// Device-side check of a signed result: the administration signed it, it is for `manifest`'s election,
+/// it has one count per choice of the ballot, and the counts add up to the valid ballots, which are no
+/// more than the commitments, which are no more than the eligible voters.
+#[cfg(any(feature = "aws-lc", feature = "libcrux"))]
+pub fn verify_result<'a>(
+    response: &'a ResultResponse,
+    admin_key: &zkv_pq_crypto::mldsa::PublicKey,
+    manifest: &zkv_core::manifest::Manifest,
+) -> Result<&'a ElectionResult, ClientCheckError> {
+    let result = response
+        .result
+        .verify(admin_key)
+        .map_err(|_| ClientCheckError::BadSignature)?;
+    let sum: u64 = result.tally.iter().map(|&n| u64::from(n)).sum();
+    if result.election_id != manifest.election_id
+        || result.tally.len() != manifest.choice_count() as usize
+        || sum != u64::from(result.valid_ballots)
+        || result.valid_ballots > result.commitments
+        || result.commitments > result.eligible
+    {
+        return Err(ClientCheckError::WrongValue);
+    }
+    Ok(result)
 }
 
 /// Checks a voting tree against its (unsigned) root: the root is for `election_id` at the manifest's
