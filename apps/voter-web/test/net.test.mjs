@@ -34,6 +34,7 @@ test('each request goes to its own service, without credentials, referrer, cache
   await net.elections();
   await net.eligibilityTree('ab01');
   await net.votingTree('ab01');
+  await net.images('ab01');
   await net.result('ab01');
   await net.publication('ab01');
   await net.ohttpKeys();
@@ -44,6 +45,7 @@ test('each request goes to its own service, without credentials, referrer, cache
     'GET http://127.0.0.1:8080/v1/elections',
     'GET http://127.0.0.1:8084/v1/elections/ab01/eligibility',
     'GET http://127.0.0.1:8080/v1/elections/ab01/voting-tree',
+    'GET http://127.0.0.1:8080/v1/elections/ab01/images',
     'GET http://127.0.0.1:8080/v1/elections/ab01/result',
     'GET http://127.0.0.1:8080/v1/elections/ab01/publication',
     'GET http://127.0.0.1:8082/v1/ohttp-keys',
@@ -63,7 +65,7 @@ test('each request goes to its own service, without credentials, referrer, cache
 test('there is no function that sends a permit request, a commitment or a ballot to a service', () => {
   const { net } = recorder();
   assert.deepEqual(Object.keys(net).sort(), [
-    'elections', 'eligibilityTree', 'ohttpKeys', 'publication', 'register', 'registrationStatus',
+    'elections', 'eligibilityTree', 'images', 'ohttpKeys', 'publication', 'register', 'registrationStatus',
     'relay', 'result', 'votingTree',
   ]);
   assert.ok(Object.isFrozen(net));

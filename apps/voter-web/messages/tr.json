@@ -158,6 +158,10 @@
     "election_closed": "Reddedildi: oylama kapanmıştı.",
     "malformed": "Reddedildi: istek okunamadı. Yeniden deneyin."
   },
+  "image": {
+    "refused": "Resim doğrulanamadı",
+    "unavailable": "Resim yüklenemedi"
+  },
   "receipt": {
     "title": "Oy fişi",
     "counted_title": "Oyunuz sayıldı",

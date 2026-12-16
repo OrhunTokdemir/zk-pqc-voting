@@ -158,6 +158,10 @@
     "election_closed": "Refused: voting was closed.",
     "malformed": "Refused: the request could not be read. Try again."
   },
+  "image": {
+    "refused": "Picture could not be verified",
+    "unavailable": "Picture could not be loaded"
+  },
   "receipt": {
     "title": "Ballot receipt",
     "counted_title": "Your ballot was counted",

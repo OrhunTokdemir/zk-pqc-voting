@@ -4,7 +4,7 @@
 // The screens' view of the device: one worker session for the page, what it last said, and the running
 // operations. The secret and the PIN are never kept here; they go to the worker and are forgotten.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '../../../../crates/wasm/js/client.mjs';
 import { createSession } from '../core/session.mjs';
 
@@ -32,6 +32,10 @@ export function DeviceProvider({ children }) {
   const [list, setList] = useState(EMPTY);
   // Election id → { step, error }: what runs for it, or how the last operation ended.
   const [operations, setOperations] = useState({});
+  // Election id → { urls: { [vote]: blob URL }, failed }: its candidates' pictures, in this page's memory.
+  const [images, setImages] = useState({});
+  // The elections whose pictures were asked for since the last lock.
+  const asked = useRef(new Set());
   // Counts locks: the screens are built anew after each, so that nothing typed or shown survives one.
   const [epoch, setEpoch] = useState(0);
   const [idle, setIdle] = useState(false);
@@ -48,6 +52,11 @@ export function DeviceProvider({ children }) {
   const forget = useCallback(() => {
     setList(EMPTY);
     setOperations({});
+    asked.current = new Set();
+    setImages((all) => {
+      for (const { urls } of Object.values(all)) Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+      return {};
+    });
     setStatus(null);
     setEpoch((n) => n + 1);
     return refreshStatus();
@@ -81,11 +90,33 @@ export function DeviceProvider({ children }) {
       epoch,
       idle,
       operations,
+      images,
       ...list,
       call,
       refreshStatus,
       async loadElections() {
         setList(await call('elections'));
+      },
+      /** Fetches an election's pictures, once; after a failure the next visit tries again. */
+      async loadImages(id) {
+        const known = asked.current;
+        if (known.has(id)) return;
+        known.add(id);
+        let loaded;
+        try {
+          const list = await call('images', id);
+          // Locked in the meantime: nothing of this device stays on the page.
+          if (asked.current !== known) return;
+          loaded = { urls: {}, failed: false };
+          for (const { vote, mediaType, data } of list) {
+            loaded.urls[vote] = URL.createObjectURL(new Blob([data], { type: mediaType }));
+          }
+        } catch {
+          if (asked.current !== known) return;
+          known.delete(id);
+          loaded = { urls: {}, failed: true };
+        }
+        setImages((all) => ({ ...all, [id]: loaded }));
       },
       /** Runs `prepare`, `vote` or `resumeBallot`. It goes on when the voter looks at another screen. */
       async operate(op, id, ...args) {
@@ -106,7 +137,7 @@ export function DeviceProvider({ children }) {
         return forget();
       },
     };
-  }, [status, fatal, epoch, idle, operations, list, refreshStatus, forget]);
+  }, [status, fatal, epoch, idle, operations, images, list, refreshStatus, forget]);
 
   return <DeviceContext value={value}>{children}</DeviceContext>;
 }

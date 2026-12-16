@@ -324,6 +324,19 @@ export function createFlow({
 
     election: (id) => view(id),
 
+    /**
+     * The candidates' pictures that match the signed manifest: [{ vote, mediaType, data }]. Asked for when
+     * the election is opened, before the voter has chosen anyone.
+     */
+    async images(id) {
+      const { status, body } = await net.images(id);
+      return voter.acceptImages(id, status, body).map((image) => {
+        const { vote, mediaType, data } = image;
+        image.free();
+        return { vote, mediaType, data };
+      });
+    },
+
     /** Preparation: eligibility tree, proof 1, e-Devlet's permit, C_e to the voting server. */
     prepare: (id) => alone(id, () => prepare(id)),
 

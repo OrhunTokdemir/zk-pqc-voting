@@ -60,6 +60,8 @@ export function createNet(services, fetchImpl = (url, options) => fetch(url, opt
     elections: () => get(`${services.voting}/v1/elections`),
     eligibilityTree: (election) => get(of('edevletAnon', election, 'eligibility')),
     votingTree: (election) => get(of('voting', election, 'voting-tree')),
+    // Every candidate's picture in one answer; there is no request for a single one.
+    images: (election) => get(of('voting', election, 'images')),
     result: (election) => get(of('voting', election, 'result')),
     publication: (election) => get(of('voting', election, 'publication')),
     // The relay: the gateway's signed keys, and encrypted requests.

@@ -117,6 +117,12 @@ const contains = (haystack, value) => spellings(value).some((s) => Buffer.from(h
 
 test('an election from registration to the result; s leaves nowhere, K only to e-Devlet', async () => {
   await prepared();
+  // Bytes cross from the worker to the page as bytes; only a picture with the signed digest does.
+  const images = await page.evaluate(
+    (id) => window.session.call('images', id).then((all) => all.map(({ data, ...i }) => ({ ...i, png: data[0] === 0x89 }))),
+    election(),
+  );
+  assert.deepEqual(images, [{ vote: 0, mediaType: 'image/png', png: true }]);
   await services.set({ slowDecisions: 2 });
   const { ballot } = await call('vote', election(), 1);
   assert.equal(ballot.step, 'counted');
@@ -161,11 +167,12 @@ test('an election from registration to the result; s leaves nowhere, K only to e
     assert.ok(seen.filter((r) => r.body.includes(value) || r.path.includes(value)).every((r) => r.through_relay));
     for (const r of own) assert.ok(!contains(r.postDataBuffer() ?? '', Buffer.from(value, 'hex')));
   }
-  // The trees are read whole; nobody asks for a path or a leaf.
+  // The trees and the pictures are read whole; nobody asks for a path, a leaf or one candidate's picture.
   const reads = new Set(seen.filter((r) => r.method === 'GET').map((r) => r.path));
   const of = (what) => `/v1/elections/${election()}/${what}`;
   assert.deepEqual([...reads].sort(), [
-    '/v1/elections', of('eligibility'), of('publication'), of('result'), of('voting-tree'), '/v1/ohttp-keys',
+    '/v1/elections', of('eligibility'), of('images'), of('publication'), of('result'), of('voting-tree'),
+    '/v1/ohttp-keys',
   ].sort());
 });
 

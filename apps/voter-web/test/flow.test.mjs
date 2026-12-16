@@ -76,6 +76,10 @@ function world({ relay, ohttpKeys = () => ok('keys'), record = null, verifier } 
     commitmentStatusRequest = () => request('commitment status');
     commitmentAnswer = (_id, r) => decided(r, () => (state.commitment = 'accepted'));
     acceptVotingTree = () => log.push('check voting tree');
+    acceptImages = (_id, status, body) => {
+      if (status !== 200) fail('server_unavailable');
+      return [{ vote: 1, mediaType: 'image/png', data: body, free: () => log.push('free picture') }];
+    };
     proveBallot = (_id, vote) => {
       log.push(`prove ballot ${vote}`);
       state.ballot = 'cast';
@@ -101,6 +105,7 @@ function world({ relay, ohttpKeys = () => ok('keys'), record = null, verifier } 
   const net = {
     eligibilityTree: tree('eligibility'),
     votingTree: tree('voting tree'),
+    images: tree('images'),
     async ohttpKeys() {
       log.push('get keys');
       return ohttpKeys();
@@ -193,6 +198,14 @@ test('the verification link carries the election and N_e after the #, and needs 
   const without = world();
   without.state.receipt = { nullifier: 'a0' };
   assert.equal(without.flow.verifyLink(ID).url, null);
+});
+
+test('pictures: one request for all of them; only what the core let through comes out', async () => {
+  const w = world();
+  // Plain values that can be sent to the page; the core's own objects are given back to it.
+  assert.deepEqual(await w.flow.images(ID), [{ vote: 1, mediaType: 'image/png', data: 'images' }]);
+  assert.deepEqual(w.log, ['get images', 'free picture']);
+  assert.deepEqual([w.state.commitment, w.state.ballot, w.stored.record], ['none', 'none', null]);
 });
 
 test('a ballot refused as a conflict brings the receipt of the one that counted', async () => {

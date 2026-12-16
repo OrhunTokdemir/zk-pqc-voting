@@ -49,7 +49,7 @@ beforeEach(async () => {
   await open('tr-TR');
 });
 
-const { button, heading, text, picture, setUp, setPin, readWords, prepare: prepareNow, castChoice, showElection } = createSteps(() => page, {
+const { button, heading, text, picture, setUp, setPin, readWords, prepare: prepareNow, castChoice, showElection, shownPictures } = createSteps(() => page, {
   account: () => services, pin: PIN, pictures: PICTURES,
 });
 
@@ -101,6 +101,62 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     assert.deepEqual(problems.filter((p) => !/401/.test(p)), []);
   });
 }
+
+test('candidates have their pictures; a changed or missing one never stops the voter', async () => {
+  await setUp();
+  await prepare();
+  await openIn('voting');
+  // The first candidate has a picture, the second none, the blank vote its own mark.
+  assert.deepEqual(await shownPictures(), [true, false, false]);
+  assert.equal(await page.locator('.option svg').count(), 2);
+  assert.equal(await page.locator('.image-problem').count(), 0);
+  assert.match(await page.locator('.option img').getAttribute('src'), /^blob:/);
+
+  // The server sends another picture than the signed one: it is not shown, and the voter is told. The
+  // pictures are asked for once per unlocking, so the device is locked in between.
+  const relock = async () => {
+    await button(tr.app.lock).click();
+    await page.getByLabel(tr.unlock.pin, { exact: true }).fill(PIN);
+    await button(tr.unlock.submit).click();
+    await openIn('voting');
+  };
+  await services.set({ faults: ['ForgedImage'] });
+  await relock();
+  await text(tr.image.refused);
+  assert.equal(await page.locator('.option img').count(), 0);
+  // Only the first candidate's option says it: the second never had a picture.
+  assert.deepEqual(
+    await page.locator('.option').evaluateAll((all) => all.map((o) => o.querySelector('.image-problem')?.textContent ?? null)),
+    [tr.image.refused, null, null],
+  );
+  await picture('refused-picture');
+
+  // No pictures at all: said differently, and voting goes on.
+  await page.route('**/images', (route) => route.abort());
+  await relock();
+  await text(tr.image.unavailable);
+  await castChoice(tr, 0);
+  await text(tr.receipt.counted_title);
+  await page.unroute('**/images');
+});
+
+test('a picture at another address cannot load', async () => {
+  // Not even from a service the page may talk to: pictures come only as bytes the core has checked.
+  const address = `${services.services.voting}/v1/elections/${services.election}/images`;
+  const blocked = await page.evaluate(
+    (src) =>
+      new Promise((resolve) => {
+        document.addEventListener('securitypolicyviolation', (e) => resolve([e.effectiveDirective, e.blockedURI]), { once: true });
+        const image = new Image();
+        image.onload = () => resolve('loaded');
+        image.src = src;
+        document.body.append(image);
+      }),
+    address,
+  );
+  assert.deepEqual(blocked, ['img-src', address]);
+  assert.ok(!(await services.seen()).some((r) => r.path.endsWith('/images')));
+});
 
 test('locking hides everything; the PIN brings it back; the words show again for the PIN', async () => {
   const words = await setUp();
