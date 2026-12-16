@@ -49,7 +49,7 @@ beforeEach(async () => {
   await open('tr-TR');
 });
 
-const { button, heading, text, picture, setUp, setPin, prepare: prepareNow, castChoice, showElection } = createSteps(() => page, {
+const { button, heading, text, picture, setUp, setPin, readWords, prepare: prepareNow, castChoice, showElection } = createSteps(() => page, {
   account: () => services, pin: PIN, pictures: PICTURES,
 });
 
@@ -108,7 +108,7 @@ test('locking hides everything; the PIN brings it back; the words show again for
   await page.getByLabel(tr.settings.current_pin, { exact: true }).last().fill(PIN);
   await button(tr.settings.show_words).click();
   await page.locator('.words').waitFor();
-  assert.deepEqual(await page.locator('.words li').allTextContents(), words);
+  assert.deepEqual(await readWords(tr), words);
   await button(tr.app.lock).click();
   await heading(tr.unlock.title);
   assert.equal(await page.locator('.words').count(), 0);
@@ -142,7 +142,8 @@ test('a restored device finds the ballot that the first one cast', async () => {
   await page.getByLabel(tr.setup.restore_label).fill(words.slice(0, 23).join(' '));
   await button(tr.setup.restore_submit).click();
   await text(tr.errors.phrase_length);
-  await page.getByLabel(tr.setup.restore_label).fill(words.join(' '));
+  // As pasted from the downloaded file, with the line break at its end.
+  await page.getByLabel(tr.setup.restore_label).fill(`${words.join(' ')}\n`);
   await button(tr.setup.restore_submit).click();
   await setPin(tr, PIN);
   await openIn('counting');

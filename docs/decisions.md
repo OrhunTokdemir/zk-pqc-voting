@@ -1587,6 +1587,9 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
 - **Gerekçe:** standart ve sınanmış bir biçim; 8 bitlik sağlama (checksum) yazım hatalarının çoğunu yakalar. Türkçe
   liste BIP-39'da yoktur: listeyi ve biçimi bizim tanımlamamız gerekirdi. İfade olmasaydı kesimden sonra cihazını
   kaybeden o oylamada oy veremezdi.
+- **Dosya olarak indirme (kullanıcı, 2026-12-16):** seçmen kelimeleri `recovery-words.txt` olarak da indirebilir (kurulumda ve
+  Ayarlar'da PIN'le). Dosyada yalnızca kelimeler vardır; geri yükleme ekranına olduğu gibi yapıştırılır. Dosya **şifreli
+  değildir**: eline geçiren s'yi de alır. Düğmenin üstündeki uyarı bunu söyler.
 
 ### PIN kuralları — soru (2026-12-16)
 - **Seçenekler:** en az 8 karakter · 6 haneli PIN · en az 12 karakterlik parola.

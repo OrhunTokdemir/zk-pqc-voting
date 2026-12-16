@@ -90,6 +90,16 @@ export function ActionForm({ submit, onSubmit, children, danger = false }) {
   );
 }
 
+/** Saves `text` as a file on the voter's computer. The browser makes the file; nothing is sent anywhere. */
+export function saveFile(name, type, text) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Bytes as text (N_e, digests, keys): shown whole, whatever their length. */
 export const Code = ({ children }) => <code className="bytes">{children}</code>;
 

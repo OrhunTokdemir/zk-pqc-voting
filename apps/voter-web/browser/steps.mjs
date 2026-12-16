@@ -4,7 +4,7 @@
 // services) and election.e2e.mjs (the real services of `make e2e-web`).
 
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import tr from '../messages/tr.json' with { type: 'json' };
 
@@ -29,13 +29,24 @@ export function createSteps(page, { account, pin, pictures }) {
     await button(m.setup.pin_submit).click();
   }
 
+  /** The 24 words on the screen; the downloaded file must hold exactly these, ready to be pasted. */
+  async function readWords(m) {
+    const words = await page().locator('.words li').allTextContents();
+    const download = page().waitForEvent('download');
+    await button(m.setup.download).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), 'recovery-words.txt');
+    assert.equal(readFileSync(await file.path(), 'utf8'), `${words.join(' ')}\n`);
+    return words;
+  }
+
   /** From the first screen to a registered device, with a few mistakes on the way. Returns the 24 words. */
   async function setUp(m = tr) {
     await heading(m.setup.welcome);
     await picture('welcome');
     await button(m.setup.create).click();
     await heading(m.setup.words);
-    const words = await page().locator('.words li').allTextContents();
+    const words = await readWords(m);
     assert.equal(words.length, 24);
     await picture('words');
     await button(m.setup.wrote_down).click();
@@ -108,5 +119,5 @@ export function createSteps(page, { account, pin, pictures }) {
     await button(m.election.send).click();
   }
 
-  return { button, heading, text, picture, setPin, setUp, showElection, prepare, castChoice };
+  return { button, heading, text, picture, setPin, readWords, setUp, showElection, prepare, castChoice };
 }

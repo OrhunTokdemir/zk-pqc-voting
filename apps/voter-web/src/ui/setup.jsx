@@ -7,18 +7,31 @@
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { useDevice } from './device.jsx';
-import { ActionForm, Field, Notice, PinFields, pins, Screen } from './parts.jsx';
+import { ActionForm, Field, Notice, PinFields, pins, saveFile, Screen } from './parts.jsx';
 
-/** Words asked for after the voter wrote the phrase down. */
+/** Words asked for after the voter wrote the phrase down or saved the file. */
 const ASKED_WORDS = 3;
 
+/**
+ * The 24 words, and a button that saves them as a plain text file. The file holds only the words, so that its
+ * content can be pasted into the restore screen as it is. It is not encrypted: the notice says what that means.
+ */
 export function Words({ words }) {
+  const t = useTranslations('setup');
   return (
-    <ol className="words" translate="no">
-      {words.split(' ').map((word, i) => (
-        <li key={i}>{word}</li>
-      ))}
-    </ol>
+    <>
+      <ol className="words" translate="no">
+        {words.split(' ').map((word, i) => (
+          <li key={i}>{word}</li>
+        ))}
+      </ol>
+      <Notice kind="warning">{t('file_warning')}</Notice>
+      <p>
+        <button type="button" onClick={() => saveFile('recovery-words.txt', 'text/plain', `${words}\n`)}>
+          {t('download')}
+        </button>
+      </p>
+    </>
   );
 }
 

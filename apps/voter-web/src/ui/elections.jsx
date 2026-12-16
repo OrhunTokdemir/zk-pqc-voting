@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { useDevice } from './device.jsx';
-import { ActionForm, Code, ErrorNotice, Notice, Screen, Time } from './parts.jsx';
+import { ActionForm, Code, ErrorNotice, Notice, saveFile, Screen, Time } from './parts.jsx';
 
 /** The name of choice `vote`: a candidate, or the blank vote after the last one. */
 export function useChoiceName() {
@@ -244,13 +244,8 @@ function Receipt({ election }) {
   const instead = ballot.step === 'other' && ballot.sent !== null;
 
   async function download() {
-    const url = URL.createObjectURL(new Blob([await call('receiptFile', id)], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
     // The file's name does not tell which election it belongs to.
-    a.download = 'receipt.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    saveFile('receipt.json', 'application/json', await call('receiptFile', id));
   }
   return (
     <section className="receipt">
