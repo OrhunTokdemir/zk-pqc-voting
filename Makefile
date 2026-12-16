@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -167,11 +167,29 @@ NODE_TEST_REPORT ?= $(or $(TMPDIR),/tmp)/zkv-node-test-report.jsonl
 NODE_TEST_REPORTERS = --test-reporter=spec --test-reporter-destination=stdout \
                       --test-reporter=./scripts/test-reporter.mjs --test-reporter-destination=$(NODE_TEST_REPORT)
 
-wasm-test: wasm-pkg ## wasm build: both proofs through the worker's message handler (Node); OHTTP builds
+wasm-test: wasm-pkg ## wasm build in Node: the voter's object, both proofs, the public checks; OHTTP builds
 	cargo build --locked -p zk-pqc-voting-ohttp -p zk-pqc-voting-api --features zk-pqc-voting-api/libcrux \
 		--target wasm32-unknown-unknown
 	cargo run --locked -q -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json
 	node --test $(NODE_TEST_REPORTERS) "crates/wasm/test/*.test.mjs"
+
+# The voter application's core in a real browser (docs/TESTS.md): worker, WebCrypto, IndexedDB, and HTTP to
+# in-memory services with public test keys. BROWSER=firefox picks another browser; install them once with
+# `npx playwright install chromium firefox`.
+browser-test: wasm-pkg ## Voter core in a real browser (Playwright): flow, storage, what leaves the device
+	cargo build --locked -p zk-pqc-voting-devtool --example voter_fixture
+	node --test $(NODE_TEST_REPORTERS) "apps/voter-web/browser/*.test.mjs"
+
+# The simd128 build goes to its own target folder: another RUSTFLAGS value would rebuild everything in
+# target/wasm32-unknown-unknown each time.
+WASM_SIMD_TARGET := target/wasm-simd
+browser-measure: wasm-pkg ## Proof and Argon2id times in Chromium and Firefox, with and without simd128
+	CARGO_TARGET_DIR=$(WASM_SIMD_TARGET) RUSTFLAGS="-C target-feature=+simd128" \
+		cargo build --locked --release -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
+	wasm-bindgen --target web --out-dir target/wasm-pkg/web-simd \
+		$(WASM_SIMD_TARGET)/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
+	cargo run --locked -q -p zk-pqc-voting-wasm --example wasm_fixture > target/wasm-pkg/fixture.json
+	node apps/voter-web/browser/measure.mjs
 
 # Two passes: the native targets of deny.toml, then the voter's wasm build on its own (why: deny.toml).
 deny: ## cargo-deny: licenses, advisories, bans, sources (native targets, then wasm32)
@@ -189,7 +207,7 @@ check-workflows: ## Workflow rules (docs/decisions.md), actionlint, zizmor
 	@command -v zizmor >/dev/null || { echo "zizmor is not installed: make install-tools" >&2; exit 1; }
 	zizmor --offline --min-severity low .github
 
-ci-local: lint test test-db wasm-test deny licenses check-workflows ## The CI checks, locally
+ci-local: lint test test-db wasm-test browser-test deny licenses check-workflows ## The CI checks, locally
 	@command -v gitleaks >/dev/null || { echo "gitleaks is not installed: make install-tools" >&2; exit 1; }
 	gitleaks git --redact --no-banner --log-level warn .
 	@echo "ci-local: all checks passed"

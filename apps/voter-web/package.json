@@ -4,5 +4,12 @@
   "private": true,
   "description": "Voter app (Next.js + WebAssembly): registration, commitment, ballot, receipt, results. Phase 9.",
   "license": "MIT OR Apache-2.0",
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node --test browser/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
 }

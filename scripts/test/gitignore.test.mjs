@@ -18,7 +18,7 @@ const MUST_IGNORE = [
   '.claude/settings.local.json', 'CLAUDE.local.md',
   'data/devtool/voters.json', 'data/arlocal/logs', 'db.dump', 'post-processing-1/x',
   'target/debug/a', 'node_modules/x/index.js', 'tools/arlocal/node_modules/arlocal/package.json',
-  'apps/voter-web/.next/x', 'out/a', 'out-compressed/a', 'contracts/out/X.json', 'contracts/cache/x',
+  'apps/voter-web/.next/x', 'apps/voter-web/voter-config.json', 'apps/voter-web/public/voter/worker.mjs', 'out/a', 'out-compressed/a', 'contracts/out/X.json', 'contracts/cache/x',
   'contracts/broadcast/x.json', 'contracts/deployments/31337.json', 'crates/wasm/pkg/x.wasm', 'a.log',
 ];
 
@@ -29,6 +29,7 @@ const MUST_TRACK = [
   'reports/2026-12-11-anvil-arlocal-8oy/summary.md', 'reports/x/run.json', '.sqlx/query-a.json',
   'crates/chain/src/signer.rs', 'crates/pq-crypto/src/seed.rs', 'crates/core/src/key.rs',
   'crates/circuits/src/output.rs', 'crates/circuits/src/outputs/mod.rs', 'apps/setup-ui/src/envfile.mjs',
+  'apps/voter-web/src/core/worker.mjs', 'apps/voter-web/browser/core.test.mjs',
   'deploy/docker-compose.yml', 'deploy/postgres/init/01-init.sh', 'docs/decisions.md',
   'scripts/keys-dev.mjs', 'scripts/tool-versions', '.github/workflows/ci.yml', 'LICENSE-MIT', 'LICENSE-APACHE',
   'contracts/deployments/11155111.json', 'contracts/src/SSTORE2Store.sol', 'contracts/lib/forge-std/src/Test.sol',
