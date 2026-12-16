@@ -50,8 +50,8 @@ test('a voter in a browser: registration, preparation, ballot, receipt and the s
   await steps.picture('prepared');
 
   await show('voting', 5 * MINUTE);
-  // devtool's first candidate has a picture, the second none.
-  assert.deepEqual(await steps.shownPictures(), [true, false, false]);
+  // Of devtool's four candidates the second has no picture; the blank vote never has one.
+  assert.deepEqual(await steps.shownPictures(), [true, false, true, true, false]);
   await steps.castChoice(m, CHOICE);
   await page.getByText(m.receipt.counted_title).waitFor({ timeout: 2 * MINUTE });
   await steps.picture('receipt');

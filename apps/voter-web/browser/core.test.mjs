@@ -119,10 +119,10 @@ test('an election from registration to the result; s leaves nowhere, K only to e
   await prepared();
   // Bytes cross from the worker to the page as bytes; only a picture with the signed digest does.
   const images = await page.evaluate(
-    (id) => window.session.call('images', id).then((all) => all.map(({ data, ...i }) => ({ ...i, png: data[0] === 0x89 }))),
+    (id) => window.session.call('images', id).then((all) => all.map(({ data, ...i }) => ({ ...i, jpeg: data[0] === 0xff }))),
     election(),
   );
-  assert.deepEqual(images, [{ vote: 0, mediaType: 'image/png', png: true }]);
+  assert.deepEqual(images, [{ vote: 0, mediaType: 'image/jpeg', jpeg: true }]);
   await services.set({ slowDecisions: 2 });
   const { ballot } = await call('vote', election(), 1);
   assert.equal(ballot.step, 'counted');
