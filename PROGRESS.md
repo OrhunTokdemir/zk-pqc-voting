@@ -27,7 +27,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
-| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19) |
+| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19; 2. PR: yönetim çekirdeği, PR #20) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
@@ -324,7 +324,7 @@ verilebilecek, kolay ayrılan işlerdir.
       verilir (`GET /v1/elections/{id}/images`), Arweave'e gitmez. Göç 0004.
 - [x] Seçmen cihazı yalnızca özeti tutan resmi gösterir; resim yoksa nötr yer tutucu, değiştirilmişse uyarı. Oy verme durmaz.
 
-**2. PR: yönetim çekirdeği** (bitti; PR #NN)
+**2. PR: yönetim çekirdeği** (bitti; PR #20)
 
 - [x] Admin CLI (`apps/admin-cli`): şifreli anahtar dosyası, panel için tek kullanımlık giriş bağlantısı; bildirge, hazırlığın erken
       bitişi, oylama kökü, sonuç ve OHTTP anahtar yapılandırması imzaları. Her imzadan önce denetler, gösterir ve onay ister.
