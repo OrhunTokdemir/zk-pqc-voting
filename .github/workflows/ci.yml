@@ -106,7 +106,7 @@ jobs:
         run: |
           npm ci
           npx --no playwright install --with-deps chromium
-      - name: The voter application in Chromium (in-memory services, public test keys)
+      - name: The voter application and the panel in Chromium (in-memory services, public test keys)
         run: make browser-test NODE_TEST_REPORT="$RUNNER_TEMP/browser-tests.jsonl"
       - name: Browser test summary
         if: ${{ !cancelled() }}

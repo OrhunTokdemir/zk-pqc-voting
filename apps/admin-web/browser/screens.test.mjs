@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The administration panel's screens in a real browser: the built static files under their
+// Content-Security-Policy, against a fake of the local server (fake.mjs). BROWSER=firefox picks another
+// browser; SCREENSHOTS=<folder> also saves a picture of each screen.
+
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, beforeEach, test } from 'node:test';
+import playwright from 'playwright';
+import { IDS, serveFake, TOKEN } from './fake.mjs';
+import en from '../messages/en.json' with { type: 'json' };
+import tr from '../messages/tr.json' with { type: 'json' };
+
+const PICTURES = process.env.SCREENSHOTS;
+const NOW = 1_800_000_000;
+const CAT = new URL('../../../crates/api/fixtures/cat-orange.jpg', import.meta.url).pathname;
+
+let fake, browser, context, page, problems;
+before(async () => {
+  fake = await serveFake();
+  browser = await playwright[process.env.BROWSER ?? 'chromium'].launch();
+});
+after(async () => {
+  await browser?.close();
+  fake?.close();
+});
+
+/** A new browser profile; `link` opens the terminal's link, without it the panel has no session. */
+async function open({ locale = 'tr-TR', link = true } = {}) {
+  await context?.close();
+  fake.reset(NOW);
+  // Another zone than Türkiye's: the panel must show and read Türkiye time all the same.
+  context = await browser.newContext({ locale, timezoneId: 'America/New_York', viewport: { width: 1100, height: 900 } });
+  await context.clock.setFixedTime(NOW * 1000);
+  page = await context.newPage();
+  problems = [];
+  // A 401 or 403 answer is written to the console by the browser itself; the tests that cause one expect it.
+  page.on('console', (m) => m.type() === 'error' && !/status of 40[13]|status: 40[13]/.test(m.text()) && problems.push(m.text()));
+  page.on('pageerror', (e) => problems.push(String(e)));
+  await page.goto(`${fake.origin}/${link ? `#login=${TOKEN}` : ''}`);
+}
+beforeEach(() => open());
+
+const button = (name) => page.getByRole('button', { name, exact: true });
+const heading = (name, level = 1) => page.getByRole('heading', { name, exact: true, level }).waitFor();
+const text = (value) => page.getByText(value).first().waitFor();
+const card = (name) => page.locator('.card', { hasText: name });
+const dialog = () => page.locator('dialog.sign');
+let count = 0;
+async function picture(name) {
+  if (!PICTURES) return;
+  mkdirSync(PICTURES, { recursive: true });
+  await page.screenshot({ path: join(PICTURES, `${String(++count).padStart(2, '0')}-${name}.png`), fullPage: true });
+}
+/** Nothing was blocked by the policy, and the page had no error. */
+const clean = () => assert.deepEqual(problems, []);
+const sent = (path) => fake.world.requests.filter((r) => r.path.startsWith(path));
+
+for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
+  test(`every screen shows what waits, the turnout and the accounts (${locale})`, async () => {
+    await open({ locale });
+    await heading(m.elections.title);
+    for (const name of ['open', 'upcoming', 'finished']) await heading(m.group[name], 2);
+    await text(m.elections.draft_waits);
+    // Between the cutoff and the preparation's start the election is still upcoming, whatever its phase is.
+    await card('Hazırlığı bekleyen').getByText(m.phase.before_preparation).waitFor();
+    await card('Sayılan oylama').getByText(m.elections.waits_for.replace('{what}', m.sign.kind_result)).waitFor();
+    await picture('elections');
+
+    await card('Hazırlanan oylama').click();
+    await heading('Hazırlanan oylama');
+    const row = page.getByRole('row', { name: m.turnout.prepared });
+    assert.deepEqual((await row.locator('td').allTextContents()).map((s) => s.replace(/\s/g, '')), ['5', locale === 'tr-TR' ? '%62,5' : '62.5%', '1', '2']);
+    assert.equal(await row.locator('.bar > span').evaluate((bar) => Math.round((bar.offsetWidth / bar.parentElement.offsetWidth) * 1000)), 625);
+    await text(m.gates.voting_root_not_ready);
+    await picture('preparation');
+    await button(`← ${m.elections.title}`).click();
+
+    // Votes per candidate: after the close only.
+    await card('Süren oylama').click();
+    await heading('Süren oylama');
+    await page.getByRole('row', { name: m.turnout.voted }).waitFor();
+    assert.equal(await button(m.election.open_result).count(), 0);
+    await button(`← ${m.elections.title}`).click();
+    await card('Sayılan oylama').click();
+    await button(m.election.open_result).click();
+    await heading(m.result.title);
+    await text(m.result.unofficial);
+    assert.deepEqual(await page.locator('tbody td:nth-of-type(1)').allTextContents(), ['4', '2', '1']);
+    await picture('unofficial');
+    assert.equal(sent(`/v1/admin/elections/${IDS.voting}/tally`).length, 0);
+
+    // The browser's own way back, without loading the page again.
+    const loaded = await page.evaluate(() => performance.timeOrigin);
+    await page.goBack();
+    await heading('Sayılan oylama');
+    assert.equal(await page.evaluate(() => performance.timeOrigin), loaded);
+
+    for (const [at, shown] of [['wallets', m.wallets.low], ['keys', m.keys.unreachable], ['jobs', 'timeout']]) {
+      await button(m.app[at]).click();
+      await text(shown);
+      await picture(at);
+    }
+    await page.getByRole('button', { name: new RegExp(m.jobs.requeue) }).click();
+    await text(m.jobs.none);
+    assert.equal(sent('/v1/admin/jobs/42/requeue').length, 1);
+    clean();
+  });
+}
+
+test('a name from outside is text, never markup', async () => {
+  await card('Taslak oylama').click();
+  await text('Ayşe <b>Deneme</b>');
+  await button(tr.sign.open_election).click();
+  await dialog().getByText('<img src=x onerror=alert(1)>').waitFor();
+  clean();
+});
+
+test('a link works once and leaves the address; without a session there is only the hint', async () => {
+  await heading(tr.elections.title);
+  assert.equal(await page.evaluate(() => location.href), `${fake.origin}/`);
+  // Nothing about the session is readable by scripts or stored by the page.
+  assert.deepEqual(await page.evaluate(() => [document.cookie, sessionStorage.length, Object.keys(localStorage)]), ['', 0, []]);
+  await page.reload();
+  await heading(tr.elections.title);
+  await button(tr.app.logout).click();
+  await heading(tr.login.title);
+  assert.equal(await page.locator('input').count(), 0);
+  await page.goto(`${fake.origin}/#login=${TOKEN}`);
+  await text(tr.errors.link_used);
+  await open({ link: false });
+  await heading(tr.login.title);
+  assert.equal(await page.locator('.notice.danger').count(), 0);
+  // The first use of a new link in the same tab, where only the part after `#` changes.
+  await page.evaluate((token) => (location.hash = `login=${token}`), TOKEN);
+  await heading(tr.elections.title);
+  // The session ends somewhere else: the next answer brings the login back, and nothing stays on the screen.
+  fake.world.over = true;
+  await button(tr.app.keys).click();
+  await heading(tr.login.title);
+  clean();
+});
+
+test('the panel refreshes by itself in the background, and not in a hidden tab', async () => {
+  await context.close();
+  fake.reset(NOW);
+  context = await browser.newContext({ locale: 'tr-TR' });
+  await context.clock.install({ time: NOW * 1000 });
+  page = await context.newPage();
+  await page.goto(`${fake.origin}/#login=${TOKEN}`);
+  await card('Süren oylama').click();
+  const voted = page.getByRole('row', { name: tr.turnout.voted }).locator('td').first();
+  await voted.getByText('6', { exact: true }).waitFor();
+  const path = `/v1/admin/elections/${IDS.voting}`;
+  assert.deepEqual(sent(path).map((r) => r.background), [false]);
+  fake.world.elections[1].ballots.accepted = 7;
+  fake.world.keyUntil = null;
+  await context.clock.runFor(5_500);
+  await voted.getByText('7', { exact: true }).waitFor();
+  await text(tr.app.key_locked);
+  assert.deepEqual(sent(path).map((r) => r.background), [false, true]);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+  });
+  await context.clock.runFor(30_000);
+  assert.equal(sent(path).length, 2);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => true);
+  for (const end = Date.now() + 5_000; sent(path).length < 3 && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
+  assert.equal(sent(path).length, 3);
+});
+
+test('the wizard names mistakes, makes a picture small, and creates a draft that can be signed', async () => {
+  await button(tr.elections.new).click();
+  await heading(tr.wizard.title);
+  await button(tr.wizard.next).click();
+  await text(tr.wizard.problem_name_missing);
+  await picture('wizard-mistakes');
+  await page.getByLabel(tr.wizard.name, { exact: true }).fill('Yeni kurul');
+  const names = page.getByLabel(tr.wizard.candidate_name, { exact: true });
+  await names.nth(0).fill('Bir');
+  await names.nth(1).fill('İki');
+  await page.getByLabel(tr.wizard.picture).nth(1).setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') });
+  await text(tr.errors.picture_unreadable);
+  // A photograph from a phone: far more pixels than the server takes.
+  const big = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3_000;
+    canvas.height = 2_000;
+    const context = canvas.getContext('2d');
+    for (let i = 0; i < 4_000; i++) {
+      context.fillStyle = `hsl(${(i * 37) % 360} 80% 50%)`;
+      context.fillRect((i * 97) % 3_000, (i * 61) % 2_000, 60, 60);
+    }
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.getByLabel(tr.wizard.picture).nth(1).setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.from(big, 'base64') });
+  await page.locator('fieldset img').waitFor();
+  assert.equal(await page.getByText(tr.errors.picture_unreadable).count(), 0);
+  // The second candidate becomes the first, with its picture.
+  await button(tr.wizard.up).click();
+  await page.getByLabel(tr.wizard.picture).nth(1).setInputFiles(CAT);
+  await page.locator('fieldset img').nth(1).waitFor();
+  await picture('wizard-ballot');
+  await button(tr.wizard.next).click();
+  await page.getByLabel('6 Ankara').check();
+  await page.getByLabel(tr.wizard.max_voters).fill('100');
+  await picture('wizard-voters');
+  await button(tr.wizard.next).click();
+  await page.getByLabel(tr.schedule.registration_cutoff).fill('2027-01-15T11:00');
+  await button(tr.wizard.next).click();
+  await text(tr.wizard.problem_cutoff_past);
+  for (const [key, time] of [['registration_cutoff', '12:00'], ['preparation_start', '12:00'], ['preparation_end', '13:00'], ['voting_start', '13:30'], ['voting_end', '14:00']]) {
+    await page.getByLabel(tr.schedule[key]).fill(`2027-01-15T${time}`);
+  }
+  await picture('wizard-schedule');
+  await button(tr.wizard.next).click();
+  await text(tr.wizard.summary);
+  await text('15 Ocak 2027 13:30');
+  await picture('wizard-summary');
+  await button(tr.wizard.create).click();
+  await heading('Yeni kurul');
+  await text(tr.draft.not_published);
+
+  const [{ body }] = sent('/v1/admin/drafts').filter((r) => r.method === 'POST');
+  assert.deepEqual(body.candidates.map((c) => c.name), ['İki', 'Bir']);
+  for (const { image } of body.candidates) {
+    const bytes = Buffer.from(image, 'base64');
+    assert.ok(bytes.length < 100_000, `${bytes.length}`);
+    assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  }
+  // The drawn picture is a new one: nothing else of the chosen file goes along.
+  assert.notDeepEqual(Buffer.from(body.candidates[1].image, 'base64'), readFileSync(CAT));
+  assert.deepEqual(body.voter_criteria, { min_age: 18, max_age: null, provinces: [6] });
+  assert.equal(body.tree_depth, 7);
+  assert.equal(body.schedule.voting_start, Date.UTC(2027, 0, 15, 10, 30) / 1000);
+  clean();
+});
+
+test('a draft is thrown away only after a second thought', async () => {
+  await card('Taslak oylama').click();
+  await button(tr.draft.discard).click();
+  assert.equal(sent(`/v1/admin/drafts/${IDS.draft}/discard`).length, 0);
+  await page.getByLabel(tr.draft.discard_sure).check();
+  await button(tr.draft.discard).click();
+  await heading(tr.elections.title);
+  await card('Süren oylama').waitFor();
+  assert.equal(await card('Taslak oylama').count(), 0);
+  clean();
+});
+
+test('a signature: checked content first, then one button; the browser sends only the confirmation', async () => {
+  const w = fake.world;
+  w.prepare.steps = [{ step: 'checking' }, { step: 'downloading', done: 3, files: 9 }, { step: 'verifying', last: 'group 2' }];
+  w.outcomes = [{ state: 'locked' }, { state: 'signed' }];
+  w.onSigned = () => (w.elections[2].gates.result = 'signed');
+  await card('Sayılan oylama').click();
+  await text(tr.gates.result_waiting);
+  await button(tr.sign.open_result).click();
+  await text('3 / 9');
+  await text(tr.sign.verifying);
+  await dialog().locator('.line.warning').waitFor();
+  await picture('sign-result');
+  await button(tr.sign.confirm_result).click();
+  // The key is locked: the same content stays, and the same button works after the password.
+  await text(tr.sign.locked);
+  await button(tr.sign.confirm_result).click();
+  await text(tr.sign.signed_result);
+  const confirmed = sent('/v1/local/sign/confirm');
+  assert.equal(confirmed.length, 2);
+  for (const { body } of confirmed) assert.deepEqual(Object.keys(body).sort(), ['confirmation', 'v']);
+  assert.equal(confirmed[0].body.confirmation, confirmed[1].body.confirmation);
+  await button(tr.sign.close).click();
+  await page.locator('.gate').nth(2).getByText(tr.gates.signed).waitFor();
+  assert.equal(await button(tr.sign.open_result).count(), 0);
+  clean();
+});
+
+test('what must not be signed has no button; a used confirmation says so; a failure can be repeated', async () => {
+  const w = fake.world;
+  w.prepare.refused = 'ispat geçersiz: grup 3';
+  await card('Sayılan oylama').click();
+  await button(tr.sign.open_result).click();
+  await text('ispat geçersiz: grup 3');
+  assert.equal(await button(tr.sign.confirm_result).count(), 0);
+  w.prepare.refused = null;
+  w.outcomes = [{ state: 'gone' }, { state: 'failed', message: 'voting-server: 503', half: false, ends_at: null }];
+  await button(tr.sign.again).click();
+  await button(tr.sign.confirm_result).click();
+  await text(tr.sign.gone);
+  await button(tr.sign.again).click();
+  await button(tr.sign.confirm_result).click();
+  await text('voting-server: 503');
+  await button(tr.sign.cancel).click();
+  await dialog().waitFor({ state: 'detached' });
+  // Nothing was signed: the election still waits.
+  await text(tr.gates.result_waiting);
+  // A confirmation that runs out while the window is open takes the button away.
+  await button(tr.sign.open_result).click();
+  await button(tr.sign.confirm_result).waitFor();
+  await context.clock.setFixedTime((NOW + 301) * 1000);
+  await text(tr.sign.run_out);
+  assert.equal(await button(tr.sign.confirm_result).count(), 0);
+  clean();
+});
+
+test('an early end asks for a notice time; a half-sent one is signed again with the same time', async () => {
+  const w = fake.world;
+  w.outcomes = [{ state: 'failed', message: 'voting-server: 503', half: true, ends_at: NOW + 600 }];
+  w.onSigned = () => (w.elections[0].preparation_end = NOW + 600);
+  await card('Hazırlanan oylama').click();
+  await page.getByText(tr.early_end.title).click();
+  await page.getByLabel(tr.early_end.notice).selectOption('10');
+  await button(tr['sign']['open_preparation-end']).click();
+  await picture('sign-early-end');
+  await button(tr['sign']['confirm_preparation-end']).click();
+  await text(tr.sign.half);
+  await button(tr.sign.again).click();
+  await button(tr['sign']['confirm_preparation-end']).click();
+  await text(tr['sign']['signed_preparation-end']);
+  const asked = sent(`/v1/local/sign/preparation-end/${IDS.preparation}/prepare`).map((r) => [r.body.lang, r.body.ends_at]);
+  assert.deepEqual(asked, [['tr', NOW + 600], ['tr', NOW + 600]]);
+  await button(tr.sign.close).click();
+  await text(tr.election.ended_early);
+  // It can be decided once.
+  assert.equal(await page.getByText(tr.early_end.title).count(), 0);
+  clean();
+});
+
+test('a signed result replaces the count, and a difference between them is an alarm', async () => {
+  const w = fake.world;
+  w.elections[2].phase = 'final';
+  w.tally.signed = { statement: { tally: [4, 2, 1], eligible: 8, commitments: 8, valid_ballots: 7 }, signature: 'x' };
+  await card('Sayılan oylama').click();
+  await button(tr.election.open_result).click();
+  await text(tr.result.official);
+  await picture('official');
+  assert.equal(await page.locator('.notice.danger').count(), 0);
+  await button('← Sayılan oylama').click();
+  w.tally.unofficial = [5, 1, 1];
+  await button(tr.election.open_result).click();
+  await page.getByRole('alert').getByText(tr.result.differs).waitFor();
+  assert.deepEqual(await page.locator('tbody td:nth-of-type(1)').allTextContents(), ['4', '2', '1']);
+  clean();
+});

@@ -27,7 +27,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
-| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19; 2. PR: yönetim çekirdeği, PR #20) |
+| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19; 2. PR: yönetim çekirdeği, PR #20; 3. PR: panel, PR #21) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
@@ -184,7 +184,7 @@ verilebilecek, kolay ayrılan işlerdir.
     sınırlanması, sınırların yeniden gözden geçirilmesi → Faz 8 (devtool).
   - Seçmen uygulamasında OHTTP istemcisi (WASM), gömülü admin anahtarıyla yapılandırma denetimi, rastgele
     bekleme (0–10 s), 400'de yapılandırmayı yeniden çekme → Faz 9.
-  - Anahtar yapılandırmasını imzalayan admin aracı, panelde parmak izi → Faz 10 (CLI yapıldı, ekran 3. PR'da).
+  - Anahtar yapılandırmasını imzalayan admin aracı, panelde parmak izi → Faz 10 (yapıldı).
   - Aktarıcı üzerinden tek oy ispatı çekme (büyük yanıt sınıfı) → Faz 11.
   - Aktarıcı ve ağ geçidi sayaçlarının metrik olarak dışa açılması → Faz 12.
 
@@ -334,7 +334,16 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Hazırlık imzalı iletiyle erken bitirilebilir (e-Devlet ve oylama sunucusu). Göç 0005 (`voting`), 0003 (`edevlet`).
 - [x] Testte gönderilen her bayt kaydedildi: anahtar, parola ve anahtar dosyası hiçbirinde yok.
 
-**3. PR: panel ekranları** — panel, yeni oylama sihirbazı, oylama listeleri, `make e2e-admin`.
+**3. PR: panel ekranları ve butonla imza** (bitti; PR #21)
+
+- [x] `admin-cli panel`: yönetimin bilgisayarında yalnızca yerel adreste çalışır, paneli sunar, imzayı kendi sürecinde atar. Önce
+      denetleyip gösterir, sonra tek kullanımlık onayla yalnızca gösterileni imzalar. Terminal komutları aynı kodu kullanır.
+- [x] `apps/admin-web` (Türkçe, İngilizce): oylama listesi, yeni oylama sihirbazı, imzalar, erken bitirme, canlı katılım, sonuç,
+      cüzdanlar, anahtar parmak izleri, başarısız işler.
+- [x] Seçmen uygulamasının listesi üç başlıkta; hazırlık başlamadan "Şimdi hazırlanın" yazmıyor.
+- [x] Paneli elle deneme: `make e2e-admin ARGS=--manual` (8 sahte seçmen, gerçek servisler).
+
+**4. PR: panelin ek özellikleri** — ana sayfa, zaman çizelgesi, denetim kaydı, kopyalama, arama, dışa aktarma, `make e2e-admin`.
 
 ## Bakım (fazlar arası)
 

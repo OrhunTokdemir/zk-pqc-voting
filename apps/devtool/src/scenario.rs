@@ -17,6 +17,9 @@
 //! 5. every fake voter's (N_e, vote) is in that list with the vote they cast (their receipts were
 //!    checked when the ballots counted).
 //!
+//! With `--panel` a person does the administration's part in the panel (apps/admin-web): panel.rs waits for
+//! the election and for each signature, and everything else, the end checks included, is the same.
+//!
 //! With `--guest` one more voter takes part through the voter application in a browser (guest.rs): devtool
 //! opens the account and waits for the registration; the ballot is the one in the published list that is
 //! no fake voter's, compared with the receipt the browser test saved.
@@ -46,7 +49,7 @@ use zkv_circuits::stark::{PermitInput, prove_permit};
 use zkv_config::Config;
 use zkv_core::codec::to_canonical_bytes;
 use zkv_core::field::Digest;
-use zkv_core::manifest::{EthAddress, NamedAddress, Schedule, SolanaAddress};
+use zkv_core::manifest::{EthAddress, Manifest, NamedAddress, Schedule, SolanaAddress};
 use zkv_core::merkle::MerkleTree;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_core::{Commitment, ElectionId, Secret, Vote};
@@ -58,6 +61,7 @@ use crate::device::{self, BallotOutcome, BallotPlan, CommitOutcome, Ctx, Size, T
 use crate::guest::{self, Guest};
 use crate::limits;
 use crate::net::Net;
+use crate::panel;
 use crate::stats::{self, Stage};
 use crate::store::{self, StoredVoter};
 
@@ -210,8 +214,8 @@ pub fn apportion(total: usize, weights: &[f64]) -> Vec<usize> {
     parts
 }
 
-/// Decides, before anything is sent, what every fake voter will do (so `expected.json` is fixed in
-/// advance and cannot be fitted to the result):
+/// Decides, before any commitment or ballot is sent, what every fake voter will do (so `expected.json` is
+/// fixed in advance and cannot be fitted to the result):
 ///
 /// - the last `round(n × unsigned)` voters send a commitment without e-Devlet's signature and never vote;
 /// - every other voter casts one counted vote; their votes follow `weights` (largest remainder) and are
@@ -279,6 +283,36 @@ pub fn assign(n: usize, choices: u32, weights: &[f64], inj: Injections) -> Assig
 pub fn tree_depth(n: usize) -> u8 {
     let need = n.max(2).next_power_of_two().trailing_zeros() as u8;
     (need + 1).clamp(2, 10)
+}
+
+/// Writes the election's shape and the plan for it into the summary.
+fn describe(summary: &mut RunSummary, m: &Manifest, plan: &Assignment) {
+    summary.election_id = m.election_id.to_hex();
+    summary.candidates = m.candidates.len();
+    summary.group_size = m.group_size;
+    summary.tree_depth = m.tree_depth;
+    summary.choices = m.candidates.iter().map(|c| c.name.clone()).collect();
+    if m.blank_vote {
+        summary.choices.push("Boş oy".into());
+    }
+    summary.expected_tally = plan.expected.clone();
+    let count = |is: fn(&BallotPlan) -> bool| plan.ballots.iter().filter(|(_, b)| is(b)).count();
+    summary.injections = [
+        (
+            "invalid",
+            count(|b| matches!(b, BallotPlan::InvalidProof { .. })),
+        ),
+        (
+            "wrong_root",
+            count(|b| matches!(b, BallotPlan::WrongRoot(_))),
+        ),
+        ("double", count(|b| matches!(b, BallotPlan::Double { .. }))),
+        ("race", count(|b| matches!(b, BallotPlan::Race { .. }))),
+        ("unsigned", plan.unsigned.len()),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
 }
 
 /// The windows of the schedule, from the time one proof takes here.
@@ -499,13 +533,6 @@ pub async fn full(
     let hex = id.to_hex();
     let dir = s.out.clone().unwrap_or_else(|| store::run_dir(root, &hex));
     store::private_dir(&dir)?;
-    // The candidates and the blank vote, which every election offers (the last choice).
-    let choices = (s.candidates + 1) as u32;
-    let weights = s
-        .distribution
-        .clone()
-        .unwrap_or_else(|| vec![1.0 / f64::from(choices); choices as usize]);
-    let plan = assign(s.voters, choices, &weights, s.injections);
     let depth = tree_depth(s.voters + usize::from(s.guest_secs.is_some()));
     if s.guest_secs.is_some() {
         if arweave != ArweaveProfile::Arlocal {
@@ -526,54 +553,12 @@ pub async fn full(
         direct: s.direct,
         eth: eth.as_str().into(),
         arweave: arweave.as_str().into(),
-        candidates: s.candidates,
-        group_size: s.group_size,
-        tree_depth: depth,
         machine: Machine {
             cores,
             free_memory_gb: free,
             proof_concurrency: provers,
             requests_in_flight: limits::MAX_IN_FLIGHT,
         },
-        injections: [
-            (
-                "invalid",
-                plan.ballots
-                    .iter()
-                    .filter(|b| matches!(b.1, BallotPlan::InvalidProof { .. }))
-                    .count(),
-            ),
-            (
-                "wrong_root",
-                plan.ballots
-                    .iter()
-                    .filter(|b| matches!(b.1, BallotPlan::WrongRoot(_)))
-                    .count(),
-            ),
-            (
-                "double",
-                plan.ballots
-                    .iter()
-                    .filter(|b| matches!(b.1, BallotPlan::Double { .. }))
-                    .count(),
-            ),
-            (
-                "race",
-                plan.ballots
-                    .iter()
-                    .filter(|b| matches!(b.1, BallotPlan::Race { .. }))
-                    .count(),
-            ),
-            ("unsigned", plan.unsigned.len()),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v))
-        .collect(),
-        choices: (1..=s.candidates)
-            .map(|n| format!("Aday {n}"))
-            .chain(std::iter::once("Boş oy".to_owned()))
-            .collect(),
-        expected_tally: plan.expected.clone(),
         ..RunSummary::default()
     };
 
@@ -756,52 +741,90 @@ pub async fn full(
         started.elapsed().as_secs_f64()
     };
     let (prep_secs, vote_secs) = windows(s.voters, proof_secs, provers, s.jitter_secs);
-    let extra = s.guest_secs.unwrap_or(0);
-    let (prep_secs, vote_secs) = (prep_secs + extra, vote_secs + extra);
-    // The schedule (Unix seconds). The cutoff is 15 s away (time to publish the manifest); then
-    // preparation (permits and commitments), a 15 s pause before voting so the administration can sign the
-    // voting root, and the voting window. The voting server's scheduler moves the phases on these times.
-    let now = crate::net::now();
-    let cutoff = now + 15;
-    let schedule = Schedule {
-        registration_cutoff: cutoff,
-        preparation_start: cutoff,
-        preparation_end: cutoff + 15 + prep_secs,
-        voting_start: cutoff + 15 + prep_secs + 15,
-        voting_end: cutoff + 15 + prep_secs + 15 + vote_secs,
-    };
-
-    // The administration publishes the election: the manifest is signed with the development admin key
-    // and sent to e-Devlet first (which builds the eligibility tree at the cutoff), then to the voting
-    // server. Its canonical bytes are kept: the Arweave manifest item must be exactly these bytes.
-    clock.phase("bildirgenin yayımı ve kesim");
-    let signed = admin::manifest(
-        &ManifestSpec {
-            id,
-            candidates: s.candidates,
-            tree_depth: depth,
-            group_size: s.group_size,
-            schedule,
-            contracts: contracts
-                .named()
-                .into_iter()
-                .map(|(name, a)| NamedAddress {
-                    name: name.into(),
-                    address: EthAddress(a.0.0),
-                })
-                .collect(),
-            institution: EthAddress(sender.0.0),
-            arweave,
-            publisher: publisher_address,
+    let signed = if s.panel {
+        // The person publishes the election in the panel; devtool takes the first one that its voters can
+        // take part in.
+        clock.phase("oylamanın panelden yayımlanması bekleniyor");
+        let need = panel::Need {
+            voters: s.voters,
             province: PROVINCE,
-        },
-        &keys,
-    )?;
+            preparation: prep_secs,
+            voting: vote_secs,
+        };
+        panel::wait_for_election(&net, keys.admin.public_key(), &need).await?
+    } else {
+        let extra = s.guest_secs.unwrap_or(0);
+        let (prep_secs, vote_secs) = (prep_secs + extra, vote_secs + extra);
+        // The schedule (Unix seconds). The cutoff is 15 s away (time to publish the manifest); then
+        // preparation (permits and commitments), a 15 s pause before voting so the administration can sign the
+        // voting root, and the voting window. The voting server's scheduler moves the phases on these times.
+        let now = crate::net::now();
+        let cutoff = now + 15;
+        let schedule = Schedule {
+            registration_cutoff: cutoff,
+            preparation_start: cutoff,
+            preparation_end: cutoff + 15 + prep_secs,
+            voting_start: cutoff + 15 + prep_secs + 15,
+            voting_end: cutoff + 15 + prep_secs + 15 + vote_secs,
+        };
+
+        // The administration publishes the election: the manifest is signed with the development admin key
+        // and sent to e-Devlet first (which builds the eligibility tree at the cutoff), then to the voting
+        // server.
+        clock.phase("bildirgenin yayımı ve kesim");
+        let signed = admin::manifest(
+            &ManifestSpec {
+                id,
+                candidates: s.candidates,
+                tree_depth: depth,
+                group_size: s.group_size,
+                schedule,
+                contracts: contracts
+                    .named()
+                    .into_iter()
+                    .map(|(name, a)| NamedAddress {
+                        name: name.into(),
+                        address: EthAddress(a.0.0),
+                    })
+                    .collect(),
+                institution: EthAddress(sender.0.0),
+                arweave,
+                publisher: publisher_address,
+                province: PROVINCE,
+            },
+            &keys,
+        )?;
+        admin::publish(&net, &signed).await?;
+        signed
+    };
+    // From here on everything follows the published manifest. Its canonical bytes are kept: the Arweave
+    // manifest item must be exactly these bytes.
     let manifest_bytes = signed.to_canonical_bytes().map_err(|e| e.to_string())?;
-    admin::publish(&net, &signed).await?;
+    let (id, depth, schedule) = (
+        signed.manifest.election_id,
+        signed.manifest.tree_depth,
+        signed.manifest.schedule,
+    );
+    let hex = id.to_hex();
+    let choices = signed.manifest.choice_count();
+    let weights = s
+        .distribution
+        .clone()
+        .unwrap_or_else(|| vec![1.0 / f64::from(choices); choices as usize]);
+    let plan = assign(s.voters, choices, &weights, s.injections);
+    describe(&mut summary, &signed.manifest, &plan);
     // How long to wait for a phase that starts at Unix time `t`: until then, plus a minute of slack.
     let until = |t: u64| Duration::from_secs(t.saturating_sub(crate::net::now()) + 60);
-    admin::wait_for(&net, &id, ElectionPhase::Preparation, until(cutoff)).await?;
+    admin::wait_for(
+        &net,
+        &id,
+        ElectionPhase::Preparation,
+        until(schedule.registration_cutoff),
+    )
+    .await?;
+    // In an election from the panel the preparation may start later than the cutoff.
+    let early = schedule.preparation_start.saturating_sub(crate::net::now());
+    tokio::time::sleep(Duration::from_secs(early)).await;
 
     // Devices: the eligibility tree, proof 1, permit, commitment.
     //
@@ -886,22 +909,29 @@ pub async fn full(
     // accepted is in it, and signs the root. Then every device downloads the tree and checks the signed
     // root and every leaf's e-Devlet permit, as the voter application does.
     clock.phase("oylama kökünün imzası");
-    let leaves = admin::sign_voting_root(
-        &net,
-        &keys,
-        &id,
-        depth,
-        &accepted,
-        until(schedule.preparation_end),
-    )
-    .await?;
-    admin::wait_for(
-        &net,
-        &id,
-        ElectionPhase::Voting,
-        until(schedule.voting_start),
-    )
-    .await?;
+    if s.panel {
+        eprintln!(
+            "devtool: {} sahte seçmen hazır; hazırlık bitince oylama kökünü panelde imzalayın",
+            accepted.len()
+        );
+    } else {
+        admin::sign_voting_root(
+            &net,
+            &keys,
+            &id,
+            depth,
+            &accepted,
+            until(schedule.preparation_end),
+        )
+        .await?;
+    }
+    // A person may sign later than the start; after the end of the voting there is nothing to wait for.
+    let opens = if s.panel {
+        schedule.voting_end
+    } else {
+        schedule.voting_start
+    };
+    admin::wait_for(&net, &id, ElectionPhase::Voting, until(opens)).await?;
     let a = Net::get(&net.voting, &format!("/v1/elections/{hex}/voting-tree")).await?;
     if !a.ok() {
         return Err(format!("voting tree: {}", a.code()));
@@ -915,6 +945,16 @@ pub async fn full(
         .iter()
         .map(|l| *l.commitment.digest())
         .collect();
+    // No accepted commitment may be left out, whoever signed the root.
+    let missing = accepted
+        .iter()
+        .filter(|c| !voting_leaves.contains(c.digest()))
+        .count();
+    if missing > 0 {
+        return Err(format!(
+            "{missing} accepted commitment(s) missing from the voting tree"
+        ));
+    }
     let voting_tree = Arc::new(
         MerkleTree::build_sorted(voting_leaves.clone(), usize::from(depth))
             .map_err(|e| e.to_string())?,
@@ -1051,15 +1091,31 @@ pub async fn full(
     let folder = results_dir.join(&hex);
     // Only a guard against a hang: the Arweave upload of every ballot proof comes first, and the
     // aggregation of 1,024 ballots alone takes about 40 minutes on 8 cores (docs/METRICS.md).
-    let (signed_result, verifier_lines) = admin::sign_result(
-        &net,
-        &keys,
-        &signed.manifest,
-        &folder,
-        eligibility.leaves.len() as u32,
-        RESULT_WAIT,
-    )
-    .await?;
+    let eligible = eligibility.leaves.len() as u32;
+    let (signed_result, verifier_lines) = if s.panel {
+        eprintln!(
+            "devtool: oylar verildi; oylama kapanıp ispatlar birleşince sonucu panelde imzalayın"
+        );
+        panel::wait_for_result(
+            &net,
+            &keys,
+            &signed.manifest,
+            &folder,
+            eligible,
+            RESULT_WAIT,
+        )
+        .await?
+    } else {
+        admin::sign_result(
+            &net,
+            &keys,
+            &signed.manifest,
+            &folder,
+            eligible,
+            RESULT_WAIT,
+        )
+        .await?
+    };
     summary.verifier = verifier_lines;
     clock.phase("Ethereum ve Arweave yayını");
     admin::wait_for(&net, &id, ElectionPhase::Final, Duration::from_secs(1800)).await?;
@@ -1114,7 +1170,7 @@ pub async fn full(
     summary.check(
         "sonuçtaki sayılar ağaçlara ve sayılan oylara eşit",
         result.eligible as usize == eligibility.leaves.len()
-            && result.commitments as usize == leaves
+            && result.commitments as usize == voting_leaves.len()
             && result.valid_ballots as usize == counted.len(),
         format!(
             "uygun {}, taahhüt {}, geçerli oy {}",
@@ -1196,6 +1252,11 @@ pub async fn full(
                 expected.insert((Kind::VotingTree, None), digest(&voting_bytes));
                 expected.insert((Kind::BallotList, None), digest(&list.to_bytes()));
                 expected.insert((Kind::AggregateProof, None), digest(&packet));
+                // The order to end the preparation early, if the person at the panel gave one.
+                if let Some(order) = admin::info(&net, &id).await?.preparation_end {
+                    let order = to_canonical_bytes(&order).map_err(|e| e.to_string())?;
+                    expected.insert((Kind::PreparationEnd, None), digest(&order));
+                }
                 for (n, _, item) in &counted {
                     expected.insert((Kind::BallotProof, Some(n.0.to_hex())), *item);
                 }

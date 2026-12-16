@@ -28,21 +28,29 @@ export function inlineScripts(html) {
     .filter((body) => body !== '');
 }
 
-export function securityHeaders(out = OUT) {
+/** The CSP sources of the inline scripts in every page of the build `out`: their SHA-256 digests. */
+function inlineSources(out) {
   const pages = readdirSync(out, { recursive: true }).filter((f) => f.endsWith('.html'));
-  const hashes = new Set(
-    pages.flatMap((f) => inlineScripts(readFileSync(join(out, f), 'utf8')))
-      .map((body) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`),
-  );
-  const config = parseConfig(JSON.parse(readFileSync(join(out, 'voter/voter-config.json'), 'utf8')));
+  const digest = (body) => `'sha256-${createHash('sha256').update(body).digest('base64')}'`;
+  return [...new Set(pages.flatMap((f) => inlineScripts(readFileSync(join(out, f), 'utf8'))).map(digest))].sort();
+}
+
+/**
+ * The headers of a build in the folder `out`. The administration's panel (apps/admin-web) uses this too.
+ *
+ * @param script   further sources of scripts, besides the build's own
+ * @param worker   sources of workers
+ * @param connect  the other addresses the page may ask, besides its own
+ */
+export function strictHeaders(out, { script = [], worker = ["'none'"], connect = [] } = {}) {
   const policy = {
     'default-src': ["'none'"],
-    'script-src': ["'self'", "'wasm-unsafe-eval'", ...[...hashes].sort()],
-    'worker-src': ["'self'"],
-    'connect-src': ["'self'", ...new Set(Object.values(config.services))],
+    'script-src': ["'self'", ...script, ...inlineSources(out)],
+    'worker-src': worker,
+    'connect-src': ["'self'", ...connect],
     'style-src': ["'self'"],
-    // `blob:` is what the page made itself: a candidate's picture that matched the signed manifest. No other
-    // site's picture can load.
+    // `blob:` is what the page made itself, such as a candidate's picture that matched the signed manifest.
+    // No other site's picture can load.
     'img-src': ["'self'", 'blob:'],
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
@@ -56,6 +64,16 @@ export function securityHeaders(out = OUT) {
     'Cross-Origin-Resource-Policy': 'same-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   };
+}
+
+/** The voter application's headers: its worker, its wasm, and the services of its settings. */
+export function securityHeaders(out = OUT) {
+  const config = parseConfig(JSON.parse(readFileSync(join(out, 'voter/voter-config.json'), 'utf8')));
+  return strictHeaders(out, {
+    script: ["'wasm-unsafe-eval'"],
+    worker: ["'self'"],
+    connect: [...new Set(Object.values(config.services))],
+  });
 }
 
 if (import.meta.filename === resolve(process.argv[1] ?? '')) {

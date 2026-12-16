@@ -1820,3 +1820,54 @@ karar planla birlikte soruldu (2026-12-16).
 - Kullanıcı panelde tablo ve grafik olup olmadığını sordu. **Öneri (3. PR):** yeni kütüphane yok; uygun / hazırlanan / oy kullanan
   çubukları; kapanıştan sonra aday başına tablo ve yatay çubuk, resmî olmayan ile imzalı sonuç ayrı etiketli. Saate göre oy grafiği
   yok: oy verme zamanı hiçbir yere yazılmıyor.
+
+### İmzalar panelden, anahtar `admin-cli`'da — soru (2026-12-16)
+- **Bağlam (kullanıcı):** imza için panelden çıkıp komut yazmak yerine butonlar olsun; panel çok özellikli, gerçek bir yönetim paneli
+  olsun.
+- **Seçenekler:** imza tarayıcıda · panel yalnızca komutu gösterir (ilk plan) · paneli `admin-cli` açar, buton onun imzasını ister.
+- **Karar: paneli `admin-cli` açar.** `admin-cli panel` yönetimin bilgisayarında, yalnızca yerel adreste çalışır; panelin dosyalarını
+  kendisi sunar, yönetim API'sine istekleri iletir, imzaları kendi sürecinde atar. Panelde "İncele ve imzala", sonra "Onayla ve
+  imzala". Özel anahtar ve parola tarayıcıya girmez: Faz 2'deki karar (imza `aws-lc-rs` ile, CLI'da) değişmez.
+- **Gerekçe:** anahtar tarayıcıda dursaydı paneli sunan sunucuyu ele geçiren, sayfanın kodunu değiştirip anahtarı alabilir ya da
+  gösterilenden başka bir şey imzalatabilirdi. Panelin dosyaları da yönetimin kendi bilgisayarından gelince bu yol kapanır.
+- **Sınır:** kötü niyetli bir tarayıcı eklentisi ekranda gösterileni değiştirebilir. Terminaldeki `admin-cli sign …` komutları bu
+  yüzden kalır; en güvenli yol onlardır.
+- **Ek ekranlar:** ana sayfa (imza bekleyenler, uyarılar, sıradaki tarihler), oylama zaman çizelgesi, denetim kaydı, eski oylamadan
+  kopyalama, arama ve filtre, sonucu dosya olarak indirme. Kimin oy verdiğini ya da oyların saatini gösteren ekran yok: kaydedilmiyor.
+- **PR'lar:** üçüncü PR ikiye bölündü: temel ekranlar ve butonla imza; sonra ek özellikler ve baştan sona tarayıcı testi.
+
+### Panelin yerel sunucusu — teknik (2026-12-17, planla onaylandı)
+- **Hazırla, göster, onayla:** `admin-cli` içeriği indirir, denetler ve gösterir. Onay, tarayıcıya verilen tek kullanımlık bir numaradır
+  (32 rastgele bayt, 5 dakika, o oturuma bağlı). Onay isteğinde başka alan yoktur: tarayıcı neyin imzalanacağını söyleyemez.
+  Terminal ve panel aynı hazırlık kodunu ve aynı satırları kullanır.
+- **Parola yalnızca terminalde:** panel kilidi uzaktan açtıramaz, yalnızca "terminalde Enter'a basın" der. Yoksa tarayıcıdaki bir şey
+  kişiye beklemediği bir anda parola sordurabilirdi. Anahtar, 15 dakika imza atılmazsa bellekten silinir.
+- **Oturum:** tek kullanımlık giriş bağlantısı (2 dakika), sonra betiklerin okuyamadığı bir çerez. Çerezde `Secure` yok, çünkü adres
+  yerel `http`. Yönetim API'sinin kendi çerezi `admin-cli` sürecinde kalır.
+- **Başka siteler:** `Host` ve `Origin` birebir karşılaştırılır; aynı bilgisayardaki başka bir port da başka site sayılır. Yönetim
+  API'sinin yalnızca listedeki uçları iletilir.
+- **Güvenlik başlıkları** derlemeyle birlikte üretilir (`out/headers.json`); dosya eksik ya da gevşekse panel başlamaz.
+- **`admin-cli login` kaldırıldı:** panel kendi bağlantısını yazar; eski komutun bağlantısı artık hiçbir yeri açmazdı.
+
+### Panel ekranları — teknik (2026-12-17)
+- **Seçmen uygulamasıyla ortak:** temel parçalar, dil, renkler, başlık üretimi ve oylamayı başlığa yerleştiren modül (`groups.mjs`).
+  Yeni kütüphane yok.
+- **Saatler** panelde her bilgisayarda Türkiye saatidir, imza ekranındakiyle aynı: yazılan ile imzalanan karşılaştırılabilsin.
+- **Resimler** tarayıcıda yeniden çizilir (en çok 512×512, JPEG, 100.000 bayttan küçük). Dosyadaki konum gibi bilgiler gitmez.
+- **Erken bitirmede süre** panelde varsayılan 5 dakika (komutta 2): süre pencere açılınca başlar, içeriği okumak da zaman alır.
+- **Grafikler** tabloların içinde tek renkli çubuklardır; aynı sayılar yanlarında yazılıdır. İmzalı sonuç veritabanının sayımından
+  farklıysa panel uyarır ve imzalı olanı gösterir.
+
+### Elle deneme — teknik (2026-12-17)
+- `make e2e-admin ARGS=--manual` bütün servisleri ve 8 sahte seçmeni başlatır; yönetim kişinin kendisidir. devtool (`--panel`) hiçbir şey
+  imzalamaz: yayımlanan oylamayı, oylama kökünü ve sonucu bekler, imzaları denetler. Son denetimler `make e2e` ile aynıdır.
+- Sahte seçmenlerin katılamayacağı bir oylama (ör. başka il, çok kısa süre) nedeniyle birlikte terminalde söylenir.
+
+### Sayılan oydan sonra ispat doğrulanmaz — kural (kullanıcı, 2026-12-17)
+- **Kural:** bir N_e'nin en küçük numaralı geçerli oyu sayıldıktan sonra aynı N_e'li öteki oyların ispatı doğrulanmaz. Sonuç
+  değişemeyeceği için bu yalnızca işlemci harcardı.
+- **Uygulama:** işçi, oyu saydığı veritabanı işleminde (transaction) o N_e'nin bekleyen bütün oylarını `duplicate` ile reddeder.
+  İşi sonradan gelen oyda da önce sayılmış oy var mı diye bakar. Yalnızca o anda sürmekte olan doğrulama biter; sonucu değiştirmez.
+- **Sonuçları:** böyle bir oyun ispatı geçersiz olsa da ret nedeni `duplicate` görünür (`proof_valid` boş kalır). Bir oy sayılmışken
+  aynı N_e'nin başka bir oyu artık "bekliyor" görünmez; CI'da bir testi düşüren ara durum buydu.
+- **Değişmeyen:** hangi oyun sayılacağı, fiş ve geçersiz ispatın N_e'yi tüketmemesi.

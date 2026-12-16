@@ -189,13 +189,13 @@ pub async fn publish(net: &Net, signed: &SignedManifest) -> Result<(), String> {
     Ok(())
 }
 
-/// The election's phase now.
-pub async fn phase(net: &Net, id: &ElectionId) -> Result<ElectionPhase, String> {
+/// What the voting server publishes about the election now.
+pub async fn info(net: &Net, id: &ElectionId) -> Result<ElectionInfo, String> {
     let a = Net::get(&net.voting, &format!("/v1/elections/{}", id.to_hex())).await?;
     if !a.ok() {
         return Err(format!("election: {}", a.code()));
     }
-    Ok(a.json::<ElectionInfo>()?.phase)
+    a.json()
 }
 
 /// Waits until the election reaches `want` (or a later phase), checking every second.
@@ -209,7 +209,7 @@ pub async fn wait_for(
     let order = |p: ElectionPhase| p as u8;
     let started = Instant::now();
     loop {
-        let now = phase(net, id).await?;
+        let now = info(net, id).await?.phase;
         if order(now) >= order(want) {
             return Ok(());
         }
@@ -226,7 +226,7 @@ pub async fn wait_for(
 }
 
 /// Fetches `path` until it answers 200 (the voting server answers `wrong_phase` until it is ready).
-async fn poll(net: &Net, path: &str, limit: Duration) -> Result<crate::net::Answer, String> {
+pub async fn poll(net: &Net, path: &str, limit: Duration) -> Result<crate::net::Answer, String> {
     let started = Instant::now();
     loop {
         let a = Net::get(&net.voting, path).await?;
@@ -244,7 +244,7 @@ async fn poll(net: &Net, path: &str, limit: Duration) -> Result<crate::net::Answ
     }
 }
 
-/// Checks the frozen voting tree and signs its root. Returns the number of leaves.
+/// Checks the frozen voting tree and signs its root.
 pub async fn sign_voting_root(
     net: &Net,
     keys: &Keys,
@@ -252,7 +252,7 @@ pub async fn sign_voting_root(
     depth: u8,
     accepted: &[Commitment],
     limit: Duration,
-) -> Result<usize, String> {
+) -> Result<(), String> {
     let hex = id.to_hex();
     let a = poll(
         net,
@@ -292,7 +292,7 @@ pub async fn sign_voting_root(
     if !a.ok() {
         return Err(format!("voting root refused: {}", a.code()));
     }
-    Ok(draft.leaves.len())
+    Ok(())
 }
 
 /// Checks the aggregator's folder and the draft against it, then signs the result. `eligible` is the number
@@ -312,7 +312,7 @@ pub async fn sign_result(
     let (dir, checked_manifest, result) =
         (folder.to_path_buf(), manifest.clone(), draft.result.clone());
     let lines = tokio::task::spawn_blocking(move || {
-        check_result(&dir, &checked_manifest, &result, eligible)
+        check_result(&dir, &checked_manifest, &result, eligible, &mut |_| {})
     })
     .await
     .map_err(|_| "verifier task failed")??;

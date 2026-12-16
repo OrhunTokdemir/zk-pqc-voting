@@ -469,7 +469,7 @@ gövdede sorulur. Erken bitirmede kabul edilmiş taahhütler dondurulan ağaçta
 oylama ilan edilen saatten önce açılmaz. *İş:* PostgreSQL. *Karar:* Faz 5, Faz 10.
 
 ### `services/voting-server/tests/ballots.rs`
-**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
+**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; biri sayılınca aynı N_e'nin öteki ispatları doğrulanmıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
 
 Sıralı karar kuralı (task.md §3.5) gerçek oy ispatları ve gerçek işçiyle sınanır: işçi bir işi
 atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Kapanışta reddedilen ispatlar silinir
@@ -766,7 +766,27 @@ Seed, Argon2id ve AES-256-GCM ile şifrelidir; dosyanın öteki alanları doğru
 *İş:* Rust.
 
 ### `apps/admin-cli/src/commands.rs`
-**Özet:** OHTTP ağ geçidinin çıktısı kendisiyle tutarlı değilse ya da birden çok anahtar içeriyorsa okunmuyor; indirme klasörü kişiye özel ve iş bitince siliniyor.
+**Özet:** OHTTP ağ geçidinin çıktısı kendisiyle tutarlı değilse ya da birden çok anahtar içeriyorsa okunmuyor.
+
+*İş:* Rust.
+
+### `apps/admin-cli/src/flow.rs`
+**Özet:** İndirme klasörü kişiye özel ve iş bitince siliniyor.
+
+*İş:* Rust.
+
+### `apps/admin-cli/src/panel/mod.rs`
+**Özet:** Panelin adresi yalnızca bu bilgisayarın kendisi olabiliyor; başka adres ve adreste yol ya da kullanıcı adı reddediliyor.
+
+*İş:* Rust. *Karar:* Faz 10, "Panelin yerel sunucusu".
+
+### `apps/admin-cli/src/panel/session.rs`
+**Özet:** Oturum çerezi birçok çerez arasından doğru okunuyor; biçimi bozuk olan oturum sayılmıyor.
+
+*İş:* Rust.
+
+### `apps/admin-cli/src/panel/files.rs`
+**Özet:** Sıkı bir güvenlik politikası taşımayan panel derlemesi sunulmuyor.
 
 *İş:* Rust.
 
@@ -783,6 +803,15 @@ Gerçek servisler (admin-api, oylama sunucusu, e-Devlet mock) aynı süreçte ç
 saklayan kaydediciler üzerinden bağlanır. Anahtar ham, hex, base64 (üç hizada) ve sayı listesi olarak aranır;
 aramanın çalıştığı, gönderildiği bilinen değerlerle gösterilir. Oylama sunucusu yanıt vermezse aynı komut işi
 tamamlar. *İş:* PostgreSQL. *Karar:* Faz 10, "Admin CLI", "Hazırlığın erken bitirilmesi".
+
+### `apps/admin-cli/tests/panel.rs`
+**Özet:** Bir oylama panelin düğmeleriyle taslaktan sonuca ilerliyor; tarayıcıya anahtar, parola ya da yönetim API'sinin çerezi gitmiyor; yalnızca gösterilen içerik, bir kez imzalanıyor.
+
+Gerçek yerel sunucu gerçek servislerle çalışır; tarayıcının yerine testin istekleri geçer. Sınananlar: uydurma, kullanılmış,
+süresi dolmuş ya da yenisiyle değiştirilmiş onay numarası imza attırmıyor; aynı anda iki onaydan biri geçiyor; anahtar 15 dakika
+kullanılmayınca, oturum 30 dakika boş kalınca kapanıyor ve kendini yenileyen istekler bunu uzatmıyor; giriş bağlantısı bir kez
+çalışıyor; başka siteden, başka porttan, başka `Host` adıyla gelen ve listede olmayan istekler reddediliyor.
+*İş:* PostgreSQL. *Karar:* Faz 10, "İmzalar panelden", "Panelin yerel sunucusu".
 
 ---
 
@@ -823,6 +852,11 @@ sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".
 **Özet:** Misafir seçmenin oyu, yayımlanan listede hiçbir sahte seçmene ait olmayan tek kayıttır; sahipsiz ikinci bir kayıt koşuyu durdurur.
 
 Misafirin hesap dosyası 0600'dür; hesap dosyası ve eski fiş yeni koşudan önce silinir. *İş:* Rust. *Karar:* Faz 9, "Misafir seçmen".
+
+### `apps/devtool/src/panel.rs`
+**Özet:** Önerilen deneme takvimi sahte seçmenlere yetiyor; katılamayacakları bir oylama nedeniyle birlikte söyleniyor.
+
+Elle denemede (`make e2e-admin ARGS=--manual`) oylamayı bir kişi panelden yayımlar. *İş:* Rust. *Karar:* Faz 10, "Elle deneme".
 
 ### `apps/devtool/src/report.rs`
 **Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
@@ -905,6 +939,11 @@ sonraki artan bekleme ve aynı anda ikinci işlemin reddi de denetlenir. *İş:*
 Hata kodları Rust ve JavaScript kaynaklarından okunur: yeni bir kod metinsiz kalırsa test düşer. CSP derlenmiş dosyalardan
 hesaplanır (satır içi betikler SHA-256 ile, bağlantılar yalnızca dört servise). *İş:* Node.
 
+### `apps/voter-web/test/groups.test.mjs`
+**Özet:** Oylama listesinin başlıkları ve sıradaki tarih takvime uyuyor: hazırlık başlamadan "Açık" altında görünmüyor.
+
+Sunucu kayıt kesiminden sonra evreye "hazırlık" der, hazırlık ise daha geç başlayabilir. Panel de aynı modülü kullanır. *İş:* Node.
+
 ### `apps/voter-web/browser/core.test.mjs`
 **Özet:** Gerçek tarayıcıda baştan sona oylama: s hiçbir istekte ve depoda yok, sahte yanıtlar reddediliyor.
 
@@ -920,12 +959,37 @@ Kayıt, hazırlık, oy, fiş ve imzalı sonuç ekranlardan geçilerek yapılır;
 devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e`).
 
 ### `apps/voter-web/browser/screens.test.mjs`
-**Özet:** Seçmen ekranlarda ilk açılıştan sonuca kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor.
+**Özet:** Seçmen ekranlarda ilk açılıştan sonuca kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor.
 
 Derlenmiş uygulama kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Adres çubuğunun
 hiç değişmediği (oylama kimliği geçmişe yazılmaz) ve doğrulama bağlantısının biçimi de denetlenir. Değiştirilmiş resmin
 yerine uyarı çıkar, resimler hiç gelmese de oy verilir; başka adresteki bir resmi CSP engeller. `SCREENSHOTS=<klasör>`
 ekran görüntülerini kaydeder. *İş:* Tarayıcı.
+
+---
+
+## Yönetim paneli: `apps/admin-web`
+
+Panelin ekranları. Yerel sunucusu ve imzalar `apps/admin-cli/tests/panel.rs`'te sınanır.
+
+### `apps/admin-web/test/core.test.mjs`
+**Özet:** Sihirbazın sınırları Rust'takilerle aynı, her hata adıyla söyleniyor, saatler her bilgisayarda Türkiye saati; para tutarları yukarı yuvarlanmıyor; düğmeler yalnızca iş yapılabilecekken çıkıyor.
+
+Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşürür. *İş:* Node.
+
+### `apps/admin-web/test/texts.test.mjs`
+**Özet:** Türkçe ve İngilizce metinler eksiksiz; servislerin gönderebileceği her hata, ret nedeni, evre ve iş türünün bir metni var; güvenlik başlıkları yalnızca panelin kendisine izin veriyor.
+
+*İş:* Node.
+
+### `apps/admin-web/browser/screens.test.mjs`
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor; imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor.
+
+Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
+hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim
+sınırın altına iniyor ve dosyadaki öteki bilgiler gitmiyor; gizli sekmede yenileme duruyor; yarım kalan erken bitirme aynı saatle
+yeniden imzalanıyor; imzalı sonuçtan farklı sayım uyarı veriyor. `BROWSER=firefox` ve `SCREENSHOTS=<klasör>` kullanılabilir.
+*İş:* Tarayıcı.
 
 ---
 

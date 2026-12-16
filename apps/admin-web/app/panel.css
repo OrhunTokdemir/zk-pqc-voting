@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* What the panel adds to the voter application's styles (apps/voter-web/app/globals.css). */
+:root { --bar: light-dark(#1d4ed8, #5c8df0); }
+main, nav, footer { max-width: 60rem; }
+.screen { display: contents; }
+nav { flex-wrap: wrap; justify-content: flex-start; align-items: baseline; }
+nav .link[aria-current] { font-weight: 700; text-decoration: none; color: var(--text); }
+.key-state { margin-left: auto; color: var(--muted); font-size: 0.875rem; }
+
+.phase.waiting { border-color: var(--warning); color: var(--warning); font-weight: 600; }
+.gates, .choices, .pictures { list-style: none; padding: 0; }
+.gate, .choices > li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 0.5rem; }
+.gate { border-left: 4px solid var(--line); }
+.gate.waiting { border-left-color: var(--warning); }
+.gate.signed { border-left-color: var(--success); }
+.gate small, .choices small { display: block; color: var(--muted); }
+.choices .description { white-space: pre-line; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+
+/* A bar starts at the left edge and is round only at its end; the track is a light step of the same blue. */
+.bar { position: relative; display: block; height: 0.75rem; margin-top: 0.4rem; border-radius: 0 4px 4px 0; background: color-mix(in oklab, var(--bar) 18%, var(--panel)); }
+.bar > span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--bar); }
+.bar:hover::after { content: attr(data-tip); position: absolute; z-index: 1; bottom: calc(100% + 0.3rem); left: 0; padding: 0.2rem 0.6rem; border-radius: 0.35rem; background: var(--text); color: var(--bg); font-size: 0.85rem; font-weight: 400; }
+/* A larger area than the bar itself answers to the pointer. */
+.bar::before { content: ''; position: absolute; inset: -0.4rem 0; }
+.money { white-space: nowrap; }
+
+select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.55rem 0.75rem; }
+.check { display: flex; gap: 0.5rem; align-items: baseline; margin: 0.75rem 0; }
+input[type='checkbox'] { width: auto; flex: none; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 1rem; }
+.box .candidate { align-items: flex-start; }
+.box .portrait { width: 6rem; height: 6rem; }
+.box input, .box textarea { background: var(--bg); }
+.side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.provinces { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0 1rem; max-height: 20rem; overflow-y: auto; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.25rem 1rem; }
+.provinces .check { margin: 0.25rem 0; }
+.steps { display: flex; flex-wrap: wrap; gap: 0.25rem 2rem; padding-left: 1.25rem; color: var(--muted); }
+.steps [aria-current] { color: var(--text); font-weight: 700; }
+
+/* The signature window: what is signed scrolls by itself, the buttons stay in sight. */
+dialog.sign { width: min(52rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--bg); color: var(--text); }
+dialog.sign::backdrop { background: rgb(0 0 0 / 55%); }
+dialog.sign h2 { margin-top: 0; font-size: 1.35rem; }
+.content { max-height: 45vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem 1rem; }
+.content, .pictures { margin-bottom: 1rem; }
+.line { margin: 0.2rem 0; overflow-wrap: anywhere; }
+.line .label { color: var(--muted); }
+.line .label::after { content: ': '; }
+.line.heading { font-weight: 700; margin-top: 0.6rem; }
+.line.warning { color: var(--danger); font-weight: 600; }
+.line.check { display: block; color: var(--success); }
+.line.check::before { content: '✓ '; }
+.level-1 { padding-left: 1.25rem; }
+.level-2 { padding-left: 2.5rem; }
+.pictures { display: flex; flex-wrap: wrap; gap: 1rem; }
+.pictures .portrait { width: 7rem; height: 7rem; }
+.left { margin-left: 0.75rem; color: var(--muted); }
+.detail { display: block; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 40rem) { .side-by-side { grid-template-columns: 1fr; } .gate { flex-direction: column; align-items: flex-start; } }

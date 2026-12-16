@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 'use client';
 
-import { useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { DeviceProvider, useDevice } from './device.jsx';
 import { Election, Elections } from './elections.jsx';
@@ -12,10 +11,15 @@ import { Result } from './result.jsx';
 import { Settings } from './settings.jsx';
 import { Setup } from './setup.jsx';
 import { Unlock } from './unlock.jsx';
+import { useViews } from './views.jsx';
+import en from '../../messages/en.json';
+import tr from '../../messages/tr.json';
+
+const MESSAGES = { tr, en };
 
 export default function App() {
   return (
-    <LanguageProvider>
+    <LanguageProvider messages={MESSAGES}>
       <DeviceProvider>
         <Frame />
       </DeviceProvider>
@@ -51,7 +55,7 @@ function Frame() {
 function Screens() {
   const t = useTranslations('app');
   const { status, fatal, refreshStatus, lock } = useDevice();
-  const [views, go] = useViews();
+  const [views, go] = useViews({ at: 'elections' });
 
   if (fatal) {
     return (
@@ -103,23 +107,4 @@ function Screens() {
       )}
     </>
   );
-}
-
-/**
- * The open screens, kept in memory. The browser's Back button works (each screen is a history entry), but
- * the entries hold only a depth: no election id gets into the address or the browser's history.
- */
-function useViews() {
-  const [views, setViews] = useState([{ at: 'elections' }]);
-  useEffect(() => {
-    // An entry left by the page before a lock or a reload has no screen in this list: it shows the first.
-    const back = ({ state }) => setViews((v) => v.slice(0, Math.max(1, Math.min(v.length, (state?.depth ?? 0) + 1))));
-    addEventListener('popstate', back);
-    return () => removeEventListener('popstate', back);
-  }, []);
-  function go(view) {
-    history.pushState({ depth: views.length }, '');
-    setViews([...views, view]);
-  }
-  return [views, go];
 }

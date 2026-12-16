@@ -5,6 +5,8 @@
 
 #![allow(dead_code)] // each test file uses a different subset
 
+pub mod world;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -168,6 +170,10 @@ impl Terminal for Scripted {
         } else {
             Err(not_confirmed(lang))
         }
+    }
+
+    fn wait_for_enter(&mut self) -> Result<(), String> {
+        Err("nobody is at the terminal".into())
     }
 }
 

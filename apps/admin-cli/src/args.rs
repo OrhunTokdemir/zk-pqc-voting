@@ -13,7 +13,7 @@ pub const USAGE: &str = "\
 usage: admin-cli [options] <command>
 
   keygen                              make the administration's key (ADMIN_KEY_PATH), encrypted
-  login                               print a link that opens the panel once
+  panel                               run the panel on this computer (ADMIN_PANEL_URL) and sign with its buttons
   pending                             list what waits for a signature
   sign election <id>                  publish a draft of the panel
   sign preparation-end <id> [--at T]  end the preparation early (T: Unix seconds; default: in 2 minutes)
@@ -29,7 +29,7 @@ options:
   --dev-seed     development only (APP_ENV=dev): sign with the key of `make keys-dev`
   --yes          only with --dev-seed: confirm without asking (automated elections with fake voters)
 
-Every command shows what it signs and asks for a confirmation word. Run it from the repository root.";
+Every command shows what it signs and asks for a confirmation word; the panel asks with a button. Run it from the repository root.";
 
 /// Longest validity of a signed OHTTP key configuration.
 const MAX_DAYS: u32 = 366;
@@ -38,7 +38,8 @@ const MAX_DAYS: u32 = 366;
 pub enum Command {
     Help,
     Keygen,
-    Login,
+    /// The panel and its signing service.
+    Panel,
     Pending,
     SignElection(ElectionId),
     SignPreparationEnd {
@@ -108,7 +109,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         [] => return Err("no command".into()),
         ["help"] => Command::Help,
         ["keygen"] => Command::Keygen,
-        ["login"] => Command::Login,
+        ["panel"] => Command::Panel,
         ["pending"] => Command::Pending,
         ["sign", "election", id] => Command::SignElection(election(id)?),
         ["sign", "preparation-end", id] => Command::SignPreparationEnd {
@@ -161,7 +162,8 @@ mod tests {
         let hex = "05".repeat(28);
         let id = ElectionId::from_hex(&hex).unwrap();
         assert_eq!(run("keygen").unwrap().command, Command::Keygen);
-        assert_eq!(run("login --help").unwrap().command, Command::Help);
+        assert_eq!(run("panel").unwrap().command, Command::Panel);
+        assert_eq!(run("panel --help").unwrap().command, Command::Help);
         let a = run(&format!(
             "--lang tr sign preparation-end {hex} --at 1800000000"
         ))
@@ -202,9 +204,9 @@ mod tests {
             format!("sign preparation-end {hex} --at soon"),
             "sign ohttp-keys f --days 0".into(),
             "sign ohttp-keys f --days 9999".into(),
-            "login --lang fr".into(),
-            "login --password x".into(),
-            "login --key".into(),
+            "panel --lang fr".into(),
+            "panel --password x".into(),
+            "panel --key".into(),
             // Confirming unattended is for the development key only.
             format!("sign result {hex} --yes"),
         ] {

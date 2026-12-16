@@ -82,6 +82,11 @@
     "not_registered_text": "Oy verebilmek için kayıt süresi bitmeden e-Devlet ile kaydolun.",
     "register": "Kaydol"
   },
+  "group": {
+    "open": "Açık",
+    "upcoming": "Yaklaşan",
+    "finished": "Biten ve sonuçlanan"
+  },
   "phase": {
     "registration": "Kayıt",
     "preparation": "Hazırlık",
@@ -96,6 +101,8 @@
     "waiting_receipt": "Oyunuz gönderildi, fiş bekleniyor.",
     "prepared": "Hazırsınız. Oylamanın başlamasını bekleyin.",
     "prepare": "Şimdi hazırlanın.",
+    "prepare_soon": "Hazırlık henüz başlamadı.",
+    "prepare_over": "Hazırlık süresi bitti; bu cihaz hazırlanmadı.",
     "registration": "Kayıt süresi devam ediyor.",
     "voting": "Şimdi oy verebilirsiniz.",
     "counting": "Oylar sayılıyor.",
@@ -117,6 +124,8 @@
     "registration_done": "Kaydınız tamam. Hazırlık başlayınca bu sayfaya dönün; hazırlanmayan oy veremez.",
     "registration_open": "Oy verebilmek için önce e-Devlet ile kaydolun.",
     "prepare_text": "Cihazınız, kim olduğunuzu söylemeden seçmen olduğunuzu ispatlar ve oylamaya kimliksiz bir taahhüt (commitment) bırakır. Bu adım hazırlık süresi içinde yapılmalıdır.",
+    "prepare_from": "Kayıt süresi bitti. Hazırlık şu saatte başlar:",
+    "prepare_over": "Hazırlık süresi bitti ve bu cihazda tamamlanmış bir hazırlık görünmüyor. Hazırlığı aynı 24 kelimeyle başka bir cihazda yaptıysanız oylama başlayınca oy verebilirsiniz.",
     "prepare": "Hazırlan",
     "prepare_resume": "Hazırlığa devam et",
     "prepared": "Hazırsınız. Oylama başlayınca bu cihazdan oy verebilirsiniz.",

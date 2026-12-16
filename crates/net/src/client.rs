@@ -102,7 +102,7 @@ impl Endpoint {
     }
 
     /// The `Host` header value.
-    fn authority(&self) -> String {
+    pub fn authority(&self) -> String {
         if self.host.contains(':') {
             format!("[{}]:{}", self.host, self.port)
         } else {
@@ -154,6 +154,8 @@ pub struct Client {
     origin: Option<HeaderValue>,
     /// A fixed `Cookie` ([`Client::with_cookie`]); `None` for every service.
     cookie: Option<HeaderValue>,
+    /// Whether requests say that nobody asked for them just now ([`Client::in_background`]).
+    background: bool,
 }
 
 impl Client {
@@ -172,12 +174,22 @@ impl Client {
                 max_body,
                 origin: None,
                 cookie: None,
+                background: false,
             }),
             (Scheme::Http, Some(_)) => Err(Error::Url("a TLS trust anchor needs https".into())),
             (Scheme::Https, None) => Err(Error::Url("https needs a TLS trust anchor".into())),
         }
     }
 
+    /// The same client, marking every request as one a screen made by itself
+    /// ([`zkv_api::admin::BACKGROUND_HEADER`]): such a request does not keep the administration's session
+    /// alive. Only the administration's panel uses it.
+    pub fn in_background(mut self) -> Self {
+        self.background = true;
+        self
+    }
+
+    /// Where this client's peer listens.
     pub fn endpoint(&self) -> &Endpoint {
         &self.endpoint
     }
@@ -290,6 +302,9 @@ impl Client {
         }
         if let Some(cookie) = &self.cookie {
             builder = builder.header(header::COOKIE, cookie);
+        }
+        if self.background {
+            builder = builder.header(zkv_api::admin::BACKGROUND_HEADER, "1");
         }
         let request = match body {
             None => builder

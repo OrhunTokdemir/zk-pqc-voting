@@ -14,7 +14,10 @@
 //!
 //! - an invalid proof is `rejected` (`invalid_proof`) at once: it never uses N_e up;
 //! - a valid proof is decided only when every smaller-numbered ballot of the N_e is verified: the first
-//!   valid one becomes `verified` with a receipt signed by the server, later ones `duplicate`.
+//!   valid one becomes `verified` with a receipt signed by the server;
+//! - from then on every other pending ballot of the N_e is a `duplicate`. Its proof is not verified any more
+//!   (`proof_valid` stays empty): whatever the answer, it could not change which ballot counts. Only a
+//!   verification that is already running finishes, and changes nothing.
 //!
 //! So whichever verification finishes first, the valid ballot with the smallest sequence number counts.
 //! The proof is verified before the lock is taken (it is the slow part and touches no row), so two
@@ -331,12 +334,15 @@ async fn ballot(worker: &Worker, conn: &mut PgConnection, seq: i64) -> Result<()
         .ok_or(Failure::Row("bad_row"))?;
     let nullifier = Nullifier(digest(&n)?);
     let vote = Vote(u32::try_from(vote).map_err(|_| Failure::Row("bad_row"))?);
+    // A counted ballot never stops counting, so this answer stays true without the lock: the chain below
+    // then refuses this ballot, and verifying its proof would be wasted work.
     let valid = match known {
-        Some(valid) => valid,
-        None => {
+        Some(valid) => Some(valid),
+        None if is_counted(conn, &election, &n).await? => None,
+        None => Some(
             blocking(move || check_ballot(proof.as_deref(), &signed, &root, nullifier, vote))
-                .await?
-        }
+                .await?,
+        ),
     };
 
     // Everything below happens one N_e at a time.
@@ -351,6 +357,18 @@ async fn ballot(worker: &Worker, conn: &mut PgConnection, seq: i64) -> Result<()
         .execute(&mut *conn)
         .await?;
     decide_chain(worker, conn, &election, &n, election_id, nullifier).await
+}
+
+/// Whether a ballot of this N_e already counts.
+async fn is_counted(conn: &mut PgConnection, election: &[u8], n: &[u8]) -> Result<bool, Failure> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ballots WHERE election_id = $1 AND nullifier = $2 \
+                        AND state NOT IN ('pending', 'rejected'))",
+    )
+    .bind(election)
+    .bind(n)
+    .fetch_one(&mut *conn)
+    .await?)
 }
 
 /// The decision chain of one N_e (see the module documentation). Runs under the N_e's lock.
@@ -370,21 +388,15 @@ async fn decide_chain(
     .bind(n)
     .fetch_all(&mut *conn)
     .await?;
-    let mut counted: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM ballots WHERE election_id = $1 AND nullifier = $2 \
-                        AND state NOT IN ('pending', 'rejected'))",
-    )
-    .bind(election)
-    .bind(n)
-    .fetch_one(&mut *conn)
-    .await?;
+    let mut counted = is_counted(conn, election, n).await?;
     // Set once a smaller-numbered ballot is still unverified: valid ballots after it must wait.
     let mut blocked = false;
     for (seq, vote, valid) in pending {
         match valid {
-            None => blocked = true,
             Some(false) => reject(conn, seq, "invalid_proof").await?,
-            Some(true) if counted => reject(conn, seq, "duplicate").await?,
+            // Verified or not: the N_e is used up.
+            _ if counted => reject(conn, seq, "duplicate").await?,
+            None => blocked = true,
             Some(true) if blocked => {}
             Some(true) => {
                 let vote = Vote(u32::try_from(vote).map_err(|_| Failure::Row("bad_row"))?);

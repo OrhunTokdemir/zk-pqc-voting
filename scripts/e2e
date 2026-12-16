@@ -11,6 +11,12 @@
 #                                                  (127.0.0.1:VOTER_WEB_PORT) and one more voter, the guest,
 #                                                  who uses it in a browser: a Playwright test, or with
 #                                                  --manual the person at the terminal
+#   ZKV_CONFIG=e2e scripts/e2e --admin --manual [devtool options]
+#                                                  make e2e-admin ARGS=--manual: the same system with
+#                                                  admin-api; the person at the terminal is the
+#                                                  administration and does its part in the panel
+#                                                  (`admin-cli panel`, started by them in a second
+#                                                  terminal), devtool brings the fake voters
 #   scripts/e2e --turbo-dev [devtool options]      make e2e-turbo-dev: the OWNER's own run with .env
 #                                                  (ARWEAVE_PROFILE=turbo-dev, the owner's Solana devnet key);
 #                                                  asks for the word "turbo-dev" on a terminal. Never in CI.
@@ -34,18 +40,20 @@ die() { echo "e2e: $*" >&2; exit 1; }
 
 turbo=0
 web=0
+admin=0
 manual=0
 if [[ "${1:-}" == "--turbo-dev" ]]; then
   turbo=1
   shift
-elif [[ "${1:-}" == "--web" ]]; then
-  web=1
+elif [[ "${1:-}" == "--web" || "${1:-}" == "--admin" ]]; then
+  [[ "$1" == "--web" ]] && web=1 || admin=1
   shift
   if [[ "${1:-}" == "--manual" ]]; then
     manual=1
     shift
     [[ -t 0 ]] || die "--manual is for a person: run it from a terminal"
   fi
+  (( web || manual )) || die "--admin needs --manual: the panel waits for a person"
 fi
 if (( turbo )); then
   [[ -z "${ZKV_CONFIG:-}" ]] || die "--turbo-dev uses .env; unset ZKV_CONFIG"
@@ -84,6 +92,10 @@ if (( web )); then
   ports+=(VOTER_WEB_PORT)
   [[ -f apps/voter-web/out/index.html && -f target/wasm-pkg/web/zk_pqc_voting_wasm_bg.wasm ]] \
     || die "the voter application is not built: run it as 'make e2e-web'"
+fi
+if (( admin )); then
+  ports+=(ADMIN_API_PORT)
+  [[ -f apps/admin-web/out/headers.json ]] || die "the panel is not built: run it as 'make e2e-admin ARGS=--manual'"
 fi
 for p in "${ports[@]}"; do
   port_in_use "${!p}" && die "port ${!p} ($p) is already in use"
@@ -183,7 +195,8 @@ echo "e2e: building the services and devtool (release)"
 cargo build --locked --release \
   -p zk-pqc-voting-db \
   -p zk-pqc-voting-edevlet-mock -p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker \
-  -p zk-pqc-voting-relay-mock -p zk-pqc-voting-aggregator -p zk-pqc-voting-devtool
+  -p zk-pqc-voting-relay-mock -p zk-pqc-voting-aggregator -p zk-pqc-voting-devtool \
+  -p zk-pqc-voting-admin-api -p zk-pqc-voting-admin-cli
 bin="$root/target/release"
 (cd contracts && forge build)
 
@@ -235,6 +248,10 @@ if (( web )); then
   start voter-web node apps/voter-web/scripts/serve.mjs --port "$VOTER_WEB_PORT" --out "$app"
   wait_until "voter application" 100 port_in_use "$VOTER_WEB_PORT"
 fi
+if (( admin )); then
+  start admin-api "$bin/admin-api"
+  wait_until "admin API" 300 port_in_use "$ADMIN_API_PORT"
+fi
 sleep 1
 alive
 echo "e2e: every service is up; logs in $logs/"
@@ -245,7 +262,12 @@ run="data/e2e/run"
 rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html" \
   "$run/guest.json" "$run/guest-receipt.json"
 args=("$@")
-(( ${#args[@]} )) || args=(--voters 8 --group-size 4 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
+if (( ! ${#args[@]} )); then
+  args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
+  # In the panel's election the group size is the server's setting.
+  (( admin )) || args+=(--group-size 4)
+fi
+(( admin )) && args+=(--panel)
 if (( web )); then
   # Four candidates: all but the second have a test picture.
   args=(--candidates 4 "${args[@]}")
@@ -255,7 +277,11 @@ fi
 setsid "$bin/devtool" scenario full --out "$root/$run" "${args[@]}" < /dev/null &
 devtool=$!
 
-if (( manual )); then
+if (( admin )); then
+  echo "e2e: you are the administration. Open the panel in a second terminal, in this folder, with:"
+  echo "e2e:   ZKV_CONFIG=e2e target/release/admin-cli --dev-seed --lang tr panel"
+  echo "e2e: devtool says below when its voters are registered and which schedule suits a trial."
+elif (( manual )); then
   echo "e2e: the voter application: http://127.0.0.1:$VOTER_WEB_PORT"
   echo "e2e: your test account is in $run/guest.json as soon as devtool waits for your registration."
   echo "e2e: preparation and voting stay open about five minutes each; use 'Yenile' to see the next phase."

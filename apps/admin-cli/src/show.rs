@@ -1,15 +1,97 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What the administration reads before it signs: every field of the signed content, in words. Text that
-//! came from outside is printed through [`clean`].
+//! came from outside is written through [`clean`].
+//!
+//! The content is a list of [`Line`]s. The terminal prints them ([`Line::terminal`]); the panel gets the same
+//! list as JSON and draws it. So both show the same words, and there is one place that decides them.
 
 use zk_pqc_voting_verifier_cli::NO_BALLOTS;
 use zkv_api::images::{CandidateImage, ImageType};
 use zkv_core::manifest::Manifest;
 use zkv_core::statement::ElectionResult;
 
+use serde::Serialize;
+
 use crate::keyfile::fingerprint;
 use crate::text::{Lang, clean, duration, time};
+
+/// What kind of line it is: the panel draws each kind differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineKind {
+    /// Opens a group; the lines below it are one level deeper.
+    Heading,
+    /// A label with its value, or plain text.
+    Text,
+    /// What the administration must not overlook.
+    Warning,
+    /// A check this computer made, with its outcome.
+    Check,
+}
+
+/// One line of what is shown before a signature.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Line {
+    pub kind: LineKind,
+    /// How deep the line stands under the last heading; 0 is the outermost.
+    pub level: u8,
+    /// What `text` is the value of.
+    pub label: Option<String>,
+    pub text: String,
+}
+
+impl Line {
+    fn new(kind: LineKind, level: u8, label: Option<&str>, text: impl Into<String>) -> Self {
+        Self {
+            kind,
+            level,
+            label: label.map(str::to_owned),
+            text: text.into(),
+        }
+    }
+
+    /// The title of a group.
+    pub fn heading(text: impl Into<String>) -> Self {
+        Self::new(LineKind::Heading, 0, None, text)
+    }
+
+    /// `label: value`.
+    pub fn field(label: &str, value: impl Into<String>) -> Self {
+        Self::new(LineKind::Text, 0, Some(label), value)
+    }
+
+    /// A sentence.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::new(LineKind::Text, 0, None, text)
+    }
+
+    /// A sentence that must not be overlooked.
+    pub fn warning(text: impl Into<String>) -> Self {
+        Self::new(LineKind::Warning, 0, None, text)
+    }
+
+    /// The outcome of a check.
+    pub fn check(text: impl Into<String>) -> Self {
+        Self::new(LineKind::Check, 0, None, text)
+    }
+
+    /// The same line, `level` steps under its heading.
+    pub fn under(mut self, level: u8) -> Self {
+        self.level = level;
+        self
+    }
+
+    /// The line as the terminal prints it.
+    pub fn terminal(&self) -> String {
+        let indent = "  ".repeat(self.level.into());
+        match &self.label {
+            Some(label) => format!("{indent}{label}: {}", self.text),
+            None if self.kind == LineKind::Heading => format!("{indent}{}:", self.text),
+            None => format!("{indent}{}", self.text),
+        }
+    }
+}
 
 /// Thousands separated: `1.024` in Turkish, `1,024` in English.
 pub fn count(lang: Lang, n: u64) -> String {
@@ -38,49 +120,43 @@ fn percent(lang: Lang, part: u32, whole: u32) -> String {
 }
 
 /// Every field of a manifest, with the pictures it names (empty if they are not at hand).
-pub fn manifest(lang: Lang, m: &Manifest, images: &[CandidateImage]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut say = |line: String| out.push(line);
-    say(format!(
-        "{}: {}",
-        lang.pick("Oylama", "Election"),
-        clean(&m.name)
-    ));
-    say(format!(
-        "{}: {}",
-        lang.pick("Kimlik", "Id"),
-        m.election_id.to_hex()
-    ));
-    say(lang.pick("Adaylar:", "Candidates:").into());
+pub fn manifest(lang: Lang, m: &Manifest, images: &[CandidateImage]) -> Vec<Line> {
+    let mut out = vec![
+        Line::field(lang.pick("Oylama", "Election"), clean(&m.name)),
+        Line::field(lang.pick("Kimlik", "Id"), m.election_id.to_hex()),
+        Line::heading(lang.pick("Adaylar", "Candidates")),
+    ];
     for c in &m.candidates {
-        say(format!("  {}. {}", c.number, clean(&c.name)));
+        out.push(Line::text(format!("{}. {}", c.number, clean(&c.name))).under(1));
         if !c.description.is_empty() {
-            say(format!("     {}", clean(&c.description)));
+            out.push(Line::text(clean(&c.description)).under(2));
         }
-        say(format!("     {}", picture(lang, c.number, c.image, images)));
+        out.push(Line::text(picture(lang, c.number, c.image, images)).under(2));
     }
-    say(format!(
-        "{}: {}",
+    out.push(Line::field(
         lang.pick("Boş oy", "Blank vote"),
         if m.blank_vote {
             lang.pick("var (son seçenek)", "yes (the last choice)")
         } else {
             lang.pick("yok", "no")
-        }
+        },
     ));
-    say(voters(lang, m));
+    out.push(Line::field(
+        lang.pick("Seçmenler", "Voters"),
+        voters(lang, m),
+    ));
     let s = &m.schedule;
-    say(lang
-        .pick(
-            "Takvim (Türkiye saati, UTC+3):",
-            "Schedule (Türkiye time, UTC+3):",
+    out.push(Line::heading(lang.pick(
+        "Takvim (Türkiye saati, UTC+3)",
+        "Schedule (Türkiye time, UTC+3)",
+    )));
+    out.push(
+        Line::field(
+            lang.pick("Kayıt kesimi", "Registration cutoff"),
+            time(s.registration_cutoff),
         )
-        .into());
-    say(format!(
-        "  {}: {}",
-        lang.pick("Kayıt kesimi", "Registration cutoff"),
-        time(s.registration_cutoff)
-    ));
+        .under(1),
+    );
     for (what, from, to) in [
         (
             lang.pick("Hazırlık", "Preparation"),
@@ -89,45 +165,57 @@ pub fn manifest(lang: Lang, m: &Manifest, images: &[CandidateImage]) -> Vec<Stri
         ),
         (lang.pick("Oylama", "Voting"), s.voting_start, s.voting_end),
     ] {
-        say(format!(
-            "  {what}: {} – {} ({})",
-            time(from),
-            time(to),
-            duration(lang, to.saturating_sub(from))
-        ));
+        out.push(
+            Line::field(
+                what,
+                format!(
+                    "{} – {} ({})",
+                    time(from),
+                    time(to),
+                    duration(lang, to.saturating_sub(from))
+                ),
+            )
+            .under(1),
+        );
     }
     let most = count(lang, 1u64 << m.tree_depth.min(63));
-    say(match lang {
-        Lang::Tr => format!("Ağaç derinliği: {} (en çok {most} seçmen)", m.tree_depth),
-        Lang::En => format!("Tree depth: {} (at most {most} voters)", m.tree_depth),
-    });
-    say(format!(
-        "{}: {}",
-        lang.pick("Grup ispatı başına oy", "Ballots per group proof"),
-        m.group_size
+    out.push(Line::field(
+        lang.pick("Ağaç derinliği", "Tree depth"),
+        match lang {
+            Lang::Tr => format!("{} (en çok {most} seçmen)", m.tree_depth),
+            Lang::En => format!("{} (at most {most} voters)", m.tree_depth),
+        },
     ));
-    say(format!(
-        "Ethereum: {} (chain id {}), {} {}",
-        m.ethereum.profile.as_str(),
-        m.ethereum.chain_id,
-        lang.pick("kurumun hesabı", "the institution's account"),
-        m.ethereum.institution_address
+    out.push(Line::field(
+        lang.pick("Grup ispatı başına oy", "Ballots per group proof"),
+        m.group_size.to_string(),
+    ));
+    out.push(Line::field(
+        "Ethereum",
+        format!(
+            "{} (chain id {}), {} {}",
+            m.ethereum.profile.as_str(),
+            m.ethereum.chain_id,
+            lang.pick("kurumun hesabı", "the institution's account"),
+            m.ethereum.institution_address
+        ),
     ));
     for c in &m.ethereum.contracts {
-        say(format!("  {}: {}", clean(&c.name), c.address));
+        out.push(Line::field(&clean(&c.name), c.address.to_string()).under(1));
     }
-    say(format!(
-        "Arweave: {}, {} {}",
-        m.arweave.profile.as_str(),
-        lang.pick("yayıncı", "publisher"),
-        m.arweave.publisher
+    out.push(Line::field(
+        "Arweave",
+        format!(
+            "{}, {} {}",
+            m.arweave.profile.as_str(),
+            lang.pick("yayıncı", "publisher"),
+            m.arweave.publisher
+        ),
     ));
-    say(lang
-        .pick(
-            "Anahtarlar (SHA-256; bu bilgisayarın ayarlarındakilerle aynı):",
-            "Keys (SHA-256; the same as in this computer's settings):",
-        )
-        .into());
+    out.push(Line::heading(lang.pick(
+        "Anahtarlar (SHA-256; bu bilgisayarın ayarlarındakilerle aynı)",
+        "Keys (SHA-256; the same as in this computer's settings)",
+    )));
     for (who, key) in [
         ("e-Devlet", &m.keys.e_devlet),
         (lang.pick("Yönetim", "Administration"), &m.keys.admin),
@@ -136,11 +224,12 @@ pub fn manifest(lang: Lang, m: &Manifest, images: &[CandidateImage]) -> Vec<Stri
             &m.keys.server,
         ),
     ] {
-        say(format!("  {who}: {}", fingerprint(key)));
+        out.push(Line::field(who, fingerprint(key)).under(1));
     }
     out
 }
 
+/// What is known about a candidate's picture: its type, size and digest.
 fn picture(
     lang: Lang,
     number: u32,
@@ -172,6 +261,7 @@ fn picture(
     }
 }
 
+/// Who may vote, by age and province.
 fn voters(lang: Lang, m: &Manifest) -> String {
     let v = &m.voter_criteria;
     let age = match (lang, v.max_age) {
@@ -190,7 +280,7 @@ fn voters(lang: Lang, m: &Manifest) -> String {
             codes.join(", ")
         )
     };
-    format!("{}: {age}; {where_}", lang.pick("Seçmenler", "Voters"))
+    format!("{age}; {where_}")
 }
 
 /// The names of the choices in tally order: the candidates, then the blank vote.
@@ -207,42 +297,35 @@ fn choices(lang: Lang, m: &Manifest) -> Vec<String> {
 }
 
 /// The result as it will be signed.
-pub fn result(lang: Lang, m: &Manifest, r: &ElectionResult) -> Vec<String> {
+pub fn result(lang: Lang, m: &Manifest, r: &ElectionResult) -> Vec<Line> {
     let mut out = vec![
-        format!("{}: {}", lang.pick("Oylama", "Election"), clean(&m.name)),
-        format!("{}: {}", lang.pick("Kimlik", "Id"), m.election_id.to_hex()),
-        format!(
-            "{}: {}",
+        Line::field(lang.pick("Oylama", "Election"), clean(&m.name)),
+        Line::field(lang.pick("Kimlik", "Id"), m.election_id.to_hex()),
+        Line::field(
             lang.pick("Uygun seçmen", "Eligible voters"),
-            count(lang, r.eligible.into())
+            count(lang, r.eligible.into()),
         ),
-        format!(
-            "{}: {}",
+        Line::field(
             lang.pick("Hazırlanan seçmen", "Prepared voters"),
-            count(lang, r.commitments.into())
+            count(lang, r.commitments.into()),
         ),
-        format!(
-            "{}: {}",
+        Line::field(
             lang.pick("Geçerli oy", "Valid votes"),
-            count(lang, r.valid_ballots.into())
+            count(lang, r.valid_ballots.into()),
         ),
     ];
     for (name, votes) in choices(lang, m).into_iter().zip(&r.tally) {
-        out.push(format!(
-            "  {name}: {} {}",
-            count(lang, (*votes).into()),
-            percent(lang, *votes, r.valid_ballots)
-        ));
+        let votes = *votes;
+        let share = percent(lang, votes, r.valid_ballots);
+        let text = format!("{} {share}", count(lang, votes.into()));
+        out.push(Line::field(&name, text.trim_end()).under(1));
     }
     if r.is_empty() {
-        out.push(NO_BALLOTS.into());
-        out.push(
-            lang.pick(
-                "Bu sonucun ispatı yoktur: yalnızca yayımlanan oy listesinin boş olduğu denetlendi.",
-                "There is no proof of this result: only the published ballot list was checked to be empty.",
-            )
-            .into(),
-        );
+        out.push(Line::warning(NO_BALLOTS));
+        out.push(Line::warning(lang.pick(
+            "Bu sonucun ispatı yoktur: yalnızca yayımlanan oy listesinin boş olduğu denetlendi.",
+            "There is no proof of this result: only the published ballot list was checked to be empty.",
+        )));
     }
     out
 }
@@ -250,6 +333,16 @@ pub fn result(lang: Lang, m: &Manifest, r: &ElectionResult) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_on_the_terminal() {
+        assert_eq!(Line::heading("Adaylar").terminal(), "Adaylar:");
+        assert_eq!(
+            Line::field("Boş oy", "yok").under(1).terminal(),
+            "  Boş oy: yok"
+        );
+        assert_eq!(Line::warning("Dikkat").terminal(), "Dikkat");
+    }
 
     #[test]
     fn numbers_in_both_languages() {
