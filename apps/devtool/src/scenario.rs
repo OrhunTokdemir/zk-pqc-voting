@@ -17,6 +17,10 @@
 //! 5. every fake voter's (N_e, vote) is in that list with the vote they cast (their receipts were
 //!    checked when the ballots counted).
 //!
+//! With `--guest` one more voter takes part through the voter application in a browser (guest.rs): devtool
+//! opens the account and waits for the registration; the ballot is the one in the published list that is
+//! no fake voter's, compared with the receipt the browser test saved.
+//!
 //! Tests and measurements use fake voters; the system is for real voters. Proofs, requests and checks
 //! are the voter application's; only the accounts and the administration's keys are development ones.
 
@@ -51,6 +55,7 @@ use zkv_db::Database;
 use crate::admin::{self, Keys, ManifestSpec};
 use crate::args::{Injections, Scenario};
 use crate::device::{self, BallotOutcome, BallotPlan, CommitOutcome, Ctx, Size, Timings, Voter};
+use crate::guest::{self, Guest};
 use crate::limits;
 use crate::net::Net;
 use crate::stats::{self, Stage};
@@ -69,6 +74,9 @@ pub struct RunSummary {
     pub election_id: String,
     /// The run's options: fake voters, relay or direct, profiles, ballot shape.
     pub voters: usize,
+    /// One more voter took part in a browser (`--guest`).
+    #[serde(default)]
+    pub guest: bool,
     pub direct: bool,
     pub eth: String,
     pub arweave: String,
@@ -498,7 +506,13 @@ pub async fn full(
         .clone()
         .unwrap_or_else(|| vec![1.0 / f64::from(choices); choices as usize]);
     let plan = assign(s.voters, choices, &weights, s.injections);
-    let depth = tree_depth(s.voters);
+    let depth = tree_depth(s.voters + usize::from(s.guest_secs.is_some()));
+    if s.guest_secs.is_some() {
+        if arweave != ArweaveProfile::Arlocal {
+            return Err("--guest: the guest's ballot is found on ArLocal only".into());
+        }
+        guest::clear(&dir)?;
+    }
 
     // How many proofs run at once: bounded by the cores and by the memory free right now (limits.rs).
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
@@ -508,6 +522,7 @@ pub async fn full(
         format: SUMMARY_FORMAT.into(),
         election_id: hex.clone(),
         voters: s.voters,
+        guest: s.guest_secs.is_some(),
         direct: s.direct,
         eth: eth.as_str().into(),
         arweave: arweave.as_str().into(),
@@ -646,6 +661,18 @@ pub async fn full(
     let edevlet_db = zkv_db::connect(config, Database::Edevlet, 4)
         .await
         .map_err(|e| e.to_string())?;
+    let guest = match s.guest_secs {
+        Some(_) => Some(Guest::new(
+            &hex,
+            format!("TEST-{tag}-guest"),
+            random_password()?,
+        )),
+        None => None,
+    };
+    if let Some(g) = &guest {
+        let account = g.account(BIRTH_DATE, PROVINCE);
+        create_test_account(&edevlet_db, &account, cost).await?;
+    }
     {
         let mut tasks = JoinSet::new();
         let slots = Arc::new(Semaphore::new(cores.clamp(1, 4)));
@@ -697,6 +724,14 @@ pub async fn full(
         }
     }
 
+    // The guest registers in the browser. The election is published only after that: its cutoff is
+    // seconds away, and a voter who is not registered by then is not in the eligibility tree.
+    if let Some(g) = &guest {
+        clock.phase("misafirin kaydı bekleniyor (tarayıcı)");
+        g.invite(&dir)?;
+        g.wait_for_registration(&net).await?;
+    }
+
     // One proof here sets the schedule's windows: a permit proof for a throwaway secret in a one-leaf tree
     // of the election's depth, timed. The windows then fit this machine (a slow machine gets more time).
     let proof_secs = {
@@ -721,6 +756,8 @@ pub async fn full(
         started.elapsed().as_secs_f64()
     };
     let (prep_secs, vote_secs) = windows(s.voters, proof_secs, provers, s.jitter_secs);
+    let extra = s.guest_secs.unwrap_or(0);
+    let (prep_secs, vote_secs) = (prep_secs + extra, vote_secs + extra);
     // The schedule (Unix seconds). The cutoff is 15 s away (time to publish the manifest); then
     // preparation (permits and commitments), a 15 s pause before voting so the administration can sign the
     // voting root, and the voting window. The voting server's scheduler moves the phases on these times.
@@ -1024,6 +1061,44 @@ pub async fn full(
     clock.phase("son denetimler");
     let result = &signed_result.statement;
     summary.proven_tally = result.tally.clone();
+    let digest = |b: &[u8]| -> [u8; 32] { Sha256::digest(b).into() };
+    let items = match arweave {
+        ArweaveProfile::Arlocal => {
+            Some(crate::arweave::read_items(&net.arlocal, &owner, &hex).await)
+        }
+        _ => None,
+    };
+    // The guest's ballot: the published entry that no fake voter cast. From here on it is one of the
+    // counted ballots, so every check below covers it like the others.
+    let mut guest_nullifier = None;
+    if guest.is_some() {
+        let items = items.as_ref().and_then(|i| i.as_ref().ok());
+        let published = items
+            .and_then(|i| i.get(&(Kind::BallotList, None)))
+            .and_then(|b| BallotList::from_bytes(b).ok())
+            .ok_or("the published ballot list could not be read")?;
+        let found = guest::find_ballot(&published, &counted)?;
+        let (ok, detail) = guest::compare(found.as_ref(), &dir, &keys.server, &id)?;
+        summary.check(
+            "misafirin oyu yayımlanan listede, fişindeki gibi",
+            ok,
+            detail,
+        );
+        if let Some(entry) = found {
+            let key = (Kind::BallotProof, Some(entry.nullifier.0.to_hex()));
+            let item = items
+                .and_then(|i| i.get(&key))
+                .ok_or("the guest's ballot proof is not on ArLocal")?;
+            *expected
+                .get_mut(entry.vote.0 as usize)
+                .ok_or("the guest's vote is not a choice")? += 1;
+            guest_nullifier = Some(entry.nullifier.0.to_hex());
+            counted.push((entry.nullifier, entry.vote, digest(item)));
+            counted.sort_by_key(|c| c.0);
+            summary.ballots_counted = counted.len();
+            summary.expected_tally = expected.clone();
+        }
+    }
     summary.check(
         "ispatlanan sayım beklenen sayıma eşit",
         result.tally == expected,
@@ -1098,8 +1173,7 @@ pub async fn full(
     //    its chunks joined and digest-checked (arweave.rs). Compared by SHA-256 with what the run expects:
     //    the manifest, both trees as downloaded, each counted ballot's proof item, the ballot list and the
     //    aggregate packet; nothing may be missing, different or extra.
-    if arweave == ArweaveProfile::Arlocal {
-        let items = crate::arweave::read_items(&net.arlocal, &owner, &hex).await;
+    if let Some(items) = items {
         match items {
             Ok(items) => {
                 let total: usize = items.values().map(Vec::len).sum();
@@ -1109,7 +1183,6 @@ pub async fn full(
                 summary
                     .sizes
                     .insert("arweave_bytes".into(), total.to_string());
-                let digest = |b: &[u8]| -> [u8; 32] { Sha256::digest(b).into() };
                 let mut expected: BTreeMap<(Kind, Option<String>), [u8; 32]> = BTreeMap::new();
                 expected.insert((Kind::Manifest, None), digest(&manifest_bytes));
                 expected.insert((Kind::EligibilityTree, None), digest(&eligibility_bytes));
@@ -1224,6 +1297,8 @@ pub async fn full(
             v.password.clone(),
         ]);
     }
+    needles.extend(guest.iter().flat_map(Guest::private_values));
+    needles.extend(guest_nullifier);
     let public = crate::report::files(&summary, &all)?;
     let leaked = crate::report::leaks(&public, &needles);
     summary.check(

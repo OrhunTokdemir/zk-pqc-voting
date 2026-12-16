@@ -79,6 +79,9 @@ pub struct Scenario {
     pub injections: Injections,
     /// Random wait of up to this many seconds before each device request (0 = none, development only).
     pub jitter_secs: f64,
+    /// One more voter, who uses the voter application in a browser: devtool opens the account
+    /// (`guest.json`), waits for the registration and makes both windows this many seconds longer.
+    pub guest_secs: Option<u64>,
     /// Run folder; `None` = `data/devtool/runs/<election hex>`.
     pub out: Option<PathBuf>,
 }
@@ -161,6 +164,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
         group_size: 32,
         injections: Injections::default(),
         jitter_secs: 0.0,
+        guest_secs: None,
         out: None,
     };
     let mut it = args.into_iter();
@@ -196,12 +200,16 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
                     .filter(|j| j.is_finite() && (0.0..=60.0).contains(j))
                     .ok_or("--jitter: seconds from 0 to 60")?;
             }
+            "--guest" => s.guest_secs = Some(number(flag, value, 10, 3600)? as u64),
             "--out" => s.out = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {flag}")),
         }
     }
     if s.voters == 0 {
         return Err("--voters is required".into());
+    }
+    if s.guest_secs.is_some() && s.voters == MAX_VOTERS {
+        return Err("--guest: the deepest tree has no room for one more voter".into());
     }
     if s.injections.total() > MAX_INJECTED {
         return Err("the injected shares add up to more than three quarters of the voters".into());
@@ -351,7 +359,7 @@ mod tests {
     fn options_are_read_exactly() {
         let s = scenario(
             "--voters 64 --direct --concurrency 4 --distribution 3,1,0 --invalid 2% --double 0.01 \
-             --race 3% --wrong-root 1% --unsigned 1% --group-size 4 --jitter 1.5 --out x",
+             --race 3% --wrong-root 1% --unsigned 1% --group-size 4 --jitter 1.5 --guest 60 --out x",
         )
         .unwrap();
         assert_eq!((s.voters, s.direct, s.concurrency), (64, true, Some(4)));
@@ -360,6 +368,8 @@ mod tests {
         assert!((s.injections.double - 0.01).abs() < 1e-12);
         assert!((s.injections.race - 0.03).abs() < 1e-12);
         assert_eq!((s.group_size, s.jitter_secs), (4, 1.5));
+        assert_eq!(s.guest_secs, Some(60));
+        assert_eq!(scenario("--voters 8").unwrap().guest_secs, None);
         assert_eq!(s.out, Some(PathBuf::from("x")));
         assert_eq!(
             parse(&args("report data/x")).unwrap(),
@@ -384,6 +394,8 @@ mod tests {
             "--voters 8 --distribution 1,-1,1",
             "--voters 8 --candidates 9",
             "--voters 8 --jitter",
+            "--voters 8 --guest 5",
+            "--voters 1024 --guest 60",
         ] {
             assert!(scenario(bad).is_err(), "{bad}");
         }
