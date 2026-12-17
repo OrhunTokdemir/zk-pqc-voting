@@ -49,6 +49,8 @@ test('with every service stopped, the voter verifies the election and finds thei
 
   // Only the page itself, the gateway and the node were asked, and none of them saw the N_e.
   const origins = [origin, ...allowed.split(' ').filter(Boolean)].map((o) => new URL(o).origin);
+  // The worker's requests are seen too: otherwise this check would pass by seeing nothing.
+  assert.ok(requests.some(([url]) => url.endsWith('/graphql')), 'no request of the worker was seen');
   for (const [url, ...rest] of requests) {
     assert.ok(origins.includes(new URL(url).origin), url);
     assert.ok(![url, ...rest].some((part) => part.includes(statement.nullifier)), `the N_e in a request to ${url}`);

@@ -64,6 +64,8 @@ async function picture(name) {
 
 /** Nothing the page or its worker sent holds an N_e, and nothing went anywhere but the three addresses. */
 function nothingLeft() {
+  // The worker's requests are seen too: otherwise this check would pass by seeing nothing.
+  assert.ok(requests.some((r) => r.url === `${records.addresses.gateway}/graphql`), 'no request of the worker was seen');
   const allowed = [page_.origin, small.origin, records.addresses.gateway, records.addresses.node].map((o) => new URL(o).origin);
   for (const r of requests) {
     assert.ok(allowed.includes(new URL(r.url).origin), r.url);
