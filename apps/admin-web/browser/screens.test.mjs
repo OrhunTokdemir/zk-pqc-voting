@@ -471,6 +471,8 @@ test('the timeline of an election, and the audit log with its filters and older 
   assert.deepEqual((await rows.nth(1).locator('td').allTextContents()).slice(1), [audit.action_voting_tree_frozen, audit.system, 'Süren oylama']);
   await action.selectOption('sign_voting_root');
   await rows.nth(1).waitFor({ state: 'detached' });
+  // The table may be empty for a moment while the filtered page comes.
+  await rows.first().waitFor();
   assert.equal(await rows.count(), 1);
 
   // Everything, page by page.
