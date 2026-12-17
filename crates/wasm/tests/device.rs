@@ -15,7 +15,7 @@ use zk_pqc_voting_wasm::device::{
 use zk_pqc_voting_wasm::error::{Error, Result};
 use zk_pqc_voting_wasm::exchange::{Answer, Exchange};
 use zkv_api::images::{CandidateImage, CandidateImages};
-use zkv_api::voting::ElectionPhase;
+use zkv_api::voting::{ElectionPhase, SurveyAnswer};
 use zkv_api::{API_VERSION, ImageBytes};
 use zkv_core::Vote;
 use zkv_core::statement::{PreparationEnd, Signed};
@@ -137,12 +137,32 @@ fn an_election_from_registration_to_the_result() {
     assert_eq!(receipt.vote, Vote(1));
     assert!(d.receipt_file(&id).unwrap().contains(&receipt.nullifier));
 
+    // The survey opens with the final result.
+    assert_eq!(
+        d.prove_survey(&id, SurveyAnswer::Confirm),
+        Err(Error::WrongStep)
+    );
     w.phase = ElectionPhase::Final;
     let path = format!("/v1/elections/{}/result", id.to_hex());
     let (status, body) = w.voting(false, "GET", &path, &[]);
     assert_eq!(
         d.accept_result(&id, status, &body).unwrap().tally,
         [0, 1, 0]
+    );
+
+    // The survey: the device proves its answer, the first one stands, a later one learns it.
+    assert_eq!(fetch_list(&mut w, &mut d), Ok(0));
+    assert_eq!(d.survey_request(&id).err(), Some(Error::WrongStep));
+    d.prove_survey(&id, SurveyAnswer::Confirm).unwrap();
+    let a = send(&mut w, &d, &d.survey_request(&id).unwrap());
+    let stands = d.survey_answer(a.status, &a.body).unwrap();
+    assert_eq!((stands.answer, stands.first), (SurveyAnswer::Confirm, true));
+    d.prove_survey(&id, SurveyAnswer::Dispute).unwrap();
+    let a = send(&mut w, &d, &d.survey_request(&id).unwrap());
+    let stands = d.survey_answer(a.status, &a.body).unwrap();
+    assert_eq!(
+        (stands.answer, stands.first),
+        (SurveyAnswer::Confirm, false)
     );
 
     // --- What left the device ---
@@ -160,7 +180,7 @@ fn an_election_from_registration_to_the_result() {
     );
     for (value, count) in [
         (secret.commitment(&id).to_hex(), 2), // permit, commitment
-        (secret.nullifier(&id).to_hex(), 2),  // ballot, status
+        (secret.nullifier(&id).to_hex(), 4),  // ballot, status, two survey answers
     ] {
         let with: Vec<_> = w.seen.iter().filter(|r| r.body.contains(&value)).collect();
         assert_eq!(with.len(), count);

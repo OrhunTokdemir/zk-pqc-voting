@@ -27,12 +27,13 @@ use zkv_api::ohttp::OhttpKeysResponse;
 use zkv_api::voting::{
     BallotRequest, BallotResponse, BallotState, BallotStatusRequest, CommitmentRequest,
     CommitmentResponse, CommitmentState, CommitmentStatusRequest, ElectionList, ElectionPhase,
-    ListedElection, Publication, PublishedCount, ResultResponse, VotingLeaf, VotingTree,
+    ListedElection, Publication, PublishedCount, ResultResponse, SurveyAnswer, SurveyRequest,
+    SurveyResponse, VotingLeaf, VotingTree,
 };
 use zkv_api::{API_VERSION, ApiError, ErrorCode, ImageBytes};
 use zkv_circuits::ballot::BallotPublic;
 use zkv_circuits::permit::PermitPublic;
-use zkv_circuits::stark::{deserialize, verify_ballot, verify_permit};
+use zkv_circuits::stark::{SurveyPublic, deserialize, verify_ballot, verify_permit, verify_survey};
 use zkv_core::derive::EligibilityLeaf;
 use zkv_core::field::Digest;
 use zkv_core::manifest::{
@@ -236,6 +237,8 @@ pub struct World {
     commitments: BTreeMap<Commitment, Signed<Permit>>,
     /// The first valid ballot of each N_e.
     ballots: BTreeMap<Nullifier, Vote>,
+    /// The first valid survey answer of each counted N_e.
+    pub survey: BTreeMap<Nullifier, SurveyAnswer>,
 }
 
 impl Default for World {
@@ -260,6 +263,7 @@ impl World {
             registered: None,
             commitments: BTreeMap::new(),
             ballots: BTreeMap::new(),
+            survey: BTreeMap::new(),
         }
     }
 
@@ -541,6 +545,7 @@ impl World {
                 "/v1/commitments/status" => self.commitment_status(body),
                 "/v1/ballots" => self.ballot(body),
                 "/v1/ballots/status" => self.ballot_status(body),
+                "/v1/survey" => self.answer_survey(body),
                 _ => Err(refuse(ErrorCode::NotFound)),
             }
             .unwrap_or_else(|refused| refused),
@@ -677,6 +682,36 @@ impl World {
             self.ballots.insert(r.nullifier, r.vote);
         }
         Ok(self.ballot_answer(r.nullifier))
+    }
+
+    /// As the voting server: once final, for counted N_e, with a valid survey proof; the first answer stands.
+    fn answer_survey(&mut self, body: &[u8]) -> Result<Answer, Answer> {
+        let r: SurveyRequest = parse(body)?;
+        if self.phase != ElectionPhase::Final {
+            return Err(refuse(ErrorCode::WrongPhase));
+        }
+        if !self.ballots.contains_key(&r.nullifier) {
+            return Err(refuse(ErrorCode::Forbidden));
+        }
+        let proof = deserialize(&r.proof.0).ok_or_else(|| refuse(ErrorCode::BadRequest))?;
+        let public = SurveyPublic {
+            voting_root: self.voting_root().1,
+            election_id: r.election_id,
+            nullifier: r.nullifier,
+            answer: match r.answer {
+                SurveyAnswer::Confirm => zkv_circuits::stark::SurveyAnswer::Confirm,
+                SurveyAnswer::Dispute => zkv_circuits::stark::SurveyAnswer::Dispute,
+            },
+        };
+        verify_survey(&proof, &public, usize::from(DEPTH), CHOICES)
+            .map_err(|_| refuse(ErrorCode::BadRequest))?;
+        let first = !self.survey.contains_key(&r.nullifier);
+        let answer = *self.survey.entry(r.nullifier).or_insert(r.answer);
+        Ok(ok(&SurveyResponse {
+            v: API_VERSION,
+            answer,
+            first,
+        }))
     }
 
     fn ballot_status(&mut self, body: &[u8]) -> Result<Answer, Answer> {
