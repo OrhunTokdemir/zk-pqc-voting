@@ -1914,3 +1914,39 @@ karar planla birlikte soruldu (2026-12-16).
 - **Sonuç dosyaları** tarayıcıda ve yalnızca sonuç imzalandıktan sonra oluşur; resmî olmayan sayım dosya olarak dolaşmasın.
   - JSON: imzalı sonucun kendisi (`Signed<ElectionResult>`), yeni bir biçim değildir.
   - CSV: sıra, seçenek, oy; UTF-8 (BOM'lu), `;` ile ayrılır, Türkçe Excel doğrudan açar. Formül gibi başlayan adın önüne `'` konur.
+
+### Cüzdan bilgisinin panelden girilmesi — kısmi karar (kullanıcı, 2026-12-17)
+- **Bağlam:** Arweave ve Ethereum için cüzdan anahtarları bugün ayar dosyasıyla verilir. Proje sahibi paneli, oylama makinesine bağlanan
+  yerel bir araç olarak görüyor ve cüzdanların panelden girilmesine sıcak bakıyor. Cüzdanlar az bakiyeli deneme cüzdanlarıdır.
+- **Karar:** panel anahtarı yalnızca yazar; sonra yalnızca adresini ve bakiyesini gösterir, anahtarı hiçbir zaman göstermez.
+- **Açık (karar verilmedi, Faz 13 planlanırken yeniden sorulur):**
+  - anahtarın ana makinede nerede duracağı (öneri: `.env` yerine kendi 0600 izinli dosyası, ayarlarda yalnızca yolu);
+  - panel başka bir makinedeyken bağlantının TLS ile korunması;
+  - zamanlama (öneri: Faz 13).
+
+## Faz 11 — 2026-12-17
+
+### Ara katman ispatları — karar (kullanıcı)
+- **Bulgu:** 32'den çok oylu (birden çok gruplu) oylamada Ethereum'daki birleşik ispat dışarıdan denetlenemiyordu. Birleştirme
+  devrelerinin doğrulama anahtarı (verifier key), her katta iki gerçek ara ispattan kurulur; ara ispatlar ise yalnızca birleştiricinin
+  diskindeydi. Faz 7'deki "zincirdeki paket doğrulamaya tek başına yeter" notu yalnızca tek gruplu oylamada doğrudur.
+- **Seçenekler:** her kattan ilk iki ispatı yayımlamak (1.024 oyda 3,8 MB); bütün ara katmanları yayımlamak (25 MB); anahtarı programla
+  dağıtmak; hiçbirini yayımlamayıp sınır olarak yazmak.
+- **Karar:** Ethereum'da yalnızca son birleşik ispat durur (bütün katmanlar orada çok masraflı olur). Arweave'de son birleşik ispat,
+  **bütün ara katmanlar** ve oy ispatları durur.
+- **Sonucu:** birleşik ispatı denetlemek isteyen yalnızca her katın ilk iki ispatını indirir; isteyen bütün ağacı denetler. Ara ispatlar
+  güvenilen veri değildir: anahtar kurulurken doğrulanırlar, bozuk örnekle anahtar kurulamaz.
+
+### Doğrulayıcının iki yolu — karar (kullanıcı)
+- **Web sayfası:** seçmenin kendi oyu, bütün oy ispatları (tam yeniden sayım) ve Ethereum'daki kayıt ile imzalı sonucun karşılaştırması.
+  Birleşik ispatın matematiğini web sayfası denetlemez ve bunu yazar; **CLI denetler**. task.md'den sapmadır.
+- **Tek oy ispatını aktarıcı üzerinden indirmek yapılmaz** (task.md'den sapma): toplu indirme, hangi oya bakıldığını zaten gizler.
+- **`#` bilgisi:** N_e hiçbir ağ isteğinde yer almaz. Oylama kimliği, kayıtları bulmak için Arweave sorgusunda zorunlu olarak görünür.
+
+### Ankette başkasının adına yanıt — karar (kullanıcı)
+- **Sorun:** N_e'ler yayımlandıktan sonra, yalnızca N_e isteyen bir ankete herkes başkasının adına yanıt verebilirdi. Fiş de sahiplik
+  kanıtı değildir: oylama sunucusu onu N_e'yi soran herkese verir.
+- **Karar:** cihaz, N_e'nin arkasındaki `s`'yi bildiğini mevcut oy devresiyle yeniden ispatlar. Yanıt ispatın açık girdisidir. İspatın
+  Fiat–Shamir başlangıcına ayrı bir bağlam konur (domain separation); yayımlanmış oy ispatı anket yanıtı, anket ispatı da oy olamaz.
+- **Maliyet:** yanıt başına ~0,7 sn ve ~120 KB. Devre, oy verme akışı ve veri biçimleri değişmez.
+- **Bilinen sınır:** anket toplamlarında oylama sunucusuna güvenilir; anket sonucun parçası değildir.
