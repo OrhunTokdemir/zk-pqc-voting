@@ -161,7 +161,8 @@ anahtar yapılandırması".
 **Özet:** Arweave öğeleri: (N_e, oy) listesi kesin artan ve tekrarsız, kanonik olmayan bayt reddediliyor; index alanları birbiriyle tutarlı; etiket adları Node yazıcısıyla aynı.
 
 Liste imzasızdır ve kendi kendini doğrular; bu yüzden sırası ve kanonikliği okurken denetlenir. Index'te
-boyutlar toplanmalı, parça 100.000 baytı aşmamalı, `Proof-Id` yalnızca oy ispatında olmalı. Etiket ve tür
+boyutlar toplanmalı, parça 100.000 baytı aşmamalı, `Proof-Id` yalnızca oy ispatında, `Layer` yalnızca ara
+katman ispatında olmalı. Etiket ve tür
 adları `crates/api/fixtures/publication.json` üzerinden Node yazıcısıyla paylaşılır. *İş:* Rust.
 *Karar:* Faz 8, "Etiketler ve Kind değerleri", "Öğe biçimi", "(N_e, oy) listesi".
 
@@ -199,6 +200,12 @@ hesabı. Ağır testler bellek ve süre yüzünden `#[ignore]` işaretlidir ve e
 
 *İş:* Rust.
 
+### `crates/circuits/src/merge.rs`
+**Özet:** Birleştirme ağacının planı: son ispatın altındaki her ispat bir kez sayılıyor; kısa denetimin istediği örnekler her şeklin ilk iki çocuğu.
+
+Hangi ara ispatların yayımlanacağı ve indirileceği bu plandan çıkar. *İş:* Rust. *Karar:* Faz 11, "Ara katman
+ispatları".
+
 ### `crates/circuits/src/receipts.rs`
 **Özet:** Fiş taahhüdü (commitment) sırayla katlanıyor; her fiş doğrulanıyor, oynanmış fiş reddediliyor.
 
@@ -226,15 +233,43 @@ Birleşik ispat, sayımın her oy ispatından doğru türetildiğini gösterir; 
 olmadığı ve her seçmenin fişini doğrulayabildiği de burada denetlenir. *İş:* Ağır.
 
 ### `crates/circuits/tests/groups.rs`
-**Özet:** Bütün seçim: grupların zincirlenmesi ve birleştirilmesi, grup sınırını aşan çift oyun reddi, tek sayıda katılım.
+**Özet:** Bütün seçim: grupların zincirlenmesi ve birleştirilmesi, grup sınırını aşan çift oyun reddi, tek sayıda katılım; son ispatın anahtarı yalnızca şekle bağlı.
 
-*İş:* Ağır.
+Son ispatı az sayıda ara ispatla denetlemek, o ispatlar anahtarı değiştiremediği için güvenlidir: bir oylamanın
+ispatlarından kurulan anahtar öteki oylamanın son ispatını kabul eder; eksik, oynanmış ya da iki oylamadan
+karışık örnek reddedilir. *İş:* Ağır. *Karar:* Faz 11, "Ara katman ispatları".
 
 ### `crates/circuits/tests/bb5_trial.rs`
 **Özet:** BabyBear⁵ hiding oy ispatlarını birleştirme denemesi: tanık düzeyinde çalışıyor, sabitlenmiş recursion sürümünde dış ispat kurulamıyor.
 
 Bir kanarya (canary) testidir: recursion kütüphanesi bu desteği kazanırsa test kırılır ve profil kararı
 yeniden açılır. *İş:* Ağır. *Karar:* Faz 2, "BabyBear⁵ birleştirme denemesi".
+
+---
+
+## Bağımsız doğrulama çekirdeği: `crates/verify`
+
+Bir oylamayı yalnızca Arweave ve Ethereum'daki açık kayıtlardan denetler; ağ kodu içermez, isteği çağıran yapar.
+Testlerde ağ geçidi ve Ethereum düğümü bellektedir; kayıtlar gerçek imzalar ve gerçek oy ispatlarıdır.
+
+### `crates/verify/src/lib.rs`
+**Özet:** Denetimlerin ortak hükmü: okunamayan kayıt "geçerli" sayılmıyor, yanlış kaydı da gizlemiyor.
+
+*İş:* Rust. *Karar:* Faz 11, "Doğrulayıcının iki yolu".
+
+### `crates/verify/tests/records.rs`
+**Özet:** Dürüst oylama geçiyor; bozulan, eksik, başka yayıncıdan gelen ve birbiriyle çelişen her kayıt ayırt ediliyor; hiçbir istekte N_e yok.
+
+Yayıncı, sözleşme ve kurum adresleri yalnızca sabitlenmiş admin anahtarıyla imzalı bildirgeden gelir. Yanlış kayıt
+"kaldı", okunamayan kayıt "denetlenemedi" sonucunu verir. Fiş sunucunun anahtarıyla denetlenir; listeyle çelişen
+geçerli fiş itiraz kanıtı olarak ayrılır. Sıfır oylu oylama ve hazırlığın erken bitişi de sınanır. *İş:* Rust.
+*Karar:* Faz 11, "Doğrulayıcının iki yolu".
+
+### `crates/verify/tests/final_proof.rs`
+**Özet:** Üç gruplu bir oylamanın son ispatı yalnızca yayımlanan kayıtlardan doğrulanıyor (kısa yol ve bütün katmanlar); eksik, oynanmış ya da başka oylamanın katmanı ve başka sonuç söyleyen ispat reddediliyor.
+
+Eksik katman "denetlenemedi", bozuk katman "kaldı" sonucunu verir. Sıfır oylu oylamada denetlenecek ispat yoktur
+(bu test ağır değildir). *İş:* Ağır. *Karar:* Faz 11, "Ara katman ispatları".
 
 ---
 
@@ -297,7 +332,7 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 **Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt, Arweave öğesi bir kez var.
 
 Çift oy ve çift izin veritabanı indeksleriyle de engellenir; uygulama hatası tek başına yetmez. Arweave
-öğesi oylama ve tür başına (oy ispatında N_e başına) bir kez bulunur; yüklenmeden baytı silinemez, index ve
+öğesi oylama ve tür başına (oy ispatında N_e, ara katman ispatında yer başına) bir kez bulunur; yüklenmeden baytı silinemez, index ve
 parça kimlikleri birlikte yazılır. *İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri".
 
 ### `crates/db/tests/voting.rs`
@@ -603,7 +638,7 @@ Gerçek ağa ve krediye dokunmaz. Yeniden denemeden önce Turbo'nun öğeyi alm�
 durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1.
 
 ### `services/arweave-writer/test/arlocal.integration.test.mjs`
-**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; bozuk yük ve yanlış yayıncı reddediliyor.
+**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bozuk yük ve yanlış yayıncı reddediliyor.
 
 Öğe owner ve etiketlerle GraphQL'den bulunur; yüklenen oy ispatının oyu `stored` olur. Saklanan yükte çevrilen
 bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Test
@@ -683,7 +718,7 @@ Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gi
 "Birleştirici döngüsü".
 
 ### `services/aggregator/tests/worker.rs`
-**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor ve paket Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
+**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor, paket ve iki grubun ispatı Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
 
 Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
 tohumları (seed) kullanılır. Birleştirici yazdığı hesabın adresini yönetim API'si için bildirir. Loglarda hiçbir N_e görünmez. Sıfır oyda N_e kaydı zincire yazılmaz

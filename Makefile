@@ -149,7 +149,8 @@ forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test
 
 test-heavy: disk-check ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
-	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -- --ignored --test-threads 1
+	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -p zk-pqc-voting-verify \
+	  --features zk-pqc-voting-verify/aggregation,zk-pqc-voting-verify/aws-lc -- --ignored --test-threads 1
 
 lint: fmt-check clippy ## rustfmt, clippy, eslint
 	npx --no eslint .

@@ -1,0 +1,47 @@
+[package]
+name = "zk-pqc-voting-verify"
+description = "Checks an election from its public records on Arweave and Ethereum; no network code of its own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The final proof on Ethereum (native only: the recursion circuits are far too heavy for a browser).
+aggregation = ["zkv-circuits/aggregation"]
+# The ML-DSA implementation: aws-lc-rs natively, libcrux in WASM.
+aws-lc = ["zkv-api/aws-lc", "zkv-core/aws-lc", "zkv-pq-crypto/aws-lc"]
+libcrux = ["zkv-api/libcrux", "zkv-core/libcrux", "zkv-pq-crypto/libcrux"]
+
+[dependencies]
+# Only the ABI encoding of our contracts' view functions; no Ethereum client (that is the caller's fetch).
+alloy-primitives.workspace = true
+alloy-sol-types.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zkv-api.workspace = true
+zkv-circuits.workspace = true
+zkv-core.workspace = true
+zkv-pq-crypto.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+zkv-api = { workspace = true, features = ["aws-lc"] }
+zkv-core = { workspace = true, features = ["aws-lc"] }
+zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[[test]]
+name = "records"
+required-features = ["aws-lc"]
+
+[[test]]
+name = "final_proof"
+required-features = ["aws-lc", "aggregation"]
