@@ -533,6 +533,7 @@ impl World {
                 on_ethereum: self.phase == ElectionPhase::Final,
                 items: Vec::new(),
                 ballot_proofs: PublishedCount::default(),
+                layer_proofs: PublishedCount::default(),
             }),
             // The voter's own requests exist only behind the relay.
             ("POST", p) if through_relay => match p {

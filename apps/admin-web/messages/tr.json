@@ -155,6 +155,7 @@
     "written": "Sonuç paketi yazıldı",
     "not_yet": "Henüz yok",
     "proofs": "Oy ispatları (Arweave)",
+    "layers": "Ara katman ispatları (Arweave)",
     "proofs_done": "{uploaded, number} / {total, number}"
   },
   "kind": {
@@ -164,6 +165,7 @@
     "voting-tree": "Oylama ağacı",
     "ballot-proof": "Oy ispatı",
     "ballot-list": "Sayılan oylar listesi",
+    "layer-proof": "Ara katman ispatı",
     "aggregate-proof": "Birleşik ispat"
   },
   "result": {

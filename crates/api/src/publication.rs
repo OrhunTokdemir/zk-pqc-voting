@@ -15,7 +15,12 @@
 //! | `voting-tree` | [`crate::voting::VotingTree`] (every C_e with its permit) | the administration signed its root |
 //! | `ballot-proof` | [`BallotProofItem`], one per counted ballot | at closing, in N_e order |
 //! | `ballot-list` | [`BallotList`], every counted (N_e, vote) | at closing |
+//! | `layer-proof` | [`LayerProofItem`], one per proof between the ballots and the final proof | after the result is signed |
 //! | `aggregate-proof` | `zkv_core::ChainPacket`, the bytes written on Ethereum | after the result is signed |
+//!
+//! The layer proofs exist only in elections of more than one group (docs/decisions.md, "Faz 11", "Ara katman
+//! ispatları"): without them the final proof on Ethereum cannot be checked, because each merge circuit's
+//! verifier key is built from two proofs of the level below. They say nothing that the ballot list does not.
 //!
 //! The ballot proofs enter the queue only at closing and in N_e order: neither the upload order nor any
 //! tag tells when a voter voted (Faz 5, S5.2; Faz 8, tags).
@@ -32,7 +37,8 @@
 //! # Tags
 //!
 //! Every data item: `App-Name`, `Format`, `Election-Id`, `Kind`, `Type` (`index` or `chunk`) and
-//! `Chunk-Count`; a ballot proof also `Proof-Id` (its N_e). The index's `Sha256` is the digest of the
+//! `Chunk-Count`; a ballot proof also `Proof-Id` (its N_e), a layer proof `Layer` (its place, [`LayerId`]).
+//! The index's `Sha256` is the digest of the
 //! whole item, a chunk's `Sha256` the digest of the chunk, and a chunk has `Chunk-Index`. No tag holds a
 //! time, a sequence number or an address. The names and values are shared with the Node writer through
 //! `crates/api/fixtures/publication.json`.
@@ -41,6 +47,7 @@ use core::fmt;
 
 use serde::{Deserialize, Serialize};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
+use zkv_core::field::Digest;
 use zkv_core::{ElectionId, Nullifier, Vote};
 
 use crate::{API_VERSION, ProofBytes};
@@ -60,6 +67,7 @@ pub mod tag {
     pub const ELECTION_ID: &str = "Election-Id";
     pub const KIND: &str = "Kind";
     pub const PROOF_ID: &str = "Proof-Id";
+    pub const LAYER: &str = "Layer";
     pub const TYPE: &str = "Type";
     pub const CHUNK_INDEX: &str = "Chunk-Index";
     pub const CHUNK_COUNT: &str = "Chunk-Count";
@@ -80,18 +88,20 @@ pub enum Kind {
     VotingTree,
     BallotProof,
     BallotList,
+    LayerProof,
     AggregateProof,
 }
 
 impl Kind {
     /// Every kind, in publication order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Manifest,
         Self::EligibilityTree,
         Self::PreparationEnd,
         Self::VotingTree,
         Self::BallotProof,
         Self::BallotList,
+        Self::LayerProof,
         Self::AggregateProof,
     ];
 
@@ -104,6 +114,7 @@ impl Kind {
             Self::VotingTree => "voting-tree",
             Self::BallotProof => "ballot-proof",
             Self::BallotList => "ballot-list",
+            Self::LayerProof => "layer-proof",
             Self::AggregateProof => "aggregate-proof",
         }
     }
@@ -113,16 +124,84 @@ impl Kind {
         Self::ALL.into_iter().find(|k| k.tag() == s)
     }
 
-    /// Only ballot proofs carry a `Proof-Id`: there is one per counted ballot, every other kind is one
-    /// item per election.
+    /// Only ballot proofs carry a `Proof-Id`: there is one per counted ballot.
     pub const fn has_proof_id(self) -> bool {
         matches!(self, Self::BallotProof)
+    }
+
+    /// Only layer proofs carry a `Layer`. Every kind without a proof id or a layer is one item per election.
+    pub const fn has_layer(self) -> bool {
+        matches!(self, Self::LayerProof)
     }
 }
 
 impl fmt::Display for Kind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.tag())
+    }
+}
+
+/// Where a proof stands in the aggregation: level 0 holds the group proofs, each level above merges the one
+/// below in pairs (`zkv_circuits::merge::pairs`). Written `<level>-<index>` in the `Layer` tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerId {
+    pub level: u8,
+    pub index: u32,
+}
+
+impl LayerId {
+    /// Parses exactly what `Display` writes: no signs, spaces or leading zeros, so a place has one spelling.
+    pub fn parse(s: &str) -> Option<Self> {
+        let (level, index) = s.split_once('-')?;
+        let id = Self {
+            level: level.parse().ok()?,
+            index: index.parse().ok()?,
+        };
+        (id.to_string() == s).then_some(id)
+    }
+}
+
+impl fmt::Display for LayerId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-{}", self.level, self.index)
+    }
+}
+
+/// Which item of its kind an item is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    /// The only one of the election (every kind but the two below).
+    Only,
+    /// The proof of this N_e's ballot (`ballot-proof`).
+    Ballot(Nullifier),
+    /// The proof at this place of the aggregation (`layer-proof`).
+    Layer(LayerId),
+}
+
+impl Part {
+    /// Whether an item of `kind` is named this way.
+    pub const fn fits(&self, kind: Kind) -> bool {
+        match self {
+            Self::Only => !kind.has_proof_id() && !kind.has_layer(),
+            Self::Ballot(_) => kind.has_proof_id(),
+            Self::Layer(_) => kind.has_layer(),
+        }
+    }
+
+    /// Reads the part of a `kind` item from its `Proof-Id` and `Layer` values (tags or index fields);
+    /// `None` unless exactly what the kind needs is there and well formed.
+    pub fn read(kind: Kind, proof_id: Option<&str>, layer: Option<&str>) -> Option<Self> {
+        let part = match (proof_id, layer) {
+            (None, None) => Self::Only,
+            // One spelling only: lowercase hex, as it is published.
+            (Some(n), None) if is_sha256_hex(n) => {
+                Self::Ballot(Nullifier(Digest::from_hex(n).ok()?))
+            }
+            (None, Some(l)) => Self::Layer(LayerId::parse(l)?),
+            _ => return None,
+        };
+        part.fits(kind).then_some(part)
     }
 }
 
@@ -171,6 +250,38 @@ impl BallotProofItem {
     /// Canonical bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         // Encoding a value of this type cannot fail (no maps, no unsized fields).
+        to_canonical_bytes(self).unwrap_or_default()
+    }
+
+    /// Decodes canonical bytes of the current version.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, PublicationError> {
+        let item: Self = from_canonical_bytes(bytes).map_err(|_| PublicationError::Codec)?;
+        if item.v != API_VERSION {
+            return Err(PublicationError::Version);
+        }
+        Ok(item)
+    }
+}
+
+/// One proof of the aggregation below the final one (`layer-proof`): a group's proof or a merged one, with
+/// the statement it proves. A proof carried up a level unmerged is published once, at its lowest level.
+///
+/// Unsigned, and not trusted: a reader checks every one it uses against a verifier key derived from the
+/// circuits (`zkv_circuits::merge`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerProofItem {
+    pub v: u16,
+    pub election_id: ElectionId,
+    pub layer: LayerId,
+    /// The aggregate statement, canonical `u32`s, as in `zkv_core::ChainPacket`.
+    pub statement: Vec<u32>,
+    pub proof: ProofBytes,
+}
+
+impl LayerProofItem {
+    /// Canonical bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
         to_canonical_bytes(self).unwrap_or_default()
     }
 
@@ -288,6 +399,9 @@ pub struct ItemIndex {
     /// The ballot's N_e (lowercase hex), for `ballot-proof` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof_id: Option<String>,
+    /// The proof's place in the aggregation ([`LayerId`]), for `layer-proof` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
     /// Bytes in the whole item.
     pub size: u64,
     /// SHA-256 of the whole item, lowercase hex.
@@ -311,14 +425,19 @@ fn is_item_id(s: &str) -> bool {
 }
 
 impl ItemIndex {
+    /// Which item of its kind this is; `None` if its proof id or layer is malformed or does not go with the
+    /// kind.
+    pub fn part(&self) -> Option<Part> {
+        Part::read(self.kind, self.proof_id.as_deref(), self.layer.as_deref())
+    }
+
     /// The fields agree with each other: the format is known, a proof id is present exactly for ballot
-    /// proofs, there is at least one chunk, no chunk is empty or larger than [`MAX_CHUNK_BYTES`], the
+    /// proofs and a layer exactly for layer proofs, there is at least one chunk, no chunk is empty or larger than [`MAX_CHUNK_BYTES`], the
     /// sizes add up and every digest and id is well formed. (Whether the chunks hold what the digests
     /// say is checked when they are fetched.)
     pub fn check(&self) -> Result<(), PublicationError> {
         let ok = self.format == ITEM_FORMAT
-            && self.kind.has_proof_id() == self.proof_id.is_some()
-            && self.proof_id.as_deref().is_none_or(is_sha256_hex)
+            && self.part().is_some()
             && ElectionId::from_hex(&self.election_id).is_ok()
             && is_sha256_hex(&self.sha256)
             && !self.chunks.is_empty()
@@ -361,6 +480,54 @@ mod tests {
         assert_eq!(Kind::from_tag("Ballot-Proof"), None);
         assert!(Kind::BallotProof.has_proof_id());
         assert!(!Kind::BallotList.has_proof_id());
+        assert!(Kind::LayerProof.has_layer());
+        assert!(!Kind::AggregateProof.has_layer());
+    }
+
+    #[test]
+    fn a_part_has_one_spelling_and_goes_with_its_kind() {
+        let id = LayerId {
+            level: 3,
+            index: 12,
+        };
+        assert_eq!(id.to_string(), "3-12");
+        assert_eq!(LayerId::parse("3-12"), Some(id));
+        for bad in [
+            "",
+            "3",
+            "3-",
+            "-12",
+            "03-12",
+            "3-012",
+            "+3-12",
+            "3--12",
+            "3-12-1",
+            " 3-12",
+            "256-0",
+            "0-4294967296",
+        ] {
+            assert_eq!(LayerId::parse(bad), None, "{bad:?}");
+        }
+
+        let n = nullifier(1);
+        let hex = n.0.to_hex();
+        let read = Part::read;
+        assert_eq!(read(Kind::Manifest, None, None), Some(Part::Only));
+        assert_eq!(
+            read(Kind::BallotProof, Some(&hex), None),
+            Some(Part::Ballot(n))
+        );
+        assert_eq!(
+            read(Kind::LayerProof, None, Some("3-12")),
+            Some(Part::Layer(id))
+        );
+        // Missing, superfluous or both; another kind's; upper case.
+        assert_eq!(read(Kind::BallotProof, None, None), None);
+        assert_eq!(read(Kind::LayerProof, None, None), None);
+        assert_eq!(read(Kind::LayerProof, Some(&hex), None), None);
+        assert_eq!(read(Kind::BallotProof, Some(&hex), Some("3-12")), None);
+        assert_eq!(read(Kind::AggregateProof, None, Some("3-12")), None);
+        assert_eq!(read(Kind::BallotProof, Some(&"AB".repeat(32)), None), None);
     }
 
     #[test]
@@ -431,12 +598,36 @@ mod tests {
         assert!(BallotProofItem::from_bytes(&flipped).is_err());
     }
 
+    #[test]
+    fn layer_proof_item_round_trip() {
+        let item = LayerProofItem {
+            v: API_VERSION,
+            election_id: election(),
+            layer: LayerId { level: 1, index: 0 },
+            statement: vec![1, 2, 3],
+            proof: ProofBytes(vec![7; 300]),
+        };
+        let bytes = item.to_bytes();
+        assert_eq!(LayerProofItem::from_bytes(&bytes).unwrap(), item);
+        assert_eq!(
+            LayerProofItem::from_bytes(&bytes[..bytes.len() - 1]),
+            Err(PublicationError::Codec)
+        );
+        let mut other_version = item;
+        other_version.v = 2;
+        assert_eq!(
+            LayerProofItem::from_bytes(&other_version.to_bytes()),
+            Err(PublicationError::Version)
+        );
+    }
+
     fn index(size: u64, chunk_sizes: &[u64]) -> ItemIndex {
         ItemIndex {
             format: ITEM_FORMAT.into(),
             kind: Kind::BallotList,
             election_id: election().to_hex(),
             proof_id: None,
+            layer: None,
             size,
             sha256: "ab".repeat(32),
             chunks: chunk_sizes
@@ -471,6 +662,13 @@ mod tests {
         i.check().unwrap();
         i.proof_id = None;
         assert!(i.check().is_err());
+        // A layer only on layer proofs.
+        i.kind = Kind::LayerProof;
+        assert!(i.check().is_err());
+        i.layer = Some("0-3".into());
+        i.check().unwrap();
+        i.kind = Kind::AggregateProof;
+        assert!(i.check().is_err());
         // Upper-case hex and malformed ids are refused.
         let mut i = index(1, &[1]);
         i.sha256 = "AB".repeat(32);
@@ -499,6 +697,7 @@ mod tests {
             ("electionId", tag::ELECTION_ID),
             ("kind", tag::KIND),
             ("proofId", tag::PROOF_ID),
+            ("layer", tag::LAYER),
             ("type", tag::TYPE),
             ("chunkIndex", tag::CHUNK_INDEX),
             ("chunkCount", tag::CHUNK_COUNT),

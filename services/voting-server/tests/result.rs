@@ -19,7 +19,7 @@ use axum::http::StatusCode;
 use common::*;
 use zkv_api::API_VERSION;
 use zkv_api::ClientCheckError;
-use zkv_api::publication::Kind;
+use zkv_api::publication::{Kind, LayerId, Part};
 use zkv_api::voting::{Publication, ResultDraft, ResultRequest, ResultResponse, verify_result};
 use zkv_core::Digest;
 use zkv_core::statement::{ElectionResult, Signed};
@@ -388,6 +388,7 @@ async fn anyone_reads_the_signed_result_and_where_it_is_published() {
     );
     assert!(p.items.iter().all(|i| i.arweave_id.is_none()));
     assert_eq!((p.ballot_proofs.total, p.ballot_proofs.uploaded), (3, 0));
+    assert_eq!(p.layer_proofs.total, 0);
 
     uploaded(&h, &["ballot-proof", "ballot-list"]).await;
     h.tick().await;
@@ -433,8 +434,19 @@ async fn anyone_reads_the_signed_result_and_where_it_is_published() {
         .execute(&h.db.pool)
         .await
         .unwrap();
+    // The aggregator publishes the layer proofs beside the packet; they are counted, not listed.
+    let mut conn = h.db.pool.acquire().await.unwrap();
+    for index in 0..2 {
+        let layer = Part::Layer(LayerId { level: 0, index });
+        zkv_db::arweave::publish(&mut conn, &election(), Kind::LayerProof, layer, b"proof")
+            .await
+            .unwrap();
+    }
+    drop(conn);
     let p = publication(&h).await;
     assert!(p.on_ethereum);
+    assert_eq!((p.layer_proofs.total, p.layer_proofs.uploaded), (2, 0));
+    assert!(p.items.iter().all(|i| i.kind != Kind::LayerProof));
     let id = |kind: Kind| {
         p.items
             .iter()

@@ -2,8 +2,10 @@
 
 //! The result packet published on Ethereum (docs/decisions.md, "Faz 7", "Zincir paketi").
 //!
-//! One packet per election holds what an independent verifier needs to check the result from the chain
-//! alone, next to the signed manifest it already trusts:
+//! One packet per election holds the signed result and the one proof that stands for all its ballots. With
+//! the signed manifest and voting root, that is enough to check an election of one group. With more groups,
+//! the final proof's key is built from a few of the proofs below it, which are on Arweave (docs/decisions.md,
+//! "Faz 11", "Ara katman ispatları"). The packet:
 //!
 //! - the administration-signed [`ElectionResult`] (election id, tally, counts, receipt commitment) with its
 //!   ML-DSA signature;

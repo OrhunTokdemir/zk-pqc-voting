@@ -196,7 +196,7 @@ function Reasons({ rows }) {
 function Published({ publication, manifest }) {
   const t = useTranslations('published');
   const kind = useTranslations('kind');
-  const { items, ballot_proofs: proofs, on_ethereum: onEthereum } = publication;
+  const { items, ballot_proofs: proofs, layer_proofs: layers, on_ethereum: onEthereum } = publication;
   return (
     <>
       <h2>{t('title')}</h2>
@@ -208,6 +208,8 @@ function Published({ publication, manifest }) {
             item.arweave_id ? <Code key={item.sha256}>{item.arweave_id}</Code> : t('not_yet'),
           ]),
           [t('proofs'), t('proofs_done', { uploaded: proofs.uploaded, total: proofs.total })],
+          // An election of one group has none.
+          ...(layers.total ? [[t('layers'), t('proofs_done', { uploaded: layers.uploaded, total: layers.total })]] : []),
         ]}
       />
     </>

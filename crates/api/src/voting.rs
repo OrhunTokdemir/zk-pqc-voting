@@ -270,9 +270,11 @@ pub struct Publication {
     pub v: u16,
     /// The result packet is on Ethereum (the manifest names the contracts and the writing account).
     pub on_ethereum: bool,
-    /// Every item except the ballot proofs, in the order of [`Kind::ALL`].
+    /// Every item except the ballot proofs and the layer proofs, in the order of [`Kind::ALL`].
     pub items: Vec<PublishedItem>,
     pub ballot_proofs: PublishedCount,
+    /// The proofs below the final one; none in an election of one group.
+    pub layer_proofs: PublishedCount,
 }
 
 /// One logical item of a [`Publication`].
@@ -286,7 +288,7 @@ pub struct PublishedItem {
     pub arweave_id: Option<String>,
 }
 
-/// How many of the ballot proofs are on Arweave.
+/// How many of the ballot proofs, or of the layer proofs, are on Arweave.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedCount {

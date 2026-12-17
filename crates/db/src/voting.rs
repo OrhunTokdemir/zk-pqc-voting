@@ -151,7 +151,8 @@ pub async fn stored_result<'e>(
 }
 
 /// Which of `election`'s items are on Arweave (and their ids), and whether the result is on Ethereum.
-/// Ballot proofs are only counted: their rows are named by N_e.
+/// Ballot proofs are only counted (their rows are named by N_e), and so are the layer proofs (there can be
+/// many).
 pub async fn publication(pool: &PgPool, election: &ElectionId) -> Result<Publication> {
     const BAD: Error = Error::Invalid("a stored Arweave item is malformed");
     let key = election.to_bytes().to_vec();
@@ -163,7 +164,7 @@ pub async fn publication(pool: &PgPool, election: &ElectionId) -> Result<Publica
     .await?;
     let rows: Vec<(String, Vec<u8>, Option<String>)> = sqlx::query_as(
         "SELECT kind, sha256, index_id FROM arweave_items \
-         WHERE election_id = $1 AND proof_id IS NULL",
+         WHERE election_id = $1 AND proof_id IS NULL AND layer IS NULL",
     )
     .bind(&key)
     .fetch_all(pool)
@@ -179,22 +180,28 @@ pub async fn publication(pool: &PgPool, election: &ElectionId) -> Result<Publica
         })
         .collect::<Result<Vec<_>>>()?;
     items.sort_by_key(|i| i.kind);
-    let (total, uploaded): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(index_id) FROM arweave_items \
-         WHERE election_id = $1 AND proof_id IS NOT NULL",
+    let counts: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE proof_id IS NOT NULL), \
+                count(index_id) FILTER (WHERE proof_id IS NOT NULL), \
+                count(*) FILTER (WHERE layer IS NOT NULL), \
+                count(index_id) FILTER (WHERE layer IS NOT NULL) \
+         FROM arweave_items WHERE election_id = $1",
     )
     .bind(&key)
     .fetch_one(pool)
     .await?;
-    let count = |n: i64| u32::try_from(n).map_err(|_| BAD);
+    let count = |total: i64, uploaded: i64| {
+        Ok::<_, Error>(PublishedCount {
+            total: u32::try_from(total).map_err(|_| BAD)?,
+            uploaded: u32::try_from(uploaded).map_err(|_| BAD)?,
+        })
+    };
     Ok(Publication {
         v: API_VERSION,
         on_ethereum,
         items,
-        ballot_proofs: PublishedCount {
-            total: count(total)?,
-            uploaded: count(uploaded)?,
-        },
+        ballot_proofs: count(counts.0, counts.1)?,
+        layer_proofs: count(counts.2, counts.3)?,
     })
 }
 

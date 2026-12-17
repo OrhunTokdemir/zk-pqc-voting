@@ -155,6 +155,7 @@
     "written": "The result packet is written",
     "not_yet": "Not yet",
     "proofs": "Ballot proofs (Arweave)",
+    "layers": "Layer proofs (Arweave)",
     "proofs_done": "{uploaded, number} / {total, number}"
   },
   "kind": {
@@ -164,6 +165,7 @@
     "voting-tree": "Voting tree",
     "ballot-proof": "Ballot proof",
     "ballot-list": "List of counted ballots",
+    "layer-proof": "Layer proof",
     "aggregate-proof": "Aggregate proof"
   },
   "result": {

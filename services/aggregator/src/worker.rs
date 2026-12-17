@@ -15,7 +15,8 @@
 //! - **`chain_write {"election_id": hex}`**, queued when the administration's signature arrives. It writes
 //!   the signed result as `result.bin` into the folder, sends the folder to Ethereum with exactly the code
 //!   of `aggregator chain write` ([`crate::chain_cmd`]: every check, then read back and compare), queues
-//!   the packet as the `aggregate-proof` Arweave item, and sets `results.chain_done`.
+//!   the proofs below the final one as `layer-proof` Arweave items and the packet as the `aggregate-proof`
+//!   item, and sets `results.chain_done`.
 //!
 //! In this loop only the `anvil` profile writes to a chain: Sepolia belongs to phase 14's trial runs and
 //! mainnet to the project owner's own command (`aggregator chain write --network mainnet`).
@@ -31,19 +32,22 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
-use zkv_api::publication::{BallotList, Kind};
+use zkv_api::publication::{BallotList, Kind, LayerId, LayerProofItem, Part};
+use zkv_api::{API_VERSION, ProofBytes};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::{Flags, Settings};
+use zkv_circuits::aggregate::serialize_agg;
 use zkv_circuits::ballot::{Ballot, ElectionShape};
 use zkv_circuits::election::{
     Options, Plan, aggregate_election, options_for_budget, parallel_for_budget,
 };
-use zkv_circuits::publish::{save_empty, save_result};
+use zkv_circuits::merge::{Place, layers};
+use zkv_circuits::publish::{load_proof, place_path, save_empty, save_result};
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::SignedManifest;
 use zkv_core::profile::EthProfile;
 use zkv_core::statement::{EligibilityRoot, Signed, VotingRoot};
-use zkv_core::{ElectionId, Nullifier, Vote};
+use zkv_core::{ChainPacket, ElectionId, Nullifier, Vote};
 use zkv_db::{Job, JobKind, Waiter};
 
 use crate::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
@@ -577,14 +581,45 @@ async fn chain_write(
         return Err(Failure("chain_write_failed"));
     }
 
-    // The packet the chain now holds is the aggregate-proof item on Arweave.
+    // The packet the chain now holds is the aggregate-proof item on Arweave. The proofs below it go there
+    // too, for whoever checks it: too large for the chain (docs/decisions.md, "Faz 11").
     let folder = chain_cmd::load_folder(&dir).map_err(|_| Failure("result_folder"))?;
-    zkv_db::arweave::publish(conn, id, Kind::AggregateProof, None, &folder.packet).await?;
+    let groups = ChainPacket::from_bytes(&folder.packet)
+        .map_err(|_| Failure("result_folder"))?
+        .groups as usize;
+    if groups > 1 {
+        for place in layers(groups) {
+            // One proof at a time: an election's layers together can be large.
+            let item = layer_item(&dir, id, place).map_err(|e| {
+                (worker.log)(&format!("layer proof {}-{}: {e}", place.0, place.1));
+                Failure("result_folder")
+            })?;
+            let part = Part::Layer(item.layer);
+            zkv_db::arweave::publish(conn, id, Kind::LayerProof, part, &item.to_bytes()).await?;
+        }
+    }
+    zkv_db::arweave::publish(conn, id, Kind::AggregateProof, Part::Only, &folder.packet).await?;
     sqlx::query("UPDATE results SET chain_done = true WHERE election_id = $1")
         .bind(&key)
         .execute(&mut *conn)
         .await?;
     Ok(())
+}
+
+/// The published form of the folder's proof at `place`.
+fn layer_item(dir: &Path, id: &ElectionId, place: Place) -> Result<LayerProofItem, String> {
+    let (proof, statement) = load_proof(&place_path(dir, place))?;
+    let (level, index) = place;
+    Ok(LayerProofItem {
+        v: API_VERSION,
+        election_id: *id,
+        layer: LayerId {
+            level: u8::try_from(level).map_err(|_| "level")?,
+            index: u32::try_from(index).map_err(|_| "index")?,
+        },
+        statement: statement.to_u32s(),
+        proof: ProofBytes(serialize_agg(&proof)),
+    })
 }
 
 #[cfg(test)]

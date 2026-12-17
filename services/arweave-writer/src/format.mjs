@@ -37,6 +37,12 @@ export const sha256Hex = (buf) => createHash('sha256').update(buf).digest('hex')
 /** True for the kinds whose index and tags carry a `Proof-Id` (the ballot's N_e). */
 export const hasProofId = (kind) => kind === 'ballot-proof';
 
+/** True for the kind whose index and tags carry a `Layer` (the proof's place in the aggregation). */
+export const hasLayer = (kind) => kind === 'layer-proof';
+
+/** `<level>-<index>` without leading zeros, as `LayerId` in Rust writes it. */
+const LAYER = /^(0|[1-9]\d{0,2})-(0|[1-9]\d{0,9})$/;
+
 /**
  * Splits `bytes` into chunks of exactly MAX_CHUNK_BYTES, the last one shorter: chunk i is
  * bytes[i*max, (i+1)*max). The Rust check (`ItemIndex::check`) expects exactly ceil(size / max) chunks.
@@ -52,14 +58,16 @@ export function split(bytes, max = MAX_CHUNK_BYTES) {
 /**
  * The index document for an item whose chunks have the data item ids `ids`.
  * Field order matters only for readability (JSON readers do not care), but it is the Rust struct's order.
- * @param {{kind:string, electionId:string, proofId:string|null, bytes:Buffer, chunks:Buffer[], ids:string[]}} a
+ * @param {{kind:string, electionId:string, proofId?:string|null, layer?:string|null, bytes:Buffer, chunks:Buffer[], ids:string[]}} a
  */
-export function buildIndex({ kind, electionId, proofId, bytes, chunks, ids }) {
+export function buildIndex({ kind, electionId, proofId = null, layer = null, bytes, chunks, ids }) {
   if (!KINDS.includes(kind)) throw new Error('unknown item kind');
-  if (hasProofId(kind) !== (proofId !== null && proofId !== undefined)) throw new Error('a proof id belongs to ballot proofs only');
+  if (hasProofId(kind) !== (proofId !== null)) throw new Error('a proof id belongs to ballot proofs only');
+  if (hasLayer(kind) !== (layer !== null)) throw new Error('a layer belongs to layer proofs only');
   if (chunks.length !== ids.length) throw new Error('one id per chunk');
   const index = { format: ITEM_FORMAT, kind, election_id: electionId };
-  if (proofId !== null && proofId !== undefined) index.proof_id = proofId;
+  if (proofId !== null) index.proof_id = proofId;
+  if (layer !== null) index.layer = layer;
   index.size = bytes.length;
   index.sha256 = sha256Hex(bytes);
   index.chunks = chunks.map((c, i) => ({ id: ids[i], size: c.length, sha256: sha256Hex(c) }));
@@ -75,20 +83,22 @@ const ITEM_ID = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * The same consistency check as `ItemIndex::check` in Rust: known format and kind, a proof id exactly for
- * ballot proofs, well-formed digests and ids, at least one chunk, no chunk empty or over the limit, the
+ * ballot proofs and a layer exactly for layer proofs, well-formed digests and ids, at least one chunk, no chunk empty or over the limit, the
  * sizes add up, and exactly ceil(size / max) chunks. Throws on the first problem; the message names the
  * field, never a value.
  */
 export function checkIndex(index) {
   const fail = (what) => { throw new Error(`index: ${what}`); };
   const keys = Object.keys(index ?? {});
-  const allowed = ['format', 'kind', 'election_id', 'proof_id', 'size', 'sha256', 'chunks'];
+  const allowed = ['format', 'kind', 'election_id', 'proof_id', 'layer', 'size', 'sha256', 'chunks'];
   if (keys.some((k) => !allowed.includes(k))) fail('unknown field');
   if (index.format !== ITEM_FORMAT) fail('format');
   if (!KINDS.includes(index.kind)) fail('kind');
   if (typeof index.election_id !== 'string' || !HEX56.test(index.election_id)) fail('election_id');
   if (hasProofId(index.kind) !== (index.proof_id !== undefined)) fail('proof_id presence');
   if (index.proof_id !== undefined && !HEX64.test(index.proof_id)) fail('proof_id');
+  if (hasLayer(index.kind) !== (index.layer !== undefined)) fail('layer presence');
+  if (index.layer !== undefined && !(typeof index.layer === 'string' && LAYER.test(index.layer))) fail('layer');
   if (!Number.isSafeInteger(index.size) || index.size < 1) fail('size');
   if (typeof index.sha256 !== 'string' || !HEX64.test(index.sha256)) fail('sha256');
   if (!Array.isArray(index.chunks) || index.chunks.length !== Math.ceil(index.size / MAX_CHUNK_BYTES)) fail('chunk count');

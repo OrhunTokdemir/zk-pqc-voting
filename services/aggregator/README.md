@@ -22,7 +22,8 @@ belleğinin çoğunu kullanır):
    oyları N_e sırasıyla gruplara böler, her grubu ve birleştirmeyi ispatlar, sonuç klasörünü yazar,
    `results` satırını ekler. Yönetim bu klasörü verifier-cli ile doğrulayıp sonucu imzalar.
 2. **`chain_write`**: imzalı sonuç geldiğinde. `result.bin`'i klasöre yazar, paketi Anvil'e yazıp geri okur,
-   aynı paketi `aggregate-proof` öğesi olarak Arweave kuyruğuna koyar. Döngü yalnızca `anvil`'e yazar;
+   aynı paketi `aggregate-proof`, son ispatın altındaki bütün ispatları `layer-proof` öğeleri olarak Arweave
+   kuyruğuna koyar. Döngü yalnızca `anvil`'e yazar;
    Sepolia Faz 14'te, ana ağ yalnızca sahibin kendi komutuyla (aşağıda).
 
 Ayarlar (`.env.example`'da açıklamalı):

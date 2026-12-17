@@ -342,13 +342,25 @@ async fn add_item(
     kind: &str,
     proof_id: Option<&[u8]>,
 ) -> Result<i64, sqlx::Error> {
+    add_item_at(pool, election, kind, proof_id, None).await
+}
+
+/// [`add_item`] with a layer proof's place.
+async fn add_item_at(
+    pool: &PgPool,
+    election: &[u8],
+    kind: &str,
+    proof_id: Option<&[u8]>,
+    layer: Option<&str>,
+) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
-        "INSERT INTO arweave_items (election_id, kind, proof_id, payload, sha256) \
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO arweave_items (election_id, kind, proof_id, layer, payload, sha256) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(election)
     .bind(kind)
     .bind(proof_id)
+    .bind(layer)
     .bind(&b"bytes"[..])
     .bind(digest(9))
     .fetch_one(pool)
@@ -390,6 +402,28 @@ async fn an_arweave_item_exists_once() {
         add_item(&t.pool, &e1, "ballot-list", Some(&n1)).await,
         CHECK_VIOLATION,
     );
+    // One layer proof per place, named as the tag is written; a layer proof needs its place, nothing else
+    // has one.
+    let layer = async |election: &[u8], kind: &'static str, layer: Option<&'static str>| {
+        add_item_at(&t.pool, election, kind, None, layer).await
+    };
+    for place in ["0-0", "0-1", "1-0", "10-31"] {
+        layer(&e1, "layer-proof", Some(place)).await.unwrap();
+    }
+    layer(&e2, "layer-proof", Some("0-0")).await.unwrap();
+    assert_sql_state(
+        layer(&e1, "layer-proof", Some("0-1")).await,
+        UNIQUE_VIOLATION,
+    );
+    for (kind, place) in [
+        ("layer-proof", None),
+        ("aggregate-proof", Some("0-0")),
+        ("layer-proof", Some("0-01")),
+        ("layer-proof", Some("0")),
+        ("layer-proof", Some("-1-0")),
+    ] {
+        assert_sql_state(layer(&e1, kind, place).await, CHECK_VIOLATION);
+    }
     // Unknown kinds and items of unknown elections are refused.
     assert_sql_state(
         add_item(&t.pool, &e1, "receipt", None).await,

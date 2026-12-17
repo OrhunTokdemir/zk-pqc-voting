@@ -17,7 +17,7 @@ const fakeIds = (n) => Array.from({ length: n }, (_, i) => String.fromCharCode(6
 test('the shared fixture: constants and the example index pass the same check as in Rust', () => {
   assert.equal(ITEM_FORMAT, 'zk-pqc-voting-item/v1');
   assert.equal(MAX_CHUNK_BYTES, 100_000);
-  assert.deepEqual(KINDS, ['manifest', 'eligibility-tree', 'preparation-end', 'voting-tree', 'ballot-proof', 'ballot-list', 'aggregate-proof']);
+  assert.deepEqual(KINDS, ['manifest', 'eligibility-tree', 'preparation-end', 'voting-tree', 'ballot-proof', 'ballot-list', 'layer-proof', 'aggregate-proof']);
   assert.doesNotThrow(() => checkIndex(structuredClone(SHARED.exampleIndex)));
 });
 
@@ -49,7 +49,7 @@ test('index: built from the chunks, checked, and every chunk and the whole item 
   assert.throws(() => reassemble({ ...index, sha256: sha256Hex(Buffer.from('x')) }, chunks), /item does not match/);
 });
 
-test('index: a proof id exactly for ballot proofs; unknown fields, bad sizes and ids refused', () => {
+test('index: a proof id exactly for ballot proofs, a layer exactly for layer proofs; unknown fields, bad sizes and ids refused', () => {
   const bytes = Buffer.from('manifest bytes');
   const chunks = split(bytes);
   assert.throws(() => buildIndex({ kind: 'manifest', electionId: ELECTION, proofId: NE, bytes, chunks, ids: fakeIds(1) }));
@@ -62,6 +62,7 @@ test('index: a proof id exactly for ballot proofs; unknown fields, bad sizes and
     { ...good, extra: 1 },
     { ...good, format: 'other/v1' },
     { ...good, proof_id: NE },
+    { ...good, layer: '0-0' },
     { ...good, election_id: 'AB'.repeat(28) },
     { ...good, size: good.size + 1 },
     { ...good, chunks: [{ ...good.chunks[0], id: 'short' }] },
@@ -69,9 +70,18 @@ test('index: a proof id exactly for ballot proofs; unknown fields, bad sizes and
     { ...good, chunks: [...good.chunks, good.chunks[0]] },
   ];
   for (const b of bad) assert.throws(() => checkIndex(b));
+
+  const layer = buildIndex({ kind: 'layer-proof', electionId: ELECTION, layer: '3-12', bytes, chunks, ids: fakeIds(1) });
+  assert.deepEqual(Object.keys(layer), ['format', 'kind', 'election_id', 'layer', 'size', 'sha256', 'chunks']);
+  assert.doesNotThrow(() => checkIndex(layer));
+  for (const place of [undefined, '', '3', '03-12', '3-012', '3-12-1', '-1-2', 3]) {
+    assert.throws(() => checkIndex({ ...layer, layer: place }), `${place}`);
+  }
+  assert.throws(() => buildIndex({ kind: 'layer-proof', electionId: ELECTION, bytes, chunks, ids: fakeIds(1) }));
+  assert.throws(() => buildIndex({ kind: 'aggregate-proof', electionId: ELECTION, layer: '0-0', bytes, chunks, ids: fakeIds(1) }));
 });
 
-test('tags: the shared names, a Proof-Id only on ballot proofs, nothing that tells time or order', () => {
+test('tags: the shared names, a Proof-Id only on ballot proofs, a Layer only on layer proofs, nothing that tells time or order', () => {
   const t = SHARED.tags;
   const idx = indexTags({ kind: 'ballot-proof', electionId: ELECTION, proofId: NE, sha256: 'f'.repeat(64) });
   const chunk = chunkTags({ kind: 'ballot-proof', electionId: ELECTION, proofId: NE, index: 1, count: 3, sha256: 'e'.repeat(64) });
@@ -91,6 +101,9 @@ test('tags: the shared names, a Proof-Id only on ballot proofs, nothing that tel
   assert.deepEqual(get(chunk, t.chunkCount), ['3']);
   const manifest = indexTags({ kind: 'manifest', electionId: ELECTION, proofId: null, sha256: 'f'.repeat(64) });
   assert.deepEqual(get(manifest, t.proofId), []);
+  assert.deepEqual(get(idx, t.layer), []);
+  const layer = indexTags({ kind: 'layer-proof', electionId: ELECTION, layer: '1-0', sha256: 'f'.repeat(64) });
+  assert.deepEqual([get(layer, t.layer), get(layer, t.proofId)], [['1-0'], []]);
   // The filter that finds an index has the same values (and no Content-Type).
   assert.deepEqual(
     indexFilter({ kind: 'ballot-proof', electionId: ELECTION, proofId: NE, sha256: 'f'.repeat(64) }).map((f) => f.name),

@@ -18,11 +18,11 @@ use sqlx::PgPool;
 use zk_pqc_voting_aggregator::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
 use zk_pqc_voting_aggregator::worker::{self, ElectionJob, Worker};
 use zk_pqc_voting_verifier_cli::verify_result;
-use zkv_api::publication::{BallotEntry, BallotList, Kind};
+use zkv_api::publication::{BallotEntry, BallotList, Kind, LayerProofItem, Part};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::secret::Secret as ChainSecret;
 use zkv_chain::{Chain, Contracts, Fork, Settings, contracts};
-use zkv_circuits::publish::BALLOT_LIST;
+use zkv_circuits::publish::{BALLOT_LIST, group_path};
 use zkv_circuits::stark::{BallotInput, prove_ballot, serialize};
 use zkv_core::ChainPacket;
 use zkv_core::codec::to_canonical_bytes;
@@ -329,7 +329,7 @@ async fn insert_ballot(
 async fn publish_list(pool: &PgPool, e: &Election, entries: &[BallotEntry]) -> Vec<u8> {
     let bytes = BallotList::new(e.id, entries.to_vec()).unwrap().to_bytes();
     let mut conn = pool.acquire().await.unwrap();
-    zkv_db::arweave::publish(&mut conn, &e.id, Kind::BallotList, None, &bytes)
+    zkv_db::arweave::publish(&mut conn, &e.id, Kind::BallotList, Part::Only, &bytes)
         .await
         .unwrap();
     bytes
@@ -674,15 +674,29 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     .await
     .unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), packet);
-    let (kind, payload): (String, Vec<u8>) =
-        sqlx::query_as("SELECT kind, payload FROM arweave_items WHERE election_id = $1")
-            .bind(e.key())
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
+    let items: Vec<(String, Option<String>, Vec<u8>)> = sqlx::query_as(
+        "SELECT kind, layer, payload FROM arweave_items WHERE election_id = $1 ORDER BY id",
+    )
+    .bind(e.key())
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    // The two groups' proofs, as the folder holds them, then the packet with the final one.
+    assert_eq!(items.len(), 3);
+    for (i, (kind, layer, payload)) in items[..2].iter().enumerate() {
+        let place = format!("0-{i}");
+        assert_eq!(
+            (kind.as_str(), layer.as_deref()),
+            (Kind::LayerProof.tag(), Some(place.as_str()))
+        );
+        let item = LayerProofItem::from_bytes(payload).unwrap();
+        assert_eq!((item.election_id, item.layer.to_string()), (e.id, place));
+        let saved = std::fs::read(group_path(&dir, i).with_extension("bin")).unwrap();
+        assert!(item.proof.0 == saved, "group {i}: another proof");
+    }
     assert_eq!(
-        (kind.as_str(), payload),
-        (Kind::AggregateProof.tag(), packet)
+        items[2],
+        (Kind::AggregateProof.tag().to_owned(), None, packet)
     );
     let uploads: i64 =
         sqlx::query_scalar("SELECT count(*) FROM jobs WHERE kind = 'arweave_upload'")
@@ -694,7 +708,7 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!((uploads, done), (1, true));
+    assert_eq!((uploads, done), (3, true));
 
     // Again: nothing sent, no second item or upload job.
     enqueue(&db.pool, JobKind::ChainWrite, &e).await;
@@ -705,7 +719,7 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     .fetch_one(&db.pool)
     .await
     .unwrap();
-    assert_eq!(again, (1, 1));
+    assert_eq!(again, (3, 3));
 
     // The log never shows an N_e.
     let log = lines.lock().unwrap().join("\n");

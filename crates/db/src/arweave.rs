@@ -15,7 +15,7 @@
 //! | `preparation-end` | the administration ended the preparation early | the voting server |
 //! | `voting-tree` | the administration signed the root | the voting server |
 //! | `ballot-proof` (one per counted ballot), `ballot-list` | the election closes | the voting server's scheduler |
-//! | `aggregate-proof` | the result is on Ethereum | the aggregator's `chain_write` job |
+//! | `layer-proof` (one per proof below the final one), `aggregate-proof` | the result is on Ethereum | the aggregator's `chain_write` job |
 //!
 //! Ballot proofs are inserted at closing in N_e order (S5.2: no public count while voting runs), so
 //! neither the rows' ids nor the upload order follow the order in which people voted.
@@ -23,8 +23,8 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use sqlx::PgConnection;
-use zkv_api::publication::Kind;
-use zkv_core::{ElectionId, Nullifier};
+use zkv_api::publication::{Kind, Part};
+use zkv_core::ElectionId;
 
 use crate::{Error, JobKind, Result, enqueue};
 
@@ -34,8 +34,8 @@ pub struct Upload {
     pub item: i64,
 }
 
-/// Stores `bytes` as the `kind` item of `election` (`proof_id`: the ballot's N_e, for ballot proofs
-/// only) and enqueues its upload, through `conn` (normally the transaction that made the item final).
+/// Stores `bytes` as the `kind` item of `election` (`part`: which one, for the kinds that have several)
+/// and enqueues its upload, through `conn` (normally the transaction that made the item final).
 ///
 /// Publishing the same item again changes nothing and returns `None`: the row exists once
 /// (`arweave_items_once`), and so does its job.
@@ -43,21 +43,27 @@ pub async fn publish(
     conn: &mut PgConnection,
     election: &ElectionId,
     kind: Kind,
-    proof_id: Option<&Nullifier>,
+    part: Part,
     bytes: &[u8],
 ) -> Result<Option<i64>> {
-    if kind.has_proof_id() != proof_id.is_some() || bytes.is_empty() {
+    if !part.fits(kind) || bytes.is_empty() {
         return Err(Error::Invalid(
-            "an Arweave item has a proof id exactly when it is a ballot proof, and some bytes",
+            "an Arweave item is named as its kind requires, and has some bytes",
         ));
     }
+    let (proof_id, layer) = match part {
+        Part::Only => (None, None),
+        Part::Ballot(n) => (Some(n.0.to_bytes().to_vec()), None),
+        Part::Layer(l) => (None, Some(l.to_string())),
+    };
     let id: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO arweave_items (election_id, kind, proof_id, payload, sha256) \
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING id",
+        "INSERT INTO arweave_items (election_id, kind, proof_id, layer, payload, sha256) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(election.to_bytes().as_slice())
     .bind(kind.tag())
-    .bind(proof_id.map(|n| n.0.to_bytes().to_vec()))
+    .bind(proof_id)
+    .bind(layer)
     .bind(bytes)
     .bind(Sha256::digest(bytes).as_slice())
     .fetch_optional(&mut *conn)

@@ -212,6 +212,9 @@
     "contracts": "Contract addresses",
     "institution": "Writing account",
     "items": "Arweave items ({profile})",
+    "ballot_proofs": "Ballot proofs",
+    "layer_proofs": "Layer proofs",
+    "uploaded": "{uploaded, number} of {total, number} uploaded",
     "not_uploaded": "Not uploaded yet"
   },
   "kind": {
@@ -221,6 +224,7 @@
     "voting-tree": "Voting tree",
     "ballot-proof": "Ballot proof",
     "ballot-list": "List of counted ballots",
+    "layer-proof": "Layer proof",
     "aggregate-proof": "Aggregate proof"
   },
   "settings": {
