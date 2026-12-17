@@ -59,7 +59,9 @@ hash'lerle yeniden ölçülecek; profilin kendisi Faz 12'den önce ayrı bir faz
 ## Ethereum: yüksek profilde neden yalnızca N_e
 
 Birleşik ispat olmayınca, sonucun ispatı olarak zincire yazılabilecek tek şey bütün oy ispatlarıdır. Bu, maddi açıdan uygulanabilir
-değildir. Tahmin, ölçülmüş bayt başı gas oranıyla (Osaka ~220, Amsterdam ~1.562 gas/bayt):
+değildir. Gas miktarları ölçümdür: Faz 7'de yerel Anvil'de iki kural setiyle ölçülen bayt başı oranla (Osaka ~220, Amsterdam
+~1.562 gas/bayt; [`METRICS.md`](METRICS.md)) hesaplandı; ana ağda ölçüm Faz 14'tedir. **ETH tutarları ise canlı fiyat değildir:**
+ETH = gas × gas fiyatı, burada fiyat 1 gwei varsayılmıştır. Gerçek tutar o günkü gas fiyatıyla çarpılarak bulunur.
 
 | | Bayt | Osaka gas (1 gwei'de) | Amsterdam gas (1 gwei'de) |
 |---|---|---|---|
@@ -68,7 +70,7 @@ değildir. Tahmin, ölçülmüş bayt başı gas oranıyla (Osaka ~220, Amsterda
 
 - Yaklaşık **650 kat** pahalı. Tek bir oy ispatı Osaka'da ~52 M gas tutar, neredeyse bir tam blok. 1.024 oy, Osaka'da ~890 tam bloğu,
   yani Ethereum'un ~3 saatlik kapasitesinin tamamını kaplardı (ölçümlerdeki 60 M gas'lık blok sınırı ve 12 saniyelik bloklarla).
-  Gas fiyatı 1 gwei varsayımdır; gerçek fiyat değişir, oran değişmez.
+  Oran gas fiyatından bağımsızdır: hangi fiyatta olursa olsun ~650 kattır.
 - Bu yüzden yüksek profilde Ethereum'a **yalnızca N_e kaydı** (`NullifierRegistry`; 1.024 N_e ~1,7–2,2 M gas) yazılır. Bütün oy
   ispatları ve imzalı sonuç Arweave'de durur; sayım ispatlar tek tek doğrulanarak yapılır.
 - **Bilinen sınır:** bu profilde Ethereum sonucun ispatını taşımaz. Sonucu ve ispatlarını değişmez biçimde taşıyan Arweave'dir; Ethereum
