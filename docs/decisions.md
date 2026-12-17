@@ -2003,3 +2003,23 @@ karar planla birlikte soruldu (2026-12-16).
 - **devtool:** sayılan her sahte seçmen yanıt verir (her dördüncüsü itiraz); üç hile denemesi (başkasının N_e'si, değiştirilmiş yanıt,
   yayımlanmış oy ispatı) reddedilmeli; ikinci yanıt ilkini değiştirmemeli; yayımlanan toplamlar yanıtlara eşit olmalı (misafir seçmen
   bir onay ekleyebilir).
+
+### Ek ispat profili — karar (kullanıcı, 2026-12-18)
+- **Soru:** Faz 11'in sonunda, 2026-12-16'da ertelenen ikinci ispat profili. Seçenekler: standart-128 (BabyBear⁵, 128,4 bit tahmini,
+  ~64 kuantum sezgisel, ispat ~128 KiB) · yüksek (BabyBear⁸, 62 sorgu, 200,4 bit tahmini, 108,8 kanıtlanabilir, ~100 kuantum sezgisel,
+  ispat ~232 KiB) · gelecek çalışma.
+- **Karar: ek profil BabyBear⁸, yüksek hash biti hedefiyle.** Mevcut profil (BabyBear⁴ + birleştirme) aynen kalır.
+  - **Birleşik ispat yok** (BabyBear⁸ hiding ispatları sabitlenmiş Plonky3-recursion ile birleştirilemiyor). **Ethereum'a ispat yazılmaz;
+    yalnızca N_e kaydı** (`NullifierRegistry`) kullanılır.
+  - **Bütün oy ispatları yine Arweave'e** yüklenir. **Sayım, ispatlar tek tek doğrulanarak** yapılır (tam yeniden sayım); bu, sayımın ve
+    bağımsız doğrulamanın kendisidir.
+  - **Hash'ler ispata eşlik eder:** 12 elemanlı özet (~185 bit çakışma) 200 biti keserdi; genişlik-32 Poseidon2 (sabitlenmiş
+    `p3-baby-bear`'da `default_babybear_poseidon2_32` var) ve 13–16 elemanlı özet hedeflenir (~200–247 bit çakışma). STARK'ın iç katmanı
+    (Merkle taahhütleri, sponge, Fiat–Shamir) da aynı kapasiteye çıkar.
+- **Gerekçe:** 2026-12-16 kaydına göre evet cevabı Faz 12'den önce ayrı bir faz demektir; Faz 12 ölçümleri ve Faz 14 iki profili birlikte
+  kapsar. Kuantum düzeyi yine sezgiseldir ve 128'e ulaşmaz (BabyBear⁸ ~248 bitlik alan); hedef klasik payı büyütmektir.
+- **Faz başında sorulacaklar** (geri alması pahalı biçim kararları): özetin eleman sayısı ve Merkle düğümünde alan ayırma etiketi;
+  N_e'nin `bytes32`'ye sığmaması (sözleşmeye SHA-256(N_e) mi); bildirge sürüm 3'teki profil alanı; imzalı sonucun nerede durduğu (Ethereum'a
+  yalnızca N_e gidiyor); FRI parametreleri (sorgu sayısı, batch grinding) ve kanıtlanabilir değer; iç katman için genişlik-32 Poseidon2 mi
+  Plonky3'ün SHA-256 paketi mi (yeni bağımlılık, onay ister); Poseidon2'nin 2025–2026 kriptanalizine göre tur sayılarının yeterliliği
+  (o sırada bir kaynak araştırması da yapılıyor). Eski adı "standart-128" olan bu profil, o fazda adlandırılır.
