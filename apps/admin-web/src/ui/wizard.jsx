@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { ErrorNotice, Field, Notice, Screen, useNow } from '../../../voter-web/src/ui/parts.jsx';
-import { STEPS, TIMES, LIMITS, emptyCandidate, emptyForm, planned, problems, request } from '../core/draft.mjs';
+import { STEPS, TIMES, LIMITS, copied, emptyCandidate, emptyForm, lacksPictures, planned, problems, request } from '../core/draft.mjs';
 import { PARTS, PRESETS, UNITS, timesOf } from '../core/plan.mjs';
 import { PROVINCES } from '../core/provinces.mjs';
 import { parseLocal } from '../core/times.mjs';
@@ -16,14 +16,59 @@ import { Portrait, Schedule } from './pieces.jsx';
 const now = () => Math.floor(Date.now() / 1000);
 
 /**
+ * The content to copy for a new election: the draft it was made from, with its pictures. It stays after the
+ * publication. An election that was not prepared in the panel has none; then its manifest is copied, which
+ * names the pictures but does not hold them.
+ */
+async function source(ask, id) {
+  try {
+    return await ask(`/v1/admin/drafts/${id}`);
+  } catch (e) {
+    if (e.message !== 'not_found') throw e;
+    const { manifest } = await ask(`/v1/admin/elections/${id}`);
+    return { manifest, images: [] };
+  }
+}
+
+/** A new election; `copy` is the id of the one whose content it starts with, if any. */
+export function Wizard({ copy, ...rest }) {
+  const t = useTranslations('wizard');
+  const app = useTranslations('app');
+  const { ask } = usePanel();
+  const [from, setFrom] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let gone = false;
+    if (copy) source(ask, copy).then((s) => gone || setFrom(s), (e) => gone || setError(e));
+    return () => {
+      gone = true;
+    };
+  }, [ask, copy]);
+  if (!copy) return <Steps {...rest} start={() => emptyForm(now())} />;
+  if (!from) {
+    return (
+      <Screen title={t('title')} back={rest.back} onBack={rest.onBack}>
+        {error ? <ErrorNotice code={error.message} detail={error.detail} /> : <p aria-live="polite">{app('loading')}</p>}
+      </Screen>
+    );
+  }
+  const note = (
+    <Notice>
+      {t('copied', { name: from.manifest.name })}
+      {lacksPictures(from.manifest, from.images) && <p>{t('copied_no_pictures')}</p>}
+    </Notice>
+  );
+  return <Steps {...rest} start={() => copied(from.manifest, from.images)} note={note} />;
+}
+
+/**
  * A new election in three steps and a summary. Creating it makes a draft only: it is published by the
  * signature on the next screen, which shows the whole content again as the server completed it.
  */
-export function Wizard({ onBack, onCreated }) {
+function Steps({ start, note, back, onBack, onCreated }) {
   const t = useTranslations('wizard');
-  const list = useTranslations('elections');
   const { ask } = usePanel();
-  const [form, setForm] = useState(() => emptyForm(now()));
+  const [form, setForm] = useState(start);
   const [at, setAt] = useState(0);
   const [found, setFound] = useState([]);
   const [error, setError] = useState(null);
@@ -71,7 +116,7 @@ export function Wizard({ onBack, onCreated }) {
   }
 
   return (
-    <Screen title={t('title')} back={list('title')} onBack={onBack}>
+    <Screen title={t('title')} back={back} onBack={onBack}>
       <ol className="steps">
         {[...STEPS, 'summary'].map((s, i) => (
           <li key={s} aria-current={i === at ? 'step' : undefined}>
@@ -79,6 +124,7 @@ export function Wizard({ onBack, onCreated }) {
           </li>
         ))}
       </ol>
+      {at === 0 && note}
       <form onSubmit={next} autoComplete="off" noValidate>
         {step === 'ballot' && <BallotStep form={form} set={set} />}
         {step === 'voters' && <VotersStep form={form} set={set} />}

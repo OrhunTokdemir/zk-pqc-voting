@@ -13,7 +13,10 @@
     "jobs": "Failed jobs",
     "key_open": "Signing key unlocked · locks at <time></time>",
     "key_locked": "Signing key locked · press Enter in the terminal",
-    "logout": "Log out"
+    "logout": "Log out",
+    "home": "Home",
+    "audit": "Audit log",
+    "back": "Back"
   },
   "login": {
     "title": "Administration panel",
@@ -23,11 +26,21 @@
   "elections": {
     "title": "Elections",
     "new": "New election",
-    "for_you": "Waiting for you",
     "draft_waits": "Waits for your signature to be published",
     "created": "Prepared",
-    "none": "No election has been published yet.",
-    "waits_for": "Waits for your signature: {what}"
+    "none": "There is no election yet.",
+    "waits_for": "Waits for your signature: {what}",
+    "search": "Search",
+    "search_hint": "The election’s name, or the beginning of its id",
+    "show": "Show",
+    "show_all": "All",
+    "show_waiting": "Waiting for a signature",
+    "show_open": "Open",
+    "show_upcoming": "Upcoming",
+    "show_finished": "Finished",
+    "not_found": "No election matches this search.",
+    "most": "Only the latest {most, number} elections are listed, and the search looks among them only.",
+    "drafts": "Drafts"
   },
   "group": {
     "open": "Open",
@@ -68,16 +81,18 @@
     "voters": "Voters",
     "id": "Election id",
     "discard_title": "Delete the draft",
-    "discard_text": "A draft with a mistake cannot be changed; delete it and prepare a new one.",
+    "discard_text": "A draft with a mistake cannot be changed: copy it, correct the copy, then delete this one.",
     "discard_sure": "I want this draft to be deleted",
-    "discard": "Delete"
+    "discard": "Delete",
+    "copy": "New draft from this one"
   },
   "election": {
     "title": "Election",
     "open_result": "See the results",
     "ended_early": "The preparation was ended early. Announced end:",
     "content": "Content of the manifest",
-    "id": "Election id"
+    "id": "Election id",
+    "copy": "New election from this one"
   },
   "next": {
     "title": "Next",
@@ -166,7 +181,12 @@
     "eligible": "Eligible voters",
     "prepared": "Prepared voters",
     "valid": "Valid votes",
-    "turnout": "Turnout"
+    "turnout": "Turnout",
+    "number": "No.",
+    "download": "Download the result",
+    "download_text": "The files are made on this computer. The JSON file carries the result with the administration’s signature; the CSV is a table only and carries no signature.",
+    "download_csv": "Table (CSV)",
+    "download_json": "Signed result (JSON)"
   },
   "sign": {
     "kind_election": "manifest",
@@ -345,7 +365,9 @@
     "problem_moved": "Time has passed, so the dates have moved. Check them and continue.",
     "problem_length_preparation": "The preparation needs a whole number above zero.",
     "problem_length_pause": "The pause must be a whole number; zero is allowed.",
-    "problem_length_voting": "The voting needs a whole number above zero."
+    "problem_length_voting": "The voting needs a whole number above zero.",
+    "copied": "“{name}” was copied. You can change everything; the schedule has to be chosen anew.",
+    "copied_no_pictures": "The pictures did not come along: that election was not prepared in this panel. Choose them again if you need them."
   },
   "errors": {
     "unknown": "An unexpected error occurred ({code}).",
@@ -365,5 +387,59 @@
     "internal": "An error occurred on the server.",
     "picture_unreadable": "This file could not be read as a picture.",
     "picture_too_large": "This picture could not be made small enough. Choose another one."
+  },
+  "home": {
+    "title": "Home",
+    "for_you": "Waiting for you",
+    "dates": "Next dates",
+    "all": "All elections",
+    "no_alerts": "No warnings.",
+    "unread_jobs": "The failed jobs could not be read; whether something is wrong is not known right now.",
+    "unread_wallets": "The wallets could not be read; whether the balances suffice is not known right now.",
+    "alert_draft_due": "The draft “{name}” waits for your signature. Registration closes: <time></time>. After that it cannot be published.",
+    "alert_draft_late": "The registration cutoff of the draft “{name}” has passed; it can no longer be published. Copy it and choose a new schedule.",
+    "alert_root_due": "“{name}”: the voting root waits for your signature. Opening: <time></time>. Without it the voting opens late.",
+    "alert_root_late": "“{name}” should be open by now (<time></time>). It does not open until you sign the voting root.",
+    "alert_cutoff": "Registration for “{name}” closes soon: <time></time>.",
+    "alert_wallet_low": "{role}: the balance is below the warning level. Top it up before publishing stops.",
+    "alert_wallet_unread": "{role}: the balance cannot be read; whether it suffices is not known right now.",
+    "alert_jobs": "{count, plural, one {# job has} other {# jobs have}} failed and wait for your decision.",
+    "go_draft": "Open the draft",
+    "go_election": "Open the election",
+    "go_wallets": "Open the wallets",
+    "go_jobs": "Open the failed jobs"
+  },
+  "audit": {
+    "title": "Audit log",
+    "text": "What the administration did, and the phase changes the system made. Nothing a voter does is in it; the time of a vote is not recorded anywhere.",
+    "election": "Election",
+    "every_election": "All elections",
+    "action": "Action",
+    "every_action": "All actions",
+    "at": "Time",
+    "what": "What happened",
+    "who": "Who",
+    "system": "System",
+    "admin": "Administration",
+    "none": "No entries.",
+    "older": "Older ones",
+    "timeline": "Timeline",
+    "planned": "Planned: {what}",
+    "open": "Open in the audit log",
+    "open_more": "Open older ones in the audit log",
+    "phase": "Phase changed: {phase}",
+    "ends_at": "new end: <time></time>",
+    "action_login_link": "Login link issued",
+    "action_login": "Logged in",
+    "action_logout": "Logged out",
+    "action_create_draft": "Draft created",
+    "action_discard_draft": "Draft deleted",
+    "action_requeue_job": "Failed job tried again",
+    "action_publish_election": "Manifest signed, election published",
+    "action_end_preparation": "Early end of the preparation signed",
+    "action_sign_voting_root": "Voting root signed",
+    "action_sign_result": "Result signed",
+    "action_phase_change": "Phase changed",
+    "action_voting_tree_frozen": "Voting tree frozen"
   }
 }

@@ -4,7 +4,7 @@
 // those of crates/core/src/manifest.rs and crates/api/src/images.rs (the tests compare them); the server
 // checks everything again and has the last word.
 
-import { emptyPlan, timesOf, wrongParts } from './plan.mjs';
+import { blankPlan, emptyPlan, timesOf, wrongParts } from './plan.mjs';
 import { parseLocal } from './times.mjs';
 
 export const LIMITS = {
@@ -42,6 +42,34 @@ export function emptyForm(now) {
     ...timesOf(plan, now),
   };
 }
+
+/**
+ * A form with the content of another election: everything but its schedule, which must be chosen anew.
+ *
+ * @param manifest  a draft's or a published election's
+ * @param images    the pictures that are at hand, `[{ number, data }]`
+ */
+export function copied(manifest, images) {
+  const { min_age: min, max_age: max, provinces } = manifest.voter_criteria;
+  const picture = (number) => {
+    const data = images.find((i) => i.number === number)?.data;
+    return data ? { bytes: atob(data).length, data } : null;
+  };
+  return {
+    name: manifest.name,
+    candidates: manifest.candidates.map((c) => ({ ...emptyCandidate(), name: c.name, description: c.description, image: picture(c.number) })),
+    blank_vote: manifest.blank_vote,
+    min_age: String(min),
+    max_age: max === null ? '' : String(max),
+    provinces: [...provinces],
+    max_voters: String(2 ** manifest.tree_depth),
+    plan: blankPlan(),
+    ...Object.fromEntries(TIMES.map((key) => [key, ''])),
+  };
+}
+
+/** Whether a picture the manifest names is missing from `images`. */
+export const lacksPictures = (manifest, images) => manifest.candidates.some((c) => c.image && !images.some((i) => i.number === c.number));
 
 /** The form with the five times its plan gives at `now`; unchanged if they are typed or cannot be worked out. */
 export function planned(form, now) {

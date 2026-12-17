@@ -235,7 +235,9 @@ async fn an_election_without_a_ballot_becomes_final() {
     // The audit log tells the whole election: what the administration signed (the actor is its key's
     // SHA-256) and when the system moved on, each once and nothing of a voter.
     let admin = zkv_pq_crypto::hash::sha256(h.admin.public_key().as_bytes()).to_vec();
-    let log = zkv_db::audit::page(&h.db.pool, None, 100).await.unwrap();
+    let log = zkv_db::audit::page(&h.db.pool, &Default::default(), 100)
+        .await
+        .unwrap();
     let entries: Vec<(&str, bool, &str)> = log
         .iter()
         .rev()

@@ -9,16 +9,15 @@ import { Facts, Loading, Schedule } from './pieces.jsx';
 import { SignButton } from './sign.jsx';
 
 /** A draft: the whole content, the signature that publishes it, and throwing it away. */
-export function Draft({ id, onBack, openElection }) {
+export function Draft({ id, back, onBack, copy, openElection }) {
   const t = useTranslations('draft');
-  const elections = useTranslations('elections');
   const schedule = useTranslations('schedule');
   const { ask } = usePanel();
   // A draft does not change; it can only be published or thrown away from somewhere else.
   const draft = useLive(`/v1/admin/drafts/${id}`, 30);
   const manifest = draft.data?.manifest;
   return (
-    <Screen title={manifest?.name ?? t('title')} back={elections('title')} onBack={onBack}>
+    <Screen title={manifest?.name ?? t('title')} back={back} onBack={onBack}>
       <Loading live={draft} />
       {manifest && (
         <>
@@ -34,6 +33,11 @@ export function Draft({ id, onBack, openElection }) {
           <Facts rows={[[t('id'), <Code key="id">{id}</Code>]]} />
           <h2>{t('discard_title')}</h2>
           <p>{t('discard_text')}</p>
+          <p>
+            <button type="button" onClick={copy}>
+              {t('copy')}
+            </button>
+          </p>
           <ActionForm
             danger
             submit={t('discard')}

@@ -384,6 +384,16 @@ async fn an_election_signed_with_buttons_and_no_secret_in_the_browser() {
     for path in ["keys", "audit", "audit?before=5", "jobs/failed", "drafts"] {
         b.get(&format!("/v1/admin/{path}")).await.ok();
     }
+    // The filters of the audit log reach the admin API.
+    let signed = b
+        .get(&format!(
+            "/v1/admin/audit?election_id={id}&action=sign_result"
+        ))
+        .await
+        .ok();
+    let entries = signed["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["election_id"], json!(id));
 
     // Neither side got a secret, and the browser did not get the admin API's cookie.
     let (sent, received) = (w.sent(), r.received.lock().unwrap().clone());
@@ -656,6 +666,9 @@ async fn other_sites_and_unlisted_requests_get_nothing() {
         "/v1/admin/elections/..%2Fsession",
         "/v1/admin/drafts/xyz",
         "/v1/admin/audit?before=1%26x",
+        "/v1/admin/audit?action=login%26before%3D1",
+        "/v1/admin/audit?election_id=xyz",
+        "/v1/admin/audit?other=1",
     ] {
         assert_eq!(b.get(path).await.status, 400, "{path}");
     }

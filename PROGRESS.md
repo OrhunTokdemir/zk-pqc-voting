@@ -27,7 +27,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 7 | Zincir: sözleşmeler ve yazıcı | bitti (PR #15) |
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
-| 10 | Admin API ve paneli | sürüyor (1. PR: aday resmi, PR #19; 2. PR: yönetim çekirdeği, PR #20; 3. PR: panel, PR #21) |
+| 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | — |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
@@ -314,7 +314,7 @@ verilebilecek, kolay ayrılan işlerdir.
   - Doğrulama bağlantısının açtığı sayfa → Faz 11. Düşük güçlü cihazda süre ölçümü → Faz 12.
   - Arayüzlerin görsel incelemesi → son fazda ya da sonrasında.
 
-## Faz 10 — Yönetim API'si, admin CLI ve panel (sürüyor)
+## Faz 10 — Yönetim API'si, admin CLI ve panel (bitti)
 
 **1. PR: aday resmi** (bitti; PR #19)
 
@@ -343,13 +343,18 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Seçmen uygulamasının listesi üç başlıkta; hazırlık başlamadan "Şimdi hazırlanın" yazmıyor.
 - [x] Paneli elle deneme (8 sahte seçmen, gerçek servisler).
 
-**4. PR: kolay kurulum ve sahte oylama**
+**4. PR: kolay kurulum ve sahte oylama** (bitti; PR #22)
 
 - [x] Takvim başlangıç ve sürelerden hesaplanıyor; oylama ekranı sıradaki adımı butonuyla en üstte söylüyor.
 - [x] `make demo`: tek sayfadan sahte oylama; aynı oylamada yönetici ve seçmen olunabiliyor.
 - [x] `make e2e-admin`: bu akış gerçek servislerle, tarayıcıda, baştan sona.
 
-**5. PR: panelin ek özellikleri** — zaman çizelgesi, denetim kaydı, kopyalama, arama, sonucu indirme.
+**5. PR: panelin ek özellikleri** (bitti; PR #23)
+
+- [x] Aynı N_e'li oylar sırayla kaydedilir: sonraki oy, kaydı süren öncekini geçemez.
+- [x] Ana sayfa: uyarılar, imza bekleyenler, sıradaki tarihler. Oylamalarda arama ve filtre.
+- [x] Denetim kaydı ekranı (oylamaya ve eyleme göre) ve her oylamanın zaman çizelgesi.
+- [x] Oylama kopyalama (tarihler boş gelir); imzalı sonucu CSV ve JSON olarak indirme.
 
 ## Bakım (fazlar arası)
 

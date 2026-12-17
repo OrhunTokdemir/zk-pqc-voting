@@ -1894,3 +1894,23 @@ karar planla birlikte soruldu (2026-12-16).
 - **`make panel`** (gerçek oylamalar) paneli derler, parolayı terminalde sorar ve tarayıcıyı açar. Bağlantı tarayıcıya süreç argümanıyla değil,
   `data/panel/` altında 0600 izinli ve 30 saniye sonra silinen bir dosyayla verilir; argümanları bilgisayarın bütün kullanıcıları görebilir.
 - `make e2e-admin` bu akışı tarayıcıda baştan sona sınar. `ARGS=--manual` düzeni kalktı; yerini `make demo` aldı.
+
+### Aynı N_e'li oyların kayıt sırası — teknik (2026-12-17, planla onaylandı)
+- **Sorun:** bir oy sıra numarasını (`seq`) eklenirken alır, ama ancak veritabanı işlemi (transaction) bitince görünür. 1 numaralı oy
+  bitişte gecikirse işçi, aynı N_e'li 2 numaralı oyu ondan önce sayabilirdi. Çift sayım olmazdı, ama "küçük numaralı geçerli oy sayılır"
+  kuralı bozulurdu.
+- **Çözüm:** sunucu, numarayı almadan önce işçinin de kullandığı (oylama, N_e) danışma kilidini (advisory lock) alır ve işlem bitene
+  kadar tutar. Kilit tek yerdedir (`crates/db/src/locks.rs`). İspat doğrulanırken tutulmaz; farklı N_e'ler birbirini beklemez.
+- **Kalan bilinen sınır:** neredeyse aynı anda varan iki oydan hangisinin önce numara alacağı ağa bağlıdır ("Aynı N_e'li iki oy").
+
+### Panelin ek özellikleri — teknik (2026-12-17, planla onaylandı)
+- **Yeni uç yok.** `GET /v1/admin/audit` iki isteğe bağlı süzgeç alır: `election_id` ve `action`. Bilinmeyen eylem 400'dür.
+- **Ana sayfa:** uyarılar, imza bekleyenler, her oylamanın sıradaki tarihi. 24 saat içindeki kayıt kesimi ve imzasız oylama kökü uyarı
+  verir. Okunamayan bilgi "sorun yok" sayılmaz, okunamadığı yazılır.
+- **Zaman çizelgesi:** olanlar denetim kaydından, olacaklar geçerli takvimden gelir. Seçmenin yaptığı hiçbir şey burada da yoktur.
+- **Arama ve filtre** tarayıcıda çalışır. Yönetim API'si en yeni 200 oylamayı verir; liste o sınırdaysa ekranda yazar.
+- **Kopyalama:** ad, adaylar, resimler, ölçüt ve en çok seçmen sayısı gelir; tarih ve süreler gelmez, yeniden seçilir. Kaynak oylamanın
+  taslağıdır. Taslağı olmayan (panelden kurulmamış) oylama bildirgesinden kopyalanır; resimlerin gelmediği yazılır.
+- **Sonuç dosyaları** tarayıcıda ve yalnızca sonuç imzalandıktan sonra oluşur; resmî olmayan sayım dosya olarak dolaşmasın.
+  - JSON: imzalı sonucun kendisi (`Signed<ElectionResult>`), yeni bir biçim değildir.
+  - CSV: sıra, seçenek, oy; UTF-8 (BOM'lu), `;` ile ayrılır, Türkçe Excel doğrudan açar. Formül gibi başlayan adın önüne `'` konur.

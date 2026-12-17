@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { Code, Notice, Screen, Time, useNow } from '../../../voter-web/src/ui/parts.jsx';
 import { earlyEnds, inForce, isClosed, nextStep, rejected } from '../core/steps.mjs';
+import { Timeline } from './audit.jsx';
 import { Ballot, Voters } from './manifest.jsx';
 import { useLive } from './panel.jsx';
 import { Bar, Facts, Loading, Schedule, usePercent, usePhaseName } from './pieces.jsx';
@@ -14,9 +15,8 @@ import { SignButton } from './sign.jsx';
  * One published election: what waits for the administration, the turnout while it runs, and what was
  * published. Counts only: nothing here says who took part or when.
  */
-export function Election({ id, onBack, openResult }) {
+export function Election({ id, back, onBack, copy, openResult, openAudit }) {
   const t = useTranslations('election');
-  const list = useTranslations('elections');
   const schedule = useTranslations('schedule');
   const manifestText = useTranslations('manifest');
   const phaseName = usePhaseName();
@@ -25,7 +25,7 @@ export function Election({ id, onBack, openResult }) {
   const election = live.data && { ...live.data, schedule: live.data.manifest.schedule };
   const early = election?.preparation_end ?? null;
   return (
-    <Screen title={election?.manifest.name ?? t('title')} back={list('title')} onBack={onBack}>
+    <Screen title={election?.manifest.name ?? t('title')} back={back} onBack={onBack}>
       <Loading live={live} />
       {election && (
         <>
@@ -48,6 +48,7 @@ export function Election({ id, onBack, openResult }) {
             </Notice>
           )}
           <Schedule schedule={inForce(election)} />
+          <Timeline election={election} id={id} now={now} openAudit={openAudit} />
           <Published publication={election.publication} manifest={election.manifest} />
           <details>
             <summary>{t('content')}</summary>
@@ -56,6 +57,11 @@ export function Election({ id, onBack, openResult }) {
             <Voters manifest={election.manifest} />
             <Facts rows={[[t('id'), <Code key="id">{id}</Code>]]} />
           </details>
+          <p>
+            <button type="button" onClick={copy}>
+              {t('copy')}
+            </button>
+          </p>
         </>
       )}
     </Screen>

@@ -20,6 +20,7 @@
 pub mod arweave;
 pub mod audit;
 pub mod connect;
+pub mod locks;
 pub mod migrate;
 pub mod queue;
 #[doc(hidden)]

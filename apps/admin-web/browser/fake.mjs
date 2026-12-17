@@ -62,6 +62,24 @@ export function world(now) {
     over: false,
     linkUsed: false,
     keyUntil: now + 900,
+    /** Published elections whose draft, with its pictures, is still there: what a copy is made from. */
+    published: [],
+    /** The audit log, newest first. */
+    audit: Array.from({ length: 130 }, (_, i) => 130 - i).map((n) => ({
+      id: n, at: now - (130 - n) * 60, detail: {}, election_id: null, actor: hex(3), action: n % 2 ? 'login_link' : 'login',
+      ...{
+        130: { action: 'sign_voting_root', election_id: IDS.voting },
+        129: { action: 'voting_tree_frozen', election_id: IDS.voting, actor: null },
+        128: { action: 'end_preparation', election_id: IDS.voting, detail: { ends_at: String(now - 3_600) } },
+        127: { action: 'phase_change', election_id: IDS.voting, actor: null, detail: { phase: 'preparation' } },
+        126: { action: 'requeue_job', election_id: IDS.counting, detail: { kind: 'chain_write', last_error: 'rpc_timeout' } },
+        3: { action: 'create_draft', election_id: IDS.voting },
+        1: { action: 'discard_draft', election_id: hex(8), actor: hex(6) },
+      }[n],
+    })),
+    /** The wallets' answer: an error, or no low balance. */
+    walletsFail: false,
+    noLow: false,
     drafts: [{ manifest: manifest(IDS.draft, 'Taslak oylama', at(60, 60, 120, 120, 180)), images: [], created_at: now - 60 }],
     elections: [
       election(IDS.preparation, 'Hazırlanan oylama', 'preparation', at(-10, -10, 60, 60, 120), {}, { commitments: counts(5, 1, { duplicate: 2 }) }),
@@ -83,12 +101,12 @@ export function world(now) {
 const refusal = (status, code, message = code) => [status, { v: 1, code, message }];
 
 /** Every path of the local interface that the panel may use. Returns `[status, body]`. */
-function answer(w, method, path, body) {
+function answer(w, method, path, body, query) {
   const elections = w.elections.map((e) => ({
     election_id: e.manifest.election_id, name: e.manifest.name, phase: e.phase, schedule: e.manifest.schedule, preparation_end: e.preparation_end, gates: e.gates,
   }));
   const election = (id) => w.elections.find((e) => e.manifest.election_id === id);
-  const draft = (id) => w.drafts.find((d) => d.manifest.election_id === id);
+  const draft = (id) => [...w.drafts, ...w.published].find((d) => d.manifest.election_id === id);
   const ok = (value = {}) => [200, { v: 1, ...value }];
   const missing = refusal(404, 'not_found');
   const [, , , area, , ...rest] = path.split('/');
@@ -149,13 +167,19 @@ function answer(w, method, path, body) {
     w.jobs = w.jobs.filter((j) => String(j.id) !== id);
     return ok();
   }
+  if (path === '/v1/admin/audit') {
+    const [before, about, action] = ['before', 'election_id', 'action'].map((key) => query.get(key));
+    const found = w.audit.filter((e) => (!before || e.id < Number(before)) && (!about || e.election_id === about) && (!action || e.action === action));
+    return ok({ entries: found.slice(0, 100), more: found.length > 100 });
+  }
   if (path === '/v1/admin/keys') return ok({ admin: hex(3), e_devlet: hex(4), server: hex(5), ohttp: null });
   if (path === '/v1/admin/wallets') {
+    if (w.walletsFail) return refusal(503, 'unavailable');
     return ok({
       eth_profile: 'anvil', arweave_profile: 'arlocal', contracts: [{ name: 'proof-registry', address: `0x${'02'.repeat(20)}` }], gas_price: '1000000007', read_at: w.now,
       wallets: [
         { role: 'chain_writer', chain: 'ethereum', profile: 'anvil', address: `0x${'04'.repeat(20)}`, balance: '9999900000000000000000', credit: null, nonce: 12, low: false, reported_at: w.now - 60 },
-        { role: 'arweave_writer', chain: 'solana', profile: 'arlocal', address: 'SoLaNaAddress', balance: null, credit: '2500000000000', nonce: null, low: true, reported_at: w.now - 60 },
+        { role: 'arweave_writer', chain: 'solana', profile: 'arlocal', address: 'SoLaNaAddress', balance: null, credit: '2500000000000', nonce: null, low: !w.noLow, reported_at: w.now - 60 },
       ],
       transactions: [{ hash: `0x${'0a'.repeat(32)}`, block: 1_234, election_id: IDS.counting, fee: '21000000000000' }],
     });
@@ -175,7 +199,7 @@ export async function serveFake(out = OUT) {
   );
   const fake = { world: null, reset: (now) => Object.assign((fake.world = world(now)), { requests: [] }) };
   const server = createServer(async (request, response) => {
-    const path = new URL(request.url, 'http://localhost').pathname;
+    const { pathname: path, searchParams: query } = new URL(request.url, 'http://localhost');
     if (!path.startsWith('/v1/')) {
       const name = path === '/' ? '/index.html' : path;
       const body = files.get(name);
@@ -187,7 +211,7 @@ export async function serveFake(out = OUT) {
     const w = fake.world;
     const text = Buffer.concat(chunks).toString();
     const body = text ? JSON.parse(text) : null;
-    w.requests.push({ method: request.method, path, body, background: 'x-zkv-background' in request.headers });
+    w.requests.push({ method: request.method, path, query: String(query), body, background: 'x-zkv-background' in request.headers });
     const extra = {};
     let reply;
     if (request.method === 'POST' && (request.headers['content-type'] !== 'application/json' || body?.v !== 1)) reply = refusal(400, 'bad_request');
@@ -198,7 +222,7 @@ export async function serveFake(out = OUT) {
       if (good) extra['Set-Cookie'] = `${COOKIE}; HttpOnly; SameSite=Strict; Path=/v1`;
       reply = good ? answer(w, 'GET', path, null) : refusal(401, 'unauthorized');
     } else if (w.over || request.headers.cookie !== COOKIE) reply = refusal(401, 'unauthorized');
-    else reply = answer(w, request.method, path, body);
+    else reply = answer(w, request.method, path, body, query);
     const [status, json] = reply;
     response.writeHead(status, { ...headers, ...extra, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(json));
   });

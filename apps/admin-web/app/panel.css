@@ -42,6 +42,19 @@ input[aria-invalid='true'] { border-color: var(--danger); outline: 1px solid var
 .steps { display: flex; flex-wrap: wrap; gap: 0.25rem 2rem; padding-left: 1.25rem; color: var(--muted); }
 .steps [aria-current] { color: var(--text); font-weight: 700; }
 
+/* Search and filters side by side; under each other on a narrow screen. */
+.filters { display: grid; grid-template-columns: 2fr 1fr; gap: 0 1rem; align-items: start; margin-top: 1rem; }
+.filters select { width: 100%; }
+
+.dates, .timeline { list-style: none; padding: 0; }
+.dates li, .timeline li { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.dates time, .timeline time { color: var(--muted); }
+/* What happened has a filled mark, what is planned an empty one; the words say the same. */
+.timeline li { border-bottom: 0; border-left: 2px solid var(--line); margin-left: 0.4rem; padding-left: 1.1rem; position: relative; }
+.timeline li::before { content: ''; position: absolute; left: -0.42rem; top: 0.85rem; width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 2px solid var(--bar); background: var(--bg); }
+.timeline li.done::before { background: var(--bar); }
+.timeline li.planned { color: var(--muted); }
+
 /* The signature window: what is signed scrolls by itself, the buttons stay in sight. */
 dialog.sign { width: min(52rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--bg); color: var(--text); }
 dialog.sign::backdrop { background: rgb(0 0 0 / 55%); }
@@ -61,4 +74,4 @@ dialog.sign h2 { margin-top: 0; font-size: 1.35rem; }
 .pictures .portrait { width: 7rem; height: 7rem; }
 .left { margin-left: 0.75rem; color: var(--muted); }
 .detail { display: block; color: var(--muted); overflow-wrap: anywhere; }
-@media (max-width: 40rem) { .side-by-side { grid-template-columns: 1fr; } .gate { flex-direction: column; align-items: flex-start; } }
+@media (max-width: 40rem) { .side-by-side, .filters, .dates li, .timeline li { grid-template-columns: 1fr; } .gate { flex-direction: column; align-items: flex-start; } }
