@@ -225,6 +225,21 @@ export function createFlow({
     return view(id);
   }
 
+  /**
+   * The survey: the voting tree again (the device keeps none between sessions), the answer's proof, and the
+   * answer through the relay. Nothing is stored: the server keeps the first valid answer.
+   */
+  async function survey(id, answer) {
+    const { phase, ballot } = view(id);
+    if (phase !== 'final' || (ballot.step !== 'counted' && ballot.step !== 'other')) throw failure('wrong_step');
+    await pause();
+    const { status, body } = await net.votingTree(id);
+    voter.acceptVotingTree(id, status, body);
+    voter.proveSurvey(id, answer);
+    const request = await anonymous(() => voter.surveyRequest(id));
+    return JSON.parse(voter.surveyAnswer(request));
+  }
+
   async function vote(id, choice) {
     const found = await findBallot(id);
     if (found.ballot.step === 'other') return found;
@@ -351,6 +366,12 @@ export function createFlow({
 
     /** Asks for an earlier ballot without casting one: a restored device after voting closed. */
     findBallot: (id) => alone(id, () => findBallot(id)),
+
+    /**
+     * After the final result: `answer` ('confirm' or 'dispute') for the ballot counted with this device's
+     * N_e. Returns `{ answer, first }`: the answer that stands, and whether it is this one.
+     */
+    survey: (id, answer) => alone(id, () => survey(id, answer)),
 
     receiptFile: (id) => voter.receiptFile(id),
 

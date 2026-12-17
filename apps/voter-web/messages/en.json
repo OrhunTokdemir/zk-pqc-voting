@@ -292,5 +292,18 @@
     "server_wrong_phase": "The election is not at this stage now. Refresh the list.",
     "server_rate_limited": "Too many requests. Try again in a while.",
     "server_unavailable": "The server cannot answer at the moment. Try again in a while."
+  },
+  "survey": {
+    "title": "Survey",
+    "question": "Was your ballot counted as you cast it? Answer after you checked your receipt in the verifier.",
+    "private": "Your answer goes through the relay, without your identity, and carries a proof only this device can make: your N_e is public, but nobody can answer in your place. Your first answer stands. Only the totals are published.",
+    "confirm": "Yes, it was counted right",
+    "dispute": "No, I dispute it",
+    "sending": "Your answer is being proven and sent…",
+    "answered_confirm": "Thank you. You confirmed that your ballot was counted right.",
+    "answered_dispute": "Your dispute is recorded. Keep your receipt file: the receipt the server signed is evidence for it.",
+    "already": "This ballot was answered before: {answer}. The first answer stands.",
+    "name_confirm": "confirmed",
+    "name_dispute": "disputed"
   }
 }

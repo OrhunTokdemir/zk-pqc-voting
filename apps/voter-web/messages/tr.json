@@ -292,5 +292,18 @@
     "server_wrong_phase": "Oylama şu anda bu adımda değil. Listeyi yenileyin.",
     "server_rate_limited": "Çok sayıda istek var. Biraz sonra yeniden deneyin.",
     "server_unavailable": "Sunucu şu anda yanıt veremiyor. Biraz sonra yeniden deneyin."
+  },
+  "survey": {
+    "title": "Anket",
+    "question": "Oyunuz, verdiğiniz gibi sayıldı mı? Fişinizi doğrulayıcıda denetledikten sonra yanıtlayın.",
+    "private": "Yanıtınız kimliğiniz olmadan, aktarıcı üzerinden gider ve yalnızca bu cihazın üretebileceği bir ispat taşır: N_e'niz herkese açık olsa da kimse sizin yerinize yanıt veremez. İlk yanıtınız geçerlidir. Yalnızca toplamlar yayımlanır.",
+    "confirm": "Evet, doğru sayıldı",
+    "dispute": "Hayır, itiraz ediyorum",
+    "sending": "Yanıtınız ispatlanıyor ve gönderiliyor…",
+    "answered_confirm": "Teşekkürler. Oyunuzun doğru sayıldığını onayladınız.",
+    "answered_dispute": "İtirazınız kaydedildi. Fiş dosyanızı saklayın: sunucunun imzaladığı fiş, itiraz için kanıttır.",
+    "already": "Bu oy için daha önce yanıt verilmiş: {answer}. İlk yanıt geçerlidir.",
+    "name_confirm": "onay",
+    "name_dispute": "itiraz"
   }
 }
