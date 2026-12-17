@@ -7,7 +7,8 @@
 //! `/v1/ballots/status`); proof bytes a canonical proof; pending limits. Then the ballot is recorded as
 //! `pending` with a sequence number and a `verify_ballot` job, and the worker decides by the sequential
 //! rule (task.md §3.5): among the ballots with the same N_e, the valid one with the smallest sequence
-//! number counts, whichever verification finishes first; an invalid proof does not use N_e up.
+//! number counts, whichever verification finishes first; an invalid proof does not use N_e up. Ballots of
+//! one N_e are recorded one after the other, so the numbers the worker sees have no gap that fills later.
 //!
 //! **The 409 never rests on an unverified proof.** "Counted" means a ballot of this N_e whose proof the
 //! worker has verified as valid (state `verified` or later). A ballot that is still `pending` (not
@@ -107,6 +108,9 @@ pub async fn submit(
     if !accepts_ballots(&election, state.now()) {
         return Err(state.refuse(AppError::wrong_phase(CLOSED)));
     }
+    // One ballot of an N_e at a time, from its number to the commit: the worker never sees a ballot while one
+    // with a smaller number is still being recorded (`zkv_db::locks`).
+    zkv_db::locks::nullifier(&mut tx, &key, &n).await?;
     // The vote is below the manifest's choice count (at most 256), so it fits.
     let vote = i32::try_from(request.vote.0).map_err(|_| AppError::internal())?;
     let seq: i64 = sqlx::query_scalar(

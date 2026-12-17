@@ -241,11 +241,7 @@ async fn commitment(conn: &mut PgConnection, id: i64) -> Result<(), Failure> {
             .await?;
 
     // One decision at a time per (election, C_e): two copies verified at once cannot both be accepted.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1 || $2, 'hex'), 1))")
-        .bind(&election)
-        .bind(&c)
-        .execute(&mut *conn)
-        .await?;
+    zkv_db::locks::commitment(conn, &election, &c).await?;
     let reason = match refused {
         Some(reason) => Some(reason),
         None => {
@@ -345,12 +341,9 @@ async fn ballot(worker: &Worker, conn: &mut PgConnection, seq: i64) -> Result<()
         ),
     };
 
-    // Everything below happens one N_e at a time.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1 || $2, 'hex'), 2))")
-        .bind(&election)
-        .bind(&n)
-        .execute(&mut *conn)
-        .await?;
+    // Everything below happens one N_e at a time. The voting server records ballots under the same lock, so
+    // no smaller-numbered ballot of this N_e is still on its way to the table.
+    zkv_db::locks::nullifier(conn, &election, &n).await?;
     sqlx::query("UPDATE ballots SET proof_valid = $2 WHERE seq = $1 AND proof_valid IS NULL")
         .bind(seq)
         .bind(valid)

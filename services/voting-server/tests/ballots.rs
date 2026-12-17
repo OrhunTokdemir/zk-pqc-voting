@@ -5,7 +5,7 @@
 //!
 //! - the same N_e first with an invalid proof, then with a valid one: the valid one counts;
 //! - two valid ballots with the same N_e: the smaller sequence number counts, even when the larger one
-//!   is verified first;
+//!   is verified first, and even when the smaller one is still being recorded;
 //! - once a ballot counts, no proof of another ballot with its N_e is verified;
 //! - the receipt verifies under the server's key and names exactly (election, N_e, vote).
 //!
@@ -215,6 +215,95 @@ async fn the_smaller_sequence_number_counts_whatever_finishes_first() {
         &election(),
         &voter(3).nullifier(&election()),
         Vote(1),
+    )
+    .unwrap();
+    h.cleanup().await;
+}
+
+/// A ballot gets its number before its transaction is visible to others. If the first one is held up between
+/// the two, a second ballot of the same N_e must not overtake it: the worker would count the second one
+/// without knowing of the first.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn a_later_ballot_does_not_overtake_one_that_is_still_being_recorded() {
+    let h = Harness::new().await;
+    let tree = voting(&h).await;
+    let first = ballot_proof(1, &tree, 0);
+    let second = ballot_proof(1, &tree, 2);
+
+    // Only this test's schema: whoever records a vote for choice 0 stops after its number was given, for as
+    // long as the gate is held. The gate's key is the schema's own, so no other test waits on it.
+    sqlx::raw_sql(
+        "CREATE FUNCTION stop_at_gate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+           PERFORM pg_advisory_xact_lock(hashtextextended(current_schema(), 99)); RETURN NULL; \
+         END $$; \
+         CREATE TRIGGER gate AFTER INSERT ON ballots FOR EACH ROW WHEN (NEW.vote = 0) \
+           EXECUTE FUNCTION stop_at_gate();",
+    )
+    .execute(&h.db.pool)
+    .await
+    .unwrap();
+    let mut gate = h.db.pool.begin().await.unwrap();
+    let keeper: i32 = sqlx::query_scalar(
+        "SELECT pg_backend_pid() FROM pg_advisory_xact_lock(hashtextextended(current_schema(), 99))",
+    )
+    .fetch_one(&mut *gate)
+    .await
+    .unwrap();
+    /// The connection that waits for `pid`, if any.
+    async fn waits_for(h: &Harness, pid: i32) -> Option<i32> {
+        sqlx::query_scalar(
+            "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) LIMIT 1",
+        )
+        .bind(pid)
+        .fetch_optional(&h.db.pool)
+        .await
+        .unwrap()
+    }
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(10));
+
+    let overtaking = async {
+        let recording = loop {
+            if let Some(pid) = waits_for(&h, keeper).await {
+                break pid;
+            }
+            pause().await;
+        };
+        let (_, waited) = tokio::join!(submit(&h, 1, 2, &second), async {
+            // The second ballot waits for the first, or it is recorded already.
+            let waited = loop {
+                if waits_for(&h, recording).await.is_some() {
+                    break true;
+                }
+                if h.count("SELECT count(*) FROM ballots").await > 0 {
+                    break false;
+                }
+                pause().await;
+            };
+            h.process_all().await;
+            gate.rollback().await.unwrap();
+            waited
+        });
+        waited
+    };
+    let all = async { tokio::join!(submit(&h, 1, 0, &first), overtaking) };
+    let (_, waited) = tokio::time::timeout(std::time::Duration::from_secs(60), all)
+        .await
+        .expect("no ballot waits for ever");
+    h.process_all().await;
+
+    let [a, b] = seqs(&h, 1).await[..] else {
+        panic!("two ballots")
+    };
+    assert_eq!(row(&h, a).await, ("verified".into(), Some(true)));
+    assert_eq!(row(&h, b).await.0, "rejected");
+    assert!(waited, "the second ballot was recorded first");
+    verify_receipt(
+        &status(&h, 1).await,
+        h.server.public_key(),
+        &election(),
+        &voter(1).nullifier(&election()),
+        Vote(0),
     )
     .unwrap();
     h.cleanup().await;
