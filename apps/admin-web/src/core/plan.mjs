@@ -29,6 +29,9 @@ export const emptyPlan = (now) => ({
   ...PRESETS.day,
 });
 
+/** A plan in which nothing is chosen yet: a copied election gets no date and no length from the old one. */
+export const blankPlan = () => ({ by: 'lengths', start: 'at', at: '', preparation: part('', 'days'), pause: part('', 'hours'), voting: part('', 'days') });
+
 /** A length in seconds, or `null` if it is not a whole number (or zero where it must not be). */
 function seconds({ amount, unit }, zero) {
   const text = amount.trim();

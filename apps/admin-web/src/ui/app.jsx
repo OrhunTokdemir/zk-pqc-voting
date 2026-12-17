@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 'use client';
 
+import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { LanguageProvider, useLanguage } from '../../../voter-web/src/ui/i18n.jsx';
 import { ErrorNotice, Screen } from '../../../voter-web/src/ui/parts.jsx';
@@ -8,9 +9,11 @@ import { useViews } from '../../../voter-web/src/ui/views.jsx';
 import en from '../../messages/en.json';
 import tr from '../../messages/tr.json';
 import { ZONE } from '../core/times.mjs';
+import { Audit } from './audit.jsx';
 import { Draft } from './draft.jsx';
 import { Election } from './election.jsx';
-import { Elections } from './elections.jsx';
+import { Elections, NO_SEARCH } from './elections.jsx';
+import { Home } from './home.jsx';
 import { FailedJobs } from './jobs.jsx';
 import { Keys } from './keys.jsx';
 import { PanelProvider, usePanel } from './panel.jsx';
@@ -21,7 +24,7 @@ import { Wizard } from './wizard.jsx';
 
 const MESSAGES = { tr, en };
 /** The screens the menu leads to. */
-const MENU = ['elections', 'wallets', 'keys', 'jobs'];
+const MENU = ['home', 'elections', 'audit', 'wallets', 'keys', 'jobs'];
 
 export default function App() {
   return (
@@ -79,9 +82,13 @@ function Login() {
 function Screens() {
   const t = useTranslations('app');
   const { session, logout } = usePanel();
-  const [views, go] = useViews({ at: 'elections' });
+  const [views, go] = useViews({ at: 'home' });
+  const [search, setSearch] = useState(NO_SEARCH);
+  const [filter, setFilter] = useState({ election: '', action: '' });
   const view = views.at(-1);
-  const back = () => history.back();
+  // Where "back" leads: the menu's screens have a name, the others are just the screen before.
+  const before = views.at(-2)?.at;
+  const way = { back: t(MENU.includes(before) ? before : 'back'), onBack: () => history.back() };
   return (
     <>
       <nav aria-label={t('menu')}>
@@ -99,11 +106,26 @@ function Screens() {
       </nav>
       {/* The key makes each visit a new screen: nothing of the one before stays in its fields. */}
       <div className="screen" key={views.length}>
-        {view.at === 'elections' && <Elections go={go} />}
-        {view.at === 'wizard' && <Wizard onBack={back} onCreated={(id) => go({ at: 'draft', id })} />}
-        {view.at === 'draft' && <Draft id={view.id} onBack={back} openElection={() => go({ at: 'election', id: view.id })} />}
-        {view.at === 'election' && <Election id={view.id} onBack={back} openResult={() => go({ at: 'result', id: view.id })} />}
-        {view.at === 'result' && <Result id={view.id} onBack={back} />}
+        {view.at === 'home' && <Home go={go} />}
+        {view.at === 'elections' && <Elections go={go} search={search} setSearch={setSearch} />}
+        {view.at === 'wizard' && <Wizard {...way} copy={view.copy} onCreated={(id) => go({ at: 'draft', id })} />}
+        {view.at === 'draft' && (
+          <Draft {...way} id={view.id} copy={() => go({ at: 'wizard', copy: view.id })} openElection={() => go({ at: 'election', id: view.id })} />
+        )}
+        {view.at === 'election' && (
+          <Election
+            {...way}
+            id={view.id}
+            copy={() => go({ at: 'wizard', copy: view.id })}
+            openResult={() => go({ at: 'result', id: view.id })}
+            openAudit={() => {
+              setFilter({ election: view.id, action: '' });
+              go({ at: 'audit' });
+            }}
+          />
+        )}
+        {view.at === 'result' && <Result id={view.id} onBack={way.onBack} />}
+        {view.at === 'audit' && <Audit go={go} filter={filter} setFilter={setFilter} />}
         {view.at === 'wallets' && <Wallets />}
         {view.at === 'keys' && <Keys />}
         {view.at === 'jobs' && <FailedJobs />}

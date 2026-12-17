@@ -2,7 +2,8 @@
 'use client';
 
 import { useFormatter, useTranslations } from 'use-intl';
-import { Notice, Screen } from '../../../voter-web/src/ui/parts.jsx';
+import { Notice, saveFile, Screen } from '../../../voter-web/src/ui/parts.jsx';
+import { resultCsv, resultJson, resultName } from '../core/files.mjs';
 import { useLive } from './panel.jsx';
 import { Bar, Facts, Loading, usePercent } from './pieces.jsx';
 
@@ -62,8 +63,29 @@ export function Result({ id, onBack }) {
               ]}
             />
           )}
+          {signed && <Download id={id} manifest={manifest} result={tally.data.signed} />}
         </>
       )}
     </Screen>
+  );
+}
+
+/** The signed result as files: a table for spreadsheets, and the result with its signature. */
+function Download({ id, manifest, result }) {
+  const t = useTranslations('result');
+  const words = { number: t('number'), choice: t('choice'), votes: t('votes'), blank: t('blank') };
+  return (
+    <>
+      <h2>{t('download')}</h2>
+      <p>{t('download_text')}</p>
+      <p className="actions">
+        <button type="button" onClick={() => saveFile(resultName(id, 'csv'), 'text/csv', resultCsv(manifest, result.statement.tally, words))}>
+          {t('download_csv')}
+        </button>
+        <button type="button" onClick={() => saveFile(resultName(id, 'json'), 'application/json', resultJson(result))}>
+          {t('download_json')}
+        </button>
+      </p>
+    </>
   );
 }

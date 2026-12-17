@@ -27,10 +27,11 @@ after(async () => {
   fake?.close();
 });
 
-/** A new browser profile; `link` opens the terminal's link, without it the panel has no session. */
-async function open({ locale = 'tr-TR', link = true } = {}) {
+/** A new browser profile; `change` is what the fake answers differently; `link` opens the terminal's link, without it the panel has no session. */
+async function open({ locale = 'tr-TR', link = true, change } = {}) {
   await context?.close();
   fake.reset(NOW);
+  if (change) Object.assign(fake.world, change);
   // Another zone than Türkiye's: the panel must show and read Türkiye time all the same.
   context = await browser.newContext({ locale, timezoneId: 'America/New_York', viewport: { width: 1100, height: 900 } });
   await context.clock.setFixedTime(NOW * 1000);
@@ -47,6 +48,11 @@ const button = (name) => page.getByRole('button', { name, exact: true });
 const heading = (name, level = 1) => page.getByRole('heading', { name, exact: true, level }).waitFor();
 const text = (value) => page.getByText(value).first().waitFor();
 const card = (name) => page.locator('.card', { hasText: name });
+/** Opens an election from the list. */
+async function openElection(name) {
+  await button(tr.app.elections).click();
+  await card(name).click();
+}
 const dialog = () => page.locator('dialog.sign');
 let count = 0;
 async function picture(name) {
@@ -61,10 +67,21 @@ const sent = (path) => fake.world.requests.filter((r) => r.path.startsWith(path)
 for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
   test(`every screen shows what waits, the turnout and the accounts (${locale})`, async () => {
     await open({ locale });
+    await heading(m.home.title);
+    // What needs attention, what waits for a signature, and the next date of every election.
+    const warnings = page.locator('.notice');
+    await warnings.nth(2).waitFor();
+    assert.deepEqual(await warnings.locator('button').allTextContents(), [m.home.go_draft, m.home.go_wallets, m.home.go_jobs]);
+    await heading(m.home.for_you, 2);
+    assert.deepEqual(await page.locator('.card strong').allTextContents(), ['Sayılan oylama', 'Taslak oylama']);
+    assert.deepEqual(await page.locator('.dates button').allTextContents(), ['Hazırlanan oylama', 'Süren oylama', 'Hazırlığı bekleyen oylama']);
+    await picture('home');
+    await warnings.getByRole('button', { name: m.home.go_jobs }).click();
+    await heading(m.jobs.title);
+
+    await button(m.app.elections).click();
     await heading(m.elections.title);
-    // What needs the administration stands first, and only there.
-    await heading(m.elections.for_you, 2);
-    for (const name of ['open', 'upcoming']) await heading(m.group[name], 2);
+    for (const name of ['open', 'upcoming', 'finished']) await heading(m.group[name], 2);
     assert.equal(await card('Sayılan oylama').count(), 1);
     await text(m.elections.draft_waits);
     // Between the cutoff and the preparation's start the election is still upcoming, whatever its phase is.
@@ -80,18 +97,20 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     await text(m.gates.voting_root_not_ready);
     await page.locator('.notice', { hasText: m.next.title }).waitFor();
     await picture('preparation');
-    await button(`← ${m.elections.title}`).click();
+    await button(`← ${m.app.elections}`).click();
 
     // Votes per candidate: after the close only.
     await card('Süren oylama').click();
     await heading('Süren oylama');
     await page.getByRole('row', { name: m.turnout.voted }).waitFor();
     assert.equal(await button(m.election.open_result).count(), 0);
-    await button(`← ${m.elections.title}`).click();
+    await button(`← ${m.app.elections}`).click();
     await card('Sayılan oylama').click();
     await button(m.election.open_result).click();
     await heading(m.result.title);
     await text(m.result.unofficial);
+    // An unofficial count does not become a file.
+    assert.equal(await page.getByText(m.result.download, { exact: true }).count(), 0);
     assert.deepEqual(await page.locator('tbody td:nth-of-type(1)').allTextContents(), ['4', '2', '1']);
     await picture('unofficial');
     assert.equal(sent(`/v1/admin/elections/${IDS.voting}/tally`).length, 0);
@@ -102,7 +121,7 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     await heading('Sayılan oylama');
     assert.equal(await page.evaluate(() => performance.timeOrigin), loaded);
 
-    for (const [at, shown] of [['wallets', m.wallets.low], ['keys', m.keys.unreachable], ['jobs', 'timeout']]) {
+    for (const [at, shown] of [['audit', 'rpc_timeout'], ['wallets', m.wallets.low], ['keys', m.keys.unreachable], ['jobs', 'timeout']]) {
       await button(m.app[at]).click();
       await text(shown);
       await picture(at);
@@ -123,12 +142,12 @@ test('a name from outside is text, never markup', async () => {
 });
 
 test('a link works once and leaves the address; without a session there is only the hint', async () => {
-  await heading(tr.elections.title);
+  await heading(tr.home.title);
   assert.equal(await page.evaluate(() => location.href), `${fake.origin}/`);
   // Nothing about the session is readable by scripts or stored by the page.
   assert.deepEqual(await page.evaluate(() => [document.cookie, sessionStorage.length, Object.keys(localStorage)]), ['', 0, []]);
   await page.reload();
-  await heading(tr.elections.title);
+  await heading(tr.home.title);
   await button(tr.app.logout).click();
   await heading(tr.login.title);
   assert.equal(await page.locator('input').count(), 0);
@@ -139,7 +158,7 @@ test('a link works once and leaves the address; without a session there is only 
   assert.equal(await page.locator('.notice.danger').count(), 0);
   // The first use of a new link in the same tab, where only the part after `#` changes.
   await page.evaluate((token) => (location.hash = `login=${token}`), TOKEN);
-  await heading(tr.elections.title);
+  await heading(tr.home.title);
   // The session ends somewhere else: the next answer brings the login back, and nothing stays on the screen.
   fake.world.over = true;
   await button(tr.app.keys).click();
@@ -154,7 +173,7 @@ test('the panel refreshes by itself in the background, and not in a hidden tab',
   await context.clock.install({ time: NOW * 1000 });
   page = await context.newPage();
   await page.goto(`${fake.origin}/#login=${TOKEN}`);
-  await card('Süren oylama').click();
+  await openElection('Süren oylama');
   const voted = page.getByRole('row', { name: tr.turnout.voted }).locator('td').first();
   await voted.getByText('6', { exact: true }).waitFor();
   const path = `/v1/admin/elections/${IDS.voting}`;
@@ -278,8 +297,8 @@ test('a draft is thrown away only after a second thought', async () => {
   assert.equal(sent(`/v1/admin/drafts/${IDS.draft}/discard`).length, 0);
   await page.getByLabel(tr.draft.discard_sure).check();
   await button(tr.draft.discard).click();
-  await heading(tr.elections.title);
-  await card('Süren oylama').waitFor();
+  await heading(tr.home.title);
+  await card('Sayılan oylama').waitFor();
   assert.equal(await card('Taslak oylama').count(), 0);
   clean();
 });
@@ -343,7 +362,7 @@ test('an early end asks for a notice time; a half-sent one is signed again with 
   const w = fake.world;
   w.outcomes = [{ state: 'failed', message: 'voting-server: 503', half: true, ends_at: NOW + 600 }];
   w.onSigned = () => (w.elections[0].preparation_end = NOW + 600);
-  await card('Hazırlanan oylama').click();
+  await openElection('Hazırlanan oylama');
   await page.getByText(tr.early_end.title).click();
   await page.getByLabel(tr.early_end.notice).selectOption('10');
   await button(tr['sign']['open_preparation-end']).click();
@@ -371,10 +390,141 @@ test('a signed result replaces the count, and a difference between them is an al
   await text(tr.result.official);
   await picture('official');
   assert.equal(await page.locator('.notice.danger').count(), 0);
+  // Two files, made in the browser.
+  const save = async (name) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(name).click()]);
+    return [file.suggestedFilename(), readFileSync(await file.path(), 'utf8')];
+  };
+  const [csvName, csv] = await save(tr.result.download_csv);
+  assert.equal(csvName, 'result-04040404.csv');
+  assert.deepEqual(csv.slice(1).split('\r\n'), ['"Sıra";"Seçenek";"Oy"', '1;"Ayşe <b>Deneme</b>";4', '2;"Can Örnek";2', ';"Boş oy";1', '']);
+  const [jsonName, json] = await save(tr.result.download_json);
+  assert.equal(jsonName, 'result-04040404.json');
+  assert.deepEqual(JSON.parse(json), w.tally.signed);
   await button('← Sayılan oylama').click();
   w.tally.unofficial = [5, 1, 1];
   await button(tr.election.open_result).click();
   await page.getByRole('alert').getByText(tr.result.differs).waitFor();
   assert.deepEqual(await page.locator('tbody td:nth-of-type(1)').allTextContents(), ['4', '2', '1']);
   clean();
+});
+
+test('what cannot be read is said, and that there is nothing to warn of is said too', async () => {
+  await open({ change: { drafts: [], jobs: [], walletsFail: true } });
+  await text(tr.home.unread_wallets);
+  assert.equal(await page.getByText(tr.home.no_alerts).count(), 0);
+  await open({ change: { drafts: [], jobs: [], noLow: true } });
+  await text(tr.home.no_alerts);
+  assert.equal(await page.locator('.notice').count(), 0);
+  clean();
+});
+
+test('the list is searched and filtered, and "back" finds the search again', async () => {
+  await button(tr.app.elections).click();
+  await card('Taslak oylama').waitFor();
+  const names = () => page.locator('.card strong').allTextContents();
+  const search = page.getByLabel(tr.elections.search, { exact: true });
+  await search.fill('HAZIRLIGI');
+  await card('Süren oylama').waitFor({ state: 'detached' });
+  assert.deepEqual(await names(), ['Hazırlığı bekleyen oylama']);
+  await card('Hazırlığı bekleyen').click();
+  await heading('Hazırlığı bekleyen oylama');
+  await button(`← ${tr.app.elections}`).click();
+  await card('Hazırlığı bekleyen').waitFor();
+  assert.equal(await search.inputValue(), 'HAZIRLIGI');
+  assert.deepEqual(await names(), ['Hazırlığı bekleyen oylama']);
+  await search.fill('yok böyle bir şey');
+  await text(tr.elections.not_found);
+  await search.fill('');
+  const show = page.getByLabel(tr.elections.show, { exact: true });
+  const expected = { waiting: ['Taslak oylama', 'Sayılan oylama'], open: ['Hazırlanan oylama', 'Süren oylama'], finished: ['Sayılan oylama'] };
+  for (const [value, shown] of Object.entries(expected)) {
+    await show.selectOption(value);
+    assert.deepEqual(await names(), shown, value);
+  }
+  await picture('filter');
+  clean();
+});
+
+test('the timeline of an election, and the audit log with its filters and older pages', async () => {
+  await openElection('Süren oylama');
+  const steps = page.locator('.timeline li');
+  await steps.first().waitFor();
+  const { audit } = tr;
+  const words = (await steps.locator('> span').allTextContents()).map((s) => s.replace(/ \(.*/, ''));
+  assert.deepEqual(words, [
+    audit.action_create_draft, audit.phase.replace('{phase}', tr.phase.preparation), audit.action_end_preparation,
+    audit.action_voting_tree_frozen, audit.action_sign_voting_root, audit.planned.replace('{what}', tr.schedule.voting_end),
+  ]);
+  assert.equal(await page.locator('.timeline .planned').count(), 1);
+  await picture('timeline');
+
+  // From there to the same entries in the log, with the filter set.
+  await button(audit.open).click();
+  await heading(audit.title);
+  const rows = page.locator('tbody tr');
+  await rows.nth(4).waitFor();
+  assert.equal(await rows.count(), 5);
+  const [election, action] = [audit.election, audit.action].map((label) => page.getByLabel(label, { exact: true }));
+  assert.equal(await election.inputValue(), IDS.voting);
+  assert.deepEqual((await rows.nth(1).locator('td').allTextContents()).slice(1), [audit.action_voting_tree_frozen, audit.system, 'Süren oylama']);
+  await action.selectOption('sign_voting_root');
+  await rows.nth(1).waitFor({ state: 'detached' });
+  assert.equal(await rows.count(), 1);
+
+  // Everything, page by page.
+  await election.selectOption('');
+  await action.selectOption('');
+  await rows.nth(99).waitFor();
+  assert.equal(await rows.count(), 100);
+  await button(audit.older).click();
+  await rows.nth(129).waitFor();
+  assert.equal(await rows.count(), 130);
+  assert.equal(await button(audit.older).count(), 0);
+  assert.equal(sent('/v1/admin/audit').filter((r) => r.query.startsWith('before')).at(-1).query, 'before=31');
+  // Another administration's key is shown as it is; a deleted draft has an id and no way to it.
+  assert.match(await rows.last().textContent(), /(06){32}(08){32}/);
+  assert.equal(await rows.last().locator('button').count(), 0);
+  clean();
+});
+
+test('a copied election brings its content and pictures, and no date', async () => {
+  const w = fake.world;
+  const old = w.elections[2].manifest;
+  const cat = readFileSync(CAT).toString('base64');
+  const [first, second] = old.candidates;
+  w.published.push({ manifest: { ...old, candidates: [{ ...first, image: 'digest' }, second] }, images: [{ number: 1, data: cat }] });
+  await card('Sayılan oylama').click();
+  await button(tr.election.copy).click();
+  await text(tr.wizard.copied.replace('{name}', 'Sayılan oylama'));
+  assert.equal(await page.getByText(tr.wizard.copied_no_pictures).count(), 0);
+  const name = page.getByLabel(tr.wizard.name, { exact: true });
+  assert.equal(await name.inputValue(), 'Sayılan oylama');
+  await page.locator('fieldset img').waitFor();
+  await picture('copy');
+  await name.fill('Yeni dönem');
+  await button(tr.wizard.next).click();
+  assert.equal(await page.getByLabel('34 İstanbul').isChecked(), true);
+  assert.equal(await page.getByLabel(tr.wizard.max_voters).inputValue(), '16');
+  await button(tr.wizard.next).click();
+  assert.equal(await page.getByLabel(tr.wizard.start_date).inputValue(), '');
+  await button(tr.wizard.next).click();
+  await text(tr.wizard.problem_start_missing);
+  await button(tr.wizard.preset_quick).click();
+  await button(tr.wizard.next).click();
+  await button(tr.wizard.create).click();
+  await heading('Yeni dönem');
+  const [{ body }] = sent('/v1/admin/drafts').filter((r) => r.method === 'POST');
+  // The picture as it was published, not drawn again.
+  assert.deepEqual(body.candidates.map((c) => c.image === cat), [true, false]);
+  assert.deepEqual(body.voter_criteria, { min_age: 18, max_age: null, provinces: [6, 34] });
+  clean();
+
+  // An election that was not prepared in the panel has no draft: its manifest only names the picture.
+  w.published = [];
+  first.image = 'digest';
+  await openElection('Sayılan oylama');
+  await button(tr.election.copy).click();
+  await text(tr.wizard.copied_no_pictures);
+  assert.deepEqual(problems.filter((p) => !/404/.test(p)), []);
 });

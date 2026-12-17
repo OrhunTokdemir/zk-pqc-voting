@@ -13,7 +13,10 @@
     "jobs": "Başarısız işler",
     "key_open": "İmza anahtarı açık · kilitlenme <time></time>",
     "key_locked": "İmza anahtarı kilitli · terminalde Enter’a basın",
-    "logout": "Oturumu kapat"
+    "logout": "Oturumu kapat",
+    "home": "Ana sayfa",
+    "audit": "Denetim kaydı",
+    "back": "Geri"
   },
   "login": {
     "title": "Yönetim paneli",
@@ -23,11 +26,21 @@
   "elections": {
     "title": "Oylamalar",
     "new": "Yeni oylama",
-    "for_you": "Sizi bekleyenler",
     "draft_waits": "Yayımlamak için imzanızı bekliyor",
     "created": "Hazırlandı",
-    "none": "Henüz yayımlanmış bir oylama yok.",
-    "waits_for": "İmza bekliyor: {what}"
+    "none": "Henüz bir oylama yok.",
+    "waits_for": "İmza bekliyor: {what}",
+    "search": "Ara",
+    "search_hint": "Oylamanın adı ya da kimliğinin başı",
+    "show": "Göster",
+    "show_all": "Hepsi",
+    "show_waiting": "İmza bekleyenler",
+    "show_open": "Açık olanlar",
+    "show_upcoming": "Yaklaşanlar",
+    "show_finished": "Bitenler",
+    "not_found": "Bu aramaya uyan bir oylama yok.",
+    "most": "Yalnızca en yeni {most, number} oylama listelenir; arama da onların içinde yapılır.",
+    "drafts": "Taslaklar"
   },
   "group": {
     "open": "Açık",
@@ -68,16 +81,18 @@
     "voters": "Seçmenler",
     "id": "Oylama kimliği",
     "discard_title": "Taslağı sil",
-    "discard_text": "Yanlış hazırlanan taslak değiştirilemez; silip yenisini hazırlayın.",
+    "discard_text": "Yanlış hazırlanan taslak değiştirilemez: kopyalayıp düzeltin, sonra bunu silin.",
     "discard_sure": "Bu taslağın silinmesini istiyorum",
-    "discard": "Sil"
+    "discard": "Sil",
+    "copy": "Kopyalayarak yeni taslak"
   },
   "election": {
     "title": "Oylama",
     "open_result": "Sonuçları gör",
     "ended_early": "Hazırlık erken bitirildi. İlan edilen bitiş:",
     "content": "Bildirgenin içeriği",
-    "id": "Oylama kimliği"
+    "id": "Oylama kimliği",
+    "copy": "Kopyalayarak yeni oylama"
   },
   "next": {
     "title": "Sırada ne var",
@@ -166,7 +181,12 @@
     "eligible": "Uygun seçmen",
     "prepared": "Hazırlanan seçmen",
     "valid": "Geçerli oy",
-    "turnout": "Katılım"
+    "turnout": "Katılım",
+    "number": "Sıra",
+    "download": "Sonucu indir",
+    "download_text": "Dosyalar bu bilgisayarda oluşturulur. JSON dosyası sonucu yönetimin imzasıyla birlikte taşır; CSV yalnızca tablodur, imza taşımaz.",
+    "download_csv": "Tablo (CSV)",
+    "download_json": "İmzalı sonuç (JSON)"
   },
   "sign": {
     "kind_election": "bildirge",
@@ -345,7 +365,9 @@
     "problem_moved": "Zaman geçtiği için tarihler ilerledi. Bakıp devam edin.",
     "problem_length_preparation": "Hazırlık süresi sıfırdan büyük bir tam sayı olmalı.",
     "problem_length_pause": "Ara bir tam sayı olmalı; sıfır olabilir.",
-    "problem_length_voting": "Oylama süresi sıfırdan büyük bir tam sayı olmalı."
+    "problem_length_voting": "Oylama süresi sıfırdan büyük bir tam sayı olmalı.",
+    "copied": "“{name}” kopyalandı. Her şeyi değiştirebilirsiniz; takvimi yeniden seçmeniz gerekir.",
+    "copied_no_pictures": "Resimler gelmedi: o oylama bu panelden hazırlanmamış. Gerekirse resimleri yeniden seçin."
   },
   "errors": {
     "unknown": "Beklenmeyen bir hata oluştu ({code}).",
@@ -365,5 +387,59 @@
     "internal": "Sunucuda bir hata oluştu.",
     "picture_unreadable": "Bu dosya bir resim olarak okunamadı.",
     "picture_too_large": "Bu resim yeterince küçültülemedi. Başka bir resim seçin."
+  },
+  "home": {
+    "title": "Ana sayfa",
+    "for_you": "Sizi bekleyenler",
+    "dates": "Sıradaki tarihler",
+    "all": "Bütün oylamalar",
+    "no_alerts": "Uyarı yok.",
+    "unread_jobs": "Başarısız işler okunamadı; sorun olup olmadığı şu anda bilinmiyor.",
+    "unread_wallets": "Cüzdanlar okunamadı; bakiyelerin yetip yetmediği şu anda bilinmiyor.",
+    "alert_draft_due": "“{name}” taslağı imzanızı bekliyor. Kayıt için son an: <time></time>. Ondan sonra yayımlanamaz.",
+    "alert_draft_late": "“{name}” taslağının kayıt için son anı geçti; artık yayımlanamaz. Kopyalayıp yeni bir takvim verin.",
+    "alert_root_due": "“{name}”: oylama kökü imzanızı bekliyor. Açılış: <time></time>. İmzalanmazsa oylama geç açılır.",
+    "alert_root_late": "“{name}” açılmış olmalıydı (<time></time>). Oylama kökünü imzalamadan açılmaz.",
+    "alert_cutoff": "“{name}” için kayıt yakında kapanıyor: <time></time>.",
+    "alert_wallet_low": "{role}: bakiye uyarı sınırının altında. Yayın durmadan önce yükleme yapın.",
+    "alert_wallet_unread": "{role}: bakiye okunamıyor; yetip yetmediği şu anda bilinmiyor.",
+    "alert_jobs": "{count, plural, one {# iş} other {# iş}} başarısız oldu ve kararınızı bekliyor.",
+    "go_draft": "Taslağı aç",
+    "go_election": "Oylamayı aç",
+    "go_wallets": "Cüzdanları aç",
+    "go_jobs": "Başarısız işleri aç"
+  },
+  "audit": {
+    "title": "Denetim kaydı",
+    "text": "Yönetimin yaptıkları ve sistemin evre geçişleri. Seçmenlerin yaptığı hiçbir şey burada yer almaz; oyların saati hiçbir yere kaydedilmez.",
+    "election": "Oylama",
+    "every_election": "Bütün oylamalar",
+    "action": "Eylem",
+    "every_action": "Bütün eylemler",
+    "at": "Zaman",
+    "what": "Ne oldu",
+    "who": "Kim",
+    "system": "Sistem",
+    "admin": "Yönetim",
+    "none": "Kayıt yok.",
+    "older": "Daha eskiler",
+    "timeline": "Zaman çizelgesi",
+    "planned": "Planlanan: {what}",
+    "open": "Denetim kaydında aç",
+    "open_more": "Daha eskileri denetim kaydında aç",
+    "phase": "Evre değişti: {phase}",
+    "ends_at": "yeni bitiş: <time></time>",
+    "action_login_link": "Giriş bağlantısı alındı",
+    "action_login": "Oturum açıldı",
+    "action_logout": "Oturum kapatıldı",
+    "action_create_draft": "Taslak oluşturuldu",
+    "action_discard_draft": "Taslak silindi",
+    "action_requeue_job": "Başarısız iş yeniden denendi",
+    "action_publish_election": "Bildirge imzalandı, oylama yayımlandı",
+    "action_end_preparation": "Hazırlığın erken bitişi imzalandı",
+    "action_sign_voting_root": "Oylama kökü imzalandı",
+    "action_sign_result": "Sonuç imzalandı",
+    "action_phase_change": "Evre değişti",
+    "action_voting_tree_frozen": "Oylama ağacı donduruldu"
   }
 }
