@@ -1950,3 +1950,17 @@ karar planla birlikte soruldu (2026-12-16).
   Fiat–Shamir başlangıcına ayrı bir bağlam konur (domain separation); yayımlanmış oy ispatı anket yanıtı, anket ispatı da oy olamaz.
 - **Maliyet:** yanıt başına ~0,7 sn ve ~120 KB. Devre, oy verme akışı ve veri biçimleri değişmez.
 - **Bilinen sınır:** anket toplamlarında oylama sunucusuna güvenilir; anket sonucun parçası değildir.
+
+### CLI
+- **`verifier-cli election <oylama kimliği> --admin-key <dosya>`:** yönetimin anahtarı zorunludur; sabitlenmemiş bir anahtarla denetim
+  yalnızca "birisi imzalamış" der. Varsayılan denetim birleşik ispatı içerir; `--all-layers`, `--recount` ve `--receipt` denetim ekler.
+- **Üç değerli sonuç:** geçti, kaldı (kayıt yanlış), denetlenemedi (okunamadı). Okunamayan kayıt hiçbir zaman "geçerli" sayılmaz; çıkış
+  kodları 0, 1, 2 (girdi hatası), 3 (tam denetlenemedi).
+- **Ethereum düğümünün adresi `ETH_RPC_URL` ortam değişkeninden okunur** (adreste erişim anahtarı olabilir); hiçbir mesajda görünmez.
+  Fiş dosya olarak verilir; N_e komut satırına yazılmaz.
+- **HTTP için `reqwest`** (kullanıcı onayladı; alloy üzerinden zaten ağaçtaydı). `http` yalnızca bu makineye; onun dışında `https`, sistemin
+  sertifikalarıyla. İçerik imza ve ispatla denetlendiği için taşıma katmanına güvenilmez.
+- **Yanlış yayıncı:** aynı etiketlerle başkasının yüklediği kayıtlar sayılmaz. Yönetimin imzaladığı iki farklı bildirge çelişkidir (kaldı).
+- **`make e2e` grupları 2 oyluktur** (önceden 4): 4 grup ve üç birleştirme olur, kısa yol ile bütün katmanlar farklı ispatlar okur.
+- **Bilinen sınır:** düğümün yanıtının zincirin kendisi olduğu ispatlanmaz (hafif istemci (light client) yoktur); düğüm kaydı saklayabilir, ama
+  yönetimin imzasını taşıyan bir sonuç uyduramaz.

@@ -30,8 +30,8 @@ fn invalid(what: impl core::fmt::Display) -> Fault {
 }
 
 impl<T: Transport> Verification<'_, T> {
-    /// Checks the final proof; with `all_layers` also every proof below it. Needs about 1 GB of memory and,
-    /// for groups of 32, some tens of seconds to derive the keys.
+    /// Checks the final proof; with `all_layers` also every proof below it. Most of the work is deriving the
+    /// group circuit's key: ~2.4 GB of memory and half a minute for groups of 32 (measured, without AVX2).
     pub async fn final_proof(&mut self, all_layers: bool, on: Observer<'_>) {
         on(Event::Started(CheckId::FinalProof));
         let outcome = self.check_final(all_layers, on).await;

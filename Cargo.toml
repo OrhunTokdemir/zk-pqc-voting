@@ -123,6 +123,9 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 # signer. No `ws` feature: it would bring webpki-roots (CDLA license). secp256k1 and Keccak come with it; they
 # only serve Ethereum accounts (CLAUDE.md §4 exception), results are signed with ML-DSA.
 alloy = { version = "2.8.0", default-features = false, features = ["std", "essentials", "reqwest", "reqwest-rustls-tls"] }
+# The independent verifier's downloads (apps/verifier-cli): the HTTP client alloy uses, with the same TLS.
+# Certificates are checked by the system's own verifier; what is downloaded is checked by its signatures.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 # Parts of alloy that build for wasm32 too: the verifier (crates/verify) encodes its few contract reads with
 # them and sends them through the caller's own HTTP.
 alloy-primitives = { version = "1.7.3", default-features = false, features = ["std"] }

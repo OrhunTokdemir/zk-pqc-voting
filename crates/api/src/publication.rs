@@ -418,7 +418,7 @@ fn is_sha256_hex(s: &str) -> bool {
 }
 
 /// An ANS-104 data item id: 43 characters of unpadded base64url (32 bytes).
-fn is_item_id(s: &str) -> bool {
+pub fn is_item_id(s: &str) -> bool {
     s.len() == 43
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')

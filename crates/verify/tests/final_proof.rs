@@ -3,7 +3,7 @@
 //! The final proof of a small election (5 ballots, groups of 2: three groups, an uneven merge tree), checked
 //! from the published records alone: the short way, every layer, and with changed layers.
 //!
-//! Heavy (recursive proofs, ~1.5 GB): ignored by default, `make test-heavy`.
+//! Heavy (recursive proofs): ignored by default, `make test-heavy`.
 
 mod common;
 

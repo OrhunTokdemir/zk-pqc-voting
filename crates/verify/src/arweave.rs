@@ -13,7 +13,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 use serde_json::Value;
-use zkv_api::publication::{APP_NAME, ITEM_FORMAT, ItemIndex, Kind, Part, tag};
+use zkv_api::publication::{APP_NAME, ITEM_FORMAT, ItemIndex, Kind, Part, is_item_id, tag};
 use zkv_core::ElectionId;
 use zkv_core::manifest::SolanaAddress;
 use zkv_pq_crypto::hash::sha256;
@@ -138,7 +138,8 @@ impl<'t, T: Transport> Archive<'t, T> {
         let kind = Kind::from_tag(value(tag::KIND)?)?;
         let part = Part::read(kind, value(tag::PROOF_ID), value(tag::LAYER))?;
         ours.then_some(Entry {
-            id: node["id"].as_str()?.to_owned(),
+            // It becomes part of an address.
+            id: node["id"].as_str().filter(|id| is_item_id(id))?.to_owned(),
             owner: node["owner"]["address"].as_str()?.to_owned(),
             kind,
             part,

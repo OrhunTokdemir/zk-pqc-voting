@@ -760,6 +760,12 @@ Foundry. *Karar:* Faz 7, S7.2.
 
 ## Bağımsız doğrulayıcı: `apps/verifier-cli`
 
+### `apps/verifier-cli/src/http.rs`
+**Özet:** Doğrulayıcının HTTP katmanı: şifresiz `http` yalnızca bu makineye; hiçbir mesaj Ethereum düğümünün adresini göstermiyor; geçici hata tekrarlanıyor, aşırı büyük yanıt kesiliyor.
+
+Düğümün adresinde erişim anahtarı olabilir; bu yüzden düğümden gelen yönlendirme izlenmez. Ağ geçidi bir öğeyi yalnızca
+`https`'e yönlendirebilir. *İş:* Rust. *Karar:* Faz 11, "CLI".
+
 ### `apps/verifier-cli/tests/verify_result.rs`
 **Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor; her türlü oynanmış sonuç reddediliyor; hiç oy kullanılmamış oylamanın klasörü yalnızca boş ve o oylamaya ait oy listesiyle geçerli.
 
@@ -910,13 +916,15 @@ Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir. *İş:
 `CI=true` ile `.env.ci` okunur; `.env` hiç açılmaz. *İş:* Rust.
 
 ### `scripts/e2e`
-**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, aynı anda gönderilen iki oydan tam biri sayılıyor, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı ve her sahte seçmenin oyu listede.
+**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, aynı anda gönderilen iki oydan tam biri sayılıyor, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı ve her sahte seçmenin oyu listede. Sonra bütün servisler kapatılıyor ve verifier-cli aynı oylamayı yalnızca Anvil ve ArLocal'dan doğruluyor.
 
 Bir seçmen başka oy için ispat, bir seçmen yanlış oylama kökü, bir seçmen ikinci oy, bir seçmen imzasız
 taahhüt gönderir; hepsi reddedilir, sonra doğrusu sayılır (imzasız taahhüdün sahibi oy vermez). Bir seçmen de
 aynı N_e ile iki farklı oyu aynı anda gönderir: önce varan sayılır, diğeri reddedilir. Sonuç
 yönetim adına verifier-cli ile denetlenip imzalanır. Yalnızca `.env.e2e`'nin açık değerleri ve
-`make keys-dev` anahtarları kullanılır. Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
+`make keys-dev` anahtarları kullanılır. verifier-cli dört kez çalışır:
+kısa yol; bütün katmanlar, tam yeniden sayım ve bir fiş (`make e2e-web`'de tarayıcının indirdiği); Ethereum düğümü olmadan
+(çıkış kodu 3 olmalı); yanlış yönetim anahtarıyla (1 olmalı). Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
 değil; denetimleri CI özetinde bu başlık altında görünür. *İş:* Uçtan uca (`make e2e`, e2e.yml `e2e`).
 *Karar:* Faz 8, "devtool".
 

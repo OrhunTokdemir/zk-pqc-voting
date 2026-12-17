@@ -1,0 +1,39 @@
+# verifier-cli
+
+Bir oylamanın sonucunu bağımsız olarak doğrular. Oylamanın hiçbir servisine sorulmaz; hepsi kapalı olabilir.
+
+## Yayımlanmış bir oylama
+
+```sh
+export ETH_RPC_URL=…   # Ethereum düğümü; adresinde erişim anahtarı olabilir, bu yüzden seçenek değildir
+verifier-cli election <oylama kimliği> --admin-key <yönetimin açık anahtarı>
+```
+
+Güvenilen tek şey yönetimin ML-DSA açık anahtarıdır: onu güvendiğiniz bir kaynaktan alın. Öteki anahtarlar, Arweave
+yayıncısı, zincir, sözleşmeler ve kurumun hesabı o anahtarla imzalı bildirgeden okunur.
+
+| Seçenek | Anlamı |
+|---|---|
+| (yok) | imzalar, ağaçlar, oy listesi, Ethereum kayıtları ve birleşik ispat |
+| `--all-layers` | birleşik ispatın altındaki bütün ispatlar da |
+| `--recount` | tam yeniden sayım: her oyun kendi ispatı (oy başına ~120 KB indirilir) |
+| `--receipt <dosya>` | kendi oyunuz: uygulamadan indirdiğiniz fiş listede aranır. Fişten hiçbir şey gönderilmez |
+| `--gateway <adres>` | Arweave ağ geçidi (varsayılan `https://arweave.net`) |
+
+Her denetimin sonucu `ok`, `FAIL` (kayıt yanlış) ya da `??`'dir (okunamadı, bir şey söylenemez).
+
+| Çıkış kodu | Anlamı |
+|---|---|
+| 0 | geçerli |
+| 1 | geçersiz |
+| 2 | kullanım ya da girdi hatası |
+| 3 | yanlış bir şey yok, ama her şey denetlenemedi |
+
+**Sınırlar:** Ethereum düğümünün yanıtlarının zincirin kendisi olduğu ispatlanmaz; düğüm bir kaydı saklayabilir ya da eskisini
+gösterebilir, ama yönetimin imzasını taşıyan bir sonuç uyduramaz. Birleşik ispatın
+denetimi 32'lik gruplarda ~2,4 GB bellek ve yaklaşık yarım dakika ister.
+
+## Diskteki sonuç klasörü
+
+`verifier-cli verify <klasör> [--admin-key <dosya>]`, birleştiricinin klasörünü yayımlanmadan önce denetler; yönetim
+sonucu imzalamadan önce bunu çalıştırır.

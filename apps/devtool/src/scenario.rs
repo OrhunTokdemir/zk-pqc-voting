@@ -870,6 +870,7 @@ pub async fn full(
         provers: Arc::new(Semaphore::new(provers)),
         requests: Arc::new(Semaphore::new(limits::MAX_IN_FLIGHT)),
         jitter_secs: s.jitter_secs,
+        receipt: Arc::default(),
     };
     // All devices at once (bounded by the limits in `ctx`): permit proof → permit from e-Devlet →
     // commitment to the voting server → wait for its decision. An `unsigned` voter sends its commitment
@@ -1074,6 +1075,20 @@ pub async fn full(
                 race_wins[0], race_wins[1]
             ),
         );
+    }
+    // For the independent verifier that scripts/e2e runs at the end: the administration's public key, which
+    // it pins, and another one, under which the election must not pass.
+    for (file, key) in [
+        ("admin.pub", keys.admin.public_key()),
+        ("edevlet.pub", &keys.edevlet),
+    ] {
+        store::private_file(&dir.join(file), key.to_base64().as_bytes())?;
+    }
+    // And one fake voter's receipt, as the voter application saves it. It holds an N_e with its vote, so it
+    // stays in the private run folder.
+    if let Some(receipt) = ctx.receipt.get() {
+        let file = serde_json::to_vec_pretty(receipt).map_err(|e| e.to_string())?;
+        store::private_file(&dir.join("receipt.json"), &file)?;
     }
     // Ascending N_e: the order of the published ballot list and of the receipt groups.
     counted.sort_by_key(|c| c.0);

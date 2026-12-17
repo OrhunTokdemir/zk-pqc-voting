@@ -17,8 +17,11 @@ workspace = true
 
 [dependencies]
 hex.workspace = true
+reqwest.workspace = true
 serde_json.workspace = true
-zkv-api.workspace = true
+tokio.workspace = true
+zkv-api = { workspace = true, features = ["aws-lc"] }
 zkv-circuits = { workspace = true, features = ["aggregation"] }
 zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+zkv-verify = { workspace = true, features = ["aggregation", "aws-lc"] }

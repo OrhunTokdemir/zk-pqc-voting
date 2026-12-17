@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Independent verification of an election result (adapted from `plonky3-test-with-wasm@90ee868`,
-//! `bin/verify_election.rs`), without trusting the aggregator.
+//! Independent verification of an election result, without trusting the aggregator or any other service.
 //!
-//! Phase 2 reads the local result folder of [`zkv_circuits::publish`]; fetching the same data from
-//! Ethereum and Arweave comes in phase 11. From scratch, it checks:
+//! - [`election`] reads the election from Ethereum and Arweave alone (the checks: `crates/verify`).
+//! - [`verify_result`] checks a result folder of the aggregator ([`zkv_circuits::publish`]) on this disk,
+//!   before anything is published: the administration's tool runs it before it signs the result.
+//!
+//! The folder check (adapted from `plonky3-test-with-wasm@90ee868`, `bin/verify_election.rs`) does, from
+//! scratch:
 //! 1. the manifest's signature under the administration key the user trusts (`--admin-key`; without
 //!    it, the manifest's own key is used and its SHA-256 fingerprint printed for comparison);
 //! 2. the administration-signed voting root: same election id and tree depth as the manifest;
@@ -22,6 +25,9 @@
 //! the published ballot list is this election's and is empty ([`NO_BALLOTS`] is printed with the
 //! outcome). **That is not a proof that nobody's ballot was left out**; a voter whose ballot was counted
 //! holds the voting server's signed receipt, which contradicts the empty list.
+
+pub mod election;
+pub mod http;
 
 use std::path::Path;
 use std::sync::Arc;

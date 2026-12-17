@@ -7892,11 +7892,14 @@ name = "zk-pqc-voting-verifier-cli"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "reqwest",
  "serde_json",
+ "tokio",
  "zk-pqc-voting-api",
  "zk-pqc-voting-circuits",
  "zk-pqc-voting-core",
  "zk-pqc-voting-pq-crypto",
+ "zk-pqc-voting-verify",
 ]
 
 [[package]]
