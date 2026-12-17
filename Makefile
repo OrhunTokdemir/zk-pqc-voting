@@ -216,13 +216,15 @@ panel: admin-web ## Open the administration panel on this computer (real electio
 	cargo build --release --locked -p zk-pqc-voting-admin-cli
 	target/release/admin-cli $(ARGS) panel --open
 
-# Both web applications in a real browser (docs/TESTS.md). The voter application: the core with its worker,
+# The web applications in a real browser (docs/TESTS.md). The voter application: the core with its worker,
 # WebCrypto and IndexedDB, then the screens, against in-memory services with public test keys. The panel: its
-# screens against a fake of admin-cli's local server. BROWSER=firefox picks another browser; install them once
-# with `npx playwright install chromium firefox`.
-browser-test: wasm-pkg voter-web admin-web ## Voter application and panel in a real browser (Playwright): flow, storage, what leaves the device, screens
+# screens against a fake of admin-cli's local server. The verifier page: against an election's public records
+# in memory (an Arweave gateway and an Ethereum node, no service). BROWSER=firefox picks another browser;
+# install them once with `npx playwright install chromium firefox`.
+browser-test: wasm-pkg voter-web admin-web verifier-web ## Voter application, panel and verifier page in a real browser (Playwright): flow, storage, what leaves the device, screens
 	cargo build --locked -p zk-pqc-voting-devtool --example voter_fixture
-	node --test $(NODE_TEST_REPORTERS) "apps/{voter,admin}-web/browser/*.test.mjs"
+	cargo build --locked -p zk-pqc-voting-verify --features aws-lc --example records_fixture
+	node --test $(NODE_TEST_REPORTERS) "apps/{voter,admin,verifier}-web/browser/*.test.mjs"
 
 # The simd128 build goes to its own target folder: another RUSTFLAGS value would rebuild everything in
 # target/wasm32-unknown-unknown each time.
