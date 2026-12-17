@@ -1879,3 +1879,18 @@ karar planla birlikte soruldu (2026-12-16).
 - **Takvim:** sihirbaz başlangıcı ve üç süreyi sorar, beş tarihi kendisi hesaplayıp gösterir. Tarihleri tek tek yazmak isteyen yine
   yazabilir. "En kısa sürede" seçeneği içeriği okuyup imzalamaya 5 dakika bırakır; bu süre geçerse tarihler ilerler ve yeniden gösterilir.
 - **Sıradaki adım:** oylama ekranı ne beklendiğini en üstte, gereken imzanın butonuyla söyler. İmza bekleyenler listenin başındadır.
+
+### Sahte oylama sayfası — teknik (2026-12-17)
+- **`make demo`** tarayıcıda tek bir sayfa açar (`scripts/demo`, yalnızca 127.0.0.1). Seçmen sayısı, süre ve yönetimin işini kimin yapacağı
+  seçilir. Panel ve seçmen uygulaması aynı oylama için birer butonla açılır; deneme hesabı sayfada yazılıdır. Durdurma da oradandır.
+- **Gerçek oylamayla karışmaz:** yalnızca `.env.e2e`'nin açık ayarları, geliştirme anahtarları, Anvil ve ArLocal. Sayfanın üstünde
+  "sahte oylama" yazar. Yeni kütüphane ve yeni servis ucu yoktur.
+- **Aynı oylamada iki rol:** devtool artık panelden yayımlanan oylamada da misafir seçmene yer açar ve onu beklemez; misafir oy vermeyebilir.
+  `--register S` ise oylamayı hemen yayımlayıp kaydı S saniye açık tutar.
+- **Giriş bağlantısı:** `admin-cli --dev-seed --yes panel` (yalnızca `APP_ENV=dev`) her satır girdisinde yeni bir bağlantı yazar; sayfa onu
+  yalnızca kendi üzerindeki tıklamaya verir (`Host`, `Origin`, `Sec-Fetch-Site`). Gerçek anahtarla panel eskisi gibi terminalden açılır.
+- **Eski denemenin seçmeni:** her denemede servisler sıfırdan kurulur. Seçmen uygulamasının `/new` adresi ilk açılışta önceki denemeden
+  kalan tarayıcı verisini siler (`Clear-Site-Data`), sonrakilerde dokunmaz. Bu adres yalnızca sahte oylamada vardır.
+- **`make panel`** (gerçek oylamalar) paneli derler, parolayı terminalde sorar ve tarayıcıyı açar. Bağlantı tarayıcıya süreç argümanıyla değil,
+  `data/panel/` altında 0600 izinli ve 30 saniye sonra silinen bir dosyayla verilir; argümanları bilgisayarın bütün kullanıcıları görebilir.
+- `make e2e-admin` bu akışı tarayıcıda baştan sona sınar. `ARGS=--manual` düzeni kalktı; yerini `make demo` aldı.

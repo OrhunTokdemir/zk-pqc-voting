@@ -341,9 +341,15 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `apps/admin-web` (Türkçe, İngilizce): oylama listesi, yeni oylama sihirbazı, imzalar, erken bitirme, canlı katılım, sonuç,
       cüzdanlar, anahtar parmak izleri, başarısız işler.
 - [x] Seçmen uygulamasının listesi üç başlıkta; hazırlık başlamadan "Şimdi hazırlanın" yazmıyor.
-- [x] Paneli elle deneme: `make e2e-admin ARGS=--manual` (8 sahte seçmen, gerçek servisler).
+- [x] Paneli elle deneme (8 sahte seçmen, gerçek servisler).
 
-**4. PR: panelin ek özellikleri** — ana sayfa, zaman çizelgesi, denetim kaydı, kopyalama, arama, dışa aktarma, `make e2e-admin`.
+**4. PR: kolay kurulum ve sahte oylama**
+
+- [x] Takvim başlangıç ve sürelerden hesaplanıyor; oylama ekranı sıradaki adımı butonuyla en üstte söylüyor.
+- [x] `make demo`: tek sayfadan sahte oylama; aynı oylamada yönetici ve seçmen olunabiliyor.
+- [x] `make e2e-admin`: bu akış gerçek servislerle, tarayıcıda, baştan sona.
+
+**5. PR: panelin ek özellikleri** — zaman çizelgesi, denetim kaydı, kopyalama, arama, sonucu indirme.
 
 ## Bakım (fazlar arası)
 

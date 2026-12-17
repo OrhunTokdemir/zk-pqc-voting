@@ -13,7 +13,8 @@ pub const USAGE: &str = "\
 usage: admin-cli [options] <command>
 
   keygen                              make the administration's key (ADMIN_KEY_PATH), encrypted
-  panel                               run the panel on this computer (ADMIN_PANEL_URL) and sign with its buttons
+  panel [--open]                      run the panel on this computer (ADMIN_PANEL_URL) and sign with its buttons
+                                      (--open: open it in the browser)
   pending                             list what waits for a signature
   sign election <id>                  publish a draft of the panel
   sign preparation-end <id> [--at T]  end the preparation early (T: Unix seconds; default: in 2 minutes)
@@ -38,8 +39,10 @@ const MAX_DAYS: u32 = 366;
 pub enum Command {
     Help,
     Keygen,
-    /// The panel and its signing service.
-    Panel,
+    /// The panel and its signing service. `open`: show it in the person's browser.
+    Panel {
+        open: bool,
+    },
     Pending,
     SignElection(ElectionId),
     SignPreparationEnd {
@@ -70,6 +73,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut words = Vec::new();
     let (mut lang, mut key, mut dev_seed, mut yes) = (None, None, false, false);
     let (mut at, mut days, mut output, mut replace) = (None, None, None, false);
+    let mut open = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -97,6 +101,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             }
             "--out" => output = Some(PathBuf::from(value()?)),
             "--replace" => replace = true,
+            "--open" => open = true,
             other if other.starts_with("--") => return Err(format!("unknown option {other}")),
             _ => words.push(arg),
         }
@@ -109,7 +114,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         [] => return Err("no command".into()),
         ["help"] => Command::Help,
         ["keygen"] => Command::Keygen,
-        ["panel"] => Command::Panel,
+        ["panel"] => Command::Panel {
+            open: std::mem::take(&mut open),
+        },
         ["pending"] => Command::Pending,
         ["sign", "election", id] => Command::SignElection(election(id)?),
         ["sign", "preparation-end", id] => Command::SignPreparationEnd {
@@ -132,6 +139,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         (days.is_some(), "--days"),
         (output.is_some(), "--out"),
         (replace, "--replace"),
+        (open, "--open"),
     ] {
         if left {
             return Err(format!("{name} does not belong to this command"));
@@ -162,7 +170,14 @@ mod tests {
         let hex = "05".repeat(28);
         let id = ElectionId::from_hex(&hex).unwrap();
         assert_eq!(run("keygen").unwrap().command, Command::Keygen);
-        assert_eq!(run("panel").unwrap().command, Command::Panel);
+        assert_eq!(
+            run("panel").unwrap().command,
+            Command::Panel { open: false }
+        );
+        assert_eq!(
+            run("panel --open").unwrap().command,
+            Command::Panel { open: true }
+        );
         assert_eq!(run("panel --help").unwrap().command, Command::Help);
         let a = run(&format!(
             "--lang tr sign preparation-end {hex} --at 1800000000"
@@ -207,6 +222,7 @@ mod tests {
             "panel --lang fr".into(),
             "panel --password x".into(),
             "panel --key".into(),
+            "pending --open".into(),
             // Confirming unattended is for the development key only.
             format!("sign result {hex} --yes"),
         ] {

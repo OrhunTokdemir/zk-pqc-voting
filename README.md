@@ -85,6 +85,7 @@ make dev            # PostgreSQL (Docker) + Anvil + ArLocal; Ctrl+C hepsini kapa
 make test           # testler
 make test-db        # PostgreSQL testleri (göçler, iş kuyruğu, erişim ayrımı; Postgres'i başlatır)
 make e2e            # 8 sahte seçmenle bütün bir oylama (Anvil + ArLocal); rapor: reports/e2e/report.html
+make demo           # sahte oylama: tek sayfadan yönetici, seçmen ya da ikisi birden olun
 make e2e-web        # aynı oylama, bir seçmen de tarayıcıdaki uygulamayla (ARGS=--manual: tarayıcıyı siz kullanırsınız)
 make help           # bütün hedefler
 ```

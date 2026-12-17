@@ -34,7 +34,9 @@ pub const USAGE: &str = "usage:
       --panel                  a person publishes the election, signs the voting root and signs the result
                                in the panel; devtool only brings the fake voters (the election's shape
                                comes from the panel: not with --candidates, --distribution, --group-size
-                               or --guest)
+                               or --register)
+      --register S             with --guest: publish at once and keep the registration open for S seconds
+                               (30 to 3600); the guest may take part or not
       --out DIR                run folder (default data/devtool/runs/<election id>)
   devtool report <run folder>  rebuild report.html from summary.json and timings.csv
   devtool voter-config --out FILE [--max-delay MS]
@@ -84,8 +86,11 @@ pub struct Scenario {
     /// Random wait of up to this many seconds before each device request (0 = none, development only).
     pub jitter_secs: f64,
     /// One more voter, who uses the voter application in a browser: devtool opens the account
-    /// (`guest.json`), waits for the registration and makes both windows this many seconds longer.
+    /// (`guest.json`), waits for the registration and makes both windows this many seconds longer. With
+    /// [`Self::panel`] or [`Self::register_secs`] nothing waits: the guest may take part or not.
     pub guest_secs: Option<u64>,
+    /// Publishes the election at once and leaves the registration open for this many seconds (scripts/demo).
+    pub register_secs: Option<u64>,
     /// The administration's part is done by a person in the panel (apps/admin-web): devtool waits for the
     /// election and for each signature instead of signing itself.
     pub panel: bool,
@@ -173,6 +178,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
         injections: Injections::default(),
         jitter_secs: 0.0,
         guest_secs: None,
+        register_secs: None,
         panel: false,
         out: None,
     };
@@ -189,7 +195,9 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
                 s.panel = true;
                 continue;
             }
-            "--candidates" | "--distribution" | "--group-size" | "--guest" => shaped = Some(flag),
+            "--candidates" | "--distribution" | "--group-size" | "--register" => {
+                shaped = Some(flag);
+            }
             _ => {}
         }
         let value = it.next().ok_or_else(|| format!("{flag}: missing value"))?;
@@ -220,6 +228,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
                     .ok_or("--jitter: seconds from 0 to 60")?;
             }
             "--guest" => s.guest_secs = Some(number(flag, value, 10, 3600)? as u64),
+            "--register" => s.register_secs = Some(number(flag, value, 30, 3600)? as u64),
             "--out" => s.out = Some(PathBuf::from(value)),
             _ => return Err(format!("unknown option {flag}")),
         }
@@ -229,6 +238,9 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     }
     if let (true, Some(flag)) = (s.panel, shaped) {
         return Err(format!("{flag} does not go with --panel"));
+    }
+    if s.register_secs.is_some() && s.guest_secs.is_none() {
+        return Err("--register is the time a guest has: it needs --guest".into());
     }
     if s.guest_secs.is_some() && s.voters == MAX_VOTERS {
         return Err("--guest: the deepest tree has no room for one more voter".into());
@@ -393,6 +405,10 @@ mod tests {
         assert_eq!(s.guest_secs, Some(60));
         assert_eq!(scenario("--voters 8").unwrap().guest_secs, None);
         assert!(!s.panel);
+        let demo = scenario("--voters 8 --guest 60 --register 180").unwrap();
+        assert_eq!(demo.register_secs, Some(180));
+        let by_hand = scenario("--voters 8 --guest 60 --panel").unwrap();
+        assert!(by_hand.panel && by_hand.guest_secs.is_some());
         assert!(scenario("--voters 8 --panel --double 1%").unwrap().panel);
         assert_eq!(s.out, Some(PathBuf::from("x")));
         assert_eq!(
@@ -421,7 +437,9 @@ mod tests {
             "--voters 8 --guest 5",
             "--voters 1024 --guest 60",
             "--voters 8 --panel --candidates 2",
-            "--voters 8 --guest 60 --panel",
+            "--voters 8 --guest 60 --register 10",
+            "--voters 8 --register 60",
+            "--voters 8 --guest 60 --register 60 --panel",
         ] {
             assert!(scenario(bad).is_err(), "{bad}");
         }

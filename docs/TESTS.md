@@ -765,6 +765,11 @@ Seed, Argon2id ve AES-256-GCM ile şifrelidir; dosyanın öteki alanları doğru
 
 *İş:* Rust.
 
+### `apps/admin-cli/src/panel/browser.rs`
+**Özet:** `make panel` tarayıcıyı, giriş bağlantısını yalnızca bu kullanıcının okuyabildiği geçici bir dosyadan vererek açıyor; bağlantı süreç argümanlarında görünmüyor, açılamazsa dosya kalmıyor.
+
+*İş:* Rust. *Karar:* Faz 10, "Sahte oylama sayfası".
+
 ### `apps/admin-cli/src/commands.rs`
 **Özet:** OHTTP ağ geçidinin çıktısı kendisiyle tutarlı değilse ya da birden çok anahtar içeriyorsa okunmuyor.
 
@@ -856,7 +861,7 @@ Misafirin hesap dosyası 0600'dür; hesap dosyası ve eski fiş yeni koşudan ö
 ### `apps/devtool/src/panel.rs`
 **Özet:** Önerilen deneme takvimi sahte seçmenlere yetiyor; katılamayacakları bir oylama nedeniyle birlikte söyleniyor.
 
-Elle denemede (`make e2e-admin ARGS=--manual`) oylamayı bir kişi panelden yayımlar. *İş:* Rust. *Karar:* Faz 10, "Elle deneme".
+Sahte oylama sayfasında (`make demo`) oylamayı bir kişi panelden yayımlayabilir. *İş:* Rust. *Karar:* Faz 10, "Elle deneme".
 
 ### `apps/devtool/src/report.rs`
 **Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
@@ -990,6 +995,22 @@ hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumla
 sınırın altına iniyor ve dosyadaki öteki bilgiler gitmiyor; gizli sekmede yenileme duruyor; yarım kalan erken bitirme aynı saatle
 yeniden imzalanıyor; imzalı sonuçtan farklı sayım uyarı veriyor. `BROWSER=firefox` ve `SCREENSHOTS=<klasör>` kullanılabilir.
 *İş:* Tarayıcı.
+
+---
+
+## Sahte oylama sayfası: `scripts/demo`
+
+### `scripts/demo/demo.e2e.mjs`
+**Özet:** `make e2e-admin`: bir kişi, gerçek servislerdeki bütün bir oylamayı yalnızca butonlarla kuruyor, imzalıyor ve aynı oylamada oy veriyor.
+
+Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonda devtool'un bütün denetimleri (hile
+denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. *İş:* Uçtan uca (`make e2e-admin`, e2e.yml `e2e`).
+*Karar:* Faz 10, "Sahte oylama sayfası".
+
+### `scripts/test/demo.test.mjs`
+**Özet:** Sayfa yalnızca bilinen seçeneklerle yerel deneme düzenini başlatıyor, durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor.
+
+*İş:* Node. *Karar:* Faz 10, "Sahte oylama sayfası".
 
 ---
 

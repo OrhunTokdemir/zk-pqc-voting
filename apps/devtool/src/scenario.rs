@@ -710,11 +710,14 @@ pub async fn full(
     }
 
     // The guest registers in the browser. The election is published only after that: its cutoff is
-    // seconds away, and a voter who is not registered by then is not in the eligibility tree.
+    // seconds away, and a voter who is not registered by then is not in the eligibility tree. When a person
+    // sets the schedule, or the registration stays open for a while, the guest may also stay away.
     if let Some(g) = &guest {
-        clock.phase("misafirin kaydı bekleniyor (tarayıcı)");
         g.invite(&dir)?;
-        g.wait_for_registration(&net).await?;
+        if !s.panel && s.register_secs.is_none() {
+            clock.phase("misafirin kaydı bekleniyor (tarayıcı)");
+            g.wait_for_registration(&net).await?;
+        }
     }
 
     // One proof here sets the schedule's windows: a permit proof for a throwaway secret in a one-leaf tree
@@ -747,6 +750,7 @@ pub async fn full(
         clock.phase("oylamanın panelden yayımlanması bekleniyor");
         let need = panel::Need {
             voters: s.voters,
+            room: s.voters + usize::from(guest.is_some()),
             province: PROVINCE,
             preparation: prep_secs,
             voting: vote_secs,
@@ -755,11 +759,12 @@ pub async fn full(
     } else {
         let extra = s.guest_secs.unwrap_or(0);
         let (prep_secs, vote_secs) = (prep_secs + extra, vote_secs + extra);
-        // The schedule (Unix seconds). The cutoff is 15 s away (time to publish the manifest); then
+        // The schedule (Unix seconds). The cutoff is 15 s away (time to publish the manifest), or as far as
+        // `--register` says; then
         // preparation (permits and commitments), a 15 s pause before voting so the administration can sign the
         // voting root, and the voting window. The voting server's scheduler moves the phases on these times.
         let now = crate::net::now();
-        let cutoff = now + 15;
+        let cutoff = now + s.register_secs.unwrap_or(15);
         let schedule = Schedule {
             registration_cutoff: cutoff,
             preparation_start: cutoff,

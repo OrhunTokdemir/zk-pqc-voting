@@ -32,6 +32,8 @@ fn age_at(unix: u64) -> u64 {
 #[derive(Clone, Copy, Debug)]
 pub struct Need {
     pub voters: usize,
+    /// Voters the trees must hold: these, and a guest if there is one.
+    pub room: usize,
     /// Where all of them live.
     pub province: u8,
     /// Seconds their preparation and their ballots take on this machine, with room to spare.
@@ -56,8 +58,8 @@ impl Need {
         if age < u64::from(c.min_age) || c.max_age.is_some_and(|m| u64::from(m) < age) {
             return Some("yaş sınırları sahte seçmenleri dışarıda bırakıyor".into());
         }
-        if self.voters > 1 << m.tree_depth {
-            return Some(format!("en çok seçmen sayısı {} altında", self.voters));
+        if self.room > 1 << m.tree_depth {
+            return Some(format!("en çok seçmen sayısı {} altında", self.room));
         }
         for (what, from, to, need) in [
             (
@@ -183,6 +185,7 @@ mod tests {
     const NOW: u64 = 1_800_000_030;
     const NEED: Need = Need {
         voters: 8,
+        room: 8,
         province: 6,
         preparation: 40,
         voting: 50,

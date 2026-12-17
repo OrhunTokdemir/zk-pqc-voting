@@ -21,6 +21,7 @@
 //! - The panel's files come from this computer too ([`files`]), so a server that was taken over cannot change
 //!   what the page shows or does. The other requests are passed on from a fixed list (`proxy.rs`).
 
+pub mod browser;
 pub mod files;
 mod proxy;
 mod run;
