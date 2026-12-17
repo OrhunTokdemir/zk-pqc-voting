@@ -21,18 +21,19 @@ async function signed(data, tags, signer) {
 /**
  * The signed data items of a logical item, in upload order (chunks first, the index last: a reader that
  * finds the index can always fetch its chunks).
- * @param {{kind:string, electionId:string, proofId:string|null, bytes:Buffer}} item
+ * @param {{kind:string, electionId:string, proofId?:string|null, layer?:string|null, bytes:Buffer}} item
  * @param {{signer:object}} publisher
  * @returns {Promise<{chunks:{id:string,raw:Buffer}[], index:{id:string,raw:Buffer}, document:object}>}
  */
-export async function signItem({ kind, electionId, proofId, bytes }, publisher) {
+export async function signItem({ kind, electionId, proofId, layer, bytes }, publisher) {
   const parts = split(bytes);
   const chunks = [];
   for (const [i, part] of parts.entries()) {
-    const tags = chunkTags({ kind, electionId, proofId, index: i, count: parts.length, sha256: sha256Hex(part) });
+    const tags = chunkTags({ kind, electionId, proofId, layer, index: i, count: parts.length, sha256: sha256Hex(part) });
     chunks.push(await signed(part, tags, publisher.signer));
   }
-  const document = buildIndex({ kind, electionId, proofId, bytes, chunks: parts, ids: chunks.map((c) => c.id) });
-  const index = await signed(indexBytes(document), indexTags({ kind, electionId, proofId, sha256: document.sha256 }), publisher.signer);
+  const document = buildIndex({ kind, electionId, proofId, layer, bytes, chunks: parts, ids: chunks.map((c) => c.id) });
+  const tags = indexTags({ kind, electionId, proofId, layer, sha256: document.sha256 });
+  const index = await signed(indexBytes(document), tags, publisher.signer);
   return { chunks, index, document };
 }

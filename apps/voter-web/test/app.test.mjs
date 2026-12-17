@@ -31,7 +31,7 @@ test('both languages have the same texts with the same values in them, and none 
     const onError = (e) => assert.fail(`${locale}: ${e.message}`);
     const t = createTranslator({ locale, messages, onError });
     for (const key of keys(messages)) {
-      t(key, { seconds: 2, count: 2, number: 1, choice: 'A', profile: 'anvil', chain: '1', code: 'x' });
+      t(key, { seconds: 2, count: 2, number: 1, uploaded: 1, total: 2, choice: 'A', profile: 'anvil', chain: '1', code: 'x' });
     }
   }
 });

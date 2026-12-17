@@ -234,3 +234,17 @@ impl Ballot {
         Ok(proof)
     }
 }
+
+/// [`Ballot::verify`] of every ballot, in order: on all cores natively, one after another in a browser.
+pub fn verify_ballots(ballots: &[Ballot], shape: &ElectionShape) -> Vec<Result<(), CircuitError>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use p3_maybe_rayon::prelude::*;
+        ballots
+            .par_iter()
+            .map(|b| b.verify(shape).map(drop))
+            .collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    ballots.iter().map(|b| b.verify(shape).map(drop)).collect()
+}

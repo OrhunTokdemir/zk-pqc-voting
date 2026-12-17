@@ -149,7 +149,8 @@ forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test
 
 test-heavy: disk-check ## Recursive aggregation and the BabyBear⁵ trial (release, minutes, ~2.5 GB RAM)
-	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -- --ignored --test-threads 1
+	cargo test --locked --release -p zk-pqc-voting-circuits -p zk-pqc-voting-verifier-cli -p zk-pqc-voting-verify \
+	  --features zk-pqc-voting-verify/aggregation,zk-pqc-voting-verify/aws-lc -- --ignored --test-threads 1
 
 lint: fmt-check clippy ## rustfmt, clippy, eslint
 	npx --no eslint .
@@ -160,10 +161,11 @@ fmt-check:
 clippy: disk-check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 
-wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device's checks)
+wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device's checks; the verifier)
 	cargo build --locked -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
 	cargo build --locked -p zk-pqc-voting-ohttp -p zk-pqc-voting-api --features zk-pqc-voting-api/libcrux \
 		--target wasm32-unknown-unknown
+	cargo build --locked -p zk-pqc-voting-verify --features libcrux --target wasm32-unknown-unknown
 
 WASM_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
 

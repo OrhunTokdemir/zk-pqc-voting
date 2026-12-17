@@ -10,6 +10,7 @@
     "voting-tree",
     "ballot-proof",
     "ballot-list",
+    "layer-proof",
     "aggregate-proof"
   ],
   "tags": {
@@ -18,6 +19,7 @@
     "electionId": "Election-Id",
     "kind": "Kind",
     "proofId": "Proof-Id",
+    "layer": "Layer",
     "type": "Type",
     "chunkIndex": "Chunk-Index",
     "chunkCount": "Chunk-Count",

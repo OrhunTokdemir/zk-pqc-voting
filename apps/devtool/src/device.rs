@@ -14,7 +14,7 @@
 //! Injections send what a faulty or dishonest device would, and record how the system answered.
 //! Nothing here prints s, K, N_e or C_e.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
@@ -31,7 +31,7 @@ use zkv_api::voting::{
 use zkv_api::{API_VERSION, ProofBytes};
 use zkv_circuits::stark::{BallotInput, PermitInput, prove_ballot, prove_permit, serialize};
 use zkv_core::merkle::MerkleTree;
-use zkv_core::statement::{Permit, Signed};
+use zkv_core::statement::{Permit, Receipt, Signed};
 use zkv_core::{ElectionId, Nullifier, Secret, Vote};
 use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
 
@@ -97,6 +97,8 @@ pub struct Ctx {
     pub requests: Arc<Semaphore>,
     /// Random wait of up to this many seconds before each voter request (0 in development).
     pub jitter_secs: f64,
+    /// The first receipt that checked out, kept for the independent verifier's run.
+    pub receipt: Arc<OnceLock<Signed<Receipt>>>,
 }
 
 /// One fake voter.
@@ -443,6 +445,9 @@ async fn cast(
             match verify_receipt(&response, &c.server_key, &id, &nullifier, vote) {
                 Ok(()) => {
                     c.timings.add(Stage::BallotDecision, started.elapsed());
+                    if let Some(receipt) = &response.receipt {
+                        let _ = c.receipt.set(receipt.clone()); // only the first one is kept
+                    }
                     Ok(BallotOutcome::Counted { item_sha256 })
                 }
                 // The rival ballot of the same N_e counted (its receipt, signed by the server):

@@ -4,7 +4,7 @@
 // free port. Runs with `make test-arweave` (ZKV_TEST_ARWEAVE=1); skipped otherwise, so `npm test` needs
 // neither.
 //
-// The test works in its own schema of the voting database (the three migrations applied by hand, dropped at
+// The test works in its own schema of the voting database (every migration applied by hand, dropped at
 // the end), as the voting role, with a throwaway publisher key generated in memory. It checks the acceptance
 // criteria of the writer:
 //   - an item uploaded and read back through GraphQL (owner + tags) and the gateway is byte-identical, and
@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,8 +35,8 @@ import { arlocalTransport } from '../src/transport.mjs';
 import { processOne } from '../src/worker.mjs';
 
 const ENABLED = process.env.ZKV_TEST_ARWEAVE === '1';
-const MIGRATIONS = ['0001_init.sql', '0002_voting_server.sql', '0003_publication.sql'].map((f) =>
-  readFileSync(join(ROOT, 'crates/db/migrations/voting', f), 'utf8'));
+const MIGRATION_DIR = join(ROOT, 'crates/db/migrations/voting');
+const MIGRATIONS = readdirSync(MIGRATION_DIR).sort().map((f) => readFileSync(join(MIGRATION_DIR, f), 'utf8'));
 
 const freePort = () => new Promise((resolve, reject) => {
   const s = createServer();
@@ -105,11 +105,11 @@ after(async () => {
 });
 
 /** Inserts an item and its upload job, as the voting server does; returns the row id. */
-async function queueItem(kind, bytes, proofId = null, election = ELECTION) {
+async function queueItem(kind, bytes, proofId = null, election = ELECTION, layer = null) {
   const { rows } = await pool.query(
-    `INSERT INTO arweave_items (election_id, kind, proof_id, payload, sha256)
-     VALUES (decode($1, 'hex'), $2, decode($3, 'hex'), $4, decode($5, 'hex')) RETURNING id`,
-    [election, kind, proofId, bytes, sha256Hex(bytes)],
+    `INSERT INTO arweave_items (election_id, kind, proof_id, layer, payload, sha256)
+     VALUES (decode($1, 'hex'), $2, decode($3, 'hex'), $4, $5, decode($6, 'hex')) RETURNING id`,
+    [election, kind, proofId, layer, bytes, sha256Hex(bytes)],
   );
   await requeue(rows[0].id);
   return Number(rows[0].id);
@@ -118,13 +118,13 @@ const requeue = (item) => pool.query("INSERT INTO jobs (kind, payload) VALUES ('
 const ctx = () => ({ profile: 'arlocal', publisher, transport });
 
 /** Everything a reader does: find the index by owner + tags, check it, fetch and check the chunks. */
-async function readBack({ kind, proofId, sha256 }) {
+async function readBack({ kind, proofId, layer, sha256 }) {
   const res = await fetch(`${gateway}/graphql`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       query: 'query($o:[String!],$t:[TagFilter!]){transactions(owners:$o,tags:$t){edges{node{id}}}}',
-      variables: { o: [ownerAddress(publisher.address)], t: indexFilter({ kind, electionId: ELECTION, proofId, sha256 }) },
+      variables: { o: [ownerAddress(publisher.address)], t: indexFilter({ kind, electionId: ELECTION, proofId, layer, sha256 }) },
     }),
   });
   const edges = (await res.json()).data.transactions.edges;
@@ -180,6 +180,20 @@ test('a job run twice, or again after a crash that followed the upload, sends ea
   const back = await readBack({ kind: 'voting-tree', proofId: null, sha256: sha256Hex(bytes) });
   assert.ok(reassemble(back.index, back.chunks).equals(bytes));
   assert.equal(await processOne(pool, ctx()), null, 'queue empty');
+});
+
+test('two layer proofs go up apart, each found by its place', { skip: !ENABLED }, async () => {
+  const proofs = { '0-1': randomBytes(110_000), '1-0': randomBytes(3_000) };
+  for (const [layer, bytes] of Object.entries(proofs)) {
+    await queueItem('layer-proof', bytes, null, ELECTION, layer);
+    const r = await processOne(pool, ctx());
+    assert.equal(r.ok, true, r.errorKind);
+  }
+  for (const [layer, bytes] of Object.entries(proofs)) {
+    const back = await readBack({ kind: 'layer-proof', layer, sha256: sha256Hex(bytes) });
+    assert.equal(back.index.layer, layer);
+    assert.ok(reassemble(back.index, back.chunks).equals(bytes));
+  }
 });
 
 test('a flipped bit in the stored payload, another publisher or profile: refused, nothing sent', { skip: !ENABLED }, async () => {

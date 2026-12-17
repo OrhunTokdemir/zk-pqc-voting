@@ -22,11 +22,13 @@
 # Steps: missing development keys made (`make keys-dev`; existing ones kept) → Postgres (Docker) →
 # Anvil (+ ArLocal) → contracts deployed on Anvil → the run's own database schemas reset (never
 # `public`) → release builds of every service started in their own process groups →
-# `devtool scenario full` (8 voters by default, group size 4, one voter of each injection) → the report's
-# public files copied to reports/e2e/ → everything this script started is stopped (the Postgres container
-# keeps running, like the other database targets).
+# `devtool scenario full` (8 voters by default, group size 2, one voter of each injection) → the report's
+# public files copied to reports/e2e/ → every service stopped, and the election checked by the independent
+# verifier (verifier-cli) from Anvil and ArLocal alone (not in the demo and --manual, not with turbo-dev) →
+# everything this script started is stopped (the Postgres container keeps running, like the other database
+# targets).
 #
-# The exit code is devtool's: 0 when every end check passed. When a service exits during the run, devtool
+# The exit code is 0 when every end check passed, devtool's and the verifier's. When a service exits during the run, devtool
 # is stopped and the run fails. Service logs: data/e2e/logs/ (git-ignored); on failure their last lines are
 # printed. Settings come from scripts/config-shell.mjs (public values only); no secret passes through here.
 set -euo pipefail
@@ -115,6 +117,14 @@ names=()
 devtool=""
 browser=""
 
+# Waits up to 10 s for a process group that was told to end, then kills it.
+finish() {
+  local n=0
+  while kill -0 -- "-$1" 2>/dev/null && (( n < 100 )); do sleep 0.1; n=$((n + 1)); done
+  kill -KILL -- "-$1" 2>/dev/null || true
+  wait "$1" 2>/dev/null || true
+}
+
 stop_all() {
   trap - EXIT INT TERM
   local i
@@ -129,13 +139,52 @@ stop_all() {
   for i in "${!pids[@]}"; do
     kill -TERM -- "-${pids[$i]}" 2>/dev/null || true
   done
-  for i in "${!pids[@]}"; do
-    local n=0
-    while kill -0 -- "-${pids[$i]}" 2>/dev/null && (( n < 100 )); do sleep 0.1; n=$((n + 1)); done
-    kill -KILL -- "-${pids[$i]}" 2>/dev/null || true
-    wait "${pids[$i]}" 2>/dev/null || true
-  done
+  for i in "${!pids[@]}"; do finish "${pids[$i]}"; done
   echo "e2e: stopped everything it started (the Postgres container keeps running)"
+}
+
+# Stops every service of the election; Anvil and ArLocal, where it is published, stay.
+stop_services() {
+  local i keep_pids=() keep_names=()
+  for i in "${!pids[@]}"; do
+    case "${names[$i]}" in
+      anvil|arlocal) keep_pids+=("${pids[$i]}"); keep_names+=("${names[$i]}") ;;
+      *) kill -TERM -- "-${pids[$i]}" 2>/dev/null || true ;;
+    esac
+  done
+  for i in "${!pids[@]}"; do
+    case "${names[$i]}" in anvil|arlocal) ;; *) finish "${pids[$i]}" ;; esac
+  done
+  pids=("${keep_pids[@]}")
+  names=("${keep_names[@]}")
+  local p
+  for p in "${ports[@]}"; do
+    case "$p" in ANVIL_PORT|ARLOCAL_PORT) continue ;; esac
+    if port_in_use "${!p}"; then die "port ${!p} ($p) still answers after its service was stopped"; fi
+  done
+}
+
+# The independent verifier on the published records: the short way, the long way with one voter's receipt,
+# and two runs that must not pass (no Ethereum node: not fully checked; another key: invalid).
+verify_published() {
+  local id receipt="$run/receipt.json"
+  if [[ -f "$run/guest-receipt.json" ]]; then receipt="$run/guest-receipt.json"; fi # the browser's own file
+  id="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).election_id' "$run/summary.json")"
+  local cli=("$bin/verifier-cli" election "$id" --gateway "http://127.0.0.1:$ARLOCAL_PORT")
+  expect 0 "http://127.0.0.1:$ANVIL_PORT" "${cli[@]}" --admin-key "$run/admin.pub"
+  expect 0 "http://127.0.0.1:$ANVIL_PORT" "${cli[@]}" --admin-key "$run/admin.pub" \
+    --all-layers --recount --receipt "$receipt"
+  expect 3 "" "${cli[@]}" --admin-key "$run/admin.pub"
+  expect 1 "http://127.0.0.1:$ANVIL_PORT" "${cli[@]}" --admin-key "$run/edevlet.pub"
+}
+
+# expect <exit code> <Ethereum node or empty> <command...>
+expect() {
+  local want="$1" node="$2" got=0
+  shift 2
+  echo "e2e: verifier-cli ${*:4}"
+  ETH_RPC_URL="$node" "$@" || got=$?
+  (( got == want )) || die "the independent verifier ended with $got, expected $want"
 }
 
 show_logs() {
@@ -201,7 +250,7 @@ cargo build --locked --release \
   -p zk-pqc-voting-db \
   -p zk-pqc-voting-edevlet-mock -p zk-pqc-voting-voting-server -p zk-pqc-voting-verifier-worker \
   -p zk-pqc-voting-relay-mock -p zk-pqc-voting-aggregator -p zk-pqc-voting-devtool \
-  -p zk-pqc-voting-admin-api -p zk-pqc-voting-admin-cli
+  -p zk-pqc-voting-admin-api -p zk-pqc-voting-admin-cli -p zk-pqc-voting-verifier-cli
 bin="$root/target/release"
 (cd contracts && forge build)
 
@@ -268,10 +317,10 @@ echo "e2e: every service is up; logs in $logs/"
 # copied to reports/e2e/ (the CI artifact).
 run="data/e2e/run"
 rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html" \
-  "$run/guest.json" "$run/guest-receipt.json"
+  "$run/guest.json" "$run/guest-receipt.json" "$run/receipt.json"
 args=("$@")
 if (( ! ${#args[@]} )); then
-  args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5% --group-size 4)
+  args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5% --group-size 2)
 fi
 if (( web && ! demo )); then
   # Four candidates: all but the second have a test picture.
@@ -344,5 +393,10 @@ if (( status != 0 )); then
   show_logs
   echo "e2e: the run ended with status $status" >&2
   exit "$status"
+fi
+if (( ! turbo && ! manual )); then
+  echo "e2e: every service is stopped; the independent verifier reads Anvil and ArLocal"
+  stop_services
+  verify_published
 fi
 echo "e2e: every end check passed; report: reports/e2e/report.html"

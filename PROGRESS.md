@@ -28,7 +28,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
-| 11 | Doğrulayıcı (web + CLI) ve anket | — |
+| 11 | Doğrulayıcı (web + CLI) ve anket | sürüyor |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
@@ -362,3 +362,15 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] CI test özeti (dal `ci-test-ozeti`): her test işinin özet sayfasında dosyaya göre test tablosu,
       [`docs/TESTS.md`](docs/TESTS.md) kataloğu (eksik girdi CI'ı kırar), `db` işinin adı düzeltildi.
       Dependabot kararı karar kaydında: `tools/arlocal` uyarıları Faz 15'e, ürün kodu uyarıları kendi fazında.
+
+## Faz 11 — Doğrulayıcı (web + CLI) ve anket (sürüyor)
+
+**1. PR: doğrulama çekirdeği ve CLI**
+
+- [x] Sorular karar kaydında ("Faz 11"); panelde cüzdan girişi için kısmi karar (açık noktalar Faz 13 planında sorulur).
+- [x] Son ispatın altındaki bütün ispatlar Arweave'e yükleniyor (`layer-proof`, göç 0007); sayıları panelde ve seçmen uygulamasında.
+- [x] `crates/verify`: oylamayı yalnızca açık kayıtlardan denetler (bildirge, ağaçlar, oy listesi, Ethereum kayıtları, birleşik ispat,
+      tam yeniden sayım, fiş). Ağ kodu içermez, wasm32'ye derlenir; devtool da Arweave'i onunla okur.
+- [x] `verifier-cli election` ([`apps/verifier-cli`](apps/verifier-cli/README.md)).
+- [x] `make e2e` sonunda bütün servisler kapalıyken doğrulama.
+- Sonraki fazlara devredilenler: 1.024 oyluk yeniden sayımın ölçümü → Faz 12; gerçek ağdan okuma (Sepolia, ar.io) → Faz 14.

@@ -109,14 +109,15 @@ bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez. Sayılan oyun ispatı geç
 |---|---|---|
 | `id` | bigint | yükleme işinin başvurduğu satır (`arweave_upload {"item": id}`) |
 | `election_id` | bytea | |
-| `kind` | text | `manifest`, `eligibility-tree`, `preparation-end` (göç 0005), `voting-tree`, `ballot-proof`, `ballot-list`, `aggregate-proof` |
+| `kind` | text | `manifest`, `eligibility-tree`, `preparation-end` (göç 0005), `voting-tree`, `ballot-proof`, `ballot-list`, `layer-proof` (göç 0007), `aggregate-proof` |
 | `proof_id` | bytea (32)? | yalnızca `ballot-proof`'ta: N_e (`Proof-Id` etiketi) |
+| `layer` | text? | yalnızca `layer-proof`'ta: ispatın birleştirmedeki yeri, `kat-sıra` (`Layer` etiketi; göç 0007) |
 | `payload` | bytea? | kanonik baytlar; yüklendikten sonra boşaltılabilir |
 | `sha256` | bytea (32) | `payload`'un özeti; yüklemeden sonra da kalır |
 | `index_id`, `chunk_ids` | text, text[]? | yüklenen index ve parça veri öğelerinin kimlikleri; birlikte yazılır |
 
-**Tekillik:** `(election_id, kind, proof_id) NULLS NOT DISTINCT`: oylama başına bir bildirge, ağaç, liste
-ve birleşik ispat; N_e başına bir oy ispatı. Oy ispatları kapanışta N_e sırasıyla eklenir; ne satır
+**Tekillik:** `(election_id, kind, proof_id, layer) NULLS NOT DISTINCT`: oylama başına bir bildirge, ağaç, liste
+ve birleşik ispat; N_e başına bir oy ispatı; yer başına bir ara katman ispatı. Oy ispatları kapanışta N_e sırasıyla eklenir; ne satır
 numarası ne yükleme sırası oy verme sırasını izler. Baytları Rust (oylama sunucusu, birleştirici) yazar;
 arweave-writer yalnızca böler, imzalar, yükler ve kimlikleri kaydeder. Biçim: `crates/api/src/publication.rs`.
 

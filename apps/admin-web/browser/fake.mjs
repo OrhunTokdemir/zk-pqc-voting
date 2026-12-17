@@ -53,7 +53,7 @@ export function world(now) {
     eligible: 8,
     commitments: counts(0),
     ballots: counts(0),
-    publication: { v: 1, on_ethereum: false, items: [{ kind: 'manifest', sha256: hex(7), arweave_id: 'arweave-id-1' }], ballot_proofs: { total: 0, uploaded: 0 } },
+    publication: { v: 1, on_ethereum: false, items: [{ kind: 'manifest', sha256: hex(7), arweave_id: 'arweave-id-1' }], ballot_proofs: { total: 0, uploaded: 0 }, layer_proofs: { total: 0, uploaded: 0 } },
     ...rest,
   });
   return {

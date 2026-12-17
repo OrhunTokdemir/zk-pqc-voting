@@ -37,12 +37,14 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use zk_pqc_voting_aggregator::chain_cmd::{self, Command as ChainCommand, Paths};
+use zk_pqc_voting_aggregator::worker::layer_item;
 use zk_pqc_voting_edevlet_mock::accounts::{Argon2Cost, TestAccount, create_test_account};
 use zkv_api::edevlet::{EligibilityTree, verify_eligibility_tree};
-use zkv_api::publication::{BallotEntry, BallotList, Kind};
+use zkv_api::publication::{BallotEntry, BallotList, Kind, Part};
 use zkv_api::voting::{ElectionPhase, VotingTree, verify_voting_tree};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::{Chain, Contracts, Settings};
+use zkv_circuits::merge::layers;
 use zkv_circuits::publish::{ELECTION, ElectionFile};
 use zkv_circuits::receipts::{Receipts, receipt_commitment};
 use zkv_circuits::stark::{PermitInput, prove_permit};
@@ -57,6 +59,7 @@ use zkv_db::Database;
 
 use crate::admin::{self, Keys, ManifestSpec};
 use crate::args::{Injections, Scenario};
+use crate::arweave::ItemKey;
 use crate::device::{self, BallotOutcome, BallotPlan, CommitOutcome, Ctx, Size, Timings, Voter};
 use crate::guest::{self, Guest};
 use crate::limits;
@@ -867,6 +870,7 @@ pub async fn full(
         provers: Arc::new(Semaphore::new(provers)),
         requests: Arc::new(Semaphore::new(limits::MAX_IN_FLIGHT)),
         jitter_secs: s.jitter_secs,
+        receipt: Arc::default(),
     };
     // All devices at once (bounded by the limits in `ctx`): permit proof → permit from e-Devlet →
     // commitment to the voting server → wait for its decision. An `unsigned` voter sends its commitment
@@ -1072,6 +1076,20 @@ pub async fn full(
             ),
         );
     }
+    // For the independent verifier that scripts/e2e runs at the end: the administration's public key, which
+    // it pins, and another one, under which the election must not pass.
+    for (file, key) in [
+        ("admin.pub", keys.admin.public_key()),
+        ("edevlet.pub", &keys.edevlet),
+    ] {
+        store::private_file(&dir.join(file), key.to_base64().as_bytes())?;
+    }
+    // And one fake voter's receipt, as the voter application saves it. It holds an N_e with its vote, so it
+    // stays in the private run folder.
+    if let Some(receipt) = ctx.receipt.get() {
+        let file = serde_json::to_vec_pretty(receipt).map_err(|e| e.to_string())?;
+        store::private_file(&dir.join("receipt.json"), &file)?;
+    }
     // Ascending N_e: the order of the published ballot list and of the receipt groups.
     counted.sort_by_key(|c| c.0);
 
@@ -1132,7 +1150,7 @@ pub async fn full(
     let digest = |b: &[u8]| -> [u8; 32] { Sha256::digest(b).into() };
     let items = match arweave {
         ArweaveProfile::Arlocal => {
-            Some(crate::arweave::read_items(&net.arlocal, &owner, &hex).await)
+            Some(crate::arweave::read_items(&net.arlocal, &owner, &id).await)
         }
         _ => None,
     };
@@ -1142,7 +1160,7 @@ pub async fn full(
     if guest.is_some() {
         let items = items.as_ref().and_then(|i| i.as_ref().ok());
         let published = items
-            .and_then(|i| i.get(&(Kind::BallotList, None)))
+            .and_then(|i| i.get(&(Kind::BallotList, Part::Only)))
             .and_then(|b| BallotList::from_bytes(b).ok())
             .ok_or("the published ballot list could not be read")?;
         let found = guest::find_ballot(&published, &counted)?;
@@ -1153,7 +1171,7 @@ pub async fn full(
             detail,
         );
         if let Some(entry) = found {
-            let key = (Kind::BallotProof, Some(entry.nullifier.0.to_hex()));
+            let key = (Kind::BallotProof, Part::Ballot(entry.nullifier));
             let item = items
                 .and_then(|i| i.get(&key))
                 .ok_or("the guest's ballot proof is not on ArLocal")?;
@@ -1251,22 +1269,33 @@ pub async fn full(
                 summary
                     .sizes
                     .insert("arweave_bytes".into(), total.to_string());
-                let mut expected: BTreeMap<(Kind, Option<String>), [u8; 32]> = BTreeMap::new();
-                expected.insert((Kind::Manifest, None), digest(&manifest_bytes));
-                expected.insert((Kind::EligibilityTree, None), digest(&eligibility_bytes));
-                expected.insert((Kind::VotingTree, None), digest(&voting_bytes));
-                expected.insert((Kind::BallotList, None), digest(&list.to_bytes()));
-                expected.insert((Kind::AggregateProof, None), digest(&packet));
+                let mut expected: BTreeMap<ItemKey, [u8; 32]> = BTreeMap::new();
+                expected.insert((Kind::Manifest, Part::Only), digest(&manifest_bytes));
+                expected.insert(
+                    (Kind::EligibilityTree, Part::Only),
+                    digest(&eligibility_bytes),
+                );
+                expected.insert((Kind::VotingTree, Part::Only), digest(&voting_bytes));
+                expected.insert((Kind::BallotList, Part::Only), digest(&list.to_bytes()));
+                expected.insert((Kind::AggregateProof, Part::Only), digest(&packet));
+                // Every proof below the final one, as the aggregator's folder holds it.
+                if election_file.groups > 1 {
+                    for place in layers(election_file.groups) {
+                        let item = layer_item(&folder, &id, place)?;
+                        let part = Part::Layer(item.layer);
+                        expected.insert((Kind::LayerProof, part), digest(&item.to_bytes()));
+                    }
+                }
                 // The order to end the preparation early, if the person at the panel gave one.
                 if let Some(order) = admin::info(&net, &id).await?.preparation_end {
                     let order = to_canonical_bytes(&order).map_err(|e| e.to_string())?;
-                    expected.insert((Kind::PreparationEnd, None), digest(&order));
+                    expected.insert((Kind::PreparationEnd, Part::Only), digest(&order));
                 }
                 for (n, _, item) in &counted {
-                    expected.insert((Kind::BallotProof, Some(n.0.to_hex())), *item);
+                    expected.insert((Kind::BallotProof, Part::Ballot(*n)), *item);
                 }
                 let got: BTreeMap<_, [u8; 32]> =
-                    items.iter().map(|(k, b)| (k.clone(), digest(b))).collect();
+                    items.iter().map(|(k, b)| (*k, digest(b))).collect();
                 let wrong = expected
                     .iter()
                     .filter(|(k, d)| got.get(*k) != Some(*d))
@@ -1281,7 +1310,7 @@ pub async fn full(
                     ),
                 );
                 match items
-                    .get(&(Kind::BallotList, None))
+                    .get(&(Kind::BallotList, Part::Only))
                     .map(|b| BallotList::from_bytes(b))
                 {
                     Some(Ok(published)) => {

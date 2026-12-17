@@ -212,6 +212,9 @@
     "contracts": "Sözleşme adresleri",
     "institution": "Yazan hesap",
     "items": "Arweave öğeleri ({profile})",
+    "ballot_proofs": "Oy ispatları",
+    "layer_proofs": "Ara katman ispatları",
+    "uploaded": "{uploaded, number} / {total, number} yüklendi",
     "not_uploaded": "Henüz yüklenmedi"
   },
   "kind": {
@@ -221,6 +224,7 @@
     "voting-tree": "Oylama ağacı",
     "ballot-proof": "Oy ispatı",
     "ballot-list": "Sayılan oylar listesi",
+    "layer-proof": "Ara katman ispatı",
     "aggregate-proof": "Birleşik ispat"
   },
   "settings": {

@@ -22,7 +22,7 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use zkv_api::admin::PublishElectionRequest;
 use zkv_api::images::{CandidateImage, CandidateImages, check_images};
-use zkv_api::publication::Kind;
+use zkv_api::publication::{Kind, Part};
 use zkv_api::voting::{
     ElectionInfo, ElectionList, ElectionPhase, MAX_LISTED_ELECTIONS, PreparationEndRequest,
     Publication, ResultDraft, ResultRequest, ResultResponse, VotingRootRequest, VotingTree,
@@ -139,7 +139,7 @@ pub async fn publish(State(state): State<Arc<AppState>>, body: Bytes) -> AppResu
         .execute(&mut *tx)
         .await?;
     }
-    arweave::publish(&mut tx, &id, Kind::Manifest, None, &bytes)
+    arweave::publish(&mut tx, &id, Kind::Manifest, Part::Only, &bytes)
         .await
         .map_err(db_error)?;
     record(&mut tx, &state, Action::PublishElection, &id, &[]).await?;
@@ -271,7 +271,7 @@ pub async fn preparation_end(
     .bind(&bytes)
     .execute(&mut *tx)
     .await?;
-    arweave::publish(&mut tx, &id, Kind::PreparationEnd, None, &bytes)
+    arweave::publish(&mut tx, &id, Kind::PreparationEnd, Part::Only, &bytes)
         .await
         .map_err(db_error)?;
     let ends_at = ends_at.to_string();
@@ -379,7 +379,7 @@ pub async fn voting_root(
         leaves,
     };
     let tree_bytes = to_canonical_bytes(&tree).map_err(|_| AppError::internal())?;
-    arweave::publish(&mut tx, &id, Kind::VotingTree, None, &tree_bytes)
+    arweave::publish(&mut tx, &id, Kind::VotingTree, Part::Only, &tree_bytes)
         .await
         .map_err(db_error)?;
     record(&mut tx, &state, Action::SignVotingRoot, &id, &[]).await?;

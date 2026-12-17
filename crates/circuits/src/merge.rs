@@ -16,7 +16,9 @@
 //! Pairing is deterministic: at each level nodes `(0,1), (2,3), …` merge and an odd last node is
 //! carried up unchanged. The shape of a merge circuit depends only on its two children's shapes,
 //! so a verifier rebuilds every merge key from the group key plus one representative proof per
-//! shape ([`verify_tree`]), without trusting the aggregator.
+//! shape, without trusting the aggregator: from the whole tree ([`verify_tree`]), or from only the few
+//! proofs [`samples`] names, to check nothing but the final proof ([`verify_final`]). A representative is
+//! itself verified before a key is built from it.
 //!
 //! [`Layout`]: crate::aggregate::Layout
 
@@ -33,7 +35,7 @@ use p3_recursion::{
 
 use crate::aggregate::{
     AggConfig, AggProof, AggregateError, AggregateStatement, AggregateVerifier, Layout,
-    POSEIDON2_CIRCUIT,
+    MAX_TURNOUT_DEPTH, POSEIDON2_CIRCUIT,
 };
 use crate::stark::EXTENSION_DEGREE;
 
@@ -105,6 +107,80 @@ pub fn levels_for(groups: usize) -> usize {
         levels += 1;
     }
     levels
+}
+
+/// A proof's place in the tree: `(level, index)`, level 0 holding the groups. A node carried up unmerged
+/// keeps the place where it was made, so every proof has one place.
+pub type Place = (usize, usize);
+
+/// The tree of `groups` groups without its proofs: each level's nodes as `(shape, place)`, shapes numbered
+/// as [`Owners`] numbers them, and the two children each merge circuit is built from.
+struct Outline {
+    levels: Vec<Vec<(usize, Place)>>,
+    builders: Vec<(Place, Place)>,
+}
+
+impl Outline {
+    fn new(groups: usize) -> Self {
+        let mut levels = vec![(0..groups).map(|i| (0, (0, i))).collect::<Vec<_>>()];
+        let mut builders = Vec::new();
+        let mut shapes = HashMap::new();
+        while levels.last().expect("non-empty").len() > 1 {
+            let below = levels.last().expect("non-empty");
+            let (ps, carry) = pairs(below.len());
+            let level = levels.len();
+            let mut next = Vec::with_capacity(ps.len() + usize::from(carry));
+            for (k, &(i, j)) in ps.iter().enumerate() {
+                let (l, r) = (below[i], below[j]);
+                // Shape 0 is the group's; each new pair of child shapes makes the next one.
+                let shape = *shapes.entry((l.0, r.0)).or_insert_with(|| {
+                    builders.push((l.1, r.1));
+                    builders.len()
+                });
+                next.push((shape, (level, k)));
+            }
+            if carry {
+                next.push(*below.last().expect("odd level"));
+            }
+            levels.push(next);
+        }
+        Self { levels, builders }
+    }
+}
+
+/// Where the proof of every node of every level was made, the last level being the final proof: the order
+/// [`verify_tree`] takes them in.
+pub fn level_places(groups: usize) -> Vec<Vec<Place>> {
+    Outline::new(groups)
+        .levels
+        .into_iter()
+        .map(|nodes| nodes.into_iter().map(|n| n.1).collect())
+        .collect()
+}
+
+/// Every proof of the tree below the final one, level by level, each once. None for a single group, whose
+/// proof is the final one.
+pub fn layers(groups: usize) -> Vec<Place> {
+    let outline = Outline::new(groups);
+    let below_the_top = outline.levels.len() - 1;
+    let mut out: Vec<Place> = Vec::new();
+    for (level, nodes) in outline.levels[..below_the_top].iter().enumerate() {
+        // A carried node was listed where it was made.
+        out.extend(nodes.iter().map(|n| n.1).filter(|p| p.0 == level));
+    }
+    out
+}
+
+/// The proofs [`verify_final`] needs: the two children of the first merge of each shape.
+pub fn samples(groups: usize) -> Vec<Place> {
+    let mut out: Vec<Place> = Outline::new(groups)
+        .builders
+        .into_iter()
+        .flat_map(|(l, r)| [l, r])
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// Merge circuits by child shapes; each knows its output shape.
@@ -337,4 +413,107 @@ pub fn verify_tree(
         return Err(AggregateError::WrongCount(below.len()));
     }
     Ok(below.swap_remove(0).statement)
+}
+
+/// Verifier side, the short way: check only the final proof of an election of `groups` groups.
+///
+/// `sample` gives the proofs at the places of [`samples`]. They are not evidence about the election: each is
+/// verified against its own key, then shows the library the shape from which the next level's key is built.
+/// A wrong one gives an error, never another key: the key depends on the shape alone
+/// (`tests/groups.rs`, two elections give the same key). The caller compares `statement` with the signed
+/// election ([`AggregateStatement::check_election`]) and result.
+pub fn verify_final(
+    group_key: &AggregateVerifier,
+    groups: usize,
+    sample: &HashMap<Place, (Arc<AggProof>, AggregateStatement)>,
+    proof: &AggProof,
+    statement: &AggregateStatement,
+) -> Result<(), AggregateError> {
+    final_key(group_key, groups, sample)?
+        .verify(proof, statement)
+        .map_err(|e| AggregateError::Verify(format!("final proof: {e}")))
+}
+
+/// The key of the final proof (see [`verify_final`]); the group key itself for a single group.
+pub fn final_key(
+    group_key: &AggregateVerifier,
+    groups: usize,
+    sample: &HashMap<Place, (Arc<AggProof>, AggregateStatement)>,
+) -> Result<AggregateVerifier, AggregateError> {
+    if groups == 0 || groups > 1 << MAX_TURNOUT_DEPTH {
+        return Err(AggregateError::WrongCount(groups));
+    }
+    let outline = Outline::new(groups);
+    let mut owners = Owners::new(group_key);
+    for (n, &places) in outline.builders.iter().enumerate() {
+        let node = |place: Place| {
+            let (proof, statement) = sample.get(&place).ok_or_else(|| {
+                AggregateError::Verify(format!("proof {}-{} is missing", place.0, place.1))
+            })?;
+            // A proof made at `place` has the shape the outline gives it there.
+            let shape = outline.levels[place.0][place.1].0;
+            AggregateVerifier::from_circuit_verifier(owners.keys[shape].clone(), owners.choices)
+                .verify(proof, statement)
+                .map_err(|e| {
+                    AggregateError::Verify(format!("proof {}-{}: {e}", place.0, place.1))
+                })?;
+            Ok(Node {
+                proof: proof.clone(),
+                statement: statement.clone(),
+                shape,
+                timing: None,
+            })
+        };
+        let (l, r) = (node(places.0)?, node(places.1)?);
+        // The library composes the two statements; say it plainly when they are not neighbours.
+        AggregateStatement::chain(&[l.statement.clone(), r.statement.clone()])?;
+        let shape = owners.get(&l, &r)?.1;
+        debug_assert_eq!(shape, n + 1);
+        // The circuit itself is large and no longer needed; its key stays.
+        owners.release();
+    }
+    Ok(AggregateVerifier::from_circuit_verifier(
+        owners.keys.pop().expect("at least the group key"),
+        owners.choices,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_proof_below_the_final_one_is_listed_once() {
+        assert_eq!(layers(1), vec![]);
+        assert_eq!(layers(2), vec![(0, 0), (0, 1)]);
+        // Three groups: the third is carried up and merged at level 2; it is listed as a group only.
+        assert_eq!(layers(3), vec![(0, 0), (0, 1), (0, 2), (1, 0)]);
+        // 1,024 ballots in groups of 32: 32 + 16 + 8 + 4 + 2.
+        assert_eq!(layers(32).len(), 62);
+        for groups in 1..=64 {
+            let all = layers(groups);
+            let mut unique = all.clone();
+            unique.sort_unstable();
+            unique.dedup();
+            assert_eq!(unique, all, "{groups} groups");
+            // A binary tree over the groups: groups - 1 merges, the last one being the final proof.
+            assert_eq!(all.len(), if groups == 1 { 0 } else { 2 * groups - 2 });
+        }
+    }
+
+    #[test]
+    fn the_samples_are_the_first_children_of_each_shape() {
+        assert_eq!(samples(1), vec![]);
+        assert_eq!(samples(2), vec![(0, 0), (0, 1)]);
+        assert_eq!(samples(3), vec![(0, 0), (0, 1), (0, 2), (1, 0)]);
+        // A full tree has one shape per level: two proofs of each level below the top.
+        let mut two_per_level: Vec<Place> = (0..5).flat_map(|l| [(l, 0), (l, 1)]).collect();
+        two_per_level.sort_unstable();
+        assert_eq!(samples(32), two_per_level);
+        for groups in 1..=64 {
+            let all = layers(groups);
+            assert!(samples(groups).iter().all(|p| all.contains(p)), "{groups}");
+            assert_eq!(Outline::new(groups).levels.len() - 1, levels_for(groups));
+        }
+    }
 }

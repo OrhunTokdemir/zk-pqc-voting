@@ -29,7 +29,7 @@ use std::time::Duration;
 use zkv_api::API_VERSION;
 use zkv_api::ProofBytes;
 use zkv_api::edevlet::{EligibilityTree, verify_eligibility_tree};
-use zkv_api::publication::{BallotEntry, BallotList, BallotProofItem, Kind};
+use zkv_api::publication::{BallotEntry, BallotList, BallotProofItem, Kind, Part};
 use zkv_core::codec::to_canonical_bytes;
 use zkv_core::merkle::MerkleTree;
 use zkv_core::statement::VotingRoot;
@@ -178,7 +178,7 @@ async fn fetch_eligibility_tree(state: &AppState, id: &ElectionId) -> AppResult<
     .bind(digest_bytes(&leaves))
     .execute(&mut *tx)
     .await?;
-    arweave::publish(&mut tx, id, Kind::EligibilityTree, None, &tree_bytes)
+    arweave::publish(&mut tx, id, Kind::EligibilityTree, Part::Only, &tree_bytes)
         .await
         .map_err(db_error)?;
     record_phase(&mut tx, id, ElectionPhase::Preparation).await?;
@@ -369,7 +369,7 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
             &mut tx,
             id,
             Kind::BallotProof,
-            Some(nullifier),
+            Part::Ballot(*nullifier),
             &item.to_bytes(),
         )
         .await
@@ -383,7 +383,7 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
         })
         .collect();
     let list = BallotList::new(*id, entries).map_err(|_| AppError::internal())?;
-    arweave::publish(&mut tx, id, Kind::BallotList, None, &list.to_bytes())
+    arweave::publish(&mut tx, id, Kind::BallotList, Part::Only, &list.to_bytes())
         .await
         .map_err(db_error)?;
     tx.commit().await?;

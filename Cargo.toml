@@ -18,6 +18,7 @@ members = [
     "crates/chain",
     "crates/metrics",
     "crates/ohttp",
+    "crates/verify",
     "crates/wasm",
     "services/voting-server",
     "services/verifier-worker",
@@ -51,6 +52,7 @@ zkv-net = { package = "zk-pqc-voting-net", path = "crates/net" }
 zkv-db = { package = "zk-pqc-voting-db", path = "crates/db" }
 zkv-ohttp = { package = "zk-pqc-voting-ohttp", path = "crates/ohttp" }
 zkv-chain = { package = "zk-pqc-voting-chain", path = "crates/chain" }
+zkv-verify = { package = "zk-pqc-voting-verify", path = "crates/verify" }
 
 zkv-circuits = { package = "zk-pqc-voting-circuits", path = "crates/circuits", default-features = false }
 
@@ -121,8 +123,17 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 # signer. No `ws` feature: it would bring webpki-roots (CDLA license). secp256k1 and Keccak come with it; they
 # only serve Ethereum accounts (CLAUDE.md §4 exception), results are signed with ML-DSA.
 alloy = { version = "2.8.0", default-features = false, features = ["std", "essentials", "reqwest", "reqwest-rustls-tls"] }
+# The independent verifier's downloads (apps/verifier-cli): the HTTP client alloy uses, with the same TLS.
+# Certificates are checked by the system's own verifier; what is downloaded is checked by its signatures.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+# Parts of alloy that build for wasm32 too: the verifier (crates/verify) encodes its few contract reads with
+# them and sends them through the caller's own HTTP.
+alloy-primitives = { version = "1.7.3", default-features = false, features = ["std"] }
+alloy-sol-types = { version = "1.7.3", default-features = false, features = ["std"] }
 
 # Support.
+# Several downloads at once, in any executor (crates/verify); already in the tree through hyper and alloy.
+futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
 base64 = "0.23.1"
 bs58 = { version = "0.5.1", default-features = false, features = ["alloc"] }
 getrandom = "0.4.4"

@@ -45,7 +45,7 @@ export function errorKindOf(e) {
 
 const ITEM_QUERY = `
   SELECT a.kind, encode(a.election_id, 'hex') AS election_id, encode(a.proof_id, 'hex') AS proof_id,
-         a.payload, encode(a.sha256, 'hex') AS sha256, a.index_id,
+         a.layer, a.payload, encode(a.sha256, 'hex') AS sha256, a.index_id,
          e.arweave_profile, e.arweave_publisher
     FROM arweave_items a JOIN elections e ON e.election_id = a.election_id
    WHERE a.id = $1
@@ -69,7 +69,7 @@ export async function uploadJob(job, { profile, publisher, transport }) {
   if (!row.payload || sha256Hex(row.payload) !== row.sha256) throw new JobError('payload_digest');
 
   const signed = await signItem(
-    { kind: row.kind, electionId: row.election_id, proofId: row.proof_id ?? null, bytes: row.payload },
+    { kind: row.kind, electionId: row.election_id, proofId: row.proof_id, layer: row.layer, bytes: row.payload },
     publisher,
   );
   let sent = 0;

@@ -121,6 +121,13 @@ export function Result({ id, onBack }) {
                   </dd>
                 </div>
               ))}
+              {/* Many items each: only how many are there. */}
+              {['ballot_proofs', 'layer_proofs'].filter((key) => publication[key].total > 0).map((key) => (
+                <div key={key}>
+                  <dt>{t(key)}</dt>
+                  <dd>{t('uploaded', { uploaded: publication[key].uploaded, total: publication[key].total })}</dd>
+                </div>
+              ))}
             </dl>
           </details>
         </>

@@ -8,16 +8,19 @@
 
 mod common;
 
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use common::Election;
 use zk_pqc_voting_circuits::aggregate::{
-    AggregateError, AggregateStatement, AggregateVerifier, GroupProver, KEY_END, deserialize_agg,
-    nullifier_key, serialize_agg, verified_sorted_children,
+    AggProof, AggregateError, AggregateStatement, AggregateVerifier, GroupProver, KEY_END,
+    deserialize_agg, nullifier_key, serialize_agg, verified_sorted_children,
 };
 use zk_pqc_voting_circuits::ballot::{Ballot, ElectionShape};
-use zk_pqc_voting_circuits::election::{Event, Options, aggregate_election, verify_groups};
-use zk_pqc_voting_circuits::merge::verify_tree;
+use zk_pqc_voting_circuits::election::{
+    ElectionAggregate, Event, Options, aggregate_election, verify_groups,
+};
+use zk_pqc_voting_circuits::merge::{Place, final_key, layers, samples, verify_final, verify_tree};
 use zk_pqc_voting_circuits::receipts::verify_receipt_in;
 use zk_pqc_voting_circuits::stark::{BallotInput, prove_ballot, serialize};
 use zkv_core::election::Vote;
@@ -209,4 +212,81 @@ fn odd_turnout_merges_and_verifies_independently() {
             &commitment
         ));
     }
+}
+
+type Sample = HashMap<Place, (Arc<AggProof>, AggregateStatement)>;
+
+/// The proofs of `agg` at `places`, as a verifier that downloaded them holds them.
+fn proofs_at(agg: &ElectionAggregate, places: &[Place]) -> Sample {
+    let levels = &agg.merged.as_ref().expect("merged").levels;
+    places
+        .iter()
+        .map(|&(level, i)| {
+            let node = &levels[level][i];
+            ((level, i), (node.proof.clone(), node.statement.clone()))
+        })
+        .collect()
+}
+
+/// The short check of the final proof builds its keys from a few published proofs. This is sound only if
+/// those proofs cannot steer the key: here the key built from one election's proofs is the other's.
+#[test]
+#[ignore = "heavy: make test-heavy"]
+fn the_final_key_comes_from_the_shape_and_not_from_the_sample() {
+    let _g = HEAVY.lock().unwrap_or_else(|e| e.into_inner());
+    let opts = Options {
+        max_group_depth: 1,
+        merge: true,
+        ..Options::default()
+    };
+    // Two elections with other voters, votes and ids; both have two groups (4 and 3 ballots).
+    let elections: Vec<(ElectionShape, ElectionAggregate)> = [4, 3]
+        .map(|n| {
+            let e = Election::new(4, DEPTH);
+            let shape = shape(&e);
+            let agg = aggregate_election(&ballots(&e, n), &shape, &opts, &quiet).unwrap();
+            (shape, agg)
+        })
+        .into();
+    let key = AggregateVerifier::derive_group(DEPTH, CHOICES, 1).unwrap();
+    let (a, b) = (&elections[0].1, &elections[1].1);
+    let root = |agg: &ElectionAggregate| {
+        let root = agg.merged.as_ref().unwrap().root();
+        (root.proof.clone(), root.statement.clone())
+    };
+    let places = samples(2);
+    assert_eq!(places, layers(2));
+
+    for (from, other) in [(a, b), (b, a)] {
+        let sample = proofs_at(from, &places);
+        let (proof, statement) = root(from);
+        verify_final(&key, 2, &sample, &proof, &statement).unwrap();
+        // The key made from `from`'s proofs accepts the other election's final proof, and refuses it under
+        // any other statement.
+        let key = final_key(&key, 2, &sample).unwrap();
+        let (proof, theirs) = root(other);
+        key.verify(&proof, &theirs).unwrap();
+        assert!(key.verify(&proof, &statement).is_err());
+    }
+
+    // A sample that is missing, that is not a valid proof of its statement, or that mixes two elections.
+    let (proof, statement) = root(a);
+    let refused = |sample: &Sample| verify_final(&key, 2, sample, &proof, &statement).is_err();
+    let good = proofs_at(a, &places);
+    let mut missing = good.clone();
+    missing.remove(&(0, 1));
+    assert!(refused(&missing));
+    let mut forged = good.clone();
+    forged.get_mut(&(0, 0)).unwrap().1.fin.tally[0] += 1;
+    assert!(refused(&forged));
+    let mut swapped = good.clone();
+    let first = good[&(0, 0)].clone();
+    swapped.insert((0, 1), first);
+    assert!(refused(&swapped));
+    let mut mixed = good;
+    mixed.insert((0, 1), proofs_at(b, &places)[&(0, 1)].clone());
+    assert!(refused(&mixed));
+    // A group's proof is not a final proof.
+    let (group, stated) = &proofs_at(a, &places)[&(0, 0)];
+    assert!(verify_final(&key, 2, &proofs_at(a, &places), group, stated).is_err());
 }

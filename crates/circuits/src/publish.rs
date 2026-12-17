@@ -30,7 +30,7 @@ use zkv_core::field::Digest;
 
 use crate::aggregate::{AggProof, AggregateStatement, deserialize_agg, serialize_agg};
 use crate::election::ElectionAggregate;
-use crate::merge::levels_for;
+use crate::merge::{Place, levels_for};
 
 pub const FORMAT: &str = "zk-pqc-voting-result/v1";
 pub const MANIFEST: &str = "manifest.bin";
@@ -68,6 +68,14 @@ pub fn group_path(dir: &Path, i: usize) -> PathBuf {
 
 pub fn merge_path(dir: &Path, level: usize, i: usize) -> PathBuf {
     proof_path(dir, MERGES, &format!("merge-{level}-{i}"))
+}
+
+/// The file of the proof at `place` ([`crate::merge::Place`]).
+pub fn place_path(dir: &Path, place: Place) -> PathBuf {
+    match place {
+        (0, i) => group_path(dir, i),
+        (level, i) => merge_path(dir, level, i),
+    }
 }
 
 fn io(path: &Path, e: impl core::fmt::Display) -> String {

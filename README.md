@@ -63,7 +63,7 @@ Geliştirme aşamalar hâlinde sürüyor; ilerleme için [`PROGRESS.md`](PROGRES
 ## Repo yapısı
 
 ```
-crates/     Rust kütüphaneleri: core, pq-crypto, circuits, api, db, chain, metrics, wasm
+crates/     Rust kütüphaneleri: core, pq-crypto, circuits, api, db, chain, verify, metrics, wasm
 services/   voting-server, verifier-worker, aggregator, edevlet-mock, relay-mock, admin-api, arweave-writer
 apps/       voter-web, admin-web, verifier-web, verifier-cli, devtool, setup-ui
 contracts/  Foundry sözleşmeleri
@@ -93,6 +93,7 @@ make help           # bütün hedefler
 Testler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir. Araçların kullanımı:
 [`apps/voter-web`](apps/voter-web/README.md) (seçmen uygulaması),
 [`apps/devtool`](apps/devtool/README.md) (sahte seçmenlerle oylama ve rapor),
+[`apps/verifier-cli`](apps/verifier-cli/README.md) (sonucu bağımsız doğrulama),
 [`services/aggregator`](services/aggregator/README.md) (birleştirme ve zincir komutları),
 [`services/arweave-writer`](services/arweave-writer/README.md) (Arweave yüklemesi).
 
