@@ -432,9 +432,9 @@ impl ItemIndex {
     }
 
     /// The fields agree with each other: the format is known, a proof id is present exactly for ballot
-    /// proofs and a layer exactly for layer proofs, there is at least one chunk, no chunk is empty or larger than [`MAX_CHUNK_BYTES`], the
-    /// sizes add up and every digest and id is well formed. (Whether the chunks hold what the digests
-    /// say is checked when they are fetched.)
+    /// proofs and a layer exactly for layer proofs, there is at least one chunk, no chunk is empty or
+    /// larger than [`MAX_CHUNK_BYTES`], the sizes add up and every digest and id is well formed. (Whether
+    /// the chunks hold what the digests say is checked when they are fetched.)
     pub fn check(&self) -> Result<(), PublicationError> {
         let ok = self.format == ITEM_FORMAT
             && self.part().is_some()
@@ -654,12 +654,14 @@ mod tests {
         ] {
             assert_eq!(bad.check(), Err(PublicationError::Index));
         }
-        // A proof id only on ballot proofs.
+        // A proof id only on ballot proofs, and only one that can be an N_e.
         let mut i = index(1, &[1]);
-        i.proof_id = Some("ab".repeat(32));
+        i.proof_id = Some(nullifier(1).0.to_hex());
         assert!(i.check().is_err());
         i.kind = Kind::BallotProof;
         i.check().unwrap();
+        i.proof_id = Some("ff".repeat(32));
+        assert!(i.check().is_err());
         i.proof_id = None;
         assert!(i.check().is_err());
         // A layer only on layer proofs.

@@ -161,10 +161,11 @@ fmt-check:
 clippy: disk-check
 	cargo clippy --workspace --all-targets --locked -- -D warnings
 
-wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device's checks)
+wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device's checks; the verifier)
 	cargo build --locked -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
 	cargo build --locked -p zk-pqc-voting-ohttp -p zk-pqc-voting-api --features zk-pqc-voting-api/libcrux \
 		--target wasm32-unknown-unknown
+	cargo build --locked -p zk-pqc-voting-verify --features libcrux --target wasm32-unknown-unknown
 
 WASM_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
 
