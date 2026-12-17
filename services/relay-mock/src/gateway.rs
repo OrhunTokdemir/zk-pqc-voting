@@ -7,8 +7,8 @@
 //!   `OHTTP_RELAY_ADDRS` are refused (403), so every address the gateway sees is the relay's.
 //! - **An allow list of targets.** The decrypted request names a target (`voting`, `edevlet`) and a path;
 //!   exactly the voter endpoints are forwarded: e-Devlet's `POST /v1/permits` and the voting server's
-//!   `POST /v1/commitments`, `/v1/commitments/status`, `/v1/ballots`, `/v1/ballots/status`. The gateway
-//!   cannot be used to reach anything else (the administration's endpoints, other hosts).
+//!   `POST /v1/commitments`, `/v1/commitments/status`, `/v1/ballots`, `/v1/ballots/status`, `/v1/survey`.
+//!   The gateway cannot be used to reach anything else (the administration's endpoints, other hosts).
 //! - **Only `content-type: application/json` passes.** Any other header inside the request is refused,
 //!   and the forwarded request carries the gateway's fixed minimal headers: nothing the device sent can
 //!   identify it to the target.
@@ -45,11 +45,12 @@ use crate::MAX_IN_FLIGHT;
 use crate::relay::request_body_limit;
 
 /// The voting server's endpoints the gateway forwards (all `POST`).
-pub const VOTING_PATHS: [&str; 4] = [
+pub const VOTING_PATHS: [&str; 5] = [
     "/v1/commitments",
     "/v1/commitments/status",
     "/v1/ballots",
     "/v1/ballots/status",
+    "/v1/survey",
 ];
 /// e-Devlet's endpoint the gateway forwards (`POST`).
 pub const EDEVLET_PATHS: [&str; 1] = ["/v1/permits"];
