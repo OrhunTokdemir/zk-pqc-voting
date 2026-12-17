@@ -469,10 +469,11 @@ gövdede sorulur. Erken bitirmede kabul edilmiş taahhütler dondurulan ağaçta
 oylama ilan edilen saatten önce açılmaz. *İş:* PostgreSQL. *Karar:* Faz 5, Faz 10.
 
 ### `services/voting-server/tests/ballots.rs`
-**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; biri sayılınca aynı N_e'nin öteki ispatları doğrulanmıyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
+**Özet:** Kabul ölçütleri: önce geçersiz sonra geçerli oyda geçerli sayılıyor; iki geçerli oyda büyük numara önce doğrulansa da küçük numara sayılıyor; biri sayılınca aynı N_e'nin öteki ispatları doğrulanmıyor; kaydı süren oyu aynı N_e'li sonraki oy geçemiyor; fiş sunucu anahtarıyla doğrulanıyor; kapanış.
 
 Sıralı karar kuralı (task.md §3.5) gerçek oy ispatları ve gerçek işçiyle sınanır: işçi bir işi
-atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Kapanışta reddedilen ispatlar silinir
+atlayacak biçimde tutulur ve doğrulama sırası tersine çevrilir. Testin şemasındaki bir tetikleyici (trigger) bir oyu sıra
+numarasını aldıktan sonra bekletir: aynı N_e'li ikinci oy onu beklemelidir. Kapanışta reddedilen ispatlar silinir
 (S5.1), sayılan oylar Arweave kuyruğuna N_e sırasıyla (oy verme sırasıyla değil) girer ve aday başına
 sayım ancak o zaman görünür (S5.2). Loglarda N_e ve C_e yoktur. *İş:* PostgreSQL. *Karar:* Faz 5, S5.1,
 S5.2; Faz 8, "Etiketler ve Kind değerleri".
@@ -541,7 +542,7 @@ bilinmiyorsa neyin eksik olduğunu söyler. Taslak hiçbir şey yayımlamaz. *İ
 *Karar:* Faz 10, "Yönetim API'si".
 
 ### `services/admin-api/tests/elections.rs`
-**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa okunuyor.
+**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor.
 
 Canlı durum yalnızca toplamları söyler: N_e, oy satırının numarası ve oy hiçbir yanıtta yoktur. Sonuç
 dosyaları listeyle eşleştirilir; `..` ve kodlanmış yol ayırıcıları klasörün dışına çıkmaz. *İş:* PostgreSQL.
@@ -982,8 +983,18 @@ Panelin ekranları. Yerel sunucusu ve imzalar `apps/admin-cli/tests/panel.rs`'te
 
 Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşürür. *İş:* Node.
 
+### `apps/admin-web/test/overview.test.mjs`
+**Özet:** Ana sayfanın uyarıları tam zamanında çıkıyor ve okunamayan bakiye "sorun yok" sayılmıyor; arama büyük harfe ve Türkçe harflere takılmıyor; denetim kaydının sayfaları eksiksiz ve tekrarsız birleşiyor; zaman çizelgesi olanları ve kalan takvimi sırayla veriyor.
+
+Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
+
+### `apps/admin-web/test/files.test.mjs`
+**Özet:** İndirilen tabloda hiçbir aday adı formül olarak çalışmıyor; imzalı sonuç servislerin kullandığı biçimde; kopyalanan oylama tarihler dışında her şeyi getiriyor.
+
+*İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
+
 ### `apps/admin-web/test/texts.test.mjs`
-**Özet:** Türkçe ve İngilizce metinler eksiksiz; servislerin gönderebileceği her hata, ret nedeni, evre ve iş türünün bir metni var; güvenlik başlıkları yalnızca panelin kendisine izin veriyor.
+**Özet:** Türkçe ve İngilizce metinler eksiksiz; servislerin gönderebileceği her hata, ret nedeni, evre, iş türü ve denetim eyleminin bir metni var; güvenlik başlıkları yalnızca panelin kendisine izin veriyor.
 
 *İş:* Node.
 
@@ -993,7 +1004,8 @@ Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşür
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim
 sınırın altına iniyor ve dosyadaki öteki bilgiler gitmiyor; gizli sekmede yenileme duruyor; yarım kalan erken bitirme aynı saatle
-yeniden imzalanıyor; imzalı sonuçtan farklı sayım uyarı veriyor. `BROWSER=firefox` ve `SCREENSHOTS=<klasör>` kullanılabilir.
+yeniden imzalanıyor; imzalı sonuçtan farklı sayım uyarı veriyor; sonuç yalnızca imzalandıktan sonra dosya oluyor; kopyalanan
+oylamanın resmi geliyor, tarihi gelmiyor. `BROWSER=firefox` ve `SCREENSHOTS=<klasör>` kullanılabilir.
 *İş:* Tarayıcı.
 
 ---
@@ -1003,7 +1015,8 @@ yeniden imzalanıyor; imzalı sonuçtan farklı sayım uyarı veriyor. `BROWSER=
 ### `scripts/demo/demo.e2e.mjs`
 **Özet:** `make e2e-admin`: bir kişi, gerçek servislerdeki bütün bir oylamayı yalnızca butonlarla kuruyor, imzalıyor ve aynı oylamada oy veriyor.
 
-Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonda devtool'un bütün denetimleri (hile
+Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonra panelde zaman çizelgesi, indirilen
+sonuç dosyaları ve kopyalama gerçek verilerle denetlenir. Sonda devtool'un bütün denetimleri (hile
 denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. *İş:* Uçtan uca (`make e2e-admin`, e2e.yml `e2e`).
 *Karar:* Faz 10, "Sahte oylama sayfası".
 

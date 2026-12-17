@@ -343,13 +343,18 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Seçmen uygulamasının listesi üç başlıkta; hazırlık başlamadan "Şimdi hazırlanın" yazmıyor.
 - [x] Paneli elle deneme (8 sahte seçmen, gerçek servisler).
 
-**4. PR: kolay kurulum ve sahte oylama**
+**4. PR: kolay kurulum ve sahte oylama** (bitti; PR #22)
 
 - [x] Takvim başlangıç ve sürelerden hesaplanıyor; oylama ekranı sıradaki adımı butonuyla en üstte söylüyor.
 - [x] `make demo`: tek sayfadan sahte oylama; aynı oylamada yönetici ve seçmen olunabiliyor.
 - [x] `make e2e-admin`: bu akış gerçek servislerle, tarayıcıda, baştan sona.
 
-**5. PR: panelin ek özellikleri** — zaman çizelgesi, denetim kaydı, kopyalama, arama, sonucu indirme.
+**5. PR: panelin ek özellikleri**
+
+- [x] Aynı N_e'li oylar sırayla kaydedilir: sonraki oy, kaydı süren öncekini geçemez.
+- [x] Ana sayfa: uyarılar, imza bekleyenler, sıradaki tarihler. Oylamalarda arama ve filtre.
+- [x] Denetim kaydı ekranı (oylamaya ve eyleme göre) ve her oylamanın zaman çizelgesi.
+- [x] Oylama kopyalama (tarihler boş gelir); imzalı sonucu CSV ve JSON olarak indirme.
 
 ## Bakım (fazlar arası)
 

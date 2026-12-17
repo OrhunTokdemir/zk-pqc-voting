@@ -5,7 +5,7 @@
 // counted ballots, the signatures and what was published with what the fake voters sent.
 
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import playwright from 'playwright';
@@ -110,6 +110,39 @@ test('one person sets up, signs and votes in a mock election, with buttons only'
   await steps.button(voter.election.result).click();
   await steps.text(voter.result.signed);
   await picture(app, 'result');
+
+  // What the panel shows afterwards, from the real audit log: this election's steps, in their order.
+  await button(admin.app.home).click();
+  await panel.getByRole('heading', { name: admin.home.title }).waitFor();
+  await button(admin.app.elections).click();
+  const open = () => panel.locator('button.card').filter({ hasText: 'Kulüp başkanı' }).click();
+  await open();
+  const last = admin.audit.phase.replace('{phase}', admin.phase.final);
+  await panel.locator('.timeline').getByText(last).waitFor({ timeout: MINUTE });
+  const done = await panel.locator('.timeline li > span').allTextContents();
+  const expected = ['create_draft', 'publish_election', 'voting_tree_frozen', 'sign_voting_root', 'sign_result'].map((a) => admin.audit[`action_${a}`]);
+  assert.deepEqual(done.filter((s) => expected.includes(s)), expected);
+  assert.equal(await panel.locator('.timeline .planned').count(), 0);
+  await picture(panel, 'timeline');
+  // The signed result as two files.
+  await button(admin.election.open_result).click();
+  const save = async (name) => {
+    const [file] = await Promise.all([panel.waitForEvent('download'), button(name).click()]);
+    return readFileSync(await file.path(), 'utf8');
+  };
+  const signed = JSON.parse(await save(admin.result.download_json));
+  const table = (await save(admin.result.download_csv)).trim().split('\r\n').slice(1).map((line) => Number(line.split(';').at(-1)));
+  assert.ok(signed.signature.length > 0);
+  assert.deepEqual(table, signed.statement.tally);
+  assert.ok(table[0] >= 1, 'this voter chose the first candidate');
+  // A copy comes with its content and without a date.
+  await button('← Kulüp başkanı').click();
+  await button(admin.election.copy).click();
+  await panel.getByText(admin.wizard.copied.replace('{name}', 'Kulüp başkanı')).waitFor();
+  assert.deepEqual([await names.nth(0).inputValue(), await names.nth(1).inputValue()], ['Ayşe Deneme', 'Can Örnek']);
+  await button(admin.wizard.next).click();
+  await button(admin.wizard.next).click();
+  assert.equal(await panel.getByLabel(admin.wizard.start_date).inputValue(), '');
 
   // devtool's end checks, on the page: the cheating voters were refused, and this voter's ballot is listed.
   await page.getByText(m.state_finished).waitFor({ timeout: 15 * MINUTE });
