@@ -76,6 +76,9 @@ pkg/
 # Seçmen uygulaması: derlemede üretilen ayar dosyası (açık anahtarlar, adresler) ve worker dosyaları
 apps/voter-web/voter-config.json
 apps/voter-web/public/voter/
+# Doğrulayıcı sayfası: aynı biçimde (yönetimin açık anahtarı, ağ geçidi, düğüm)
+apps/verifier-web/verifier-config.json
+apps/verifier-web/public/verifier/
 # Statik dışa aktarım, Foundry derlemesi ve deneme çıktıları (out/, out-*/)
 out/
 out-*/

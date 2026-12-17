@@ -1,0 +1,99 @@
+{
+  "app": {
+    "unaudited": "Denetlenmemiş araştırma kodu. Gerçek bir seçimde kullanmayın.",
+    "project": "Araştırma ve bitirme projesi",
+    "language_tr": "Türkçe",
+    "language_en": "English"
+  },
+  "verify": {
+    "title": "Bağımsız doğrulayıcı",
+    "intro": "Bir oylamanın sonucunu yalnızca Arweave ve Ethereum'daki açık kayıtlardan denetler. Oylamanın hiçbir servisine bir şey sorulmaz. Kendi oyunuz bu sayfada, indirilen listede aranır; N_e'niz ve fişiniz hiçbir yere gönderilmez.",
+    "link": "Oylama kimliği ya da doğrulama bağlantısı",
+    "link_hint": "Seçmen uygulamasındaki bağlantının tamamını ya da yalnızca oylama kimliğini yapıştırın.",
+    "check": "Denetle",
+    "settings": "Bu sayfanın ayarları",
+    "fingerprint": "Güvenilen yönetim anahtarı (SHA-256 parmak izi)",
+    "gateway": "Arweave ağ geçidi",
+    "node": "Ethereum düğümü",
+    "no_node": "Tanımlı değil: Ethereum'daki kayıtlar denetlenemez.",
+    "election": "Oylama",
+    "election_id": "Oylama kimliği:",
+    "blank_vote": "Boş oy",
+    "checks": "Denetimler",
+    "recount": "Tam yeniden sayımı başlat ({ballots, plural, other {# oy ispatı}}, yaklaşık {megabytes} MB indirilir)",
+    "receipt": "Fiş dosyanız (isteğe bağlı)",
+    "receipt_hint": "Seçmen uygulamasından indirdiğiniz receipt.json. Dosya bu sayfada okunur, gönderilmez.",
+    "final_proof": "Birleşik ispat",
+    "final_proof_text": "Ethereum'daki birleşik ispatın matematiğini bu sayfa denetlemez: bunun için birkaç GB bellek gerekir. Onu komut satırı doğrulayıcısı denetler. Tam yeniden sayım aynı sonucu her oyun kendi ispatından yeniden kurar.",
+    "admin_key_file": "yönetimin açık anahtarı",
+    "tally": "Oylar",
+    "choice": "Seçenek",
+    "votes": "Oy",
+    "share": "Pay",
+    "eligible": "Oy kullanma hakkı olan",
+    "commitments": "Hazırlanan cihaz",
+    "valid_ballots": "Geçerli oy"
+  },
+  "summary": {
+    "running": "Denetleniyor…",
+    "running_text": "Kayıtlar indiriliyor ve tek tek denetleniyor.",
+    "valid": "Sonuç doğrulandı",
+    "valid_text": "Bütün kayıtlar yönetimin imzasıyla ve birbiriyle tutarlı. Her sayılan oyun ispatı geçerli ve oylar imzalı sonucu veriyor.",
+    "not_recounted": "Kayıtlar tutarlı, oyların ispatları henüz denetlenmedi",
+    "not_recounted_text": "İmzalar ve kayıtlar tutarlı. Sayımın kendisini denetlemek için tam yeniden sayımı başlatın.",
+    "incomplete": "Tam denetlenemedi",
+    "incomplete_text": "Yanlış bir şey bulunmadı, ama bazı kayıtlar okunamadı. Okunamayan kayıt hiçbir zaman geçerli sayılmaz.",
+    "invalid": "Sonuç bu kayıtlarla doğrulanamıyor",
+    "invalid_text": "En az bir kayıt yanlış ya da imzalı sonuçla çelişiyor. Ayrıntılar aşağıda."
+  },
+  "own": {
+    "counted_link": "Oyunuz sayılan oylar listesinde: {choice}.",
+    "counted_receipt": "Fişiniz oylama sunucusunca imzalanmış ve oyunuz listede: {choice}.",
+    "evidence": "İtiraz kanıtı",
+    "counted_differently": "Oylama sunucusunun imzaladığı fiş \"{receipt}\" diyor, yayımlanan liste \"{listed}\". Fiş dosyasını saklayın: bu, itiraz için kanıttır.",
+    "missing_receipt": "Oylama sunucusu bu fişi imzalamış, ama oy yayımlanan listede yok. Fiş dosyasını saklayın: bu, itiraz için kanıttır.",
+    "missing_link": "Bu bağlantıdaki N_e yayımlanan listede yok. Fiş dosyanızı yükleyin: sunucunun imzaladığı bir fiş listede yoksa itiraz için kanıttır.",
+    "unknown": "Oy listesi imzalı sonuçla doğrulanamadığı için oyunuz hakkında bir şey söylenemez."
+  },
+  "check": {
+    "manifest": "Bildirge, güvenilen yönetim anahtarıyla imzalı",
+    "eligibility-tree": "Oy kullanma hakkı olanların ağacı e-Devlet imzalı",
+    "preparation-end": "Hazırlığın erken bitişi bildirgeye uygun",
+    "voting-tree": "Oylama ağacı imzalı, her cihazın e-Devlet izni var",
+    "ballot-list": "Sayılan oylar listesi düzgün, kimse iki kez yok",
+    "ethereum-packet": "Ethereum'daki sonuç paketi Arweave'dekiyle aynı",
+    "result": "İmzalı sonuç, yayımlanan liste ve ağaçlarla aynı",
+    "ethereum-nullifiers": "Ethereum'a yazılan N_e'ler listedekilerle aynı",
+    "final-proof": "Birleşik ispat bu sonucu ispatlıyor",
+    "recount": "Tam yeniden sayım: her sayılan oyun ispatı"
+  },
+  "status": {
+    "passed": "Geçti",
+    "failed": "Kaldı",
+    "unchecked": "Denetlenemedi",
+    "running": "Sürüyor",
+    "progress": "{done} / {total}"
+  },
+  "problem": {
+    "unreachable": "kayıt okunamadı",
+    "not-found": "kayıt bulunamadı",
+    "other-chain": "Ethereum düğümü başka bir zincirde",
+    "depends": "önceki bir denetim geçmedi",
+    "bad-signature": "imza beklenen anahtarın değil",
+    "malformed": "kayıt bozuk",
+    "mismatch": "iki kayıt birbirini tutmuyor",
+    "conflict": "aynı kayıt iki farklı biçimde yayımlanmış",
+    "invalid-proof": "ispat geçersiz"
+  },
+  "errors": {
+    "unknown": "Beklenmeyen bir hata oluştu ({code}).",
+    "bad_config": "Sayfanın ayar dosyası eksik ya da geçersiz.",
+    "bad_link": "Bu bir oylama kimliği ya da doğrulama bağlantısı değil.",
+    "no_election": "Önce bir oylama denetlenmeli.",
+    "receipt_signature": "Bu fiş bu oylamanın sunucusunca imzalanmamış.",
+    "receipt_election": "Bu fiş başka bir oylamanın.",
+    "receipt_malformed": "Bu dosya bir fiş değil.",
+    "worker_failed": "Doğrulayıcı başlatılamadı. Sayfayı yeniden yükleyin.",
+    "worker_ended": "Denetim yarıda kaldı."
+  }
+}

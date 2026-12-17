@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -170,13 +170,17 @@ wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device
 WASM_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
 
 # RUSTFLAGS is emptied: a setting for this machine's processor (AVX2 in e2e.yml) means nothing to wasm32.
-wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests) and target/wasm-pkg/web (with the worker)
+WASM_VERIFY_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_verify_wasm.wasm
+
+wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests), target/wasm-pkg/web (with the worker), target/wasm-pkg/verify (the verifier page)
 	@command -v wasm-bindgen >/dev/null || { echo "wasm-bindgen is not installed: make install-tools" >&2; exit 1; }
 	RUSTFLAGS= cargo build --locked --release -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
 	wasm-bindgen --target nodejs --out-dir target/wasm-pkg/node $(WASM_OUT)
 	echo '{ "type": "commonjs" }' > target/wasm-pkg/node/package.json
 	wasm-bindgen --target web --out-dir target/wasm-pkg/web $(WASM_OUT)
 	cp crates/wasm/js/*.mjs target/wasm-pkg/web/
+	RUSTFLAGS= cargo build --locked --release -p zk-pqc-voting-verify-wasm --target wasm32-unknown-unknown
+	wasm-bindgen --target web --out-dir target/wasm-pkg/verify $(WASM_VERIFY_OUT)
 
 # Node test runs also write one JSON line per test for the CI job summary (scripts/test-reporter.mjs,
 # scripts/test-summary.mjs); locally that goes to a file in the temporary directory (not /dev/null: the
@@ -195,6 +199,11 @@ wasm-test: wasm-pkg ## wasm build in Node: the voter's object, both proofs, the 
 # wasm core are added by `npm run build -w apps/voter-web`; the browser tests add their own.
 voter-web: ## Voter application: static files without settings (Next.js)
 	cd apps/voter-web && NEXT_TELEMETRY_DISABLED=1 npx --no next build
+
+# The verifier page as static files in apps/verifier-web/out. Its settings (the administration's key, the gateway and
+# the node) and the wasm core are added by `npm run build -w apps/verifier-web`; the browser tests add their own.
+verifier-web: ## Verifier page: static files without settings (Next.js)
+	cd apps/verifier-web && NEXT_TELEMETRY_DISABLED=1 npx --no next build
 
 # The panel as static files in apps/admin-web/out, with the headers it must be served under (headers.json).
 # `admin-cli panel` serves them on the administration's own computer; they hold no setting and no secret.
