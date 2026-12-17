@@ -10,8 +10,8 @@
 //!   answer stands.
 //! - **Nothing but (election, N_e, answer) is kept.** The proof is verified here and dropped: unlike ballots,
 //!   nothing waits in a queue, so an invalid answer never reaches the database. At most
-//!   [`SURVEY_CHECKS`] verifications run at once, others are answered "busy"; requests come only through the
-//!   relay, whose rate limits apply. No line is logged.
+//!   [`SURVEY_CHECKS`] verifications run at once; others wait up to [`SURVEY_WAIT`], then are answered
+//!   "busy". Requests come only through the relay, whose rate limits apply. No line is logged.
 //! - **Only totals are published** (`GET /v1/elections/{id}/survey`); they rest on this server's word.
 
 use std::sync::Arc;
@@ -29,6 +29,9 @@ use crate::{AppState, parse_body};
 
 /// Survey proofs verified at once (each takes a core for a few milliseconds).
 pub const SURVEY_CHECKS: usize = 2;
+/// How long an answer waits for a free verification before it is told "busy": a burst of answers is
+/// verified one after the other instead of refused.
+pub const SURVEY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 const NOT_FINAL: &str = "the survey opens when the result is final";
 
@@ -76,7 +79,8 @@ pub async fn answer(
     };
 
     // The proof, off the request threads and bounded.
-    let Ok(_permit) = state.survey_checks.try_acquire() else {
+    let Ok(Ok(_permit)) = tokio::time::timeout(SURVEY_WAIT, state.survey_checks.acquire()).await
+    else {
         return Err(state.refuse(AppError::unavailable()));
     };
     let m = election.manifest();

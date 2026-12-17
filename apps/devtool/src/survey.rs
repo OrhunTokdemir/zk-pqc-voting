@@ -92,18 +92,25 @@ pub async fn run(
         });
     }
     let (mut confirm, mut dispute) = (0u32, 0u32);
+    let mut lost = Vec::new();
     while let Some(r) = tasks.join_next().await {
         let (answer, outcome) = r.map_err(|_| "survey task failed")??;
-        ok &= outcome
-            == SurveyOutcome::Stands {
+        // Only an answer that stands as the first one counts.
+        if outcome
+            != (SurveyOutcome::Stands {
                 answer,
                 first: true,
-            };
+            })
+        {
+            lost.push(format!("{outcome:?}"));
+            continue;
+        }
         match answer {
             SurveyAnswer::Confirm => confirm += 1,
             SurveyAnswer::Dispute => dispute += 1,
         }
     }
+    ok &= lost.is_empty();
 
     // A second answer, the other way, leaves the first standing.
     let mut again = "";
@@ -137,9 +144,14 @@ pub async fn run(
     Ok((
         ok,
         format!(
-            "{} yanıt (onay {confirm}, itiraz {dispute}); {attempts} hile denemesinden {refused} reddedildi{again}; \
+            "{} yanıt (onay {confirm}, itiraz {dispute}){}; {attempts} hile denemesinden {refused} reddedildi{again}; \
              yayımlanan toplam: onay {}, itiraz {}",
             confirm + dispute,
+            if lost.is_empty() {
+                String::new()
+            } else {
+                format!(", kabul edilmeyen {}: {}", lost.len(), lost.join(", "))
+            },
             totals.confirm,
             totals.dispute
         ),

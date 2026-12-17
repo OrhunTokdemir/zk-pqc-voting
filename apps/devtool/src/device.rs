@@ -420,26 +420,31 @@ pub(crate) async fn survey_proof(
     .map_err(|_| "proof task failed".to_owned())?
 }
 
-/// Sends a survey answer for `nullifier` with `proof`, which may be someone else's (an injection).
+/// Sends a survey answer for `nullifier` with `proof`, which may be someone else's (an injection). A busy
+/// server is asked again, as the voter application does.
 pub(crate) async fn answer_survey(
     c: &Ctx,
     nullifier: Nullifier,
     answer: SurveyAnswer,
     proof: Vec<u8>,
 ) -> Result<SurveyOutcome, String> {
-    let a = c
-        .send(
-            Target::Voting,
-            "/v1/survey",
-            &SurveyRequest {
-                v: API_VERSION,
-                election_id: c.election,
-                nullifier,
-                answer,
-                proof: ProofBytes(proof),
-            },
-        )
-        .await?;
+    let request = SurveyRequest {
+        v: API_VERSION,
+        election_id: c.election,
+        nullifier,
+        answer,
+        proof: ProofBytes(proof),
+    };
+    let mut tries = 0;
+    let a = loop {
+        let a = c.send(Target::Voting, "/v1/survey", &request).await?;
+        tries += 1;
+        let busy = matches!(a.code().as_str(), "unavailable" | "rate_limited");
+        if a.ok() || !busy || tries == 5 {
+            break a;
+        }
+        tokio::time::sleep(POLL).await;
+    };
     if !a.ok() {
         return Ok(SurveyOutcome::Refused(a.code()));
     }

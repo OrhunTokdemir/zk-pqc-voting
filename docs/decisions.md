@@ -1994,7 +1994,7 @@ karar planla birlikte soruldu (2026-12-16).
 - **Uçlar:** `POST /v1/survey` (yalnızca aktarıcıdan; ağ geçidinin izin listesine eklendi) ve `GET /v1/elections/{id}/survey`
   (yalnızca toplamlar). İkisi de sonuç `final` olunca açılır; yanıt yalnızca sayılmış N_e için kabul edilir.
 - **İspatı sunucu doğrular, işçi değil** (oylama sunucusundaki "ispatları işçi doğrular" kuralının tek istisnası): anket sonucun parçası
-  değildir ve ispatı doğrulanmayan yanıt hiç saklanmamalıdır. Aynı anda en çok 2 doğrulama; fazlasına "meşgul". Doğrulanan yanıt
+  değildir ve ispatı doğrulanmayan yanıt hiç saklanmamalıdır. Aynı anda en çok 2 doğrulama; fazlası 5 sn'ye kadar sırasını bekler, sonra "meşgul" alır. Doğrulanan yanıt
   `INSERT … ON CONFLICT DO NOTHING` ile yazılır: ilk geçerli yanıt kesindir, sonraki geçerli yanıt hangisinin geçerli olduğunu öğrenir
   (yalnızca o N_e'nin sahibi).
 - **Cihaz anketi saklamaz:** şifreli kaydın biçimi değişmez (değişseydi eski kayıtlar açılmazdı). Sayfa kapanırsa seçmen yeniden yanıt
