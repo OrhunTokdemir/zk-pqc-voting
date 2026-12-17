@@ -24,9 +24,9 @@ use crate::arweave::{Archive, Catalog, Entry, owner_address};
 use crate::ethereum::{Reader, nullifier_chain};
 use crate::{Check, CheckId, Event, Fault, Observer, Problem, Report, Transport};
 
-/// The items read by [`Verification::open`]: one of each per election.
-const RECORDS: [Kind; 7] = [
-    Kind::Manifest,
+/// The publisher's items listed by [`Verification::open`] (the manifest, which names the publisher, is found
+/// before).
+const RECORDS: [Kind; 6] = [
     Kind::EligibilityTree,
     Kind::PreparationEnd,
     Kind::VotingTree,
@@ -236,9 +236,13 @@ impl<'t, T: Transport> Verification<'t, T> {
         Some(self.found.as_ref()?.list.as_ref()?.entries.len())
     }
 
-    /// What the list says about `nullifier`; `None` if there is no valid list to look in. Nothing is sent.
+    /// What the list says about `nullifier`; `None` if there is no list to rely on. The list itself is not
+    /// signed: it counts only once the signed result was found to equal it ([`CheckId::Result`]). Nothing is
+    /// sent.
     pub fn own_ballot(&self, nullifier: &Nullifier) -> Option<Own> {
-        let list = self.found.as_ref()?.list.as_ref()?;
+        let found = self.found.as_ref()?;
+        found.packet.as_ref()?;
+        let list = found.list.as_ref()?;
         Some(list.vote_of(nullifier).map_or(Own::Missing, Own::Counted))
     }
 
@@ -259,7 +263,7 @@ impl<'t, T: Transport> Verification<'t, T> {
             return Err(mismatch("the receipt is of another election"));
         }
         match self.own_ballot(&receipt.nullifier) {
-            None => Err(depends("the ballot list")),
+            None => Err(depends("the ballot list and the signed result")),
             Some(Own::Counted(listed)) if listed != receipt.vote => Ok(Own::CountedDifferently {
                 receipt: receipt.vote,
                 listed,
@@ -369,7 +373,7 @@ async fn find_manifest<T: Transport>(
     admin: &PublicKey,
 ) -> Result<Manifest, Fault> {
     let candidates: Vec<Entry> = archive.list(None, &[Kind::Manifest]).await?;
-    let mut valid: Option<(String, Manifest)> = None;
+    let mut valid: Option<Manifest> = None;
     let mut unread: Option<Fault> = None;
     let total = candidates.len();
     let mut downloads = stream::iter(&candidates)
@@ -398,8 +402,9 @@ async fn find_manifest<T: Transport>(
             continue;
         }
         match &valid {
-            None => valid = Some((entry.sha256.clone(), manifest.clone())),
-            Some((sha256, _)) if *sha256 == entry.sha256 => {}
+            None => valid = Some(manifest.clone()),
+            // Uploaded again, or signed again (a signature differs each time): still one manifest.
+            Some(same) if same == manifest => {}
             Some(_) => {
                 return Err(Fault::new(
                     Problem::Conflict,
@@ -409,7 +414,7 @@ async fn find_manifest<T: Transport>(
         }
     }
     match (valid, unread) {
-        (Some((_, manifest)), _) => Ok(manifest),
+        (Some(manifest), _) => Ok(manifest),
         (None, Some(fault)) => Err(fault),
         (None, None) if total == 0 => Err(Fault::new(
             Problem::NotFound,

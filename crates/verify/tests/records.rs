@@ -167,6 +167,11 @@ async fn two_signed_manifests_are_a_conflict_and_a_repeated_upload_is_not() {
     let v = verify(&w, &net).await;
     assert_eq!(v.report.verdict(), Verdict::Valid, "{:#?}", v.report.checks);
 
+    // Signed again: other bytes, the same manifest.
+    net.publish(Kind::Manifest, Part::Only, bytes(&w.manifest));
+    let v = verify(&w, &net).await;
+    assert_eq!(v.report.verdict(), Verdict::Valid, "{:#?}", v.report.checks);
+
     let mut second = w.manifest.clone();
     second.name = "Başka ad".into();
     net.publish(Kind::Manifest, Part::Only, bytes(&second));
@@ -430,6 +435,12 @@ async fn what_cannot_be_read_is_unchecked_never_valid() {
         check(&|n| n.remove(kind), id, Problem::NotFound).await;
         check(&|n| n.withheld = vec![kind], id, Problem::Unreachable).await;
     }
+    check(
+        &|n| n.endless = true,
+        CheckId::Manifest,
+        Problem::Unreachable,
+    )
+    .await;
     // Without the list there is nothing to recount.
     check(
         &|n| n.remove(Kind::BallotList),
@@ -464,4 +475,31 @@ async fn an_early_end_of_the_preparation_is_checked_when_there_is_one() {
         let v = verify(&w, &net).await;
         assert_eq!(problem(&v, CheckId::PreparationEnd), expected);
     }
+}
+
+#[tokio::test]
+async fn an_unsigned_list_alone_says_nothing_about_a_ballot() {
+    let w = World::new(3, 1);
+    let mine = &w.ballots[0];
+    let receipt = Receipt::new(w.id(), mine.nullifier, mine.vote);
+    let receipt = serde_json::to_vec(&Signed::sign(receipt, &key(3)).unwrap()).unwrap();
+    // The signed result is nowhere to be read: the list could be anybody's.
+    let mut net = w.net();
+    net.packet = None;
+    net.remove(Kind::AggregateProof);
+    let v = verify(&w, &net).await;
+    assert_eq!(problem(&v, CheckId::BallotList), None);
+    assert_eq!(problem(&v, CheckId::Result), Some(Problem::Depends));
+    assert_eq!(v.own_ballot(&mine.nullifier), None);
+    assert_eq!(
+        v.own_receipt(&receipt).unwrap_err().problem,
+        Problem::Depends
+    );
+    // A list that the signed result contradicts says nothing either.
+    let mut net = w.net();
+    let shorter = list(w.id(), &w.ballots[1..]).to_bytes();
+    net.replace(Kind::BallotList, Part::Only, shorter);
+    let v = verify(&w, &net).await;
+    assert_eq!(problem(&v, CheckId::Result), Some(Problem::Mismatch));
+    assert_eq!(v.own_ballot(&mine.nullifier), None);
 }

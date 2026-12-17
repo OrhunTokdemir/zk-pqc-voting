@@ -365,6 +365,8 @@ pub struct Net {
     /// Kinds the gateway finds but does not deliver.
     pub withheld: Vec<Kind>,
     pub gateway_down: bool,
+    /// The gateway's lists go on forever, with entries nobody asked for.
+    pub endless: bool,
     pub node_down: bool,
     /// Every request: what was asked, and the body.
     pub seen: RefCell<Vec<String>>,
@@ -381,6 +383,7 @@ impl Net {
             chain_id: CHAIN,
             withheld: Vec::new(),
             gateway_down: false,
+            endless: false,
             node_down: false,
             seen: RefCell::default(),
         }
@@ -474,6 +477,12 @@ impl Net {
 
     /// The GraphQL search: owners and tags filter, pages of `first` after the cursor (a position).
     fn transactions(&self, v: &Value) -> Value {
+        if self.endless {
+            let junk =
+                json!({"cursor": "1", "node": {"id": "", "owner": {"address": ""}, "tags": []}});
+            let edges = vec![junk; v["first"].as_u64().unwrap() as usize];
+            return json!({"pageInfo": {"hasNextPage": true}, "edges": edges});
+        }
         let after: usize = v["after"].as_str().map_or(0, |c| c.parse().unwrap());
         let first = v["first"].as_u64().unwrap() as usize;
         let matches = |s: &Stored| {

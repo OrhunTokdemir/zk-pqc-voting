@@ -262,7 +262,8 @@ Testlerde ağ geçidi ve Ethereum düğümü bellektedir; kayıtlar gerçek imza
 
 Yayıncı, sözleşme ve kurum adresleri yalnızca sabitlenmiş admin anahtarıyla imzalı bildirgeden gelir. Yanlış kayıt
 "kaldı", okunamayan kayıt "denetlenemedi" sonucunu verir. Fiş sunucunun anahtarıyla denetlenir; listeyle çelişen
-geçerli fiş itiraz kanıtı olarak ayrılır. Sıfır oylu oylama ve hazırlığın erken bitişi de sınanır. *İş:* Rust.
+geçerli fiş itiraz kanıtı olarak ayrılır. Oy listesi imzalı değildir: imzalı sonuçla aynı bulunmadan kimsenin oyu
+hakkında bir şey söylenmez. Sıfır oylu oylama ve hazırlığın erken bitişi de sınanır. *İş:* Rust.
 *Karar:* Faz 11, "Doğrulayıcının iki yolu".
 
 ### `crates/verify/tests/final_proof.rs`

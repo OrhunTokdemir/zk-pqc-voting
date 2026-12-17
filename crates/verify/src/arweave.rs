@@ -22,7 +22,7 @@ use crate::{Fault, Problem, Transport};
 
 /// GraphQL page size, the largest that gateways give.
 const PAGE: usize = 100;
-/// Most entries read for one question. The largest election has 1,024 ballot proofs; this only stops a
+/// Most entries read for one question, usable or not. The largest election has 1,024 ballot proofs; this only stops a
 /// gateway that never ends its list.
 const MAX_ENTRIES: usize = 20_000;
 /// Largest item read into memory (the largest real one, a voting tree with 1,024 permits, is ~4 MB).
@@ -66,6 +66,7 @@ impl<'t, T: Transport> Archive<'t, T> {
     /// Entries whose tags do not say what was asked for are left out.
     pub async fn list(&self, owner: Option<&str>, kinds: &[Kind]) -> Result<Vec<Entry>, Fault> {
         let mut entries = Vec::new();
+        let mut read = 0;
         let mut after: Option<String> = None;
         loop {
             let kinds_wanted: Vec<&str> = kinds.iter().map(|k| k.tag()).collect();
@@ -102,6 +103,7 @@ impl<'t, T: Transport> Archive<'t, T> {
                     "Arweave gateway: the search was refused",
                 )
             })?;
+            read += edges.len();
             entries.extend(edges.iter().filter_map(|e| {
                 self.entry(&e["node"])
                     .filter(|e| owner.is_none_or(|o| o == e.owner) && kinds.contains(&e.kind))
@@ -113,7 +115,7 @@ impl<'t, T: Transport> Archive<'t, T> {
             if page["pageInfo"]["hasNextPage"] != true || after.is_none() {
                 return Ok(entries);
             }
-            if entries.len() > MAX_ENTRIES {
+            if read > MAX_ENTRIES {
                 return Err(Fault::new(
                     Problem::Unreachable,
                     "Arweave gateway: the list does not end",

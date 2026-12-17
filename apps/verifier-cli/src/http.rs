@@ -130,10 +130,13 @@ async fn once(
     };
     let mut answer = request.send().await.map_err(failed)?;
     let status = answer.status();
-    if !status.is_success() {
+    // Only 200 carries what was asked for: a gateway answers 202 for an item it does not have ready yet, and
+    // its text must not be taken for the item.
+    if status != StatusCode::OK {
         return Err(Failure {
             what: format!("HTTP {}", status.as_u16()),
-            passing: status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS,
+            passing: status.is_server_error()
+                || matches!(status, StatusCode::TOO_MANY_REQUESTS | StatusCode::ACCEPTED),
         });
     }
     let mut body = Vec::new();
@@ -265,6 +268,12 @@ mod tests {
         let http = Http::new(&address, Some(&address)).unwrap();
         assert_eq!(http.item("x").await, Ok(b"bytes".to_vec()));
         assert_eq!(count.load(Ordering::SeqCst), 2);
+
+        // "Not ready yet" is not the item.
+        let pending = answer("202 Accepted", "", "Pending");
+        let (slow, _) = server(vec![pending, answer("200 OK", "", "bytes")]).await;
+        let http = Http::new(&slow, None).unwrap();
+        assert_eq!(http.item("x").await, Ok(b"bytes".to_vec()));
 
         // To the gateway's other address: followed for an item, never for the node.
         let moved = answer("302 Found", &format!("location: {address}/x\r\n"), "");
