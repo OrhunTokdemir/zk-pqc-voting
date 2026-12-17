@@ -1871,3 +1871,11 @@ karar planla birlikte soruldu (2026-12-16).
 - **Sonuçları:** böyle bir oyun ispatı geçersiz olsa da ret nedeni `duplicate` görünür (`proof_valid` boş kalır). Bir oy sayılmışken
   aynı N_e'nin başka bir oyu artık "bekliyor" görünmez; CI'da bir testi düşüren ara durum buydu.
 - **Değişmeyen:** hangi oyun sayılacağı, fiş ve geçersiz ispatın N_e'yi tüketmemesi.
+
+### Kolay kurulum ve sahte oylama sayfası — soru (2026-12-17)
+- **Bağlam (kullanıcı):** elle deneme kullanışsız bulundu: birkaç terminal, dosyadan okunan giriş bilgisi, elle yazılan beş tarih.
+  İstenen: oylamayı kolayca kurmak; ondan ayrı olarak sahte oylama (mock election) yürütebilmek.
+- **Karar:** 4. PR bununla başlar; zaman çizelgesi, denetim kaydı, kopyalama ve arama sonra gelir.
+- **Takvim:** sihirbaz başlangıcı ve üç süreyi sorar, beş tarihi kendisi hesaplayıp gösterir. Tarihleri tek tek yazmak isteyen yine
+  yazabilir. "En kısa sürede" seçeneği içeriği okuyup imzalamaya 5 dakika bırakır; bu süre geçerse tarihler ilerler ve yeniden gösterilir.
+- **Sıradaki adım:** oylama ekranı ne beklendiğini en üstte, gereken imzanın butonuyla söyler. İmza bekleyenler listenin başındadır.

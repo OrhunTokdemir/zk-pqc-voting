@@ -3,9 +3,11 @@
 
 import { useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
-import { ErrorNotice, Field, Notice, Screen } from '../../../voter-web/src/ui/parts.jsx';
-import { STEPS, TIMES, LIMITS, emptyCandidate, emptyForm, problems, request } from '../core/draft.mjs';
+import { ErrorNotice, Field, Notice, Screen, useNow } from '../../../voter-web/src/ui/parts.jsx';
+import { STEPS, TIMES, LIMITS, emptyCandidate, emptyForm, planned, problems, request } from '../core/draft.mjs';
+import { PARTS, PRESETS, UNITS, timesOf } from '../core/plan.mjs';
 import { PROVINCES } from '../core/provinces.mjs';
+import { parseLocal } from '../core/times.mjs';
 import { Ballot, Voters } from './manifest.jsx';
 import { usePanel } from './panel.jsx';
 import { shrink } from './picture.mjs';
@@ -42,7 +44,10 @@ export function Wizard({ onBack, onCreated }) {
     event.preventDefault();
     if (sending) return;
     if (step) {
-      const wrong = problems(step, form, now());
+      // The times follow from the plan at this moment, and stay as the summary shows them.
+      const ready = step === 'schedule' ? planned(form, now()) : form;
+      const wrong = problems(step, ready, now());
+      setForm(ready);
       if (wrong.length > 0) setFound(wrong);
       else go(at + 1);
       return;
@@ -77,7 +82,7 @@ export function Wizard({ onBack, onCreated }) {
       <form onSubmit={next} autoComplete="off" noValidate>
         {step === 'ballot' && <BallotStep form={form} set={set} />}
         {step === 'voters' && <VotersStep form={form} set={set} />}
-        {step === 'schedule' && <ScheduleStep form={form} set={set} />}
+        {step === 'schedule' && <ScheduleStep form={form} set={set} wrong={new Set(found.map((p) => p.field))} />}
         {!step && <Summary form={form} />}
         {found.length > 0 && (
           <Notice kind="danger" title={t('fix')}>
@@ -221,17 +226,113 @@ function VotersStep({ form, set }) {
   );
 }
 
-function ScheduleStep({ form, set }) {
+/** When the election starts and how long its parts last, with the dates that follow; or all five dates typed. */
+function ScheduleStep({ form, set, wrong }) {
   const t = useTranslations('wizard');
-  const name = useTranslations('schedule');
+  const { plan } = form;
+  const change = (values) => set({ plan: { ...plan, ...values } });
+  if (plan.by === 'dates') {
+    return (
+      <>
+        <p>{t('zone')}</p>
+        <TypedTimes form={form} set={set} wrong={wrong} />
+        <button type="button" className="link" onClick={() => change({ by: 'lengths' })}>
+          {t('by_lengths')}
+        </button>
+      </>
+    );
+  }
   return (
     <>
-      <p>{t('zone')}</p>
-      {TIMES.map((key) => (
-        <Field key={key} label={name(key)} hint={t(`hint_${key}`)} type="datetime-local" value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+      <p>{t('presets')}</p>
+      <p className="actions">
+        {Object.entries(PRESETS).map(([key, preset]) => (
+          <button key={key} type="button" onClick={() => change(preset)}>
+            {t(`preset_${key}`)}
+          </button>
+        ))}
+      </p>
+      <fieldset>
+        <legend>{t('start')}</legend>
+        {['soon', 'at'].map((start) => (
+          <label key={start} className="check">
+            <input type="radio" name="start" checked={plan.start === start} onChange={() => change({ start })} /> {t(`start_${start}`)}
+          </label>
+        ))}
+        {plan.start === 'at' && (
+          <Field
+            label={t('start_date')}
+            hint={t('hint_registration_cutoff')}
+            type="datetime-local"
+            value={plan.at}
+            aria-invalid={wrong.has('at')}
+            onChange={(e) => change({ at: e.target.value })}
+          />
+        )}
+      </fieldset>
+      {PARTS.map((key) => (
+        <Length key={key} name={key} length={plan[key]} wrong={wrong.has(key)} change={(values) => change({ [key]: { ...plan[key], ...values } })} />
       ))}
+      <Planned plan={plan} />
+      {/* The typed times begin with what the plan gives now. */}
+      <button type="button" className="link" onClick={() => set({ ...planned(form, now()), plan: { ...plan, by: 'dates' } })}>
+        {t('by_dates')}
+      </button>
     </>
   );
+}
+
+/** A number and its unit. */
+function Length({ name, length, wrong, change }) {
+  const t = useTranslations('wizard');
+  return (
+    <div className="length">
+      <Field
+        label={t(`length_${name}`)}
+        hint={t(`length_${name}_hint`)}
+        inputMode="numeric"
+        value={length.amount}
+        aria-invalid={wrong}
+        onChange={(e) => change({ amount: e.target.value })}
+      />
+      <select aria-label={t(`length_${name}_unit`)} value={length.unit} onChange={(e) => change({ unit: e.target.value })}>
+        {Object.keys(UNITS).map((unit) => (
+          <option key={unit} value={unit}>
+            {t(`unit_${unit}`)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** The dates the plan gives right now; they move along while it starts "as soon as possible". */
+function Planned({ plan }) {
+  const t = useTranslations('wizard');
+  const times = timesOf(plan, useNow());
+  return (
+    <section className="box" aria-label={t('dates')}>
+      <h2>{t('dates')}</h2>
+      {times ? <Schedule schedule={Object.fromEntries(TIMES.map((key) => [key, parseLocal(times[key])]))} /> : <p>{t('dates_none')}</p>}
+      <p>{t('zone')}</p>
+    </section>
+  );
+}
+
+function TypedTimes({ form, set, wrong }) {
+  const t = useTranslations('wizard');
+  const name = useTranslations('schedule');
+  return TIMES.map((key) => (
+    <Field
+      key={key}
+      label={name(key)}
+      hint={t(`hint_${key}`)}
+      type="datetime-local"
+      value={form[key]}
+      aria-invalid={wrong.has(key)}
+      onChange={(e) => set({ [key]: e.target.value })}
+    />
+  ));
 }
 
 /** The request as it would be sent, through the same components that show a manifest. */

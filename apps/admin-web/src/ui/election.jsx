@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { Code, Notice, Screen, Time, useNow } from '../../../voter-web/src/ui/parts.jsx';
-import { earlyEnds, inForce, isClosed, rejected } from '../core/steps.mjs';
+import { earlyEnds, inForce, isClosed, nextStep, rejected } from '../core/steps.mjs';
 import { Ballot, Voters } from './manifest.jsx';
 import { useLive } from './panel.jsx';
 import { Bar, Facts, Loading, Schedule, usePercent, usePhaseName } from './pieces.jsx';
@@ -32,13 +32,15 @@ export function Election({ id, onBack, openResult }) {
           <p>
             <span className={`phase ${election.phase}`}>{phaseName(election, now)}</span>
           </p>
-          <Gates election={election} id={id} now={now} refresh={live.refresh} />
+          <Next election={election} id={id} now={now} refresh={live.refresh} />
           {isClosed(election) && (
             <button type="button" className="primary" onClick={openResult}>
               {t('open_result')}
             </button>
           )}
           <Turnout election={election} />
+          <EarlyEnd election={election} id={id} now={now} refresh={live.refresh} />
+          <Gates gates={election.gates} />
           <h2>{schedule('title')}</h2>
           {early !== null && (
             <Notice>
@@ -60,30 +62,39 @@ export function Election({ id, onBack, openResult }) {
   );
 }
 
-/** The three signatures of an election in their order, each with its state and, when it waits, its button. */
-function Gates({ election, id, now, refresh }) {
+/** What happens next: a signature with its button, or what runs by itself and until when. */
+function Next({ election, id, now, refresh }) {
+  const t = useTranslations('next');
+  const { key, at, sign } = nextStep(election, now);
+  return (
+    <Notice kind={sign ? 'warning' : 'info'} title={t(sign ? 'your_turn' : 'title')}>
+      <p>{at === undefined ? t(key) : t.rich(key, { time: () => <Time seconds={at} /> })}</p>
+      {sign && <SignButton kind={sign} id={id} onSigned={refresh} />}
+    </Notice>
+  );
+}
+
+/** The three signatures of an election in their order, each with its state. The button is in `Next`. */
+function Gates({ gates }) {
   const t = useTranslations('gates');
-  const { gates } = election;
   const rows = [
-    ['manifest', 'signed', null],
-    ['voting_root', gates.voting_root, 'voting-root'],
-    ['result', gates.result, 'result'],
+    ['manifest', 'signed'],
+    ['voting_root', gates.voting_root],
+    ['result', gates.result],
   ];
   return (
     <>
       <h2>{t('title')}</h2>
       <ol className="gates">
-        {rows.map(([key, state, kind]) => (
+        {rows.map(([key, state]) => (
           <li key={key} className={`gate ${state}`}>
             <div>
               <strong>{t(key)}</strong>
               <small>{t(state === 'signed' ? 'signed' : `${key}_${state}`)}</small>
             </div>
-            {state === 'waiting' && <SignButton kind={kind} id={id} onSigned={refresh} />}
           </li>
         ))}
       </ol>
-      <EarlyEnd election={election} id={id} now={now} refresh={refresh} />
     </>
   );
 }

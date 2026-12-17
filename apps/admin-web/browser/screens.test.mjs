@@ -62,7 +62,10 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
   test(`every screen shows what waits, the turnout and the accounts (${locale})`, async () => {
     await open({ locale });
     await heading(m.elections.title);
-    for (const name of ['open', 'upcoming', 'finished']) await heading(m.group[name], 2);
+    // What needs the administration stands first, and only there.
+    await heading(m.elections.for_you, 2);
+    for (const name of ['open', 'upcoming']) await heading(m.group[name], 2);
+    assert.equal(await card('Sayılan oylama').count(), 1);
     await text(m.elections.draft_waits);
     // Between the cutoff and the preparation's start the election is still upcoming, whatever its phase is.
     await card('Hazırlığı bekleyen').getByText(m.phase.before_preparation).waitFor();
@@ -75,6 +78,7 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     assert.deepEqual((await row.locator('td').allTextContents()).map((s) => s.replace(/\s/g, '')), ['5', locale === 'tr-TR' ? '%62,5' : '62.5%', '1', '2']);
     assert.equal(await row.locator('.bar > span').evaluate((bar) => Math.round((bar.offsetWidth / bar.parentElement.offsetWidth) * 1000)), 625);
     await text(m.gates.voting_root_not_ready);
+    await page.locator('.notice', { hasText: m.next.title }).waitFor();
     await picture('preparation');
     await button(`← ${m.elections.title}`).click();
 
@@ -213,9 +217,34 @@ test('the wizard names mistakes, makes a picture small, and creates a draft that
   await page.getByLabel(tr.wizard.max_voters).fill('100');
   await picture('wizard-voters');
   await button(tr.wizard.next).click();
-  await page.getByLabel(tr.schedule.registration_cutoff).fill('2027-01-15T11:00');
+  // A start and lengths: the dates follow while they are typed.
+  const dates = page.getByRole('region', { name: tr.wizard.dates });
+  await button(tr.wizard.preset_quick).click();
+  await dates.getByText('15 Ocak 2027 11:20').waitFor();
+  await picture('wizard-lengths');
+  await page.getByLabel(tr.wizard.length_voting, { exact: true }).fill('0');
+  await dates.getByText(tr.wizard.dates_none).waitFor();
   await button(tr.wizard.next).click();
-  await text(tr.wizard.problem_cutoff_past);
+  await text(tr.wizard.problem_length_voting);
+  assert.equal(await page.getByLabel(tr.wizard.length_voting, { exact: true }).getAttribute('aria-invalid'), 'true');
+  await page.getByLabel(tr.wizard.length_voting, { exact: true }).fill('2');
+  await page.getByLabel(tr.wizard.length_voting_unit).selectOption('hours');
+  await dates.getByText('15 Ocak 2027 13:15').waitFor();
+  // The summary has waited too long: the dates move, and the person sees them again.
+  await button(tr.wizard.next).click();
+  await text(tr.wizard.summary);
+  await context.clock.setFixedTime((NOW + 400) * 1000);
+  await button(tr.wizard.create).click();
+  await text(tr.wizard.problem_moved);
+  assert.equal(sent('/v1/admin/drafts').filter((r) => r.method === 'POST').length, 0);
+
+  // Or every date typed. They begin with the worked-out ones, and a wrong one is marked.
+  await button(tr.wizard.by_dates).click();
+  assert.equal(await page.getByLabel(tr.schedule.voting_start).inputValue(), '2027-01-15T11:22');
+  await page.getByLabel(tr.schedule.registration_cutoff).fill('2027-01-16T11:00');
+  await button(tr.wizard.next).click();
+  await text(tr.wizard.problem_preparation_early);
+  assert.deepEqual(await page.locator('[aria-invalid=true]').evaluateAll((all) => all.map((i) => i.labels[0].textContent)), [tr.schedule.preparation_start]);
   for (const [key, time] of [['registration_cutoff', '12:00'], ['preparation_start', '12:00'], ['preparation_end', '13:00'], ['voting_start', '13:30'], ['voting_end', '14:00']]) {
     await page.getByLabel(tr.schedule[key]).fill(`2027-01-15T${time}`);
   }

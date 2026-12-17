@@ -4,7 +4,8 @@
 // those of crates/core/src/manifest.rs and crates/api/src/images.rs (the tests compare them); the server
 // checks everything again and has the last word.
 
-import { parseLocal, toLocal } from './times.mjs';
+import { emptyPlan, timesOf, wrongParts } from './plan.mjs';
+import { parseLocal } from './times.mjs';
 
 export const LIMITS = {
   candidates: 255,
@@ -25,11 +26,9 @@ export const TIMES = ['registration_cutoff', 'preparation_start', 'preparation_e
 /** An empty candidate. `key` only tells React which row is which. `image` is `{ bytes, data, url }` or `null`. */
 export const emptyCandidate = () => ({ key: crypto.randomUUID(), name: '', description: '', image: null });
 
-/** A new form at `now` (Unix seconds), with a schedule that can be used as it is: whole hours, three days. */
+/** A new form at `now` (Unix seconds), with a schedule that can be used as it is. */
 export function emptyForm(now) {
-  const hour = 3_600;
-  const start = Math.ceil(now / hour) * hour;
-  const after = (hours) => toLocal(start + hours * hour);
+  const plan = emptyPlan(now);
   return {
     name: '',
     candidates: [emptyCandidate(), emptyCandidate()],
@@ -38,12 +37,16 @@ export function emptyForm(now) {
     max_age: '',
     provinces: [],
     max_voters: '1024',
-    registration_cutoff: after(24),
-    preparation_start: after(24),
-    preparation_end: after(48),
-    voting_start: after(48),
-    voting_end: after(72),
+    /** How the schedule was chosen; the five times below are what counts. */
+    plan,
+    ...timesOf(plan, now),
   };
+}
+
+/** The form with the five times its plan gives at `now`; unchanged if they are typed or cannot be worked out. */
+export function planned(form, now) {
+  const times = form.plan.by === 'lengths' ? timesOf(form.plan, now) : null;
+  return times ? { ...form, ...times } : form;
 }
 
 /** The smallest tree depth that holds `voters` voters. */
@@ -94,21 +97,33 @@ function voterProblems(form) {
   return out;
 }
 
-/** Problems of the five times: each must be there, in order, and the first must lie ahead. */
+/**
+ * Problems of the five times: each must be there, in order, and the first must lie ahead. `field` is the
+ * input to look at.
+ */
 function scheduleProblems(form, now) {
+  if (form.plan.by === 'lengths') {
+    const wrong = wrongParts(form.plan).map((field) => ({ code: `length_${field}`, field, values: {} }));
+    if (form.plan.start === 'at' && parseLocal(form.plan.at) === null) wrong.unshift({ code: 'start_missing', field: 'at', values: {} });
+    if (wrong.length > 0) return wrong;
+    // The lengths keep the order; only the start can be wrong.
+    if (parseLocal(form.registration_cutoff) > now) return [];
+    return [{ code: form.plan.start === 'soon' ? 'moved' : 'cutoff_past', field: 'at', values: {} }];
+  }
   const times = TIMES.map((key) => parseLocal(form[key]));
-  if (times.includes(null)) return [{ code: 'time_missing', values: {} }];
+  if (times.includes(null)) return [{ code: 'time_missing', field: TIMES[times.indexOf(null)], values: {} }];
   const out = [];
+  const say = (code, field) => out.push({ code, field, values: {} });
   const [cutoff, start, end, open, close] = times;
-  if (cutoff <= now) out.push({ code: 'cutoff_past', values: {} });
-  if (cutoff > start) out.push({ code: 'preparation_early', values: {} });
-  if (start >= end) out.push({ code: 'preparation_order', values: {} });
-  if (end > open) out.push({ code: 'voting_early', values: {} });
-  if (open >= close) out.push({ code: 'voting_order', values: {} });
+  if (cutoff <= now) say('cutoff_past', 'registration_cutoff');
+  if (cutoff > start) say('preparation_early', 'preparation_start');
+  if (start >= end) say('preparation_order', 'preparation_end');
+  if (end > open) say('voting_early', 'voting_start');
+  if (open >= close) say('voting_order', 'voting_end');
   return out;
 }
 
-/** What keeps `step` of the form from being finished: `[{ code, values }]`, empty when it is in order. */
+/** What keeps `step` of the form from being finished: `[{ code, values, field? }]`, empty when it is in order. */
 export function problems(step, form, now) {
   if (step === 'ballot') return ballotProblems(form);
   return step === 'voters' ? voterProblems(form) : scheduleProblems(form, now);

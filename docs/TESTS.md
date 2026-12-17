@@ -973,7 +973,7 @@ ekran görüntülerini kaydeder. *İş:* Tarayıcı.
 Panelin ekranları. Yerel sunucusu ve imzalar `apps/admin-cli/tests/panel.rs`'te sınanır.
 
 ### `apps/admin-web/test/core.test.mjs`
-**Özet:** Sihirbazın sınırları Rust'takilerle aynı, her hata adıyla söyleniyor, saatler her bilgisayarda Türkiye saati; para tutarları yukarı yuvarlanmıyor; düğmeler yalnızca iş yapılabilecekken çıkıyor.
+**Özet:** Sihirbazın sınırları Rust'takilerle aynı, her hata adıyla söyleniyor, beş tarih başlangıç ve sürelerden doğru çıkıyor, saatler her bilgisayarda Türkiye saati; sıradaki adım doğru söyleniyor; para tutarları yukarı yuvarlanmıyor; düğmeler yalnızca iş yapılabilecekken çıkıyor.
 
 Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşürür. *İş:* Node.
 
