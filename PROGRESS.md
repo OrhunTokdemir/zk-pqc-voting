@@ -365,7 +365,7 @@ verilebilecek, kolay ayrılan işlerdir.
 
 ## Faz 11 — Doğrulayıcı (web + CLI) ve anket (sürüyor)
 
-**1. PR: doğrulama çekirdeği ve CLI**
+**1. PR: doğrulama çekirdeği ve CLI** (bitti; PR #24)
 
 - [x] Sorular karar kaydında ("Faz 11"); panelde cüzdan girişi için kısmi karar (açık noktalar Faz 13 planında sorulur).
 - [x] Son ispatın altındaki bütün ispatlar Arweave'e yükleniyor (`layer-proof`, göç 0007); sayıları panelde ve seçmen uygulamasında.
@@ -374,3 +374,12 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `verifier-cli election` ([`apps/verifier-cli`](apps/verifier-cli/README.md)).
 - [x] `make e2e` sonunda bütün servisler kapalıyken doğrulama.
 - Sonraki fazlara devredilenler: 1.024 oyluk yeniden sayımın ölçümü → Faz 12; gerçek ağdan okuma (Sepolia, ar.io) → Faz 14.
+
+**2. PR: web doğrulayıcısı**
+
+- [x] `crates/verify-wasm`: doğrulayıcının tarayıcı paketi, seçmenin paketinden ayrı.
+- [x] `apps/verifier-web` ([README](apps/verifier-web/README.md)): Türkçe + İngilizce; `/verify#e=…&n=…` bağlantısı okunur okunmaz adresten
+      siliniyor; kendi oyun indirilen listede aranıyor; fiş dosyası sayfada okunuyor, listede olmayan imzalı fiş itiraz kanıtı olarak gösteriliyor;
+      küçük oylamada tam yeniden sayım kendiliğinden.
+- [x] Tarayıcı testleri (Chromium ve Firefox): servis yokken doğrulama, sahte yayıncı, değiştirilmiş liste, bozuk ispat, hiçbir istekte N_e yok.
+- [x] `make e2e-web` sonunda servisler kapalıyken sayfa tarayıcıda doğruluyor; `make demo`'da "Doğrulayıcı" düğmesi ve seçmen uygulamasından bağlantı.

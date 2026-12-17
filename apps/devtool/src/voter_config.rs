@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! `devtool voter-config`: the settings built into a **development** build of the voter application
-//! (`apps/voter-web`): the administration's and e-Devlet's public keys and the addresses of this
-//! machine's services. Public values only; the file is still not committed, because every `make keys-dev`
+//! `devtool voter-config` and `devtool verifier-config`: the settings built into a **development** build of
+//! the voter application (`apps/voter-web`: the administration's and e-Devlet's public keys, the addresses of
+//! this machine's services) and of the verifier page (`apps/verifier-web`: the administration's public key,
+//! ArLocal and Anvil). Public values only; the files are still not committed, because every `make keys-dev`
 //! makes other keys.
 //!
 //! Outside development the owner writes this file from the published keys and addresses; a key that comes
@@ -15,12 +16,21 @@ use zkv_config::Config;
 
 use crate::admin::Keys;
 
-/// The file's content. Field names: `apps/voter-web/src/core/config.mjs`, which checks them.
-pub fn content(config: &Config, keys: &Keys, max_delay_ms: Option<u32>) -> Result<Value, String> {
-    let origin = |port_key: &str| -> Result<String, String> {
-        let port = config.port(port_key).map_err(|e| e.message().to_owned())?;
-        Ok(format!("http://127.0.0.1:{port}"))
-    };
+/// `http://127.0.0.1:<port>` of a port setting.
+fn origin(config: &Config, port_key: &str) -> Result<String, String> {
+    let port = config.port(port_key).map_err(|e| e.message().to_owned())?;
+    Ok(format!("http://127.0.0.1:{port}"))
+}
+
+/// The voter application's file. Field names: `apps/voter-web/src/core/config.mjs`, which checks them.
+/// `verifier` is the verifier page's address, for the voter's link.
+pub fn content(
+    config: &Config,
+    keys: &Keys,
+    max_delay_ms: Option<u32>,
+    verifier: Option<&str>,
+) -> Result<Value, String> {
+    let origin = |port_key: &str| origin(config, port_key);
     let mut content = json!({
         "v": 1,
         "environment": "dev",
@@ -36,15 +46,57 @@ pub fn content(config: &Config, keys: &Keys, max_delay_ms: Option<u32>) -> Resul
     if let Some(ms) = max_delay_ms {
         content["maxDelayMs"] = ms.into();
     }
+    if let Some(verifier) = verifier {
+        content["verifier"] = verifier.into();
+    }
     Ok(content)
 }
 
-/// Writes the file for `config`, which must be a development configuration.
-pub fn write(config: &Config, out: &Path, max_delay_ms: Option<u32>) -> Result<(), String> {
-    if config.get("APP_ENV") != Some("dev") {
-        return Err("voter-config: only in development (APP_ENV=dev)".into());
+/// The verifier page's file. Field names: `apps/verifier-web/src/core/config.mjs`. Only for the local
+/// profiles: a real gateway and node are the owner's choice, and a node's address may hold an access key.
+pub fn verifier_content(config: &Config, keys: &Keys) -> Result<Value, String> {
+    if config.get("ARWEAVE_PROFILE") != Some("arlocal")
+        || config.get("ETH_PROFILE") != Some("anvil")
+    {
+        return Err("verifier-config: only with ArLocal and Anvil".into());
     }
-    let content = content(config, &Keys::load(config)?, max_delay_ms)?;
+    Ok(json!({
+        "v": 1,
+        "adminKey": keys.admin.public_key().to_base64(),
+        "gateway": origin(config, "ARLOCAL_PORT")?,
+        "node": origin(config, "ANVIL_PORT")?,
+    }))
+}
+
+/// Writes the voter application's file for `config`, which must be a development configuration.
+pub fn write(
+    config: &Config,
+    out: &Path,
+    max_delay_ms: Option<u32>,
+    verifier: Option<&str>,
+) -> Result<(), String> {
+    development(config, "voter-config")?;
+    save(
+        out,
+        &content(config, &Keys::load(config)?, max_delay_ms, verifier)?,
+    )
+}
+
+/// Writes the verifier page's file for `config`, which must be a development configuration.
+pub fn write_verifier(config: &Config, out: &Path) -> Result<(), String> {
+    development(config, "verifier-config")?;
+    save(out, &verifier_content(config, &Keys::load(config)?)?)
+}
+
+fn development(config: &Config, command: &str) -> Result<(), String> {
+    if config.get("APP_ENV") == Some("dev") {
+        Ok(())
+    } else {
+        Err(format!("{command}: only in development (APP_ENV=dev)"))
+    }
+}
+
+fn save(out: &Path, content: &Value) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&content).map_err(|e| e.to_string())? + "\n";
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

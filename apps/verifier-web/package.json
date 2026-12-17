@@ -2,7 +2,22 @@
   "name": "@zk-pqc-voting/verifier-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Static verifier page; verification runs as Rust compiled to WebAssembly. Phase 11.",
+  "description": "Independent verifier page (Next.js + WebAssembly): an election checked from Arweave and Ethereum alone. Phase 11.",
   "license": "MIT OR Apache-2.0",
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-core.mjs && NEXT_TELEMETRY_DISABLED=1 next build",
+    "start": "node scripts/serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node --test browser/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  },
+  "dependencies": {
+    "next": "16.5.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "use-intl": "4.16.2"
+  }
 }

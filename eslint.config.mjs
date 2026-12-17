@@ -27,12 +27,12 @@ export default [
   },
   {
     // The web applications run in a browser: no Node globals, so that using one is an error.
-    files: ['apps/{voter,admin}-web/src/**/*.{mjs,jsx}', 'scripts/demo/page/*.mjs'],
+    files: ['apps/{voter,admin,verifier}-web/src/**/*.{mjs,jsx}', 'scripts/demo/page/*.mjs'],
     languageOptions: { globals: { ...globals.browser, ...Object.fromEntries(Object.keys(globals.node).filter((k) => !(k in globals.browser)).map((k) => [k, 'off'])) } },
   },
   {
     // Functions given to `page.evaluate` run in the browser, the rest of these files in Node.
-    files: ['apps/{voter,admin}-web/browser/**/*.mjs'],
+    files: ['apps/{voter,admin,verifier}-web/browser/**/*.mjs'],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
   {

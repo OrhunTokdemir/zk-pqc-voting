@@ -119,9 +119,10 @@ test('only the page itself can start, stop and open something', async () => {
     begin: (asked) => calls.push(asked),
     stop: async () => calls.push('stop'),
     link: async () => `http://127.0.0.1:3001/#login=${TOKEN}`,
+    finished: async () => null,
     view: async () => ({ state: 'idle' }),
   };
-  const { origin, close } = await serve({ demo, voterApp: 'http://127.0.0.1:3000' });
+  const { origin, close } = await serve({ demo, voterApp: 'http://127.0.0.1:3000', verifierApp: 'http://127.0.0.1:3002' });
   const ask = (path, { method = 'GET', headers = {}, body } = {}) =>
     new Promise((done, failed) => {
       const r = httpRequest(`${origin}${path}`, { method, headers }, (answer) => {
@@ -147,11 +148,16 @@ test('only the page itself can start, stop and open something', async () => {
   const click = { headers: { 'Sec-Fetch-Site': 'same-origin' } };
   assert.equal((await ask('/open/admin', click)).headers.location, `http://127.0.0.1:3001/#login=${TOKEN}`);
   assert.equal((await ask('/open/voter', click)).headers.location, 'http://127.0.0.1:3000/new');
+  // The verifier: its first page until a result is announced, then that election.
+  assert.equal((await ask('/open/verifier', click)).headers.location, 'http://127.0.0.1:3002/');
+  demo.finished = async () => 'ab'.repeat(28);
+  assert.equal((await ask('/open/verifier', click)).headers.location, `http://127.0.0.1:3002/verify#e=${'ab'.repeat(28)}`);
+  assert.equal((await ask('/open/verifier', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
   for (const site of ['cross-site', 'same-site', 'none']) assert.equal((await ask('/open/admin', { headers: { 'Sec-Fetch-Site': site } })).status, 403);
   assert.equal((await ask('/open/admin')).status, 403);
   demo.busy = false;
   demo.link = async () => null;
-  for (const door of ['admin', 'voter']) assert.equal((await ask(`/open/${door}`, click)).status, 404);
+  for (const door of ['admin', 'voter', 'verifier']) assert.equal((await ask(`/open/${door}`, click)).status, 404);
 
   assert.match((await ask('/')).headers['content-security-policy'], /default-src 'none'/);
   for (const path of ['/server.mjs', '/../server.mjs', '/page/page.mjs']) assert.equal((await ask(path)).status, 404);

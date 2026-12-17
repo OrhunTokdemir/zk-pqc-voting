@@ -40,17 +40,16 @@ async fn main() -> ExitCode {
         Command::VoterConfig(c) => {
             let written = zkv_config::load(&root)
                 .map_err(|e| e.message().to_owned())
-                .and_then(|config| voter_config::write(&config, &c.out, c.max_delay_ms));
-            match written {
-                Ok(()) => {
-                    println!("{}", c.out.display());
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("devtool: {e}");
-                    ExitCode::from(EXIT_USAGE)
-                }
-            }
+                .and_then(|config| {
+                    voter_config::write(&config, &c.out, c.max_delay_ms, c.verifier.as_deref())
+                });
+            written_to(written, &c.out)
+        }
+        Command::VerifierConfig { out } => {
+            let written = zkv_config::load(&root)
+                .map_err(|e| e.message().to_owned())
+                .and_then(|config| voter_config::write_verifier(&config, &out));
+            written_to(written, &out)
         }
         Command::Scenario(s) => {
             let config = match zkv_config::load(&root) {
@@ -106,6 +105,20 @@ async fn main() -> ExitCode {
                     ExitCode::from(1)
                 }
             }
+        }
+    }
+}
+
+/// The end of a command that writes a settings file: its path, or why it was not written.
+fn written_to(written: Result<(), String>, out: &std::path::Path) -> ExitCode {
+    match written {
+        Ok(()) => {
+            println!("{}", out.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("devtool: {e}");
+            ExitCode::from(EXIT_USAGE)
         }
     }
 }

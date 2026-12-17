@@ -236,7 +236,7 @@ impl Report {
     }
 
     /// Adds a check; one that ran before is replaced (a page may retry).
-    fn add(&mut self, check: Check) {
+    pub fn add(&mut self, check: Check) {
         match self.checks.iter_mut().find(|c| c.id == check.id) {
             Some(old) => *old = check,
             None => self.checks.push(check),

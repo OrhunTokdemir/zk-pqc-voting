@@ -925,7 +925,8 @@ aynı N_e ile iki farklı oyu aynı anda gönderir: önce varan sayılır, diğe
 yönetim adına verifier-cli ile denetlenip imzalanır. Yalnızca `.env.e2e`'nin açık değerleri ve
 `make keys-dev` anahtarları kullanılır. verifier-cli dört kez çalışır:
 kısa yol; bütün katmanlar, tam yeniden sayım ve bir fiş (`make e2e-web`'de tarayıcının indirdiği); Ethereum düğümü olmadan
-(çıkış kodu 3 olmalı); yanlış yönetim anahtarıyla (1 olmalı). Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
+(çıkış kodu 3 olmalı); yanlış yönetim anahtarıyla (1 olmalı). `make e2e-web`'de doğrulayıcı sayfası da açık kalır ve
+tarayıcıda aynı oylamayı doğrular (`apps/verifier-web/browser/election.e2e.mjs`). Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
 değil; denetimleri CI özetinde bu başlık altında görünür. *İş:* Uçtan uca (`make e2e`, e2e.yml `e2e`).
 *Karar:* Faz 8, "devtool".
 
@@ -1054,6 +1055,34 @@ oylamanın resmi geliyor, tarihi gelmiyor. `BROWSER=firefox` ve `SCREENSHOTS=<kl
 
 ---
 
+## Doğrulayıcı sayfası: `apps/verifier-web`
+
+Sayfa bir oylamayı yalnızca Arweave ve Ethereum'daki açık kayıtlardan denetler. Denetimin kendisi `crates/verify`'dadır
+(yukarıda); burada sayfanın kuralları ve tarayıcıda çalışması sınanır.
+
+### `apps/verifier-web/test/app.test.mjs`
+**Özet:** Ayarlar yalnızca güvenli adresleri kabul ediyor; bağlantıdaki N_e okunur okunmaz adresten ve geçmişten siliniyor; HTTP kuralları verifier-cli'ınkilerle aynı; her denetim, sorun ve hata iki dilde söyleniyor; güvenlik başlıkları yalnızca ağ geçidine ve düğüme izin veriyor.
+
+Denetim ve sorun adları `crates/verify`'ın Rust kaynağından, hata kodları `crates/verify-wasm`'dan okunur: yeni biri metinsiz
+kalırsa test düşer. Hiçbir hata mesajında adres yoktur (düğümün adresinde erişim anahtarı olabilir). *İş:* Node.
+*Karar:* Faz 11, "Web doğrulayıcısı".
+
+### `apps/verifier-web/browser/verify.test.mjs`
+**Özet:** Gerçek tarayıcıda, yalnızca açık kayıtlardan: dürüst oylama doğrulanıyor; başkasının kayıtları bir şey değiştirmiyor; değiştirilmiş liste, bozuk ispat ve yabancı yayıncı geçmiyor; düğüm yanıt vermezse "tam denetlenemedi"; listede olmayan imzalı fiş itiraz kanıtı; hiçbir istekte N_e yok.
+
+Kayıtlar `crates/verify/examples/records_fixture.rs`'tir: bellekte bir Arweave ağ geçidi ve Ethereum düğümü; arkada hiçbir
+servis yoktur. Sayfa kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Büyük
+oylamada yeniden sayımın düğmeyle başladığı ve yapıştırılan bağlantının alandan silindiği de denetlenir. Chromium ve
+Firefox'ta geçer (`BROWSER=firefox`). *İş:* Tarayıcı. *Karar:* Faz 11, "Web doğrulayıcısı".
+
+### `apps/verifier-web/browser/election.e2e.mjs`
+**Özet:** `make e2e-web`'in sonunda bütün servisler kapalıyken, seçmen kendi bağlantısı ve fişiyle oylamayı tarayıcıda doğruluyor ve oyunu buluyor.
+
+Sayfa yalnızca Anvil ve ArLocal'a bağlanır; başka bir adrese ya da N_e içeren bir istek testi düşürür. Fiş, tarayıcıdaki
+seçmenin indirdiği dosyadır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e`).
+
+---
+
 ## Sahte oylama sayfası: `scripts/demo`
 
 ### `scripts/demo/demo.e2e.mjs`
@@ -1061,11 +1090,12 @@ oylamanın resmi geliyor, tarihi gelmiyor. `BROWSER=firefox` ve `SCREENSHOTS=<kl
 
 Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonra panelde zaman çizelgesi, indirilen
 sonuç dosyaları ve kopyalama gerçek verilerle denetlenir. Sonda devtool'un bütün denetimleri (hile
-denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. *İş:* Uçtan uca (`make e2e-admin`, e2e.yml `e2e`).
+denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. En sonda sayfanın "Doğrulayıcı" düğmesi oylamayı,
+seçmen uygulamasındaki doğrulama bağlantısı da seçmenin kendi oyunu doğrulayıcı sayfasında gösterir. *İş:* Uçtan uca (`make e2e-admin`, e2e.yml `e2e`).
 *Karar:* Faz 10, "Sahte oylama sayfası".
 
 ### `scripts/test/demo.test.mjs`
-**Özet:** Sayfa yalnızca bilinen seçeneklerle yerel deneme düzenini başlatıyor, durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor.
+**Özet:** Sayfa yalnızca bilinen seçeneklerle yerel deneme düzenini başlatıyor, durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor.
 
 *İş:* Node. *Karar:* Faz 10, "Sahte oylama sayfası".
 

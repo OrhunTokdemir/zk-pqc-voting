@@ -182,6 +182,7 @@ export class Demo {
       const answer = await fetch(`${this.votingServer}/v1/elections`, { signal: AbortSignal.timeout(2_000) });
       const { elections } = await answer.json();
       return elections.map(({ manifest: { manifest }, phase, preparation_end: early }) => ({
+        id: manifest.election_id,
         name: manifest.name,
         phase,
         schedule: { ...manifest.schedule, preparation_end: early?.statement.ends_at ?? manifest.schedule.preparation_end },
@@ -189,6 +190,11 @@ export class Demo {
     } catch {
       return [];
     }
+  }
+
+  /** The id of the last election whose result is announced, for the verifier page; `null` before. */
+  async finished() {
+    return (await this.elections()).filter((e) => e.phase === 'final').at(-1)?.id ?? null;
   }
 
   /** What the page shows. */

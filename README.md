@@ -93,7 +93,7 @@ make help           # bütün hedefler
 Testler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir. Araçların kullanımı:
 [`apps/voter-web`](apps/voter-web/README.md) (seçmen uygulaması),
 [`apps/devtool`](apps/devtool/README.md) (sahte seçmenlerle oylama ve rapor),
-[`apps/verifier-cli`](apps/verifier-cli/README.md) (sonucu bağımsız doğrulama),
+[`apps/verifier-cli`](apps/verifier-cli/README.md) ve [`apps/verifier-web`](apps/verifier-web/README.md) (sonucu bağımsız doğrulama),
 [`services/aggregator`](services/aggregator/README.md) (birleştirme ve zincir komutları),
 [`services/arweave-writer`](services/arweave-writer/README.md) (Arweave yüklemesi).
 

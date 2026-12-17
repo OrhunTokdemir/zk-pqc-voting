@@ -39,9 +39,13 @@ pub const USAGE: &str = "usage:
                                (30 to 3600); the guest may take part or not
       --out DIR                run folder (default data/devtool/runs/<election id>)
   devtool report <run folder>  rebuild report.html from summary.json and timings.csv
-  devtool voter-config --out FILE [--max-delay MS]
+  devtool voter-config --out FILE [--max-delay MS] [--verifier URL]
                                the public keys and addresses built into a development build of the voter
-                               application; MS shortens its random wait (dev only)
+                               application; MS shortens its random wait (dev only); URL is the verifier
+                               page its links lead to
+  devtool verifier-config --out FILE
+                               the administration's public key, ArLocal and Anvil, for a development build
+                               of the verifier page
 Shares are a fraction (0.02) or a percentage (2%).";
 
 /// Exit code of a usage error, a refused profile or a refused convenience.
@@ -53,6 +57,7 @@ pub enum Command {
     Scenario(Scenario),
     Report { dir: PathBuf },
     VoterConfig(VoterConfig),
+    VerifierConfig { out: PathBuf },
 }
 
 /// `voter-config`.
@@ -61,6 +66,8 @@ pub struct VoterConfig {
     pub out: PathBuf,
     /// Longest random wait of the application, ms; `None` = the application's own 10 s.
     pub max_delay_ms: Option<u32>,
+    /// The verifier page's address, for the voter's link.
+    pub verifier: Option<String>,
 }
 
 /// `scenario full`.
@@ -139,25 +146,33 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         (Some("voter-config"), first) => {
             parse_voter_config(first.into_iter().chain(it).collect()).map(Command::VoterConfig)
         }
+        (Some("verifier-config"), Some("--out")) => match (it.next(), it.next()) {
+            (Some(out), None) => Ok(Command::VerifierConfig {
+                out: PathBuf::from(out),
+            }),
+            _ => Err("verifier-config: --out FILE only".into()),
+        },
         _ => Err("unknown command".into()),
     }
 }
 
 /// Parses `voter-config`'s options.
 fn parse_voter_config(args: Vec<&str>) -> Result<VoterConfig, String> {
-    let (mut out, mut max_delay_ms) = (None, None);
+    let (mut out, mut max_delay_ms, mut verifier) = (None, None, None);
     let mut it = args.into_iter();
     while let Some(flag) = it.next() {
         let value = it.next().ok_or_else(|| format!("{flag}: missing value"))?;
         match flag {
             "--out" => out = Some(PathBuf::from(value)),
             "--max-delay" => max_delay_ms = Some(number(flag, value, 0, 10_000)? as u32),
+            "--verifier" => verifier = Some(value.to_owned()),
             _ => return Err(format!("unknown option {flag}")),
         }
     }
     Ok(VoterConfig {
         out: out.ok_or("--out is required")?,
         max_delay_ms,
+        verifier,
     })
 }
 
@@ -460,9 +475,33 @@ mod tests {
             parse(&args("voter-config --out x.json --max-delay 0")).unwrap(),
             Command::VoterConfig(VoterConfig {
                 out: PathBuf::from("x.json"),
-                max_delay_ms: Some(0)
+                max_delay_ms: Some(0),
+                verifier: None,
             })
         );
+        assert_eq!(
+            parse(&args(
+                "voter-config --verifier http://127.0.0.1:3002 --out x.json"
+            ))
+            .unwrap(),
+            Command::VoterConfig(VoterConfig {
+                out: PathBuf::from("x.json"),
+                max_delay_ms: None,
+                verifier: Some("http://127.0.0.1:3002".into()),
+            })
+        );
+        assert_eq!(
+            parse(&args("verifier-config --out v.json")).unwrap(),
+            Command::VerifierConfig {
+                out: PathBuf::from("v.json")
+            }
+        );
+        for bad in ["", "--out", "--out v.json x", "--typo v.json"] {
+            assert!(
+                parse(&args(&format!("verifier-config {bad}"))).is_err(),
+                "{bad}"
+            );
+        }
         assert!(parse(&args("report a b")).is_err());
     }
 

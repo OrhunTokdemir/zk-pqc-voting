@@ -16,6 +16,7 @@ on:
       - "apps/admin-cli/**"
       - "apps/admin-web/**"
       - "apps/verifier-cli/**"
+      - "apps/verifier-web/**"
       - "apps/devtool/**"
       - "apps/voter-web/**"
       - "services/**"

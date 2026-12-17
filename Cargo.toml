@@ -19,6 +19,7 @@ members = [
     "crates/metrics",
     "crates/ohttp",
     "crates/verify",
+    "crates/verify-wasm",
     "crates/wasm",
     "services/voting-server",
     "services/verifier-worker",

@@ -160,8 +160,9 @@ test('a link works once and leaves the address; without a session there is only 
   await page.evaluate((token) => (location.hash = `login=${token}`), TOKEN);
   await heading(tr.home.title);
   // The session ends somewhere else: the next answer brings the login back, and nothing stays on the screen.
+  // That answer is the click's, or the panel's own refresh's if it comes first; then the button is gone.
   fake.world.over = true;
-  await button(tr.app.keys).click();
+  await button(tr.app.keys).click({ timeout: 5_000 }).catch(() => {});
   await heading(tr.login.title);
   clean();
 });

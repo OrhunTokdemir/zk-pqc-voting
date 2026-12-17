@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // `make demo`: one page on this computer that runs mock elections (made-up voters, development keys, local
-// chains) and opens the panel and the voter application of the running one.
+// chains) and opens the panel, the voter application and the verifier page of the running one.
 //
-// Usage: node scripts/demo/server.mjs [--port 3002] [--no-open]     (127.0.0.1 only)
+// Usage: node scripts/demo/server.mjs [--port 3004] [--no-open]     (127.0.0.1 only)
 //
 // The page can start and stop programs, so only the page itself may ask: the `Host` must be this address
 // (a name pointed at 127.0.0.1 is refused), changes need this `Origin`, and links need a click on the page.
@@ -40,8 +40,11 @@ async function body(request) {
   return JSON.parse(text);
 }
 
-/** Starts the page for `demo`; port 0 takes a free one. `voterApp` is the voter application's origin. */
-export async function serve({ demo, voterApp, port = 0 }) {
+/**
+ * Starts the page for `demo`; port 0 takes a free one. `voterApp` and `verifierApp` are the origins of the
+ * voter application and the verifier page.
+ */
+export async function serve({ demo, voterApp, verifierApp, port = 0 }) {
   const files = new Map(readdirSync(PAGE).map((name) => [`/${name}`, readFileSync(join(PAGE, name))]));
   files.set('/', files.get('/index.html'));
   let origin;
@@ -57,7 +60,7 @@ export async function serve({ demo, voterApp, port = 0 }) {
       if (method === 'GET' && path === '/state') return send(200, await demo.view());
       if (method === 'GET' && path.startsWith('/open/')) {
         if (headers['sec-fetch-site'] !== 'same-origin') return send(403, { error: 'site' });
-        const to = path === '/open/admin' ? await demo.link() : path === '/open/voter' && demo.busy ? `${voterApp}/new` : null;
+        const to = path === '/open/admin' ? await demo.link() : demo.busy ? await door(path) : null;
         return to ? response.writeHead(302, { ...HEADERS, Location: to }).end() : send(404, { error: 'not_running' });
       }
       if (method === 'POST' && (path === '/start' || path === '/stop')) {
@@ -72,6 +75,13 @@ export async function serve({ demo, voterApp, port = 0 }) {
       return send(400, { error: e instanceof SyntaxError ? 'body' : e.message });
     }
   });
+  /** Where the voter's and the verifier's buttons lead; the verifier opens on the announced result. */
+  async function door(path) {
+    if (path === '/open/voter') return `${voterApp}/new`;
+    if (path !== '/open/verifier') return null;
+    const id = await demo.finished();
+    return id ? `${verifierApp}/verify#e=${encodeURIComponent(id)}` : `${verifierApp}/`;
+  }
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
@@ -91,11 +101,12 @@ function show(url) {
 }
 
 if (import.meta.filename === resolve(process.argv[1] ?? '')) {
-  const { values } = parseArgs({ options: { port: { type: 'string', default: '3002' }, 'no-open': { type: 'boolean', default: false } } });
+  // 3002 is the verifier page's (VERIFIER_WEB_PORT).
+  const { values } = parseArgs({ options: { port: { type: 'string', default: '3004' }, 'no-open': { type: 'boolean', default: false } } });
   const config = loadConfig({ root: ROOT, env: { ...process.env, ZKV_CONFIG: 'e2e' } }).values;
   const at = (key) => `http://127.0.0.1:${config.get(key)}`;
   const demo = new Demo({ root: ROOT, votingServer: at('VOTING_SERVER_PORT') });
-  const page = await serve({ demo, voterApp: at('VOTER_WEB_PORT'), port: Number(values.port) }).catch((e) => {
+  const page = await serve({ demo, voterApp: at('VOTER_WEB_PORT'), verifierApp: at('VERIFIER_WEB_PORT'), port: Number(values.port) }).catch((e) => {
     console.error(e.code === 'EADDRINUSE' ? `demo: port ${values.port} is in use; is the demo running already?` : `demo: ${e.message}`);
     process.exit(1);
   });

@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* What the verifier adds to the voter application's styles (apps/voter-web/app/globals.css). */
+main, nav, footer { max-width: 52rem; }
+.checks { list-style: none; padding: 0; margin: 1rem 0; }
+.checks li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.checks .mark { font-weight: 700; text-align: center; }
+.checks .passed .mark { color: var(--success); }
+.checks .failed .mark { color: var(--danger); }
+.checks .unchecked .mark { color: var(--warning); }
+.checks .running .mark, .checks .waiting .mark { color: var(--muted); }
+.checks small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.checks progress { display: block; margin-top: 0.25rem; }
+.settings { color: var(--muted); font-size: 0.9rem; }
+.file { margin: 0.5rem 0 1rem; }
+pre.command { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem 1rem; font-size: 0.875rem; }

@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -127,16 +127,16 @@ e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + Ar
 
 # The same system, and one more voter who uses the voter application in a browser (the guest). ARGS=--manual
 # leaves the browser to you: registration, preparation, ballot and result by hand.
-e2e-web: disk-check wasm-pkg voter-web ## make e2e plus a voter in a real browser (Playwright; ARGS=--manual: yourself)
+e2e-web: disk-check wasm-pkg voter-web verifier-web ## make e2e plus a voter in a real browser and the verifier page (Playwright; ARGS=--manual: yourself)
 	ZKV_CONFIG=e2e E2E_WEB_REPORTERS="$(NODE_TEST_REPORTERS)" scripts/e2e --web $(ARGS)
 
-# One page on this computer (http://127.0.0.1:3002) that runs mock elections with development keys, Anvil and
+# One page on this computer (http://127.0.0.1:3004) that runs mock elections with development keys, Anvil and
 # ArLocal, and opens the panel and the voter application of the running one. Ctrl-C stops everything.
-demo: disk-check wasm-pkg voter-web admin-web ## Mock elections from one page in the browser: be the administrator, a voter, or both
+demo: disk-check wasm-pkg voter-web verifier-web admin-web ## Mock elections from one page in the browser: be the administrator, a voter, or both
 	node scripts/demo/server.mjs $(ARGS)
 
 # The same page, panel and voter application driven by Playwright during a whole election.
-e2e-admin: disk-check wasm-pkg voter-web admin-web ## Whole mock election in a real browser, by one person who is the administration and a voter
+e2e-admin: disk-check wasm-pkg voter-web verifier-web admin-web ## Whole mock election in a real browser, by one person who is the administration and a voter
 	node --test $(NODE_TEST_REPORTERS) scripts/demo/demo.e2e.mjs
 
 # The OWNER's own run on turbo-dev with their Solana devnet key from .env (ARWEAVE_PROFILE=turbo-dev,
@@ -170,13 +170,17 @@ wasm: ## Build the browser crates for wasm32 (voter proofs; OHTTP and the device
 WASM_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_wasm.wasm
 
 # RUSTFLAGS is emptied: a setting for this machine's processor (AVX2 in e2e.yml) means nothing to wasm32.
-wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests) and target/wasm-pkg/web (with the worker)
+WASM_VERIFY_OUT := target/wasm32-unknown-unknown/release/zk_pqc_voting_verify_wasm.wasm
+
+wasm-pkg: ## wasm packages: target/wasm-pkg/node (tests), target/wasm-pkg/web (with the worker), target/wasm-pkg/verify (the verifier page)
 	@command -v wasm-bindgen >/dev/null || { echo "wasm-bindgen is not installed: make install-tools" >&2; exit 1; }
 	RUSTFLAGS= cargo build --locked --release -p zk-pqc-voting-wasm --target wasm32-unknown-unknown
 	wasm-bindgen --target nodejs --out-dir target/wasm-pkg/node $(WASM_OUT)
 	echo '{ "type": "commonjs" }' > target/wasm-pkg/node/package.json
 	wasm-bindgen --target web --out-dir target/wasm-pkg/web $(WASM_OUT)
 	cp crates/wasm/js/*.mjs target/wasm-pkg/web/
+	RUSTFLAGS= cargo build --locked --release -p zk-pqc-voting-verify-wasm --target wasm32-unknown-unknown
+	wasm-bindgen --target web --out-dir target/wasm-pkg/verify $(WASM_VERIFY_OUT)
 
 # Node test runs also write one JSON line per test for the CI job summary (scripts/test-reporter.mjs,
 # scripts/test-summary.mjs); locally that goes to a file in the temporary directory (not /dev/null: the
@@ -196,6 +200,11 @@ wasm-test: wasm-pkg ## wasm build in Node: the voter's object, both proofs, the 
 voter-web: ## Voter application: static files without settings (Next.js)
 	cd apps/voter-web && NEXT_TELEMETRY_DISABLED=1 npx --no next build
 
+# The verifier page as static files in apps/verifier-web/out. Its settings (the administration's key, the gateway and
+# the node) and the wasm core are added by `npm run build -w apps/verifier-web`; the browser tests add their own.
+verifier-web: ## Verifier page: static files without settings (Next.js)
+	cd apps/verifier-web && NEXT_TELEMETRY_DISABLED=1 npx --no next build
+
 # The panel as static files in apps/admin-web/out, with the headers it must be served under (headers.json).
 # `admin-cli panel` serves them on the administration's own computer; they hold no setting and no secret.
 admin-web: ## Administration panel: static files for `admin-cli panel` (Next.js)
@@ -207,13 +216,15 @@ panel: admin-web ## Open the administration panel on this computer (real electio
 	cargo build --release --locked -p zk-pqc-voting-admin-cli
 	target/release/admin-cli $(ARGS) panel --open
 
-# Both web applications in a real browser (docs/TESTS.md). The voter application: the core with its worker,
+# The web applications in a real browser (docs/TESTS.md). The voter application: the core with its worker,
 # WebCrypto and IndexedDB, then the screens, against in-memory services with public test keys. The panel: its
-# screens against a fake of admin-cli's local server. BROWSER=firefox picks another browser; install them once
-# with `npx playwright install chromium firefox`.
-browser-test: wasm-pkg voter-web admin-web ## Voter application and panel in a real browser (Playwright): flow, storage, what leaves the device, screens
+# screens against a fake of admin-cli's local server. The verifier page: against an election's public records
+# in memory (an Arweave gateway and an Ethereum node, no service). BROWSER=firefox picks another browser;
+# install them once with `npx playwright install chromium firefox`.
+browser-test: wasm-pkg voter-web admin-web verifier-web ## Voter application, panel and verifier page in a real browser (Playwright): flow, storage, what leaves the device, screens
 	cargo build --locked -p zk-pqc-voting-devtool --example voter_fixture
-	node --test $(NODE_TEST_REPORTERS) "apps/{voter,admin}-web/browser/*.test.mjs"
+	cargo build --locked -p zk-pqc-voting-verify --features aws-lc --example records_fixture
+	node --test $(NODE_TEST_REPORTERS) "apps/{voter,admin,verifier}-web/browser/*.test.mjs"
 
 # The simd128 build goes to its own target folder: another RUSTFLAGS value would rebuild everything in
 # target/wasm32-unknown-unknown each time.
