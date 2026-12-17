@@ -8,9 +8,10 @@ import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 import { amount } from '../src/core/amounts.mjs';
 import { ask, loginToken } from '../src/core/api.mjs';
-import { depthFor, emptyCandidate, emptyForm, LIMITS, problems, request, TIMES } from '../src/core/draft.mjs';
+import { depthFor, emptyCandidate, emptyForm, LIMITS, planned, problems, request, TIMES } from '../src/core/draft.mjs';
+import { PARTS, PRESETS, timesOf } from '../src/core/plan.mjs';
 import { PROVINCES } from '../src/core/provinces.mjs';
-import { earlyEnds, inForce, isClosed, rejected, waiting } from '../src/core/steps.mjs';
+import { earlyEnds, inForce, isClosed, nextStep, rejected, waiting } from '../src/core/steps.mjs';
 import { parseLocal, toLocal } from '../src/core/times.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -82,14 +83,64 @@ test('each mistake in the form is named', () => {
   for (const max of ['17', 'x', '256']) assert.deepEqual(codes('voters', filled({ max_age: max })), ['max_age'], max);
   for (const most of ['', '0', '1025', '1.5']) assert.deepEqual(codes('voters', filled({ max_voters: most })), ['max_voters'], most);
 
-  const at = (...minutes) => filled(Object.fromEntries(TIMES.map((k, i) => [k, toLocal(NOW + minutes[i] * 60)])));
+  const typed = (times) => filled({ ...times, plan: { ...emptyForm(NOW).plan, by: 'dates' } });
+  const at = (...minutes) => typed(Object.fromEntries(TIMES.map((k, i) => [k, toLocal(NOW + minutes[i] * 60)])));
   assert.deepEqual(codes('schedule', at(1, 1, 2, 2, 3)), []);
   assert.deepEqual(codes('schedule', at(0, 1, 2, 2, 3)), ['cutoff_past']);
   assert.deepEqual(codes('schedule', at(2, 1, 3, 3, 4)), ['preparation_early']);
   assert.deepEqual(codes('schedule', at(1, 2, 2, 2, 3)), ['preparation_order']);
   assert.deepEqual(codes('schedule', at(1, 1, 3, 2, 4)), ['voting_early']);
   assert.deepEqual(codes('schedule', at(1, 1, 2, 3, 3)), ['voting_order']);
-  assert.deepEqual(codes('schedule', filled({ voting_end: '' })), ['time_missing']);
+  assert.deepEqual(codes('schedule', typed({ voting_end: '' })), ['time_missing']);
+});
+
+test('the five dates follow from a start and three lengths', () => {
+  const plan = (change) => ({ ...emptyForm(NOW).plan, ...change });
+  const minutes = (p, now = NOW) => TIMES.map((k) => (parseLocal(timesOf(p, now)[k]) - now) / 60);
+  // As soon as possible: five minutes to read and sign, at a whole minute.
+  assert.deepEqual(minutes(plan(PRESETS.quick)), [5, 5, 13, 15, 20]);
+  assert.equal(parseLocal(timesOf(plan(PRESETS.quick), NOW + 1).registration_cutoff), NOW + 6 * 60);
+  const chosen = plan({ start: 'at', at: toLocal(NOW + 3_600), preparation: { amount: '2', unit: 'hours' }, pause: { amount: '0', unit: 'days' }, voting: { amount: '1', unit: 'days' } });
+  assert.deepEqual(minutes(chosen), [60, 60, 180, 180, 180 + 1_440]);
+
+  // Every ready-made schedule is accepted at once, at any second of a minute.
+  for (const preset of Object.values(PRESETS)) {
+    for (const now of [NOW, NOW + 1, NOW + 59]) {
+      const form = planned({ ...filled(), plan: { ...emptyForm(now).plan, ...preset } }, now);
+      assert.deepEqual(codes('schedule', form, now), []);
+    }
+  }
+  // Typed dates are left alone.
+  const typed = filled({ voting_end: '2030-01-01T10:00', plan: plan({ by: 'dates' }) });
+  assert.equal(planned(typed, NOW + 500), typed);
+
+  for (const part of PARTS) {
+    for (const amount of ['', '-1', '1.5', 'x', ...(part === 'pause' ? [] : ['0'])]) {
+      const form = filled({ plan: plan({ [part]: { amount, unit: 'hours' } }) });
+      assert.deepEqual(codes('schedule', planned(form, NOW)), [`length_${part}`], `${part} ${amount}`);
+    }
+  }
+  assert.deepEqual(codes('schedule', filled({ plan: plan({ at: '' }) })), ['start_missing']);
+  // Time passed since the dates were worked out.
+  const soon = planned(filled({ plan: plan(PRESETS.quick) }), NOW);
+  assert.deepEqual([codes('schedule', soon, NOW + 299), codes('schedule', soon, NOW + 300)], [[], ['moved']]);
+  assert.deepEqual(codes('schedule', planned(soon, NOW + 300), NOW + 300), []);
+});
+
+test('the next step says who has to act, and until when', () => {
+  const schedule = { registration_cutoff: 1_000, preparation_start: 1_500, preparation_end: 2_000, voting_start: 3_000, voting_end: 4_000 };
+  const step = (phase, now, gates = {}, early = null) => nextStep({ phase, schedule, preparation_end: early, gates: { voting_root: 'not_ready', result: 'not_ready', ...gates } }, now);
+  assert.deepEqual(step('registration', 0), { key: 'registration', at: 1_000 });
+  assert.deepEqual(step('preparation', 1_200), { key: 'before_preparation', at: 1_500 });
+  assert.deepEqual(step('preparation', 1_600), { key: 'preparation', at: 2_000 });
+  assert.deepEqual(step('preparation', 1_600, {}, 1_800), { key: 'preparation', at: 1_800 });
+  assert.deepEqual(step('preparation', 2_000), { key: 'tree' });
+  assert.deepEqual(step('preparation', 2_100, { voting_root: 'waiting' }), { key: 'sign_voting-root', sign: 'voting-root', at: 3_000 });
+  assert.deepEqual(step('preparation', 2_200, { voting_root: 'signed' }), { key: 'before_voting', at: 3_000 });
+  assert.deepEqual(step('voting', 3_100, { voting_root: 'signed' }), { key: 'voting', at: 4_000 });
+  assert.deepEqual(step('counting', 4_100, { voting_root: 'signed' }), { key: 'counting' });
+  assert.deepEqual(step('counting', 4_200, { voting_root: 'signed', result: 'waiting' }), { key: 'sign_result', sign: 'result' });
+  assert.deepEqual(step('final', 4_300, { voting_root: 'signed', result: 'signed' }), { key: 'final' });
 });
 
 test('amounts are never rounded up, and a small one is not shown as zero', () => {

@@ -173,7 +173,8 @@ impl Terminal for Tty {
 }
 
 /// Development only (`--yes` with `--dev-seed`): shows everything and confirms by itself. Used by the
-/// automated elections with fake voters.
+/// automated elections with fake voters. A program that started the panel this way presses Enter for a new
+/// link by writing a line to standard input (scripts/demo).
 pub struct Unattended;
 
 impl Terminal for Unattended {
@@ -191,7 +192,10 @@ impl Terminal for Unattended {
     }
 
     fn wait_for_enter(&mut self) -> Result<(), String> {
-        Err("nobody is at the terminal".into())
+        match std::io::stdin().read_line(&mut String::new()) {
+            Ok(1..) => Ok(()),
+            _ => Err("nobody is at the terminal".into()),
+        }
     }
 }
 

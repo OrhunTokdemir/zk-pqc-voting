@@ -30,3 +30,23 @@ export const isClosed = ({ phase }) => phase === 'counting' || phase === 'final'
 
 /** The sum of rejected submissions, whatever the reason. */
 export const rejected = (counts) => Object.values(counts.rejected).reduce((sum, n) => sum + n, 0);
+
+/**
+ * What happens next with an election, as the first line of its screen: `key` names the sentence, `at` is when
+ * it ends (Unix seconds) and `sign` the signature that is needed now.
+ */
+export function nextStep(election, now) {
+  const { phase, gates } = election;
+  const schedule = inForce(election);
+  const [sign] = waiting(election);
+  if (sign === 'voting-root') return { key: 'sign_voting-root', sign, at: schedule.voting_start };
+  if (sign) return { key: `sign_${sign}`, sign };
+  if (phase === 'registration') return { key: 'registration', at: schedule.registration_cutoff };
+  if (phase === 'preparation') {
+    if (gates.voting_root === 'signed') return { key: 'before_voting', at: schedule.voting_start };
+    const part = preparation(schedule, now);
+    if (part === 'before') return { key: 'before_preparation', at: schedule.preparation_start };
+    return part === 'running' ? { key: 'preparation', at: schedule.preparation_end } : { key: 'tree' };
+  }
+  return phase === 'voting' ? { key: 'voting', at: schedule.voting_end } : { key: phase };
+}

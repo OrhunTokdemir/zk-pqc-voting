@@ -11,12 +11,10 @@
 #                                                  (127.0.0.1:VOTER_WEB_PORT) and one more voter, the guest,
 #                                                  who uses it in a browser: a Playwright test, or with
 #                                                  --manual the person at the terminal
-#   ZKV_CONFIG=e2e scripts/e2e --admin --manual [devtool options]
-#                                                  make e2e-admin ARGS=--manual: the same system with
-#                                                  admin-api; the person at the terminal is the
-#                                                  administration and does its part in the panel
-#                                                  (`admin-cli panel`, started by them in a second
-#                                                  terminal), devtool brings the fake voters
+#   ZKV_CONFIG=e2e scripts/e2e --demo <devtool options>
+#                                                  started by scripts/demo (make demo): the voter application
+#                                                  and admin-api together, no terminal; a line on standard
+#                                                  input ends it after the election
 #   scripts/e2e --turbo-dev [devtool options]      make e2e-turbo-dev: the OWNER's own run with .env
 #                                                  (ARWEAVE_PROFILE=turbo-dev, the owner's Solana devnet key);
 #                                                  asks for the word "turbo-dev" on a terminal. Never in CI.
@@ -42,18 +40,25 @@ turbo=0
 web=0
 admin=0
 manual=0
+demo=0
 if [[ "${1:-}" == "--turbo-dev" ]]; then
   turbo=1
   shift
-elif [[ "${1:-}" == "--web" || "${1:-}" == "--admin" ]]; then
-  [[ "$1" == "--web" ]] && web=1 || admin=1
+elif [[ "${1:-}" == "--demo" ]]; then
+  web=1
+  admin=1
+  manual=1
+  demo=1
+  shift
+  (( $# )) || die "--demo needs devtool's options: start it with 'make demo'"
+elif [[ "${1:-}" == "--web" ]]; then
+  web=1
   shift
   if [[ "${1:-}" == "--manual" ]]; then
     manual=1
     shift
     [[ -t 0 ]] || die "--manual is for a person: run it from a terminal"
   fi
-  (( web || manual )) || die "--admin needs --manual: the panel waits for a person"
 fi
 if (( turbo )); then
   [[ -z "${ZKV_CONFIG:-}" ]] || die "--turbo-dev uses .env; unset ZKV_CONFIG"
@@ -95,7 +100,7 @@ if (( web )); then
 fi
 if (( admin )); then
   ports+=(ADMIN_API_PORT)
-  [[ -f apps/admin-web/out/headers.json ]] || die "the panel is not built: run it as 'make e2e-admin ARGS=--manual'"
+  [[ -f apps/admin-web/out/headers.json ]] || die "the panel is not built: start it with 'make demo'"
 fi
 for p in "${ports[@]}"; do
   port_in_use "${!p}" && die "port ${!p} ($p) is already in use"
@@ -242,10 +247,13 @@ if (( web )); then
   rm -rf "$app"
   cp -r apps/voter-web/out "$app"
   delay=(--max-delay 500)
-  (( manual )) && delay=()
+  (( manual && ! demo )) && delay=()
   "$bin/devtool" voter-config --out "$root/data/e2e/voter-config.json" "${delay[@]}"
   node apps/voter-web/scripts/build-core.mjs --config "$root/data/e2e/voter-config.json" --out "$app/voter" >/dev/null
-  start voter-web node apps/voter-web/scripts/serve.mjs --port "$VOTER_WEB_PORT" --out "$app"
+  # In the demo the first visit of /new forgets the voter of an earlier demo.
+  fresh=()
+  (( demo )) && fresh=(--fresh)
+  start voter-web node apps/voter-web/scripts/serve.mjs --port "$VOTER_WEB_PORT" --out "$app" "${fresh[@]}"
   wait_until "voter application" 100 port_in_use "$VOTER_WEB_PORT"
 fi
 if (( admin )); then
@@ -263,12 +271,9 @@ rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.h
   "$run/guest.json" "$run/guest-receipt.json"
 args=("$@")
 if (( ! ${#args[@]} )); then
-  args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
-  # In the panel's election the group size is the server's setting.
-  (( admin )) || args+=(--group-size 4)
+  args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5% --group-size 4)
 fi
-(( admin )) && args+=(--panel)
-if (( web )); then
+if (( web && ! demo )); then
   # Four candidates: all but the second have a test picture.
   args=(--candidates 4 "${args[@]}")
   # How much longer both windows stay open for the guest (seconds).
@@ -277,10 +282,8 @@ fi
 setsid "$bin/devtool" scenario full --out "$root/$run" "${args[@]}" < /dev/null &
 devtool=$!
 
-if (( admin )); then
-  echo "e2e: you are the administration. Open the panel in a second terminal, in this folder, with:"
-  echo "e2e:   ZKV_CONFIG=e2e target/release/admin-cli --dev-seed --lang tr panel"
-  echo "e2e: devtool says below when its voters are registered and which schedule suits a trial."
+if (( demo )); then
+  echo "e2e: the mock election runs"
 elif (( manual )); then
   echo "e2e: the voter application: http://127.0.0.1:$VOTER_WEB_PORT"
   echo "e2e: your test account is in $run/guest.json as soon as devtool waits for your registration."
@@ -326,7 +329,10 @@ if [[ -n "$browser" ]] && (( status == 0 )); then
   browser=""
   (( status == 0 )) || echo "e2e: the voter in the browser did not see the result" >&2
 fi
-if (( manual && status == 0 )); then
+if (( demo && status == 0 )); then
+  echo "e2e: the mock election is finished"
+  read -r _ || true
+elif (( manual && status == 0 )); then
   read -r -p "e2e: the election is finished. Look at the result in the browser, then press Enter to stop everything. " _ || true
 fi
 

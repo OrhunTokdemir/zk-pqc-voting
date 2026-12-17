@@ -17,6 +17,7 @@ use zk_pqc_voting_admin_cli::clients::Clients;
 use zk_pqc_voting_admin_cli::commands::{App, KeySource};
 use zk_pqc_voting_admin_cli::flow::Flow;
 use zk_pqc_voting_admin_cli::keyfile;
+use zk_pqc_voting_admin_cli::panel::browser::Browser;
 use zk_pqc_voting_admin_cli::panel::files::{BUILD, Files};
 use zk_pqc_voting_admin_cli::panel::{self, Address};
 use zk_pqc_voting_admin_cli::sign::Trust;
@@ -113,12 +114,22 @@ async fn run(args: Args, lang: Lang, config: &Config) -> Result<(), String> {
         clients: Clients::from_config(config)?,
         clock: Arc::new(settings::now),
     };
-    if args.command == Command::Panel {
+    if let Command::Panel { open } = args.command {
         let url = config
             .require("ADMIN_PANEL_URL")
             .map_err(settings::message)?;
         let files = Files::load(&config.root().join(BUILD))?;
-        return panel::run(flow, Address::parse(url)?, files, key, lang, terminal).await;
+        let browser = open.then(|| Browser::new(config.root()));
+        return panel::run(
+            flow,
+            Address::parse(url)?,
+            files,
+            key,
+            lang,
+            terminal,
+            browser,
+        )
+        .await;
     }
     let mut app = App {
         lang,
@@ -127,7 +138,7 @@ async fn run(args: Args, lang: Lang, config: &Config) -> Result<(), String> {
         terminal: terminal.as_mut(),
     };
     match args.command {
-        Command::Help | Command::Keygen | Command::Panel => Ok(()),
+        Command::Help | Command::Keygen | Command::Panel { .. } => Ok(()),
         Command::Pending => app.pending().await,
         Command::SignElection(id) => app.sign_election(&id).await,
         Command::SignPreparationEnd { id, at } => app.sign_preparation_end(&id, at).await,

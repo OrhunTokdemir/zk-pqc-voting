@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use zkv_net::ServeOptions;
 
+use super::browser::Browser;
 use super::files::Files;
 use super::{Address, LINK_SECS, Panel, router};
 use crate::commands::KeySource;
@@ -24,6 +25,7 @@ fn welcome(
     key: &KeySource,
     lang: Lang,
     terminal: &mut dyn Terminal,
+    browser: Option<&Browser>,
 ) -> Result<(), String> {
     if !panel.is_unlocked() {
         panel.unlock(key.unlock(lang, &panel.flow.trust.admin, terminal)?);
@@ -39,6 +41,13 @@ fn welcome(
         }
     });
     terminal.say(&format!("  {link}"));
+    // Without a browser the person still has the printed link.
+    if let Some(Err(e)) = browser.map(|b| b.show(&link)) {
+        terminal.say(&match lang {
+            Lang::Tr => format!("Tarayıcı açılamadı ({e}); bağlantıyı siz açın."),
+            Lang::En => format!("The browser could not be opened ({e}); open the link yourself."),
+        });
+    }
     terminal.say(lang.pick(
         "Enter: anahtarın kilidini aç, yeni bağlantı yaz. Ctrl-C: paneli kapat.",
         "Enter: unlock the key, print a new link. Ctrl-C: close the panel.",
@@ -55,6 +64,7 @@ pub async fn run(
     key: KeySource,
     lang: Lang,
     mut terminal: Box<dyn Terminal + Send>,
+    browser: Option<Browser>,
 ) -> Result<(), String> {
     let options = ServeOptions {
         tls: None,
@@ -70,13 +80,21 @@ pub async fn run(
         lang,
         Arc::new(|line: &str| println!("{line}")),
     );
-    welcome(&panel, &key, lang, terminal.as_mut())?;
+    let browser = browser.map(Arc::new);
+    welcome(&panel, &key, lang, terminal.as_mut(), browser.as_deref())?;
 
     // Reading the terminal blocks, so it has a thread of its own. It ends with the program.
     let at_terminal = panel.clone();
+    let opener = browser.clone();
     std::thread::spawn(move || {
         while terminal.wait_for_enter().is_ok() {
-            if let Err(e) = welcome(&at_terminal, &key, lang, terminal.as_mut()) {
+            if let Err(e) = welcome(
+                &at_terminal,
+                &key,
+                lang,
+                terminal.as_mut(),
+                opener.as_deref(),
+            ) {
                 terminal.say(&e);
             }
         }
@@ -94,5 +112,8 @@ pub async fn run(
     .await;
     ticker.abort();
     panel.close().await;
+    if let Some(b) = browser {
+        b.forget();
+    }
     served.map_err(|e| e.to_string())
 }

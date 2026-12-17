@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -130,10 +130,14 @@ e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + Ar
 e2e-web: disk-check wasm-pkg voter-web ## make e2e plus a voter in a real browser (Playwright; ARGS=--manual: yourself)
 	ZKV_CONFIG=e2e E2E_WEB_REPORTERS="$(NODE_TEST_REPORTERS)" scripts/e2e --web $(ARGS)
 
-# The same system with admin-api, and you are the administration: you prepare the election, publish it, sign the
-# voting root and the result in the panel, which you open in a second terminal with the command it prints.
-e2e-admin: disk-check admin-web ## Whole election by hand in the panel, with 8 fake voters (ARGS=--manual)
-	ZKV_CONFIG=e2e scripts/e2e --admin $(ARGS)
+# One page on this computer (http://127.0.0.1:3002) that runs mock elections with development keys, Anvil and
+# ArLocal, and opens the panel and the voter application of the running one. Ctrl-C stops everything.
+demo: disk-check wasm-pkg voter-web admin-web ## Mock elections from one page in the browser: be the administrator, a voter, or both
+	node scripts/demo/server.mjs $(ARGS)
+
+# The same page, panel and voter application driven by Playwright during a whole election.
+e2e-admin: disk-check wasm-pkg voter-web admin-web ## Whole mock election in a real browser, by one person who is the administration and a voter
+	node --test $(NODE_TEST_REPORTERS) scripts/demo/demo.e2e.mjs
 
 # The OWNER's own run on turbo-dev with their Solana devnet key from .env (ARWEAVE_PROFILE=turbo-dev,
 # ETH_PROFILE=anvil, APP_ENV=dev, VOTING_DB_SCHEMA and EDEVLET_DB_SCHEMA not `public`). Shows the writer's
@@ -194,6 +198,12 @@ voter-web: ## Voter application: static files without settings (Next.js)
 # `admin-cli panel` serves them on the administration's own computer; they hold no setting and no secret.
 admin-web: ## Administration panel: static files for `admin-cli panel` (Next.js)
 	npm run build -w apps/admin-web
+
+# The real panel, with the settings of admin-cli and the administration's key. It asks for the password on this
+# terminal and then opens the browser.
+panel: admin-web ## Open the administration panel on this computer (real elections; asks for the key's password)
+	cargo build --release --locked -p zk-pqc-voting-admin-cli
+	target/release/admin-cli $(ARGS) panel --open
 
 # Both web applications in a real browser (docs/TESTS.md). The voter application: the core with its worker,
 # WebCrypto and IndexedDB, then the screens, against in-memory services with public test keys. The panel: its

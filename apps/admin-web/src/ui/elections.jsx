@@ -8,7 +8,7 @@ import { inForce, waiting } from '../core/steps.mjs';
 import { useLive } from './panel.jsx';
 import { Loading, usePhaseName } from './pieces.jsx';
 
-/** The first screen: drafts that wait for their signature, then every election under three headings. */
+/** The first screen: what waits for a signature of the administration, then every election under three headings. */
 export function Elections({ go }) {
   const t = useTranslations('elections');
   const group = useTranslations('group');
@@ -16,17 +16,24 @@ export function Elections({ go }) {
   const elections = useLive('/v1/admin/elections');
   const now = useNow();
   const listed = elections.data?.elections.map((e) => ({ ...e, schedule: inForce(e) }));
+  const mine = listed?.filter((e) => waiting(e).length > 0) ?? [];
+  const waits = (drafts.data?.drafts.length ?? 0) + mine.length;
   return (
     <Screen title={t('title')}>
       <button type="button" className="primary" onClick={() => go({ at: 'wizard' })}>
         {t('new')}
       </button>
       <Loading live={drafts} />
-      {drafts.data?.drafts.length > 0 && (
+      {waits > 0 && (
         <section>
-          <h2>{t('drafts')}</h2>
+          <h2>{t('for_you')}</h2>
           <ul className="cards">
-            {drafts.data.drafts.map((d) => (
+            {mine.map((e) => (
+              <li key={e.election_id}>
+                <Card election={e} now={now} open={() => go({ at: 'election', id: e.election_id })} />
+              </li>
+            ))}
+            {drafts.data?.drafts.map((d) => (
               <li key={d.election_id}>
                 <button type="button" className="card" onClick={() => go({ at: 'draft', id: d.election_id })}>
                   <strong>{d.name}</strong>
@@ -42,7 +49,7 @@ export function Elections({ go }) {
       )}
       {!drafts.error && <Loading live={elections} />}
       {listed?.length === 0 && <p>{t('none')}</p>}
-      {grouped(listed ?? [], now).map(([key, all]) => (
+      {grouped(listed?.filter((e) => !mine.includes(e)) ?? [], now).map(([key, all]) => (
         <section key={key}>
           <h2>{group(key)}</h2>
           <ul className="cards">

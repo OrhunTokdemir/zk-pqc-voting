@@ -97,4 +97,13 @@ test('the headers allow our own files, the four services and the known inline sc
     assert.equal(response.headers.get('content-security-policy'), headers['Content-Security-Policy']);
   }
   assert.equal((await fetch(site.origin, { method: 'POST' })).status, 405);
+
+  // `/new` is only for mock elections. There the first visit forgets an earlier run's voter; a later one must
+  // not delete this run's.
+  assert.equal((await fetch(`${site.origin}/new`)).status, 404);
+  const mock = await serve({ out, fresh: true });
+  t.after(() => mock.close());
+  const cleared = [];
+  for (const path of ['/', '/new', '/new', '/']) cleared.push((await fetch(mock.origin + path)).headers.get('clear-site-data'));
+  assert.deepEqual(cleared, [null, '"storage"', null, null]);
 });

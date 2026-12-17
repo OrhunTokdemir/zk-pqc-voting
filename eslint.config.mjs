@@ -27,7 +27,7 @@ export default [
   },
   {
     // The web applications run in a browser: no Node globals, so that using one is an error.
-    files: ['apps/{voter,admin}-web/src/**/*.{mjs,jsx}'],
+    files: ['apps/{voter,admin}-web/src/**/*.{mjs,jsx}', 'scripts/demo/page/*.mjs'],
     languageOptions: { globals: { ...globals.browser, ...Object.fromEntries(Object.keys(globals.node).filter((k) => !(k in globals.browser)).map((k) => [k, 'off'])) } },
   },
   {

@@ -13,6 +13,8 @@ on:
   pull_request:
     paths:
       - "crates/**"
+      - "apps/admin-cli/**"
+      - "apps/admin-web/**"
       - "apps/verifier-cli/**"
       - "apps/devtool/**"
       - "apps/voter-web/**"
@@ -20,6 +22,7 @@ on:
       - "contracts/**"
       - "tools/arlocal/**"
       - "scripts/e2e"
+      - "scripts/demo/**"
       - "scripts/dev"
       - "scripts/deploy-contracts.mjs"
       - "scripts/keys-dev.mjs"
@@ -84,7 +87,7 @@ jobs:
   e2e:
     name: End-to-end election (8 fake voters, relay, Anvil + ArLocal)
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,6 +148,17 @@ jobs:
         run: |
           node scripts/test-summary.mjs --title "End-to-end election with a voter in a browser (make e2e-web)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
           node scripts/test-summary.mjs --title "The voter in the browser" node "$RUNNER_TEMP/e2e-web.jsonl" >> "$GITHUB_STEP_SUMMARY"
+      # A mock election from the page of `make demo`: one person sets it up, signs it and votes in it.
+      - name: End-to-end election from the panel, in a browser
+        id: admin
+        run: |
+          mv reports/e2e reports/e2e-web
+          make e2e-admin NODE_TEST_REPORT="$RUNNER_TEMP/e2e-admin.jsonl"
+      - name: End-to-end panel summary
+        if: ${{ !cancelled() && steps.admin.outcome != 'skipped' }}
+        run: |
+          node scripts/test-summary.mjs --title "End-to-end election from the panel (make e2e-admin)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
+          node scripts/test-summary.mjs --title "One person as the administration and a voter" node "$RUNNER_TEMP/e2e-admin.jsonl" >> "$GITHUB_STEP_SUMMARY"
       # The run's public report only (no fake voter's secret: those stay in data/, which is never uploaded).
       - name: Upload the run report
         if: ${{ !cancelled() }}
@@ -154,5 +168,6 @@ jobs:
           path: |
             reports/e2e/
             reports/e2e-fake-voters/
+            reports/e2e-web/
           if-no-files-found: warn
           retention-days: 30

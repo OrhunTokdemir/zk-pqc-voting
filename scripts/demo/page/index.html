@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sahte oylama</title>
+    <link rel="stylesheet" href="/page.css">
+    <script type="module" src="/page.mjs"></script>
+  </head>
+  <body>
+    <div class="mock" data-text="banner"></div>
+    <main>
+      <h1 data-text="title"></h1>
+
+      <form id="setup" hidden>
+        <p data-text="intro"></p>
+        <label for="voters" data-text="voters"></label>
+        <input id="voters" type="number" min="2" max="64" value="8" required>
+        <small data-text="voters_hint"></small>
+        <fieldset>
+          <legend data-text="signing"></legend>
+          <label class="choice"><input type="radio" name="signing" value="automatic" checked> <span data-text="signing_automatic"></span></label>
+          <label class="choice"><input type="radio" name="signing" value="panel"> <span data-text="signing_panel"></span></label>
+        </fieldset>
+        <div id="length-part">
+          <label for="length" data-text="length"></label>
+          <select id="length">
+            <option value="short" data-text="length_short"></option>
+            <option value="medium" data-text="length_medium" selected></option>
+            <option value="long" data-text="length_long"></option>
+          </select>
+        </div>
+        <label class="choice"><input id="cheating" type="checkbox"> <span data-text="cheating"></span></label>
+        <button type="submit" class="primary" data-text="start"></button>
+      </form>
+
+      <section id="running" hidden aria-live="polite">
+        <p id="status" class="status"></p>
+        <div id="elections"></div>
+        <div id="doors" class="doors">
+          <div class="door">
+            <h2 data-text="admin"></h2>
+            <p id="admin-text"></p>
+            <a class="button primary" href="/open/admin" target="_blank" rel="noopener" data-text="open_admin"></a>
+          </div>
+          <div class="door">
+            <h2 data-text="voter"></h2>
+            <p id="voter-text"></p>
+            <dl id="account">
+              <div><dt data-text="identity"></dt><dd><code id="identity"></code> <button type="button" data-copy="identity" data-text="copy"></button></dd></div>
+              <div><dt data-text="password"></dt><dd><code id="password"></code> <button type="button" data-copy="password" data-text="copy"></button></dd></div>
+            </dl>
+            <a class="button primary" href="/open/voter" target="_blank" rel="noopener" data-text="open_voter"></a>
+          </div>
+        </div>
+        <ul id="checks"></ul>
+        <pre id="lines"></pre>
+        <button id="stop" type="button" data-text="stop"></button>
+      </section>
+      <p id="problem" role="alert" hidden></p>
+    </main>
+    <footer>
+      <span data-text="project"></span>
+      <span><button type="button" lang="tr" data-language="tr">Türkçe</button> <button type="button" lang="en" data-language="en">English</button></span>
+    </footer>
+  </body>
+</html>

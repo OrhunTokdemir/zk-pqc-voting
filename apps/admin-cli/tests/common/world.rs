@@ -559,10 +559,11 @@ pub fn spellings(secret: &[u8]) -> Vec<Vec<u8>> {
     for shift in 0..3 {
         let mut padded = vec![0u8; shift];
         padded.extend_from_slice(secret);
+        // Only the characters that depend on nothing beside the secret, and all of them: with fewer, a short
+        // name becomes a few letters that a random signature contains by chance.
+        let (first, end) = ((shift * 8).div_ceil(6), padded.len() * 8 / 6);
         for engine in [&STANDARD, &URL_SAFE] {
-            // The first and last groups of four depend on what stands beside the secret.
-            let text = engine.encode(&padded).into_bytes();
-            out.push(text[4..text.len() - 4].to_vec());
+            out.push(engine.encode(&padded).as_bytes()[first..end].to_vec());
         }
     }
     out

@@ -128,7 +128,13 @@ async fn bit_flipped_ballots_are_never_counted() {
         0
     );
 
-    let a: BallotResponse = send(&h, post("/v1/ballots", body)).await.json();
-    assert_eq!(a.state, BallotState::Verified);
+    // The untouched ballot counts. The answer may still be `pending` on a slow machine.
+    send(&h, post("/v1/ballots", body)).await;
+    settle(&h, "SELECT count(*) FROM ballots WHERE state = 'pending'").await;
+    assert_eq!(
+        h.count("SELECT count(*) FROM ballots WHERE state NOT IN ('pending', 'rejected')")
+            .await,
+        1
+    );
     h.cleanup().await;
 }

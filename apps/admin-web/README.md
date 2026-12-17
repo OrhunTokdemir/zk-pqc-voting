@@ -12,23 +12,16 @@ tarayıcıya girmez. Kararlar: [`docs/decisions.md`](../../docs/decisions.md), "
 ```bash
 npm ci                                          # bir kez
 npm --prefix tools/arlocal ci --allow-git=all   # bir kez: ArLocal
-make e2e-admin ARGS=--manual
+make demo
 ```
 
-Bütün servisler ve 8 sahte seçmen bu makinede başlar. İkinci bir terminalde:
-
-```bash
-ZKV_CONFIG=e2e target/release/admin-cli --dev-seed --lang tr panel
-```
-
-Yazılan bağlantıyı tarayıcıda açın ve bir oylama hazırlayın. Birinci terminal, denemeye uygun bir takvim önerir; oylama yayımlanınca
-sahte seçmenler hazırlanır ve oy verir. Oylama kökünü ve sonucu siz imzalarsınız.
+Tarayıcıda sahte oylama sayfası açılır. "Ben yapacağım"ı seçip başlatın, "Yönetici olarak aç" ile panele geçin ve yeni bir oylama kurun
+(takvimde "Hızlı deneme"). Aynı sayfadan seçmen olarak da katılabilirsiniz. "Durdur" her şeyi kapatır.
 
 ## Kullanmak
 
 ```bash
-make admin-web                # apps/admin-web/out
-admin-cli panel               # parolayı terminalde sorar, bağlantıyı yazar
+make panel                    # paneli derler, parolayı terminalde sorar, bağlantıyı yazar
 ```
 
 Adresler ve açık anahtarlar `admin-cli`'ın ayarlarından gelir (`ADMIN_PANEL_URL`, `ADMIN_API_URL` ve ötekiler).
