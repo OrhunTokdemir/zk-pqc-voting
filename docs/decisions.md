@@ -1964,3 +1964,24 @@ karar planla birlikte soruldu (2026-12-16).
 - **`make e2e` grupları 2 oyluktur** (önceden 4): 4 grup ve üç birleştirme olur, kısa yol ile bütün katmanlar farklı ispatlar okur.
 - **Bilinen sınır:** düğümün yanıtının zincirin kendisi olduğu ispatlanmaz (hafif istemci (light client) yoktur); düğüm kaydı saklayabilir, ama
   yönetimin imzasını taşıyan bir sonuç uyduramaz.
+
+### Web doğrulayıcısı — teknik (PR 2)
+- **Ayrı WASM paketi (`crates/verify-wasm`):** yalnızca `crates/verify`'ı içerir. Seçmenin paketi (`crates/wasm`) bu sayfaya girmez; sayfa sır
+  tutmaz, ispat üretmez, rastgelelik istemez. Her oylama ayrı bir Web Worker'da denetlenir; yeni oylamada eski worker bütün belleğiyle biter.
+- **Güvenilen tek şey sayfanın ayar dosyasındaki yönetim anahtarıdır** (`verifier-config.json`: anahtar, Arweave ağ geçidi, isteğe bağlı Ethereum
+  düğümü, yeniden sayım sınırı). Sayfa anahtarın SHA-256 parmak izini gösterir; okuyan onu güvendiği bir kaynakla karşılaştırır. Dosya her
+  ziyaretçiye gider: düğüm adresinde erişim anahtarı olmamalıdır.
+- **CSP:** bağlantı yalnızca sayfanın kendisine, ağ geçidine (https ise alt alan adlarına da: arweave.net öğeleri kendi alt alan adından verir) ve
+  düğüme. İstekler çerezsiz, yönlendiren adres göndermeden ve tarayıcı önbelleğine yazmadan yapılır. HTTP kuralları verifier-cli'ınkilerle aynı
+  (yalnızca 200 yanıttır, 202 "henüz hazır değil"dir; geçici hatada iki tekrar; boyut ve süre sınırı; mesajlarda adres yok).
+- **`/verify#e=…&n=…`:** `#` kısmı sunucuya hiç gitmez; sayfa onu okur okumaz `history.replaceState` ile adres çubuğundan ve geçmişin o
+  kaydından siler. Alana yapıştırılan bağlantı da okununca silinir. **Bilinen sınır:** tarayıcının kendi ziyaret geçmişi ilk açılan adresi
+  saklayabilir; bu, sayfanın denetiminde değildir.
+- **Yeniden sayım:** oy başına ~120 KB. 10 MB'a kadar (~80 oy) kendiliğinden başlar, daha büyükte indirilecek boyutu söyleyen bir düğmeyle.
+  Yeniden sayım yapılmadan sayfa "geçerli" demez: "kayıtlar tutarlı, oyların ispatları henüz denetlenmedi" der.
+- **Birleşik ispat sayfada denetlenmez** (anahtarı türetmek ~2,4 GB bellek ister); sayfa bunu yazar ve verifier-cli komutunu gösterir.
+- **Geliştirme:** `devtool verifier-config` (yalnızca ArLocal ve Anvil) ve `devtool voter-config --verifier <adres>` (seçmen uygulamasındaki
+  bağlantı). `make e2e-web` ve `make demo` sayfayı `VERIFIER_WEB_PORT`'ta (3002) sunar; servisler kapanınca sayfa açık kalır.
+- **Demo sayfası 3004'e taşındı:** 3002 `.env.example`'da baştan beri doğrulayıcının portuydu.
+- **Tarayıcı testleri için açık kayıtlar** (`crates/verify/examples/records_fixture.rs`): `crates/verify` testlerindeki bellek içi oylama, HTTP
+  üzerinden; arkada servis yoktur.
