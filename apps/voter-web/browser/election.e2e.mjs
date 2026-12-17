@@ -71,6 +71,9 @@ test('a voter in a browser: registration, preparation, ballot, receipt and the s
   assert.equal(votes.reduce((sum, v) => sum + Number(v), 0), shown);
   await page.getByText(/Sonuç Ethereum'a yazıldı/).waitFor();
   await steps.picture('result');
+  // The survey through the real relay: devtool's end check allows this one confirmation.
+  await steps.button(m.survey.confirm).click();
+  await page.getByText(m.survey.answered_confirm).waitFor({ timeout: 2 * MINUTE });
   assert.equal(page.url(), `${origin}/`);
   // The one failed request is the password that setUp() types wrongly first.
   assert.deepEqual(problems.filter((p) => !/401/.test(p)), []);

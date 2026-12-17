@@ -27,7 +27,7 @@
 //! Tests and measurements use fake voters; the system is for real voters. Proofs, requests and checks
 //! are the voter application's; only the accounts and the administration's keys are development ones.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1142,6 +1142,22 @@ pub async fn full(
     summary.verifier = verifier_lines;
     clock.phase("Ethereum ve Arweave yayını");
     admin::wait_for(&net, &id, ElectionPhase::Final, Duration::from_secs(1800)).await?;
+
+    // The survey (survey.rs): every fake voter whose ballot counted answers, and three attempts to answer for
+    // someone else or to change an answer are refused.
+    clock.phase("anket");
+    let counted_nullifiers: HashSet<_> = counted.iter().map(|c| c.0).collect();
+    let answering: Vec<Arc<Voter>> = voters
+        .iter()
+        .filter(|v| counted_nullifiers.contains(&v.secret.nullifier(&id)))
+        .cloned()
+        .collect();
+    let (ok, detail) = crate::survey::run(&ctx, &answering, &voting_tree, guest.is_some()).await?;
+    summary.check(
+        "ankete yalnızca oyun sahibi yanıt verebildi, ilk yanıt geçerli",
+        ok,
+        detail,
+    );
 
     // End checks (module documentation, 1–5). Each one is a row of summary.json and of the report.
     clock.phase("son denetimler");

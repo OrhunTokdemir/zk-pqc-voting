@@ -98,6 +98,19 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     await page.getByText(m.result.contracts).click();
     await picture('result');
 
+    // The survey: the first answer stands; asked again, the screen says which one.
+    await button(m.survey.dispute).click();
+    await text(m.survey.answered_dispute);
+    await picture('survey');
+    await page.goBack();
+    await button(m.election.result).click();
+    await button(m.survey.confirm).click();
+    await text(m.survey.already.replace('{answer}', m.survey.name_dispute));
+    // The answer and its proof went through the relay; the N_e is in no address.
+    const sent = (await services.seen()).filter((r) => r.path === '/v1/survey');
+    assert.equal(sent.length, 2);
+    assert.ok(sent.every((r) => r.through_relay));
+
     // The address never changed, so neither the site nor the browser's history knows the election.
     assert.equal(page.url(), `${site.origin}/`);
     await page.goBack();
