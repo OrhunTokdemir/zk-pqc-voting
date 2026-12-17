@@ -188,7 +188,12 @@
     "download": "Download the result",
     "download_text": "The files are made on this computer. The JSON file carries the result with the administration’s signature; the CSV is a table only and carries no signature.",
     "download_csv": "Table (CSV)",
-    "download_json": "Signed result (JSON)"
+    "download_json": "Signed result (JSON)",
+    "survey": "Voter survey",
+    "survey_text": "The owners of counted ballots say whether they were counted as cast. Every answer carries a proof only that ballot's owner can make. The totals are the voting server's count and not part of the result.",
+    "survey_confirm": "Counted right",
+    "survey_dispute": "Disputed",
+    "survey_disputed": "Some voters dispute their ballot. Their receipts and the independent verifier's result are the way to look into it."
   },
   "sign": {
     "kind_election": "manifest",

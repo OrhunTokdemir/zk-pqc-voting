@@ -24,7 +24,7 @@ use zkv_api::{API_VERSION, ErrorCode};
 use zkv_circuits::stark::{self, SurveyPublic};
 
 use crate::error::{AppError, AppResult};
-use crate::store::{self, Lock, parse_election_id};
+use crate::store::{self, Lock, db_error, parse_election_id};
 use crate::{AppState, parse_body};
 
 /// Survey proofs verified at once (each takes a core for a few milliseconds).
@@ -133,16 +133,10 @@ pub async fn totals(
 ) -> AppResult<Json<SurveyTotals>> {
     let id = parse_election_id(&election_id)?;
     let election = store::require(&state.pool, &id, Lock::None).await?;
-    if election.phase != ElectionPhase::Final {
-        return Err(AppError::wrong_phase(NOT_FINAL));
-    }
-    let (confirm, dispute): (i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE answer = 'confirm'), count(*) FILTER (WHERE answer = 'dispute') \
-         FROM poll_responses WHERE election_id = $1",
-    )
-    .bind(election.key())
-    .fetch_one(&state.pool)
-    .await?;
+    let (confirm, dispute) = zkv_db::voting::survey_totals(&state.pool, &election.key())
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| AppError::wrong_phase(NOT_FINAL))?;
     let count = |n: i64| u32::try_from(n).map_err(|_| AppError::internal());
     Ok(Json(SurveyTotals {
         v: API_VERSION,

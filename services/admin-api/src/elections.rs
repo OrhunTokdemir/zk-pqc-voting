@@ -10,7 +10,7 @@ use axum::extract::{Path, State};
 use sqlx::PgPool;
 use zkv_api::admin::{
     ElectionDetail, ElectionSummaries, ElectionSummary, Gates, SignatureGate, SubmissionCounts,
-    TallyResponse,
+    SurveyCounts, TallyResponse,
 };
 use zkv_api::voting::ElectionPhase;
 use zkv_api::{API_VERSION, ErrorCode};
@@ -213,9 +213,17 @@ pub async fn tally(
         .await
         .map_err(bad)?
         .and_then(|(_, signed)| signed);
+    let survey = voting::survey_totals(&state.pool, &id.to_bytes())
+        .await
+        .map_err(bad)?
+        .map(|(confirm, dispute)| SurveyCounts {
+            confirm: u64::try_from(confirm).unwrap_or(0),
+            dispute: u64::try_from(dispute).unwrap_or(0),
+        });
     Ok(Json(TallyResponse {
         v: API_VERSION,
         unofficial,
         signed,
+        survey,
     }))
 }
