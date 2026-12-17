@@ -38,6 +38,20 @@ async fn submit(h: &Harness, b: u8, vote: u32, proof: &[u8]) -> BallotResponse {
     a.json()
 }
 
+/// Sends the ballot and waits for its decision like a device: the server answers `pending` when the worker
+/// needs longer than [`DECISION_WAIT`](zk_pqc_voting_voting_server::DECISION_WAIT), and the device asks again.
+async fn decided(h: &Harness, b: u8, vote: u32, proof: &[u8]) -> BallotResponse {
+    let mut a = submit(h, b, vote, proof).await;
+    for _ in 0..300 {
+        if a.state != BallotState::Pending {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        a = status(h, b).await;
+    }
+    a
+}
+
 fn status_body(b: u8) -> serde_json::Value {
     serde_json::json!({
         "v": API_VERSION,
@@ -106,14 +120,14 @@ async fn an_invalid_ballot_does_not_use_up_the_nullifier() {
     assert_eq!(h.count("SELECT count(*) FROM ballots").await, 0);
 
     // A proof for vote 0 sent with vote 1: recorded, verified, rejected.
-    let a = submit(&h, 1, 1, &for_0).await;
+    let a = decided(&h, 1, 1, &for_0).await;
     assert_eq!(
         a.state,
         BallotState::Rejected(BallotRejection::InvalidProof)
     );
     assert!(a.receipt.is_none());
     // Then the valid ballot: it counts, with a receipt the device checks.
-    let a = submit(&h, 1, 1, &for_1).await;
+    let a = decided(&h, 1, 1, &for_1).await;
     assert_eq!(a.state, BallotState::Verified);
     let n = voter(1).nullifier(&election());
     verify_receipt(&a, h.server.public_key(), &election(), &n, Vote(1)).unwrap();
@@ -283,17 +297,17 @@ async fn closing_deletes_rejected_proofs_and_queues_the_ballots() {
 
     // Votes: voter 1 → 0; voter 2 → 1 after an invalid try; voter 3 → 1.
     assert_eq!(
-        submit(&h, 1, 0, &ballot_proof(1, &tree, 0)).await.state,
+        decided(&h, 1, 0, &ballot_proof(1, &tree, 0)).await.state,
         BallotState::Verified
     );
     let p2 = ballot_proof(2, &tree, 1);
     assert_eq!(
-        submit(&h, 2, 2, &p2).await.state,
+        decided(&h, 2, 2, &p2).await.state,
         BallotState::Rejected(BallotRejection::InvalidProof)
     );
-    assert_eq!(submit(&h, 2, 1, &p2).await.state, BallotState::Verified);
+    assert_eq!(decided(&h, 2, 1, &p2).await.state, BallotState::Verified);
     assert_eq!(
-        submit(&h, 3, 1, &ballot_proof(3, &tree, 1)).await.state,
+        decided(&h, 3, 1, &ballot_proof(3, &tree, 1)).await.state,
         BallotState::Verified
     );
 

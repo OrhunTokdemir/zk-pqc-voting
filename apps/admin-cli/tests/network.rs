@@ -221,3 +221,20 @@ async fn an_election_signed_by_the_tool_alone_and_no_secret_sent() {
     );
     w.cleanup().await;
 }
+
+#[test]
+fn a_short_secret_is_found_inside_base64_and_not_by_chance() {
+    let name = b"admin-key";
+    for before in 0..6usize {
+        for after in 0..4usize {
+            let message = [&vec![0xA7; before][..], name, &vec![0x5C; after]].concat();
+            let text = STANDARD.encode(&message);
+            assert!(
+                spellings(name).iter().any(|s| contains(text.as_bytes(), s)),
+                "{before} bytes before, {after} after"
+            );
+        }
+    }
+    // No shorter than the name itself: four letters of base64 turn up in random signatures.
+    assert!(spellings(name).iter().all(|s| s.len() >= name.len()));
+}

@@ -47,8 +47,17 @@ async fn a_commitment_is_verified_and_accepted_once() {
     let a = post_json(&h, "/v1/commitments", &commitment_body(1, &proof)).await;
     assert_eq!(a.status, StatusCode::OK, "{}", a.text());
     let answer: CommitmentResponse = a.json();
-    assert_eq!(answer.state, CommitmentState::Accepted);
     assert_eq!(answer.commitment, voter(1).commitment(&election()));
+    // The answer may still be `pending` on a slow machine; the device then asks again.
+    let mut state = Some(answer.state);
+    for _ in 0..300 {
+        if state != Some(CommitmentState::Pending) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        state = commitment_state(&h, 1).await.1;
+    }
+    assert_eq!(state, Some(CommitmentState::Accepted));
 
     // Sending it again answers `accepted` without recording anything new.
     let again: CommitmentResponse = post_json(&h, "/v1/commitments", &commitment_body(1, &proof))
