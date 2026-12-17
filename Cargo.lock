@@ -7924,6 +7924,7 @@ version = "0.1.0"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
+ "axum",
  "base64 0.23.1",
  "futures-util",
  "hex",
@@ -7934,6 +7935,21 @@ dependencies = [
  "zk-pqc-voting-circuits",
  "zk-pqc-voting-core",
  "zk-pqc-voting-pq-crypto",
+]
+
+[[package]]
+name = "zk-pqc-voting-verify-wasm"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "zk-pqc-voting-core",
+ "zk-pqc-voting-pq-crypto",
+ "zk-pqc-voting-verify",
 ]
 
 [[package]]

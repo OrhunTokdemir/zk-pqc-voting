@@ -276,9 +276,17 @@ impl<'t, T: Transport> Verification<'t, T> {
     /// root. With the list's sums (checked by [`Self::open`]) this is the whole count again, without the
     /// aggregate proof.
     pub async fn recount(&mut self, on: Observer<'_>) {
+        let check = self.count(on).await;
+        self.report.add(check);
+    }
+
+    /// [`Self::recount`] that leaves adding to the report to the caller ([`Report::add`]). It takes minutes
+    /// for a large election, and a page goes on answering the voter meanwhile.
+    pub async fn count(&self, on: Observer<'_>) -> Check {
         on(Event::Started(CheckId::Recount));
-        let outcome = self.count_again(on).await;
-        self.finish(CheckId::Recount, outcome, on);
+        let check = Check::of(CheckId::Recount, self.count_again(on).await);
+        on(Event::Finished(&check));
+        check
     }
 
     async fn count_again(&self, on: Observer<'_>) -> Result<String, Fault> {

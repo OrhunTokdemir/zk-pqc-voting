@@ -33,10 +33,16 @@ zkv-core.workspace = true
 zkv-pq-crypto.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# examples/records_fixture.rs: the gateway and the node of the page's browser tests.
+axum.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
 zkv-api = { workspace = true, features = ["aws-lc"] }
 zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
+
+[[example]]
+name = "records_fixture"
+required-features = ["aws-lc"]
 
 [[test]]
 name = "records"
