@@ -607,7 +607,7 @@ async fn chain_write(
 }
 
 /// The published form of the folder's proof at `place`.
-fn layer_item(dir: &Path, id: &ElectionId, place: Place) -> Result<LayerProofItem, String> {
+pub fn layer_item(dir: &Path, id: &ElectionId, place: Place) -> Result<LayerProofItem, String> {
     let (proof, statement) = load_proof(&place_path(dir, place))?;
     let (level, index) = place;
     Ok(LayerProofItem {

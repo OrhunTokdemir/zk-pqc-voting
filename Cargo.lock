@@ -7781,6 +7781,7 @@ dependencies = [
  "zk-pqc-voting-ohttp",
  "zk-pqc-voting-pq-crypto",
  "zk-pqc-voting-verifier-cli",
+ "zk-pqc-voting-verify",
 ]
 
 [[package]]
