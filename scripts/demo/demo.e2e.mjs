@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import playwright from 'playwright';
 import admin from '../../apps/admin-web/messages/tr.json' with { type: 'json' };
 import { createSteps } from '../../apps/voter-web/browser/steps.mjs';
+import verifier from '../../apps/verifier-web/messages/tr.json' with { type: 'json' };
 import voter from '../../apps/voter-web/messages/tr.json' with { type: 'json' };
 import { loadConfig } from '../lib/envfile.mjs';
 import { TEXTS } from './page/texts.mjs';
@@ -28,7 +29,8 @@ let server;
 before(async () => {
   const config = loadConfig({ root: ROOT, env: { ...process.env, ZKV_CONFIG: 'e2e' } }).values;
   demo = new Demo({ root: ROOT, votingServer: `http://127.0.0.1:${config.get('VOTING_SERVER_PORT')}` });
-  server = await serve({ demo, voterApp: `http://127.0.0.1:${config.get('VOTER_WEB_PORT')}` });
+  const at = (key) => `http://127.0.0.1:${config.get(key)}`;
+  server = await serve({ demo, voterApp: at('VOTER_WEB_PORT'), verifierApp: at('VERIFIER_WEB_PORT') });
   browser = await playwright[process.env.BROWSER ?? 'chromium'].launch();
 });
 after(async () => {
@@ -149,6 +151,16 @@ test('one person sets up, signs and votes in a mock election, with buttons only'
   assert.equal(await page.locator('#checks .wrong').count(), 0);
   assert.ok((await page.locator('#checks .ok').count()) >= 10);
   await picture(page, 'finished');
+
+  // The verifier page: the demo's button opens the announced election, the voter's link their own ballot.
+  // It reads only Anvil and ArLocal.
+  const check = await follow(m.open_verifier);
+  await check.getByText(verifier.summary.valid, { exact: true }).waitFor({ timeout: 5 * MINUTE });
+  await picture(check, 'verifier');
+  const [mine] = await Promise.all([context.waitForEvent('page'), app.getByRole('link', { name: voter.receipt.verify }).click()]);
+  await mine.getByText(verifier.summary.valid, { exact: true }).waitFor({ timeout: 5 * MINUTE });
+  await mine.getByText(/^Oyunuz sayılan oylar listesinde: /).waitFor();
+  assert.equal(new URL(mine.url()).hash, '');
   await page.getByRole('button', { name: m.stop }).click();
   await page.getByRole('button', { name: m.start }).waitFor({ timeout: MINUTE });
   assert.equal(demo.busy, false);

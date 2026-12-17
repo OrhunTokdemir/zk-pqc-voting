@@ -127,16 +127,16 @@ e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + Ar
 
 # The same system, and one more voter who uses the voter application in a browser (the guest). ARGS=--manual
 # leaves the browser to you: registration, preparation, ballot and result by hand.
-e2e-web: disk-check wasm-pkg voter-web ## make e2e plus a voter in a real browser (Playwright; ARGS=--manual: yourself)
+e2e-web: disk-check wasm-pkg voter-web verifier-web ## make e2e plus a voter in a real browser and the verifier page (Playwright; ARGS=--manual: yourself)
 	ZKV_CONFIG=e2e E2E_WEB_REPORTERS="$(NODE_TEST_REPORTERS)" scripts/e2e --web $(ARGS)
 
-# One page on this computer (http://127.0.0.1:3002) that runs mock elections with development keys, Anvil and
+# One page on this computer (http://127.0.0.1:3004) that runs mock elections with development keys, Anvil and
 # ArLocal, and opens the panel and the voter application of the running one. Ctrl-C stops everything.
-demo: disk-check wasm-pkg voter-web admin-web ## Mock elections from one page in the browser: be the administrator, a voter, or both
+demo: disk-check wasm-pkg voter-web verifier-web admin-web ## Mock elections from one page in the browser: be the administrator, a voter, or both
 	node scripts/demo/server.mjs $(ARGS)
 
 # The same page, panel and voter application driven by Playwright during a whole election.
-e2e-admin: disk-check wasm-pkg voter-web admin-web ## Whole mock election in a real browser, by one person who is the administration and a voter
+e2e-admin: disk-check wasm-pkg voter-web verifier-web admin-web ## Whole mock election in a real browser, by one person who is the administration and a voter
 	node --test $(NODE_TEST_REPORTERS) scripts/demo/demo.e2e.mjs
 
 # The OWNER's own run on turbo-dev with their Solana devnet key from .env (ARWEAVE_PROFILE=turbo-dev,

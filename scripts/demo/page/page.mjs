@@ -49,6 +49,8 @@ function render() {
   $('voter-text').textContent = t(finished ? 'voter_done' : open ? 'voter_text' : 'voter_later');
   document.querySelector('[href="/open/admin"]').hidden = !panel;
   document.querySelector('[href="/open/voter"]').hidden = !voter;
+  $('verifier-text').textContent = t(finished ? 'verifier_text' : 'verifier_later');
+  document.querySelector('[href="/open/verifier"]').hidden = !finished;
   $('account').hidden = !voter;
   $('identity').textContent = voter?.identity ?? '';
   $('password').textContent = voter?.password ?? '';

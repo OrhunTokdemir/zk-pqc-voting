@@ -10,7 +10,8 @@
 #                                                  make e2e-web: the same system with the voter application
 #                                                  (127.0.0.1:VOTER_WEB_PORT) and one more voter, the guest,
 #                                                  who uses it in a browser: a Playwright test, or with
-#                                                  --manual the person at the terminal
+#                                                  --manual the person at the terminal; and the verifier
+#                                                  page (127.0.0.1:VERIFIER_WEB_PORT)
 #   ZKV_CONFIG=e2e scripts/e2e --demo <devtool options>
 #                                                  started by scripts/demo (make demo): the voter application
 #                                                  and admin-api together, no terminal; a line on standard
@@ -24,7 +25,8 @@
 # `public`) → release builds of every service started in their own process groups →
 # `devtool scenario full` (8 voters by default, group size 2, one voter of each injection) → the report's
 # public files copied to reports/e2e/ → every service stopped, and the election checked by the independent
-# verifier (verifier-cli) from Anvil and ArLocal alone (not in the demo and --manual, not with turbo-dev) →
+# verifier (verifier-cli; with --web the verifier page in a browser as well) from Anvil and ArLocal alone
+# (not in the demo and --manual, not with turbo-dev) →
 # everything this script started is stopped (the Postgres container keeps running, like the other database
 # targets).
 #
@@ -96,9 +98,11 @@ port_in_use() { [[ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]]; }
 ports=(ANVIL_PORT VOTING_SERVER_PORT EDEVLET_MOCK_PORT EDEVLET_ANON_PORT RELAY_PORT OHTTP_GATEWAY_PORT)
 (( turbo )) || ports+=(ARLOCAL_PORT)
 if (( web )); then
-  ports+=(VOTER_WEB_PORT)
+  ports+=(VOTER_WEB_PORT VERIFIER_WEB_PORT)
   [[ -f apps/voter-web/out/index.html && -f target/wasm-pkg/web/zk_pqc_voting_wasm_bg.wasm ]] \
     || die "the voter application is not built: run it as 'make e2e-web'"
+  [[ -f apps/verifier-web/out/index.html && -f target/wasm-pkg/verify/zk_pqc_voting_verify_wasm_bg.wasm ]] \
+    || die "the verifier page is not built: run it as 'make e2e-web'"
 fi
 if (( admin )); then
   ports+=(ADMIN_API_PORT)
@@ -143,23 +147,24 @@ stop_all() {
   echo "e2e: stopped everything it started (the Postgres container keeps running)"
 }
 
-# Stops every service of the election; Anvil and ArLocal, where it is published, stay.
+# Stops every service of the election. Anvil and ArLocal, where it is published, stay, and so does the
+# verifier page: a folder of static files that asks only those two.
 stop_services() {
   local i keep_pids=() keep_names=()
   for i in "${!pids[@]}"; do
     case "${names[$i]}" in
-      anvil|arlocal) keep_pids+=("${pids[$i]}"); keep_names+=("${names[$i]}") ;;
+      anvil|arlocal|verifier-web) keep_pids+=("${pids[$i]}"); keep_names+=("${names[$i]}") ;;
       *) kill -TERM -- "-${pids[$i]}" 2>/dev/null || true ;;
     esac
   done
   for i in "${!pids[@]}"; do
-    case "${names[$i]}" in anvil|arlocal) ;; *) finish "${pids[$i]}" ;; esac
+    case "${names[$i]}" in anvil|arlocal|verifier-web) ;; *) finish "${pids[$i]}" ;; esac
   done
   pids=("${keep_pids[@]}")
   names=("${keep_names[@]}")
   local p
   for p in "${ports[@]}"; do
-    case "$p" in ANVIL_PORT|ARLOCAL_PORT) continue ;; esac
+    case "$p" in ANVIL_PORT|ARLOCAL_PORT|VERIFIER_WEB_PORT) continue ;; esac
     if port_in_use "${!p}"; then die "port ${!p} ($p) still answers after its service was stopped"; fi
   done
 }
@@ -176,6 +181,15 @@ verify_published() {
     --all-layers --recount --receipt "$receipt"
   expect 3 "" "${cli[@]}" --admin-key "$run/admin.pub"
   expect 1 "http://127.0.0.1:$ANVIL_PORT" "${cli[@]}" --admin-key "$run/edevlet.pub"
+  if (( web )); then
+    # The verifier page, with the guest's link and receipt, in a browser.
+    echo "e2e: the verifier page in a browser, with the guest's link and receipt"
+    # shellcheck disable=SC2086 # the reporters are several options
+    E2E_VERIFIER="http://127.0.0.1:$VERIFIER_WEB_PORT" E2E_RUN="$root/$run" E2E_ELECTION="$id" \
+      E2E_ALLOWED="http://127.0.0.1:$ARLOCAL_PORT http://127.0.0.1:$ANVIL_PORT" \
+      node --test ${E2E_WEB_REPORTERS:-} apps/verifier-web/browser/election.e2e.mjs < /dev/null \
+      || die "the verifier page did not verify the election"
+  fi
 }
 
 # expect <exit code> <Ethereum node or empty> <command...>
@@ -297,13 +311,23 @@ if (( web )); then
   cp -r apps/voter-web/out "$app"
   delay=(--max-delay 500)
   (( manual && ! demo )) && delay=()
-  "$bin/devtool" voter-config --out "$root/data/e2e/voter-config.json" "${delay[@]}"
+  verifier="http://127.0.0.1:$VERIFIER_WEB_PORT"
+  "$bin/devtool" voter-config --out "$root/data/e2e/voter-config.json" --verifier "$verifier" "${delay[@]}"
   node apps/voter-web/scripts/build-core.mjs --config "$root/data/e2e/voter-config.json" --out "$app/voter" >/dev/null
   # In the demo the first visit of /new forgets the voter of an earlier demo.
   fresh=()
   (( demo )) && fresh=(--fresh)
   start voter-web node apps/voter-web/scripts/serve.mjs --port "$VOTER_WEB_PORT" --out "$app" "${fresh[@]}"
   wait_until "voter application" 100 port_in_use "$VOTER_WEB_PORT"
+  # The verifier page, with the administration's key, ArLocal and Anvil.
+  verifier_app="$root/data/e2e/verifier"
+  rm -rf "$verifier_app"
+  cp -r apps/verifier-web/out "$verifier_app"
+  "$bin/devtool" verifier-config --out "$root/data/e2e/verifier-config.json" >/dev/null
+  node apps/verifier-web/scripts/build-core.mjs --config "$root/data/e2e/verifier-config.json" \
+    --out "$verifier_app/verifier" >/dev/null
+  start verifier-web node apps/verifier-web/scripts/serve.mjs --port "$VERIFIER_WEB_PORT" --out "$verifier_app"
+  wait_until "verifier page" 100 port_in_use "$VERIFIER_WEB_PORT"
 fi
 if (( admin )); then
   start admin-api "$bin/admin-api"
