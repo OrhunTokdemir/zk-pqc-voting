@@ -385,8 +385,43 @@ pub struct OhttpFingerprint {
 
 // --- Audit log ---------------------------------------------------------------------------------------
 
-/// `GET /v1/admin/audit?before=<id>`: the administration's actions and the elections' phase changes, newest
-/// first.
+/// What of the audit log is asked for: `GET /v1/admin/audit?before=<id>&election_id=<hex>&action=<word>`,
+/// each part optional. An unknown name or word is refused, so a mistyped filter never looks like "nothing
+/// happened" or shows everything.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditQuery {
+    /// Only entries older than this one.
+    pub before: Option<i64>,
+    /// Only entries about this election.
+    pub election_id: Option<ElectionId>,
+    /// Only this action (`zkv_db::audit::Action`).
+    pub action: Option<String>,
+}
+
+impl AuditQuery {
+    /// The request's path, written anew from the parsed parts. `None` if `action` is not a word of lowercase
+    /// letters and `_`: nothing else of a request can get into the address this way.
+    pub fn path(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if let Some(id) = self.before {
+            parts.push(format!("before={id}"));
+        }
+        if let Some(election) = &self.election_id {
+            parts.push(format!("election_id={}", election.to_hex()));
+        }
+        if let Some(action) = &self.action {
+            let word = (1..=64).contains(&action.len())
+                && action.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+            parts.push(word.then(|| format!("action={action}"))?);
+        }
+        let question = if parts.is_empty() { "" } else { "?" };
+        Some(format!("/v1/admin/audit{question}{}", parts.join("&")))
+    }
+}
+
+/// `GET /v1/admin/audit` ([`AuditQuery`]): the administration's actions and the elections' phase changes,
+/// newest first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditPage {
     pub v: u16,
@@ -461,6 +496,32 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn an_audit_question_is_written_from_its_parts() {
+        let election = ElectionId::from_bytes(&[5; 28]).unwrap();
+        let all = AuditQuery {
+            before: Some(7),
+            election_id: Some(election),
+            action: Some("sign_result".into()),
+        };
+        assert_eq!(AuditQuery::default().path().unwrap(), "/v1/admin/audit");
+        assert_eq!(
+            all.path().unwrap(),
+            format!(
+                "/v1/admin/audit?before=7&election_id={}&action=sign_result",
+                election.to_hex()
+            )
+        );
+        for bad in ["", "a&before=1", "a b", "Login", "a%26", "../x"] {
+            let question = AuditQuery {
+                action: Some(bad.into()),
+                ..AuditQuery::default()
+            };
+            assert_eq!(question.path(), None, "{bad:?}");
+        }
+    }
+
     #[test]
     fn tokens_are_not_printed() {
         let token = "ab".repeat(32);

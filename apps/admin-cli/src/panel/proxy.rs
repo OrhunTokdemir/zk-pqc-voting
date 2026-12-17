@@ -15,8 +15,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
-use serde::Deserialize;
 use zkv_api::ErrorCode;
+use zkv_api::admin::AuditQuery;
 use zkv_core::ElectionId;
 use zkv_net::http::error::{AppError, AppResult};
 
@@ -134,20 +134,11 @@ async fn requeue(
     forward(&panel, &access, &path, Some(body)).await
 }
 
-/// The page of the audit log that ends before an entry.
-#[derive(Deserialize)]
-struct AuditQuery {
-    before: Option<i64>,
-}
-
 async fn audit(
     State(panel): State<Arc<Panel>>,
     Extension(access): Extension<Access>,
     Query(query): Query<AuditQuery>,
 ) -> AppResult<Response> {
-    let path = match query.before {
-        Some(id) => format!("/v1/admin/audit?before={id}"),
-        None => "/v1/admin/audit".into(),
-    };
+    let path = query.path().ok_or_else(AppError::malformed)?;
     forward(&panel, &access, &path, None).await
 }

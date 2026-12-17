@@ -56,6 +56,11 @@ impl Action {
         Self::VotingTreeFrozen,
     ];
 
+    /// The action with this stored name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.as_str() == name)
+    }
+
     /// The name stored in the database (snake_case).
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -111,10 +116,19 @@ pub struct Entry {
     pub detail: BTreeMap<String, String>,
 }
 
-/// The `limit` newest entries older than `before` (an entry's id), newest first.
+/// Which entries [`page`] returns; what is `None` does not matter.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Filter {
+    /// Older than this entry's id.
+    pub before: Option<i64>,
+    pub election: Option<ElectionId>,
+    pub action: Option<Action>,
+}
+
+/// The `limit` newest entries that pass `filter`, newest first.
 pub async fn page<'e>(
     executor: impl PgExecutor<'e>,
-    before: Option<i64>,
+    filter: &Filter,
     limit: i64,
 ) -> Result<Vec<Entry>> {
     type Row = (
@@ -127,9 +141,14 @@ pub async fn page<'e>(
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, extract(epoch FROM at)::bigint, actor, action, election_id, detail \
-         FROM audit_log WHERE $1::bigint IS NULL OR id < $1 ORDER BY id DESC LIMIT $2",
+         FROM audit_log WHERE ($1::bigint IS NULL OR id < $1) \
+                          AND ($2::bytea IS NULL OR election_id = $2) \
+                          AND ($3::text IS NULL OR action = $3) \
+         ORDER BY id DESC LIMIT $4",
     )
-    .bind(before)
+    .bind(filter.before)
+    .bind(filter.election.map(|e| e.to_bytes().to_vec()))
+    .bind(filter.action.map(Action::as_str))
     .bind(limit)
     .fetch_all(executor)
     .await?;
@@ -154,6 +173,10 @@ mod tests {
     fn names_are_distinct_fixed_words() {
         let names: std::collections::HashSet<_> = Action::ALL.iter().map(|a| a.as_str()).collect();
         assert_eq!(names.len(), Action::ALL.len());
+        for action in Action::ALL {
+            assert_eq!(Action::from_name(action.as_str()), Some(action));
+        }
+        assert_eq!(Action::from_name("Login"), None);
         // The CHECK of the column.
         assert!(names.iter().all(|n| {
             n.len() <= 64

@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Query, State};
-use serde::Deserialize;
 use zkv_api::API_VERSION;
-use zkv_api::admin::{AuditEntry, AuditPage, KeyFingerprints, OhttpFingerprint};
+use zkv_api::admin::{AuditEntry, AuditPage, AuditQuery, KeyFingerprints, OhttpFingerprint};
 use zkv_api::ohttp::OhttpKeysResponse;
 use zkv_core::ElectionId;
+use zkv_db::audit::{self, Action, Filter};
 use zkv_net::client::Client;
 use zkv_net::http::error::{AppError, AppResult};
 use zkv_pq_crypto::hash::sha256;
@@ -63,19 +63,21 @@ pub async fn fingerprints(State(state): State<Arc<AppState>>) -> Json<KeyFingerp
     })
 }
 
-/// `?before=<id>`: the entries older than that one.
-#[derive(Deserialize)]
-pub struct Before {
-    before: Option<i64>,
-}
-
 /// `GET /v1/admin/audit`.
 pub async fn audit(
     State(state): State<Arc<AppState>>,
-    Query(query): Query<Before>,
+    Query(query): Query<AuditQuery>,
 ) -> AppResult<Json<AuditPage>> {
+    let filter = Filter {
+        before: query.before,
+        election: query.election_id,
+        action: query
+            .action
+            .map(|a| Action::from_name(&a).ok_or_else(|| AppError::bad_request("unknown action")))
+            .transpose()?,
+    };
     // One more than shown, to know whether there are older ones.
-    let mut rows = zkv_db::audit::page(&state.pool, query.before, PAGE + 1)
+    let mut rows = audit::page(&state.pool, &filter, PAGE + 1)
         .await
         .map_err(|_| AppError::internal())?;
     let more = rows.len() as i64 > PAGE;

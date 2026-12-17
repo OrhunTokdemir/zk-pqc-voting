@@ -367,5 +367,58 @@ async fn the_audit_log_is_read_in_pages() {
     // The two entries of the login are the oldest.
     assert_eq!((second.entries.len(), second.more), (52, false));
     assert_eq!(second.entries.last().unwrap().action, "login_link");
+
+    // By election and by action, alone and together, in pages as well.
+    sqlx::query(
+        "INSERT INTO audit_log (action, election_id) \
+         SELECT CASE WHEN n % 2 = 0 THEN 'phase_change' ELSE 'sign_result' END, \
+                decode(repeat(CASE WHEN n <= 120 THEN '05' ELSE '06' END, 28), 'hex') \
+         FROM generate_series(1, 130) n",
+    )
+    .execute(&h.db.pool)
+    .await
+    .unwrap();
+    let five = "05".repeat(28);
+    for (filter, expected) in [
+        (format!("election_id={five}"), (100, true)),
+        (
+            format!("election_id={five}&action=sign_result"),
+            (60, false),
+        ),
+        ("action=sign_result".into(), (65, false)),
+        ("action=login".into(), (1, false)),
+        ("action=sign_voting_root".into(), (0, false)),
+    ] {
+        let page: AuditPage = h
+            .get(&format!("/v1/admin/audit?{filter}"), Some(&s))
+            .await
+            .json();
+        assert_eq!((page.entries.len(), page.more), expected, "{filter}");
+        let action = filter.split_once("action=").map(|(_, a)| a);
+        assert!(page.entries.iter().all(|e| {
+            action.is_none_or(|a| e.action == a)
+                && (!filter.contains("election_id")
+                    || e.election_id.is_some_and(|id| id.to_hex() == five))
+        }));
+        if page.more {
+            let last = page.entries.last().unwrap().id;
+            let rest: AuditPage = h
+                .get(&format!("/v1/admin/audit?{filter}&before={last}"), Some(&s))
+                .await
+                .json();
+            assert_eq!((rest.entries.len(), rest.more), (20, false));
+        }
+    }
+    // A filter that is not understood is refused, not ignored.
+    for bad in [
+        "action=Login",
+        "action=",
+        "election_id=05",
+        "elction_id=1",
+        "before=x",
+    ] {
+        let a = h.get(&format!("/v1/admin/audit?{bad}"), Some(&s)).await;
+        assert_eq!(a.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
     h.cleanup().await;
 }
