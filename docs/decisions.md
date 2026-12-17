@@ -2023,3 +2023,6 @@ karar planla birlikte soruldu (2026-12-16).
   yalnızca N_e gidiyor); FRI parametreleri (sorgu sayısı, batch grinding) ve kanıtlanabilir değer; iç katman için genişlik-32 Poseidon2 mi
   Plonky3'ün SHA-256 paketi mi (yeni bağımlılık, onay ister); Poseidon2'nin 2025–2026 kriptanalizine göre tur sayılarının yeterliliği
   (o sırada bir kaynak araştırması da yapılıyor). Eski adı "standart-128" olan bu profil, o fazda adlandırılır.
+- **Ethereum'un neden yalnızca N_e aldığı, sayılarla:** bütün oy ispatlarını zincire yazmak 1.024 oyda ~243 MB, Osaka'da ~53,5 milyar gas
+  (1 gwei'de ~53 ETH), Amsterdam'da ~380 milyar (~380 ETH); varsayılan profilin paketinin ~650 katı. Maddi açıdan uygulanabilir değil.
+  İki profilin gerekçesi ve sınırları: [`proof-profiles.md`](proof-profiles.md).
