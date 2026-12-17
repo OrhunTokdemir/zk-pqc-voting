@@ -226,6 +226,13 @@ modellenir. Her devre değeri devre dışı referansla (`zkv_core::derive`) kar�
 baytları da reddedilir. Servislerin ispat baytlarını aldığı tek kapı `decode_canonical` de burada sınanır
 (sondaki fazla bayt, kesik ya da aşırı büyük girdi reddedilir). *İş:* Rust (~1 dk). *Karar:* Faz 2 kabul ölçütleri (PROGRESS.md).
 
+### `crates/circuits/tests/survey.rs`
+**Özet:** Anket ispatı yalnızca N_e'nin sahibi için ve yalnızca kendi yanıtı için doğrulanıyor; yayımlanmış oy ispatı anket yanıtı, anket ispatı da oy olarak geçmiyor.
+
+Başkasının N_e'si (sonuçtan sonra herkese açık), öteki yanıt, başka oylama kökü ve başka oylama kimliği reddedilir. Seçenek
+sayısının anket ispatını oylamaya bağlamadığı da yazılıdır (açık girdideki oy hep 0'dır); bağlayan, imzalı oylama kökü ve oylama
+kimliğidir. *İş:* Rust. *Karar:* Faz 11, "Ankette başkasının adına yanıt".
+
 ### `crates/circuits/tests/aggregation.rs`
 **Özet:** Bir grubun oy ispatlarının özyinelemeli birleştirilmesi: dürüst birleşim doğrulanıyor; çift N_e, geçersiz alt ispat, karışık oylama, yanlış sayı reddediliyor.
 
@@ -521,7 +528,7 @@ S5.2; Faz 8, "Etiketler ve Kind değerleri".
 ya da kaydedilip işçinin reddidir. *İş:* PostgreSQL. *Karar:* Faz 5.
 
 ### `services/voting-server/tests/gateway.rs`
-**Özet:** Dev dışında seçmen uçları yalnızca ağ geçidine yanıt veriyor (doğrudan istemci 403); uçtan uca gerçek ispatlarla taahhüt ve oy aktarıcı ile ağ geçidi üzerinden gidiyor, fiş doğrulanıyor; aynı s'li iki cihazdan ilk varan geçerli oy sayılıyor.
+**Özet:** Dev dışında seçmen uçları (anket dahil) yalnızca ağ geçidine yanıt veriyor (doğrudan istemci 403); uçtan uca gerçek ispatlarla taahhüt ve oy aktarıcı ile ağ geçidi üzerinden gidiyor, fiş doğrulanıyor; aynı s'li iki cihazdan ilk varan geçerli oy sayılıyor.
 
 Okuma uçları ve yönetimin uçları doğrudan erişilebilir kalır; ağ geçidinin ortak tavanı ve adres başına
 sıkı sınır ayrı ayrı sınanır. Aynı s'li iki cihaz aktarıcı üzerinden, belirgin arayla oy gönderir: ilk varan
@@ -538,6 +545,13 @@ Cihazın sonuç denetimi (imza, oylama, seçenek sayısı, toplamlar) da burada 
 yayımlanan oy listesi boştur ve sayım sıfırdır; imza geçidi ve zincir yazımı yine aynıdır. O oylamanın
 denetim kaydı baştan sona okunur: yönetimin her imzası ve sistemin her evre geçişi bir kez, reddedilen imza hiç.
 *İş:* PostgreSQL. *Karar:* Faz 8, "Kuyruk işleri"; Faz 9, "Oylama sunucusuna üç okuma ucu"; Faz 10, "Sıfır oy".
+
+### `services/voting-server/tests/survey.rs`
+**Özet:** Anket yalnızca sonuç ilan edilince ve yalnızca sayılmış N_e için açılıyor; başkasının ispatı, öteki yanıtın ispatı ve yayımlanmış oy ispatı reddediliyor; ilk geçerli yanıt kesin; yalnızca toplamlar yayımlanıyor.
+
+Reddedilen hiçbir istek veritabanına girmez; tablo yalnızca (oylama, N_e, yanıt) tutar; hiçbir log satırında N_e yoktur. Sonuç
+öncesi adımlar `result.rs`'te sınandığı için oylama `final`'e SQL ile getirilir. *İş:* PostgreSQL.
+*Karar:* Faz 11, "Anket — teknik".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
@@ -917,7 +931,7 @@ Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir. *İş:
 `CI=true` ile `.env.ci` okunur; `.env` hiç açılmaz. *İş:* Rust.
 
 ### `scripts/e2e`
-**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, aynı anda gönderilen iki oydan tam biri sayılıyor, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı ve her sahte seçmenin oyu listede. Sonra bütün servisler kapatılıyor ve verifier-cli aynı oylamayı yalnızca Anvil ve ArLocal'dan doğruluyor.
+**Özet:** `make e2e`: 8 sahte seçmenle bütün bir oylama, aktarıcı üzerinden, Anvil ve ArLocal'da; ispatlanan sayım beklenene eşit, aynı anda gönderilen iki oydan tam biri sayılıyor, zincirden geri okunan paket klasördekiyle aynı, ArLocal'daki her öğe beklenenle bayt bayt aynı, listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı, her sahte seçmenin oyu listede ve ankete yalnızca oyun sahibi yanıt verebiliyor. Sonra bütün servisler kapatılıyor ve verifier-cli aynı oylamayı yalnızca Anvil ve ArLocal'dan doğruluyor.
 
 Bir seçmen başka oy için ispat, bir seçmen yanlış oylama kökü, bir seçmen ikinci oy, bir seçmen imzasız
 taahhüt gönderir; hepsi reddedilir, sonra doğrusu sayılır (imzasız taahhüdün sahibi oy vermez). Bir seçmen de
@@ -959,7 +973,7 @@ Anahtar PIN'e, salt'a ve maliyete bağlıdır; başlık ek doğrulanan veridir (
 Gerçek ispatlarla kayıttan sonuca bir oylama. s hiçbir istekte yok; K yalnızca kayıtta; C_e ve N_e yalnızca aktarıcıdan
 geçiyor. Reddedilenler: sahte ya da değişen bildirge, başka e-Devlet anahtarı, sahte ya da süresi geçmiş ağ geçidi anahtarı,
 başka K'nin onayı, sahte ağaç, seçmenin yer almadığı ağaç, sahte fiş ve sonuç. Aynı N_e ile başka bir oy sayıldıysa cihaz
-bunu fişiyle bildiriyor. Aday resimlerinden yalnızca özeti imzalı olan çıkıyor. Hazırlığın erken
+bunu fişiyle bildiriyor. Sonuçtan sonra ankete yanıt veriyor: ilk yanıt geçerli kalıyor, anket kayıtta saklanmıyor. Aday resimlerinden yalnızca özeti imzalı olan çıkıyor. Hazırlığın erken
 bitişi yalnızca yönetimin imzasıyla gösteriliyor. Servisler `crates/wasm/tests/world`'dedir ve tarayıcı testleriyle ortaktır. *İş:* Rust.
 
 ### `crates/wasm/test/wasm.test.mjs`
@@ -974,7 +988,7 @@ isteklerin aynı boyda olduğu ve yerel derlemenin ispatlarının WASM'de doğru
 Gömülü ayarların denetimi de buradadır: rastgele bekleme yalnızca geliştirme derlemesinde kısaltılabilir. *İş:* Node.
 
 ### `apps/voter-web/test/flow.test.mjs`
-**Özet:** Adımların sırası: önce şifreli kayıt, sonra istek; 400, 429, kopan bağlantı ve kapanan sayfada ne olduğu.
+**Özet:** Adımların sırası: önce şifreli kayıt, sonra istek; 400, 429, kopan bağlantı ve kapanan sayfada ne olduğu; anket yalnızca sonuçtan sonra ve sayılmış oy için.
 
 WASM çekirdeğinin yerine yalnızca adımları tutan bir taklit kullanılır; saat ilerletilir, beklenmez. Yanlış PIN'den
 sonraki artan bekleme ve aynı anda ikinci işlemin reddi de denetlenir. *İş:* Node.
@@ -1010,7 +1024,7 @@ Kayıt, hazırlık, oy, fiş ve imzalı sonuç ekranlardan geçilerek yapılır;
 devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e`).
 
 ### `apps/voter-web/browser/screens.test.mjs`
-**Özet:** Seçmen ekranlarda ilk açılıştan sonuca kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor.
+**Özet:** Seçmen ekranlarda ilk açılıştan sonuca ve ankete kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor.
 
 Derlenmiş uygulama kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Adres çubuğunun
 hiç değişmediği (oylama kimliği geçmişe yazılmaz) ve doğrulama bağlantısının biçimi de denetlenir. Değiştirilmiş resmin
@@ -1044,7 +1058,7 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 *İş:* Node.
 
 ### `apps/admin-web/browser/screens.test.mjs`
-**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor; imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor.
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor.
 
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim

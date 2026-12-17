@@ -1985,3 +1985,21 @@ karar planla birlikte soruldu (2026-12-16).
 - **Demo sayfası 3004'e taşındı:** 3002 `.env.example`'da baştan beri doğrulayıcının portuydu.
 - **Tarayıcı testleri için açık kayıtlar** (`crates/verify/examples/records_fixture.rs`): `crates/verify` testlerindeki bellek içi oylama, HTTP
   üzerinden; arkada servis yoktur.
+
+### Anket — teknik (PR 3)
+- **Anket ispatı** (`zkv_circuits::stark::prove_survey`): oy devresi aynen; Fiat–Shamir başlangıcı (transcript) boş değil,
+  `ZK-PQC-VOTING-V1-SURVEY` etiketinin baytları ve yanıt (1 = onay, 2 = itiraz) ile başlar. Bu, kütüphanenin kendi `StarkConfig`
+  başlangıcıyla yapılır; devre, parametreler ve güvenlik tahmini oy ispatınınkidir. Açık girdideki oy hep 0'dır: anket kimin yanıt
+  verdiğini ispatlar, nasıl oy verdiğini değil.
+- **Uçlar:** `POST /v1/survey` (yalnızca aktarıcıdan; ağ geçidinin izin listesine eklendi) ve `GET /v1/elections/{id}/survey`
+  (yalnızca toplamlar). İkisi de sonuç `final` olunca açılır; yanıt yalnızca sayılmış N_e için kabul edilir.
+- **İspatı sunucu doğrular, işçi değil** (oylama sunucusundaki "ispatları işçi doğrular" kuralının tek istisnası): anket sonucun parçası
+  değildir ve ispatı doğrulanmayan yanıt hiç saklanmamalıdır. Aynı anda en çok 2 doğrulama; fazlasına "meşgul". Doğrulanan yanıt
+  `INSERT … ON CONFLICT DO NOTHING` ile yazılır: ilk geçerli yanıt kesindir, sonraki geçerli yanıt hangisinin geçerli olduğunu öğrenir
+  (yalnızca o N_e'nin sahibi).
+- **Cihaz anketi saklamaz:** şifreli kaydın biçimi değişmez (değişseydi eski kayıtlar açılmazdı). Sayfa kapanırsa seçmen yeniden yanıt
+  verir; sunucu ilk yanıtı söyler. Yanıt yalnızca kendi oyu ya da "aynı N_e ile başka oy sayıldı" durumundaki cihazdan verilebilir.
+- **Panel** toplamları sonuç ekranında gösterir (`GET /v1/admin/elections/{id}/tally` yanıtında `survey`); itiraz varsa uyarır.
+- **devtool:** sayılan her sahte seçmen yanıt verir (her dördüncüsü itiraz); üç hile denemesi (başkasının N_e'si, değiştirilmiş yanıt,
+  yayımlanmış oy ispatı) reddedilmeli; ikinci yanıt ilkini değiştirmemeli; yayımlanan toplamlar yanıtlara eşit olmalı (misafir seçmen
+  bir onay ekleyebilir).

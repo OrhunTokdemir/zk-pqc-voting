@@ -139,7 +139,8 @@ bütün Arweave öğeleri bitince oylama `final` olur.
 
 ### poll_responses
 `(election_id, nullifier)` birincil anahtar, `answer` = `confirm` / `dispute`. N_e başına bir yanıt;
-IP ve zaman yok.
+IP ve zaman yok. Yalnızca anket ispatı doğrulanmış, sayılmış N_e'lerin ilk yanıtı yazılır; ispat saklanmaz
+(karar kaydı, "Anket — teknik").
 
 ### jobs (iş kuyruğu)
 | Alan | Tür | Not |

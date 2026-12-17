@@ -375,7 +375,7 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] `make e2e` sonunda bütün servisler kapalıyken doğrulama.
 - Sonraki fazlara devredilenler: 1.024 oyluk yeniden sayımın ölçümü → Faz 12; gerçek ağdan okuma (Sepolia, ar.io) → Faz 14.
 
-**2. PR: web doğrulayıcısı**
+**2. PR: web doğrulayıcısı** (bitti; PR #25, test zamanlaması düzeltmesi PR #28)
 
 - [x] `crates/verify-wasm`: doğrulayıcının tarayıcı paketi, seçmenin paketinden ayrı.
 - [x] `apps/verifier-web` ([README](apps/verifier-web/README.md)): Türkçe + İngilizce; `/verify#e=…&n=…` bağlantısı okunur okunmaz adresten
@@ -383,3 +383,11 @@ verilebilecek, kolay ayrılan işlerdir.
       küçük oylamada tam yeniden sayım kendiliğinden.
 - [x] Tarayıcı testleri (Chromium ve Firefox): servis yokken doğrulama, sahte yayıncı, değiştirilmiş liste, bozuk ispat, hiçbir istekte N_e yok.
 - [x] `make e2e-web` sonunda servisler kapalıyken sayfa tarayıcıda doğruluyor; `make demo`'da "Doğrulayıcı" düğmesi ve seçmen uygulamasından bağlantı.
+
+**3. PR: anket** (issue #3)
+
+- [x] Anket ispatı: oy devresi, Fiat–Shamir başlangıcına "anket" etiketi ve yanıt eklenerek; başkasının N_e'siyle yanıt verilemiyor,
+      yanıt değiştirilemiyor, yayımlanmış oy ispatı anket yanıtı olarak geçmiyor.
+- [x] Oylama sunucusu: `POST /v1/survey` (aktarıcıdan), `GET /v1/elections/{id}/survey` (yalnızca toplamlar); ilk geçerli yanıt kesin;
+      yalnızca (oylama, N_e, yanıt) saklanıyor.
+- [x] Seçmen uygulamasının sonuç ekranında anket; panelde toplamlar; devtool'da sahte yanıtlar ve hile denemeleri.
