@@ -30,7 +30,8 @@ election: checks an election from its records on Ethereum and Arweave. No servic
   --gateway <url>      Arweave gateway (default https://arweave.net)
   --receipt <file>     also look up your own ballot with the receipt you saved; nothing about it is sent
   --all-layers         check every proof below the final one, not only the few its key needs
-  --recount            also download and check every ballot's own proof (about 120 KB each)
+  --recount            recommended: also download and check every ballot's own proof (about 120 KB each);
+                       without it the result rests on the aggregate proof alone
   ETH_RPC_URL          environment variable: the Ethereum node (it may contain an access key, so it is not
                        an option)
 

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { ROOT } from './helpers.mjs';
 
 const MUST_IGNORE = [
-  'task.md',
+  'task.md', 'research_notes/x/notes.md',
   '.env', '.env.local', '.env.production', '.env.development.local', 'apps/voter-web/.env.local', 'services/x/.env',
   'foo.env', '.envrc',
   'secrets/dev/edevlet-mldsa.seed', 'secrets/dev/postgres_password', 'secrets/dev/ohttp-gateway.key',
@@ -26,7 +26,7 @@ const MUST_TRACK = [
   '.env.example', '.env.ci', '.env.e2e', 'apps/voter-web/.env.example',
   '.gitignore', '.gitleaks.toml', '.nvmrc', '.claude/settings.json', 'CLAUDE.md',
   'Cargo.toml', 'Cargo.lock', 'package.json', 'package-lock.json', 'tools/arlocal/package-lock.json',
-  'reports/2026-12-11-anvil-arlocal-8oy/summary.md', 'reports/x/run.json', '.sqlx/query-a.json',
+  'reports/2026-12-11-anvil-arlocal-8oy/summary.md', 'reports/x/run.json', 'reports/2026-12-18-babybear8-profil-karari.md', '.sqlx/query-a.json',
   'crates/chain/src/signer.rs', 'crates/pq-crypto/src/seed.rs', 'crates/core/src/key.rs',
   'crates/circuits/src/output.rs', 'crates/circuits/src/outputs/mod.rs', 'apps/setup-ui/src/envfile.mjs',
   'apps/voter-web/src/core/worker.mjs', 'apps/voter-web/browser/core.test.mjs',

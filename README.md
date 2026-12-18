@@ -28,9 +28,10 @@ ve bunlara güvenilmez.
 
 ## Güvenlik düzeyleri
 
-Hedef: her bileşen en az 128 bit klasik güvenlik (NIST kategori 1+). Kuantum sütunu Grover'a göredir;
-ispatlar için **sezgiseldir** (sağlamlık terimleri yarıya indirilir), kanıt değildir. Ayrıntı ve
-kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
+Hedef: her bileşen en az 128 bit klasik güvenlik (NIST kategori 1'e denk hedef). İspatlarda kuantum sütunu sağlamlık
+bitlerinin yarısıdır: kuantum rastgele kâhin modelinde (QROM) Fiat–Shamir ile derlenen STARK'lar için kanıtlanmış en kötü durum
+(Chiesa–Manohar–Spooner, 2019); Grover iyi paralelleşmediği için pratikte karamsardır. Ayrıntı ve kaynaklar:
+[`docs/decisions.md`](docs/decisions.md) (Faz 1, Faz 11b).
 
 | Bileşen | Klasik | Kuantum | Not |
 |---|---|---|---|
@@ -43,14 +44,15 @@ kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
 | SHA-256 / SHA3-256 | 128 çakışma, 256 ön görüntü | 128 | kat. 2 |
 | Oturum belirteci (256 bit) | 256 | 128 | |
 | Argon2id | parolaya bağlı | parolaya bağlı | OWASP alt sınırı m=19 MiB, t=2, p=1 |
-| Oy ve izin ispatı (STARK) | **101,5 tahmini** | 50,7 (sezgisel) | **Bilinen sınır.** Mevcut profil (BabyBear⁴); 72,9 kanıtlanabilir. 128 bitlik BabyBear⁵ ispatları sabitlenmiş Plonky3-recursion ile birleştirilemedi (Faz 2 denemesi) |
-| Birleştirme ispatı (STARK) | **90,2 tahmini** | 45,1 (sezgisel) | **Bilinen sınır**, yalnızca birleşik ispatı doğrulayan için. 32'lik grup ispatı; birleştirme 93,2; 74,0 kanıtlanabilir. Arweave'deki oy ispatlarından tam yeniden sayım birleştirme ispatına güvenmez, oy ispatının sınırına (101,5) dayanır |
+| Oy ve izin ispatı (STARK) | **101,5 tahmini** | 50,7 (yarılanmış) | **Bilinen sınır.** Mevcut profil (BabyBear⁴); 72,9 kanıtlanabilir. 128 bitlik BabyBear⁵ ispatları sabitlenmiş Plonky3-recursion ile birleştirilemedi (Faz 2 denemesi) |
+| Birleştirme ispatı (STARK) | **90,2 tahmini** | 45,1 (yarılanmış) | **Bilinen sınır**, yalnızca birleşik ispatı doğrulayan için. 32'lik grup ispatı; birleştirme 93,2; 74,0 kanıtlanabilir. Arweave'deki oy ispatlarından tam yeniden sayım birleştirme ispatına güvenmez, oy ispatının sınırına (101,5) dayanır |
 
 İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
 
-Bu değerler varsayılan profilindir: oyları Ethereum'a yazılabilecek tek bir ispatta birleştirmek için seçildi ve bitleri bu yüzden
-düşüktür. Planlı ikinci profil (BabyBear⁸, geniş hash'ler, hedef ~128 bit kanıtlanabilir) birleştirmesizdir; Ethereum'a yalnızca N_e yazar, çünkü
-bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).
+Bu değerler varsayılan profilin (BabyBear⁴ + birleştirme) değerleridir: oyları Ethereum'a yazılabilecek tek bir ispatta birleştirmek
+için seçildi ve bitleri bu yüzden düşüktür. İkinci profil (BabyBear⁸, Faz 11b'de yapılıyor) birleştirmesizdir ve 128 bit kanıtlanabilir
+sağlamlığı hedefler (76 sorguyla 129,8); geniş hash'ler kullanır. Ethereum'a ispat yazmaz, yalnızca N_e kaydını ve ispatsız imzalı sonucu
+yazar, çünkü bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).
 
 ## Bilinen sınırlar
 
@@ -58,6 +60,10 @@ bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Ayrıntı: [`docs/
   birleşik ispat ve `NullifierRegistry` engeller. Sunucu bir oyu düşürürse seçmen bunu, liste yayımlanınca imzalı
   fişiyle kanıtlar. Gelecek hedefi canlı akıllı sözleşme denetimidir
   ([`docs/decisions.md`](docs/decisions.md), "Oylama sırasında N_e denetimi").
+- **Birleşik ispatın devre içi doğrulayıcısında upstream'de açık bir düzeltme var** (Plonky3-recursion PR #484; sabitlenen sürüm
+  etkileniyor). Yalnızca birleşik ispata dayanan denetimi ilgilendirir. Tam yeniden sayım (`verifier-cli election … --recount`, web
+  doğrulayıcısı) her oy ispatını doğal doğrulayıcıyla denetler, etkilenmez ve önerilen yoldur
+  ([`docs/proof-profiles.md`](docs/proof-profiles.md)).
 
 ## Durum
 
@@ -130,17 +136,20 @@ STARK-to-SNARK wrapping. Voters prove eligibility and cast ballots in the browse
 ballots are aggregated into one recursive proof that is stored on Ethereum (SSTORE2) and Arweave, so anyone
 can verify the tally and their own ballot without trusting the system's servers.
 
-Security levels: the target is at least 128 classical bits per component (NIST category 1+). Poseidon2
+Security levels: the target is at least 128 classical bits per component (a target comparable to NIST category 1). Poseidon2
 digests give ~247-bit preimage and ~123.6-bit collision resistance (birthday bound, the NIST view);
 ML-DSA-65 is category 3. STARK soundness depends on the parameter profile and is computed with Plonky3's
 own calculator: the voter proofs use the current parameters (BabyBear⁴): **101.5 conjectured bits, a known limit**
 (72.9 provable). BabyBear⁵ proofs would reach 128.4 bits, but the pinned Plonky3-recursion cannot aggregate
 them (phase 2 trial). A verifier that checks only the aggregated proof relies on **90.2 conjectured bits** (a
 group of 32; 74.0 provable); a full recount from the ballot proofs on Arweave relies on the ballot proofs'
-101.5. Quantum figures for proofs are a heuristic. These low figures are the price of aggregating every
+101.5. Quantum figures for proofs halve the soundness bits, the proven worst case for Fiat–Shamir STARKs in the quantum
+random oracle model (Chiesa–Manohar–Spooner 2019). These low figures are the price of aggregating every
 ballot into one proof small enough for Ethereum; they can rise once Plonky3-recursion supports higher
-extensions. A second, planned profile (BabyBear⁸, wide hashes, aiming at ~128 provable bits) has no aggregation and
-writes only the N_e to Ethereum, since writing every ballot proof there would cost ~650 times more. See
+extensions. The pinned Plonky3-recursion has an open upstream fix for its in-circuit verifier (PR #484); a full recount
+(`verifier-cli election … --recount`) does not depend on it and is the recommended check. A second profile (BabyBear⁸,
+wide hashes, 128 provable bits with 76 queries; in progress) has no aggregation: it writes no proof to Ethereum, only the
+nullifier record and the signed result, since writing every ballot proof there would cost ~650 times more. See
 `docs/proof-profiles.md` and `docs/decisions.md`.
 
 > ⚠️ **Unaudited research code. Do not use it in a real election.**

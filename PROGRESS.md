@@ -29,6 +29,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
+| 11b | BabyBear⁸ ispat profili (birleştirmesiz) | sürüyor (dal `faz-11b-kararlar`) |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
@@ -274,6 +275,7 @@ verilebilecek, kolay ayrılan işlerdir.
   - Zincirdeki N_e listesinin ispatla karşılaştırılması ve fişin listede denetlenmesi → Faz 11.
   - **standart-128 profili** (BabyBear⁵, geniş hash'ler, tam yeniden sayım): yapılıp yapılmayacağına Faz 11'in
     sonunda karar verilir; evet ise Faz 12'den önce ayrı faz (karar kaydı, "standart-128 profili ne zaman").
+    → Karar: BabyBear⁸ profili, Faz 11b.
   - Faz 9–11 kuralı: arayüzler özetleri, N_e'yi ve ispatları opak bayt dizisi sayar; uzunluklarını (ör. 32 bayt)
     koda yazmaz.
   - AVX-512 ile derleme → Faz 12'nin ağır birleştirmelerinden önce yeniden bakılır.
@@ -393,7 +395,31 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Seçmen uygulamasının sonuç ekranında anket; panelde toplamlar; devtool'da sahte yanıtlar ve hile denemeleri.
 - [x] Ek ispat profili kararı (karar kaydı, "Ek ispat profili"; [`docs/proof-profiles.md`](docs/proof-profiles.md)).
 - Sonraki fazlara devredilenler:
-  - Yüksek profil (BabyBear⁸, geniş hash'ler, birleştirmesiz, Ethereum'a yalnızca N_e) → Faz 12'den önce ayrı faz.
+  - BabyBear⁸ profili (geniş hash'ler, birleştirmesiz) → Faz 11b.
   - Plonky3-recursion'daki açık düzeltme (PR #484, hiding doğrulayıcıda eksik kısıt): birleşik ispata tek başına dayanan denetimi
-    etkiler; ne yapılacağı proje sahibine soruldu. Tam yeniden sayım etkilenmez.
-  - Dependabot'un Arweave yükleyicisi güncellemeleri (#26, #27, büyük sürüm) incelenecek.
+    etkiler, tam yeniden sayım etkilenmez. Bilinen sınır ve imza öncesi yeniden sayım → Faz 11b; sürüm yükseltmesi upstream
+    birleştirince (proje sahibinin onayıyla), birleştirmenin yeniden ölçümü Faz 12'de.
+  - Dependabot'un Arweave yükleyicisi güncellemeleri (#26, #27, büyük sürüm) → Faz 14'ün başında.
+
+## Faz 11b — BabyBear⁸ ispat profili (sürüyor)
+
+Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profiles.md`](docs/proof-profiles.md).
+
+**1. PR: kararlar ve belgeler** (bitti; PR #30)
+
+- [x] Faz başı denetimleri: main'in CI'ı yeşil; Plonky3-recursion PR #484 açık, sabit `3a69ba6` upstream'in son commit'i.
+- [x] Kararlar: ad ve başlık değeri, FRI (76 sorgu, kanıtlanabilir 129,8), 15 elemanlı özet ve Merkle etiketi, tuz 5, iç katmanın
+      ölçülmesi, iki K, bildirge sürüm 3, zincire SHA-256(N_e) ve ispatsız imzalı sonuç, PR #484, Faz 11'in açık işlerinin yeri.
+- [x] PR #484 bilinen sınır olarak yazıldı; `verifier-cli --recount` önerilen yol, CLI yeniden sayım yapılmadığında bunu söylüyor.
+- [x] README'de kuantum değerlerinin ifadesi düzeltildi; iki araştırma raporu tarihli adlarla repoda, kaynakları denetlendi.
+
+**2. PR: çekirdek ve devreler** — genişlik-32 Poseidon2, 15 elemanlı özet, devrelerin hash takımına göre genelleşmesi, BabyBear⁸
+yapılandırması, güvenlik testleri, olumsuz ve fark testleri, iç katman ölçümü (Poseidon2-32, SHA-256, BLAKE3) ve seçimi.
+
+**3. PR: biçimler ve servisler** — bildirge sürüm 3, iki K'li kayıt, göçler, e-Devlet, oylama sunucusu, doğrulama işçisi, OHTTP
+kovası, birleştiricide yeniden sayım işi, zincire SHA-256(N_e) ve ispatsız paket, devtool ve `make e2e` profil seçeneği.
+
+**4. PR: doğrulayıcılar ve arayüzler** — `crates/verify`, verifier-cli ve web, imza öncesi tam yeniden sayım (iki profilde), seçmen
+uygulaması, panelde profil seçimi ve açıklaması.
+
+**5. PR: ölçüm ve kapanış** — `docs/METRICS.md` (native, AVX2, WASM, tarayıcı, 1.024 oyluk yeniden sayım), README güvenlik tablosu.

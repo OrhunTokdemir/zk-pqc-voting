@@ -23,6 +23,11 @@ pub struct Options {
     pub receipt: Option<PathBuf>,
 }
 
+/// Printed after a result that was checked without `--recount` (docs/proof-profiles.md, "Bilinen sınırlar").
+pub const NO_RECOUNT: &str = "note: without --recount the ballots rest on the aggregate proof alone, whose in-circuit \
+verifier waits for an upstream fix (Plonky3-recursion PR #484); --recount verifies every ballot's own proof and is the \
+recommended check";
+
 /// How the command ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -86,6 +91,11 @@ pub async fn verify_election<T: Transport>(
             }
             if result.valid_ballots == 0 {
                 print(&format!("note: {NO_BALLOTS}"));
+            } else if !options.recount {
+                // Without the recount, the ballots behind this result were checked only through the aggregate proof,
+                // whose in-circuit verifier waits for an upstream fix (Plonky3-recursion PR #484; docs/proof-profiles.md).
+                // The recount verifies every ballot proof with the native verifier and does not depend on it.
+                print(NO_RECOUNT);
             }
         }
     }
