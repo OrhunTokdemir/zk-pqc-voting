@@ -2031,3 +2031,117 @@ karar planla birlikte soruldu (2026-12-16).
   çürütülen yakınlık varsayımlarının yerine konan daha zayıf bir varsayıma dayanır ve ikincil göstergedir. Plonky3'ün Poseidon2 tur sayıları
   her genişlikte 128 bit içindir: geniş özet yalnızca genel çakışma sınırını yükseltir, uçtan uca iddia 128'i aşmaz. Kuantum değerini yarıya
   indirmek, QROM'da kanıtlanmış en kötü durumdur (Chiesa–Manohar–Spooner); README'deki "sezgisel" ifadesi profil fazında düzeltilir.
+
+## Faz 11b — 2026-12-18
+
+BabyBear⁸ ispat profili ("Ek ispat profili" kararının fazı). Faz 12'den önce gelir; Faz 12–15'in numaraları ve atıfları değişmez.
+Dallar `faz-11b-<kısa-ad>`, beş PR: kararlar ve belgeler; çekirdek ve devreler; biçimler ve servisler; doğrulayıcılar ve arayüzler;
+ölçüm ve kapanış. Kaynak raporlar: [`2026-12-18-babybear8-profil-karari.md`](../reports/2026-12-18-babybear8-profil-karari.md),
+[`2026-12-16-sha256-ve-nist-kategorileri.md`](../reports/2026-12-16-sha256-ve-nist-kategorileri.md) (kaynak bağlantıları denetlendi;
+ham notlar yerel kalır).
+
+### Faz başı denetimleri (2026-12-18)
+- main'in CI'ı yeşil (`1337134`: ci, e2e, guard).
+- Plonky3-recursion PR #484 açık, birleştirilmedi; upstream'in son commit'i hâlâ sabitimiz `3a69ba6`. Yükseltilecek sürüm yok.
+
+### Faz 11'in açık işlerinin yeri — karar (kullanıcı, 2026-12-18)
+- **Dependabot #26/#27** (`services/arweave-writer`: `arweave` 1→3, `bs58` 5→6, büyük sürüm): **Faz 14'ün başında** incelenir; turbo-dev
+  orada çalıştırılır. PR'lar o zamana dek açık kalır.
+- **PR #484'ün belge işi:** bu fazda (aşağıda, "PR #484").
+- **Recursion sabitinin yükseltilmesi:** upstream #484'ü birleştirince, proje sahibinin onayıyla; birleştirmenin yeniden ölçümü Faz 12'de.
+  #484'ün durumu her faz başında denetlenir.
+
+### Profilin adı ve başlık değeri — karar (kullanıcı)
+- **Seçenekler:** "kanıtlanabilir-128" · "yüksek" · teknik ad.
+- **Karar: teknik ad.** Profiller **BabyBear⁴ + birleştirme** (kodda `BabyBear4`, varsayılan) ve **BabyBear⁸** (kodda `BabyBear8`). Panelin
+  profil seçiminde ve doğrulayıcıda kısa bir açıklama metni durur. Eski "standart-128" ve "yüksek" adları bırakılır.
+- **Başlık değeri kanıtlanabilir bittir:** ispatlarda 128 bit kanıtlanabilir (kategori 1'e denk hedef), hash'lerde 128 bit (kategori 2'ye
+  denk hedef). Tahmini değer (~225 bit) yalnızca ikincil göstergedir ve varsayımının adıyla yazılır (Diamond–Gruen "random words",
+  ePrint 2025/2010). "NIST uyumlu" ya da "onaylı" denmez.
+
+### FRI parametreleri — karar (kullanıcı)
+`p3-security =0.9.0-rc.2` ile hesaplandı (`security.rs`'in `estimate` işlevi; BabyBear⁸, hiding, 8 rastgele kod sözcüğü, ρ = 1/8,
+arity 8, 16 bit sorgu grinding'i). Oy (327 sütun, 380 kısıt) ve izin (334 / 409) AIR'lerinde ve genişlik-32 satırları için konan daha
+geniş bir biçimde (700 / 900) aynı düşük derece testi değerleri çıktı: kanıtlanabilir değeri bu terim bağlar ve AIR biçimine bağlı değildir.
+
+| Sorgu | Kanıtlanabilir (bağlayan: düşük derece testi) | Tahmini (bağlayan terim) |
+|---|---|---|
+| 62 (eski "yüksek") | 108,8 | 200,4 (sorgu) |
+| 72 | 123,8 | 225,3 (batch birleştirme) |
+| 75 | 128,3 | 225,3 |
+| **76** | **129,8** | 225,3 |
+| 80 | 135,8 | 225,3 |
+
+- Kanıtlanabilir değer sorgu başına ~1,5 bit artar (Johnson bölgesi, ρ = 1/8). **Batch grinding** onu değiştirmez; yalnızca tahmini değeri
+  232,2'ye çıkarır (bağlayan terim katlama olur). Blowup 16'da sorgu başına ~2 bit (62 sorguda 139,8), ama iki kat LDE. Sorgu grinding'ini
+  20/24 bite çıkarmak 72 sorguda 127,8/131,8 verir; tarayıcıda 2^20–2^24 hash ister.
+- **Karar:** ρ = 1/8, **76 sorgu**, 16 bit sorgu grinding'i, batch grinding kapalı, arity 8, 8 rastgele kod sözcüğü. Kanıtlanabilir 129,8,
+  tahmini 225,3. Yarılanmış (kuantum) değerler ~65 ve ~113.
+- **Gerekçe:** 128'in üstünde ~2 bitlik en küçük pay; batch grinding başlık değerine bir şey katmadan ispatçıya iş ekler. İz yüksekliği
+  koşulu (`2 · (sorgu + 8) ≤ 256`) 76 sorguda tutar.
+
+### Devre içi hash — karar (kullanıcı)
+- **Seçenekler:** 15 eleman + Merkle etiketi (~231,8 bit genel çakışma, 60 bayt) · 16 eleman, etiketsiz (~247,3, 64 bayt) · 13 eleman +
+  etiket (~200,9, 52 bayt). Cebirsel iddia hepsinde 128 bittir.
+- **Karar:** genişlik-32 Poseidon2 (`default_babybear_poseidon2_32`), **15 elemanlı özet**, **Merkle düğümünde alan ayırma etiketi**.
+  Düzen: `[0..15]` birincil girdi, `[15..22]` oylama_id, `[22..31]` oy ya da sıfır, `[31]` etiket; Merkle düğümü `sol 15 ‖ sağ 15 ‖ 0 ‖
+  MERKLE`. s aynı 32 baytlık tohumdan, aynı türetmeyle 8 elemandır (24 kelime değişmez). oylama_id 7 eleman kalır.
+- **Tur sayıları değişmez:** Plonky3'ün (8 tam, 30 kısmi) değeri 128 bit için hesaplanmıştır. Ek tur kendi sabitlerimiz, yani kendi
+  kriptografimiz olurdu; Poseidon1 BabyBear için genişlik 32'de yok. ePrint 2026/306'nın gövdesi okunamadığı için genişlik 32'de kaç tur
+  atlandığı doğrulanamadı; belgelerde açıkça yazılır.
+- **Gerekçe:** her hash etiketli olur ve sabit derinlik gerekçesine dayanmaz (özgün talimattaki "Merkle düğümüne etiket" isteği); 128'in
+  çok üstündeki genel sınırlar arasındaki fark ispat boyutunu ölçülebilir biçimde değiştirmez.
+
+### Tuz (salt) — bulgu ve karar (kullanıcı)
+- **Bulgu:** `MerkleTreeHidingMmcs`'in belgesine göre yaprak başına tuz elemanı sayısı × eleman boyu (~30,9 bit) hedef güvenliğe ulaşmalı.
+  Varsayılan profilin 4 tuzu **123,6 bit**, 128'in altında (taahhüdün gizlilik payı). Varsayılan profil değişmez; bilinen sınır olarak
+  [`proof-profiles.md`](proof-profiles.md)'ye yazılır.
+- **Seçenekler:** 5 (154,5 bit) · 8 (247,3 bit; ispata ~2,7 KB, ~%1) · 4.
+- **Karar: 5 eleman.** 8'in pratik bir kazancı yok: sistemin tavanı 128 bittir.
+
+### STARK'ın iç katmanı — karar (kullanıcı)
+- Merkle taahhütleri, yaprak sponge'u ve Fiat–Shamir sorgucusu. Recursion olmadığı için devre dostu olması gerekmez.
+- **Karar: üçü ölçülür, seçim ölçümle sorulur:** genişlik-32 Poseidon2 (oran 16 / kapasite 16), SHA-256 (`p3-sha256 =0.9.0-rc.2`,
+  MIT/Apache-2.0, `sha2 0.11` zaten ağaçta; ölçüm için yeni doğrudan bağımlılık onaylandı) ve BLAKE3 (`p3-blake3`, kilit dosyasında var).
+  Seçilmeyenlerin bağımlılığı çıkarılır. 256 bit çıktılı bayt hash'i genel çakışmayı 128'de keser; bu, profilin tavanıdır. Bayt hash'i
+  uygulama hash'i (Poseidon2) ile transkript hash'ini de ayırır (ePrint 2025/118).
+
+### Kayıt anahtarı — karar (kullanıcı)
+- **Soru:** genişlik-32 hash'le K farklı çıkar; yeni profilin oylamaları için e-Devlet geniş K'yi de bilmeli. Kullanıcı, birleştirilmeyen
+  kayıt tarafını bütün profillerde en yüksek düzeye çıkarmayı da sordu.
+- **Değerlendirme:** 1. ispatın çıktısı C_e, 2. ispatın ağacının yaprağıdır ve iki ispatı aynı s'ye bağlar. Varsayılan profilde oy ispatı
+  birleştirildiği için C_e genişlik-16 hash'le hesaplanmak zorunda. Kayıt tarafı her profilde geniş olsaydı varsayılan izin devresi iki
+  genişliği birden taşırdı (~950 sütun, izin ispatı tahminen ~400–550 KB) ve varsayılan profilin toplam düzeyi yine değişmezdi (zayıf halka
+  oy ve birleşik ispat).
+- **Karar:** kayıt isteği aynı s'den **iki K** taşır; e-Devlet iki ayrı imzalı onay döner ve uygunluk ağacını oylamanın profiline göre kurar.
+  Varsayılan onayın biçimi değişmez.
+
+### Bildirge sürüm 3 — karar (kullanıcı)
+- **Karar:** `format_version` 3, `proof_profile: BabyBear4 { group_size } | BabyBear8`; grup boyu yalnızca birleştirmeli profilde. Sürüm 2
+  reddedilir (Faz 10'daki 1→2 emsali); geliştirme verisi sıfırlanır (sıfırlama önce sorulur).
+
+### Zincir — karar (kullanıcı)
+- **N_e:** `NullifierRegistry`'ye **SHA-256(N_e)** yazılır, SHA-256 değerine göre artan sıralı; sözleşme arayüzü ve gas aynı. Zincirdeki
+  teklik SHA-256'nın çakışma düzeyine (128 bit, kategori 2'ye denk) iner; profilin tavanıyla tutarlı. Veritabanı ve Arweave tam N_e'yi
+  tutar. Seçenek "iki bytes32" yeni sözleşme işlevi ve ~2 kat gas isterdi.
+- **İmzalı sonuç:** Arweave'e ve **Ethereum'a**: ispatsız sonuç paketi (`ChainPacket` sürüm 2), mevcut `ProofRegistry`/`SSTORE2Store`
+  yoluyla. Tahmini maliyet ~4 KB için ~0,9 M gas (Osaka) / ~6,2 M gas (Amsterdam), 1 gwei'de ~0,001 / ~0,006 ETH (hesap, ölçüm değil).
+  Sonucun ikinci değişmez kopyası. "Ek ispat profili" kararındaki "Ethereum'a ispat yazılmaz" kuralı korunur.
+
+### PR #484 — bulgu ve karar (kullanıcı)
+- **Durum:** Plonky3-recursion'daki açık PR #484, hiding Merkle taahhüdü kullanan ispatların devre içi doğrulamasında tuzlu yaprakların
+  katsayılarını yalnızca paketli toplamlarıyla kısıtlayan bir boşluğu kapatır. Sabitimiz `3a69ba6` etkilenir ve birleştirme devresi tam bu
+  yolu kullanır (BabyBear⁴, tuzlu yapraklar). Birleşik ispatın 90,2 / 74,0 bitlik değerleri devrenin tam kısıtlı olduğu varsayımıyla
+  hesaplandı. Somut bir sahte ispat gösterilmedi; tehdit kötü niyetli ya da ele geçirilmiş bir birleştiricidir.
+- **Etkilenmeyenler:** doğrulama işçisi (her oy, doğal doğrulayıcı), `verifier-cli --recount`, web doğrulayıcısının yeniden sayımı ve
+  BabyBear⁸ profili (birleştirme yok).
+- **Bulgu (2026-12-18):** yönetimin sonucu imzalamadan önceki denetimi (`admin-cli` → `verify_result`) oyları tek tek değil, birleşik ispat
+  zinciriyle doğruluyor; yani bu yola dayanıyor.
+- **Karar:** bilinen sınır olarak belgelenir (README, [`proof-profiles.md`](proof-profiles.md), verifier-cli ve verifier-web README'leri);
+  `verifier-cli --recount` önerilen yoldur ve CLI, yeniden sayım yapılmadığında bunu söyler; ayrıca **yönetimin imza öncesi denetimine
+  tam yeniden sayım eklenir**, iki profilde (Faz 11b, 4. PR). Düzeltme, upstream birleştirince sürüm yükseltmesiyle alınır.
+
+### Kuantum değerlerinin ifadesi — karar
+- README'deki "sezgisel" ifadesi düzeltildi: ispatlarda kuantum değeri sağlamlık bitlerinin yarısıdır; bu, kuantum rastgele kâhin
+  modelinde (QROM) Fiat–Shamir ile derlenen STARK'lar için kanıtlanmış en kötü durumdur (Chiesa–Manohar–Spooner, ePrint 2019/834).
+  Grover iyi paralelleşmediği için pratikte karamsardır.
