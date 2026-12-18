@@ -20,16 +20,23 @@
 //! The packet is encoded with the canonical postcard codec ([`crate::codec`]), without compression, and
 //! split into SSTORE2 chunks by the chain writer. Its integrity digest on chain is SHA-256 of these bytes.
 //! The version byte comes first, so a later format can be told apart before the rest is decoded.
+//!
+//! An election of the **BabyBear⁸ profile** has no aggregate proof: its packet ([`ResultPacket`], version 2)
+//! holds only the administration-signed result, through the same contracts (docs/decisions.md, "Faz 11b",
+//! "Zincir"). Ethereum then carries the result and the nullifier record, never a proof; the ballot proofs
+//! are on Arweave. Which packet an election has follows from its manifest's proof profile.
 
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
 use crate::codec::{from_canonical_bytes, to_canonical_bytes};
 use crate::election::ElectionId;
-use crate::statement::{ElectionResult, Signed};
+use crate::statement::{ElectionResult, Signed, wide};
 
-/// The packet format this code writes and reads.
+/// The packet format of the BabyBear⁴ profile.
 pub const CHAIN_PACKET_VERSION: u8 = 1;
+/// The packet format of the BabyBear⁸ profile: the signed result without a proof.
+pub const RESULT_PACKET_VERSION: u8 = 2;
 
 /// The election's published result, as stored on Ethereum.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +72,37 @@ impl ChainPacket {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         match bytes.first() {
             Some(&CHAIN_PACKET_VERSION) => {}
+            Some(_) => return Err(Error::Codec("unknown chain packet version")),
+            None => return Err(Error::Codec("empty chain packet")),
+        }
+        from_canonical_bytes(bytes)
+    }
+}
+
+/// A BabyBear⁸ election's published result, as stored on Ethereum: the signed result and nothing else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResultPacket {
+    /// [`RESULT_PACKET_VERSION`].
+    pub version: u8,
+    /// The result and the administration's signature over it.
+    pub result: Signed<wide::ElectionResult>,
+}
+
+impl ResultPacket {
+    /// The election the packet belongs to.
+    pub fn election_id(&self) -> &ElectionId {
+        &self.result.statement.election_id
+    }
+
+    /// Canonical bytes, as written on chain.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
+        to_canonical_bytes(self)
+    }
+
+    /// Decodes canonical bytes of this version only; the other profile's packet is refused by its first byte.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        match bytes.first() {
+            Some(&RESULT_PACKET_VERSION) => {}
             Some(_) => return Err(Error::Codec("unknown chain packet version")),
             None => return Err(Error::Codec("empty chain packet")),
         }
@@ -125,6 +163,45 @@ mod tests {
         trailing.push(0);
         assert!(ChainPacket::from_bytes(&trailing).is_err());
         assert!(ChainPacket::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    /// The BabyBear⁸ packet: the signed result alone; each profile's reader refuses the other's packet.
+    #[test]
+    fn result_packet_round_trip_and_the_profiles_apart() {
+        let key = SigningKey::from_seed(&Seed::from_bytes([7; 32])).unwrap();
+        let result = wide::ElectionResult {
+            election_id: ElectionId::from_bytes(&[1; 28]).unwrap(),
+            tally: vec![40, 22, 2],
+            eligible: 64,
+            commitments: 64,
+            valid_ballots: 64,
+            receipt_commitment: crate::field::WideDigest::from_bytes(&[3; 60]).unwrap(),
+        };
+        let p = ResultPacket {
+            version: RESULT_PACKET_VERSION,
+            result: Signed::sign(result, &key).unwrap(),
+        };
+        let bytes = p.to_bytes().unwrap();
+        assert_eq!(bytes[0], RESULT_PACKET_VERSION);
+        let back = ResultPacket::from_bytes(&bytes).unwrap();
+        assert_eq!(back, p);
+        back.result.verify(key.public_key()).unwrap();
+        assert_eq!(back.election_id().to_bytes(), [1; 28]);
+        // About 3.4 KB: the ML-DSA-65 signature and the result.
+        assert!(bytes.len() < 4_000, "{}", bytes.len());
+
+        assert_eq!(
+            ChainPacket::from_bytes(&bytes),
+            Err(Error::Codec("unknown chain packet version"))
+        );
+        let (narrow, _) = packet();
+        assert_eq!(
+            ResultPacket::from_bytes(&narrow.to_bytes().unwrap()),
+            Err(Error::Codec("unknown chain packet version"))
+        );
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(ResultPacket::from_bytes(&trailing).is_err());
     }
 
     #[test]
