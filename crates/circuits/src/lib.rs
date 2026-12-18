@@ -9,6 +9,8 @@
 //!   commitment, tally, count)`.
 //! - [`receipts`]: receipt trees, so each voter checks their own `(N_e, vote)`.
 //! - [`security`]: soundness estimates of the parameter profiles.
+//! - [`stark`]: the BabyBear⁴ profile's STARK configuration and voter proofs; [`stark_bb8`]: the BabyBear⁸
+//!   profile's (wide hash suite, no aggregation; docs/proof-profiles.md).
 //!
 //! Both voter proofs are zero knowledge (hiding FRI); the aggregation proofs are not (they only
 //! attest to public values). Every value is computed as in `zkv_core::derive`, the out-of-circuit
@@ -30,6 +32,7 @@ pub mod receipts;
 pub mod rows;
 pub mod security;
 pub mod stark;
+pub mod stark_bb8;
 
 /// Errors of the circuits crate. Messages carry no private value.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

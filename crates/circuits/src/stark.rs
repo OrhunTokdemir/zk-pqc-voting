@@ -306,7 +306,7 @@ pub enum SurveyAnswer {
 }
 
 impl SurveyAnswer {
-    const fn code(self) -> u32 {
+    pub(crate) const fn code(self) -> u32 {
         match self {
             Self::Confirm => 1,
             Self::Dispute => 2,

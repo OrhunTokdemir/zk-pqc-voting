@@ -28,6 +28,9 @@ aggregation = [
 getrandom.workspace = true
 p3-air.workspace = true
 p3-baby-bear.workspace = true
+# Byte hashes for the BabyBear⁸ profile's STARK inner layer, measured against width-32 Poseidon2
+# (docs/decisions.md, "Faz 11b"); the ones not chosen are removed.
+p3-blake3.workspace = true
 p3-challenger.workspace = true
 p3-commit.workspace = true
 p3-dft.workspace = true
@@ -37,6 +40,7 @@ p3-matrix.workspace = true
 p3-merkle-tree.workspace = true
 p3-poseidon2-air.workspace = true
 p3-security.workspace = true
+p3-sha256.workspace = true
 p3-symmetric.workspace = true
 p3-uni-stark.workspace = true
 postcard.workspace = true
