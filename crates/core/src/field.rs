@@ -19,8 +19,11 @@ pub type F = p3_baby_bear::BabyBear;
 pub const P: u32 = <F as PrimeField32>::ORDER_U32;
 const _: () = assert!(P == 0x7800_0001);
 
-/// Elements in a digest: ~248 bits.
+/// Elements in a digest of the narrow suite (BabyBear⁴ profile): ~248 bits.
 pub const DIGEST_LEN: usize = 8;
+/// Elements in a digest of the wide suite (BabyBear⁸ profile, docs/decisions.md "Faz 11b"): ~464 bits,
+/// ~231.8 bits of generic collision resistance.
+pub const WIDE_DIGEST_LEN: usize = 15;
 
 /// `Some(element)` if `u < p`.
 pub fn felt_from_canonical(u: u32) -> Option<F> {
@@ -138,12 +141,21 @@ macro_rules! felt_array {
             }
         }
 
+        // Binary form: the canonical bytes as a fixed-size tuple of `u8`, exactly what serde does for a
+        // `[u8; N]` (postcard: the raw bytes, no length). Written out because serde implements arrays only up
+        // to 32 elements, and a wide digest has 60 bytes.
         impl serde::Serialize for $name {
             fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
                 if s.is_human_readable() {
                     s.serialize_str(&self.to_hex())
                 } else {
-                    serde::Serialize::serialize(&self.to_bytes(), s)
+                    use serde::ser::SerializeTuple as _;
+                    let bytes = self.to_bytes();
+                    let mut t = s.serialize_tuple($bytes)?;
+                    for b in &bytes {
+                        t.serialize_element(b)?;
+                    }
+                    t.end()
                 }
             }
         }
@@ -151,11 +163,33 @@ macro_rules! felt_array {
         impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
                 use serde::de::Error as _;
+
+                /// Reads exactly `$bytes` bytes of a tuple.
+                struct Bytes;
+                impl<'de> serde::de::Visitor<'de> for Bytes {
+                    type Value = [u8; $bytes];
+                    fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                        write!(f, "{} bytes", $bytes)
+                    }
+                    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                        self,
+                        mut seq: A,
+                    ) -> Result<Self::Value, A::Error> {
+                        let mut out = [0u8; $bytes];
+                        for (i, b) in out.iter_mut().enumerate() {
+                            *b = seq
+                                .next_element()?
+                                .ok_or_else(|| A::Error::invalid_length(i, &self))?;
+                        }
+                        Ok(out)
+                    }
+                }
+
                 if d.is_human_readable() {
                     let s = <String as serde::Deserialize>::deserialize(d)?;
                     Self::from_hex(&s).map_err(D::Error::custom)
                 } else {
-                    let b = <[u8; $bytes] as serde::Deserialize>::deserialize(d)?;
+                    let b = d.deserialize_tuple($bytes, Bytes)?;
                     Self::from_bytes(&b).map_err(D::Error::custom)
                 }
             }
@@ -179,6 +213,25 @@ impl Digest {
 impl fmt::Debug for Digest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Digest({})", self.to_hex())
+    }
+}
+
+felt_array!(
+    /// Poseidon2 output of the wide suite (width 32): 15 BabyBear elements, 60 bytes. A type of its own, so a
+    /// value of one profile can never be used as a value of the other.
+    WideDigest,
+    15,
+    60,
+    "wide digest"
+);
+
+impl WideDigest {
+    pub const ZERO: Self = Self([F::ZERO; WIDE_DIGEST_LEN]);
+}
+
+impl fmt::Debug for WideDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "WideDigest({})", self.to_hex())
     }
 }
 
@@ -229,6 +282,24 @@ mod tests {
         let mut bad = bin.clone();
         bad[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(postcard::from_bytes::<Digest>(&bad).is_err());
+    }
+
+    #[test]
+    fn wide_digest_is_60_bytes_and_canonical() {
+        let d = WideDigest(core::array::from_fn(|i| F::from_u32(3 + i as u32)));
+        assert_eq!(d.to_bytes().len(), 60);
+        assert_eq!(WideDigest::from_bytes(&d.to_bytes()).unwrap(), d);
+        assert_eq!(postcard::to_allocvec(&d).unwrap(), d.to_bytes());
+        assert_eq!(
+            serde_json::from_str::<WideDigest>(&serde_json::to_string(&d).unwrap()).unwrap(),
+            d
+        );
+        // A narrow digest's bytes are not a wide digest, and the other way round.
+        assert!(WideDigest::from_bytes(&Digest::ZERO.to_bytes()).is_err());
+        assert!(Digest::from_bytes(&d.to_bytes()).is_err());
+        let mut bad = d.to_bytes();
+        bad[56..60].copy_from_slice(&P.to_le_bytes());
+        assert!(WideDigest::from_bytes(&bad).is_err());
     }
 
     #[test]

@@ -2,6 +2,10 @@
 
 //! Poseidon2 Merkle tree with a fixed depth (adapted from `plonky3-test-with-wasm@90ee868`, `tree.rs`).
 //!
+//! Generic over the digest type, so one tree serves both hash suites ([`crate::suite`]): `MerkleTree` (the
+//! default parameter) is the narrow suite's tree, `MerkleTree<WideDigest>` the wide suite's, each node
+//! computed by its digest's [`SuiteDigest::compress`].
+//!
 //! The eligibility tree and the voting tree are built with [`MerkleTree::build_sorted`]: leaves sorted
 //! by value (so their order reveals nothing about arrival order), duplicates refused, padded with
 //! [`Digest::ZERO`] to `2^depth`. A padding leaf cannot be proven: that would need a preimage of the
@@ -9,7 +13,7 @@
 
 use crate::Error;
 use crate::field::Digest;
-use crate::poseidon2::compress;
+use crate::suite::SuiteDigest;
 
 /// Smallest supported depth (2 leaves).
 pub const MIN_DEPTH: usize = 1;
@@ -25,12 +29,12 @@ pub fn depth_supported(depth: usize) -> bool {
 /// Authentication path from the leaf level up. `bits[k]` is true when the running node is the right
 /// child at level `k`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MerklePath {
-    pub siblings: Vec<Digest>,
+pub struct MerklePath<D = Digest> {
+    pub siblings: Vec<D>,
     pub bits: Vec<bool>,
 }
 
-impl MerklePath {
+impl<D> MerklePath<D> {
     pub fn depth(&self) -> usize {
         self.siblings.len()
     }
@@ -46,14 +50,14 @@ impl MerklePath {
 }
 
 #[derive(Clone, Debug)]
-pub struct MerkleTree {
+pub struct MerkleTree<D = Digest> {
     /// `levels[0]` are the leaves; `levels[depth]` holds only the root.
-    levels: Vec<Vec<Digest>>,
+    levels: Vec<Vec<D>>,
 }
 
-impl MerkleTree {
+impl<D: SuiteDigest> MerkleTree<D> {
     /// Tree over exactly `2^depth` leaves, in the given order.
-    pub fn new(leaves: Vec<Digest>) -> Result<Self, Error> {
+    pub fn new(leaves: Vec<D>) -> Result<Self, Error> {
         let n = leaves.len();
         if !n.is_power_of_two() || !depth_supported(n.trailing_zeros() as usize) {
             return Err(Error::Merkle(
@@ -67,7 +71,7 @@ impl MerkleTree {
                 .as_chunks::<2>()
                 .0
                 .iter()
-                .map(|[l, r]| compress(l, r))
+                .map(|[l, r]| D::compress(l, r))
                 .collect();
             levels.push(next);
         }
@@ -75,7 +79,7 @@ impl MerkleTree {
     }
 
     /// Sort `leaves` by value, refuse duplicates, pad with zero digests to `2^depth`.
-    pub fn build_sorted(mut leaves: Vec<Digest>, depth: usize) -> Result<Self, Error> {
+    pub fn build_sorted(mut leaves: Vec<D>, depth: usize) -> Result<Self, Error> {
         if !depth_supported(depth) {
             return Err(Error::Merkle("unsupported depth"));
         }
@@ -86,10 +90,10 @@ impl MerkleTree {
         if leaves.windows(2).any(|w| w[0] == w[1]) {
             return Err(Error::Merkle("duplicate leaf"));
         }
-        if leaves.contains(&Digest::ZERO) {
+        if leaves.contains(&D::ZERO) {
             return Err(Error::Merkle("the zero digest is reserved for padding"));
         }
-        leaves.resize(1 << depth, Digest::ZERO);
+        leaves.resize(1 << depth, D::ZERO);
         Self::new(leaves)
     }
 
@@ -101,20 +105,20 @@ impl MerkleTree {
         self.levels[0].len()
     }
 
-    pub fn leaves(&self) -> &[Digest] {
+    pub fn leaves(&self) -> &[D] {
         &self.levels[0]
     }
 
-    pub fn root(&self) -> Digest {
+    pub fn root(&self) -> D {
         self.levels[self.depth()][0]
     }
 
     /// Position of `leaf` (linear search; trees here have at most 2^16 leaves).
-    pub fn position(&self, leaf: &Digest) -> Option<usize> {
+    pub fn position(&self, leaf: &D) -> Option<usize> {
         self.levels[0].iter().position(|l| l == leaf)
     }
 
-    pub fn path(&self, index: usize) -> Result<MerklePath, Error> {
+    pub fn path(&self, index: usize) -> Result<MerklePath<D>, Error> {
         if index >= self.num_leaves() {
             return Err(Error::Merkle("leaf index out of range"));
         }
@@ -131,30 +135,31 @@ impl MerkleTree {
 
 /// Root recomputed from a leaf and its path (the out-of-circuit reference for the AIR).
 /// `None` if the path is malformed.
-pub fn root_from_path(leaf: &Digest, path: &MerklePath) -> Option<Digest> {
+pub fn root_from_path<D: SuiteDigest>(leaf: &D, path: &MerklePath<D>) -> Option<D> {
     if path.siblings.len() != path.bits.len() || !depth_supported(path.depth()) {
         return None;
     }
     let mut node = *leaf;
     for (sib, &right) in path.siblings.iter().zip(&path.bits) {
         node = if right {
-            compress(sib, &node)
+            D::compress(sib, &node)
         } else {
-            compress(&node, sib)
+            D::compress(&node, sib)
         };
     }
     Some(node)
 }
 
 /// `leaf` is in the tree with `root` at the position the path encodes.
-pub fn verify_path(root: &Digest, leaf: &Digest, path: &MerklePath) -> bool {
+pub fn verify_path<D: SuiteDigest>(root: &D, leaf: &D, path: &MerklePath<D>) -> bool {
     root_from_path(leaf, path).is_some_and(|r| r == *root)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::F;
+    use crate::field::{F, WideDigest};
+    use crate::poseidon2::compress;
     use p3_field::PrimeCharacteristicRing;
 
     fn leaf(i: u32) -> Digest {
@@ -211,10 +216,42 @@ mod tests {
         assert!(MerkleTree::build_sorted(vec![leaf(1)], 17).is_err());
     }
 
+    /// The wide suite's tree: same structure, its own (tagged) nodes.
+    #[test]
+    fn wide_tree() {
+        let leaf = |i: u32| {
+            let mut d = WideDigest::ZERO;
+            d.0[0] = F::from_u32(i + 1);
+            d.0[14] = F::from_u32(i * 17 + 3);
+            d
+        };
+        let leaves: Vec<_> = (0..4).map(leaf).collect();
+        let t = MerkleTree::new(leaves.clone()).unwrap();
+        assert_eq!(t.depth(), 2);
+        assert_eq!(
+            t.root(),
+            crate::poseidon2_wide::compress(
+                &crate::poseidon2_wide::compress(&leaves[0], &leaves[1]),
+                &crate::poseidon2_wide::compress(&leaves[2], &leaves[3])
+            )
+        );
+        for (i, l) in leaves.iter().enumerate() {
+            let p = t.path(i).unwrap();
+            assert!(verify_path(&t.root(), l, &p));
+            assert!(!verify_path(&t.root(), &leaf(99), &p));
+        }
+        let sorted = MerkleTree::build_sorted(vec![leaf(3), leaf(1)], 2).unwrap();
+        assert_eq!(
+            sorted.leaves(),
+            &[leaf(1), leaf(3), WideDigest::ZERO, WideDigest::ZERO]
+        );
+        assert!(MerkleTree::build_sorted(vec![WideDigest::ZERO], 2).is_err());
+    }
+
     #[test]
     fn rejects_bad_leaf_counts() {
         assert!(MerkleTree::new(vec![leaf(0); 3]).is_err());
         assert!(MerkleTree::new(vec![leaf(0)]).is_err()); // depth 0 unsupported
-        assert!(MerkleTree::new(vec![]).is_err());
+        assert!(MerkleTree::<Digest>::new(vec![]).is_err());
     }
 }
