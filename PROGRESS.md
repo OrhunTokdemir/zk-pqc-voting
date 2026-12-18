@@ -405,7 +405,7 @@ verilebilecek, kolay ayrılan işlerdir.
 
 Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profiles.md`](docs/proof-profiles.md).
 
-**1. PR: kararlar ve belgeler** (sürüyor; dal `faz-11b-kararlar`)
+**1. PR: kararlar ve belgeler** (bitti; PR #30)
 
 - [x] Faz başı denetimleri: main'in CI'ı yeşil; Plonky3-recursion PR #484 açık, sabit `3a69ba6` upstream'in son commit'i.
 - [x] Kararlar: ad ve başlık değeri, FRI (76 sorgu, kanıtlanabilir 129,8), 15 elemanlı özet ve Merkle etiketi, tuz 5, iç katmanın
