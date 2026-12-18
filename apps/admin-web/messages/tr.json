@@ -188,7 +188,12 @@
     "download": "Sonucu indir",
     "download_text": "Dosyalar bu bilgisayarda oluşturulur. JSON dosyası sonucu yönetimin imzasıyla birlikte taşır; CSV yalnızca tablodur, imza taşımaz.",
     "download_csv": "Tablo (CSV)",
-    "download_json": "İmzalı sonuç (JSON)"
+    "download_json": "İmzalı sonuç (JSON)",
+    "survey": "Seçmen anketi",
+    "survey_text": "Sayılan oyların sahipleri, oylarının verdikleri gibi sayılıp sayılmadığını yanıtlar. Her yanıt, yalnızca o oyun sahibinin üretebileceği bir ispat taşır. Toplamlar oylama sunucusunun sayımıdır ve sonucun parçası değildir.",
+    "survey_confirm": "Doğru sayıldı",
+    "survey_dispute": "İtiraz",
+    "survey_disputed": "İtiraz eden seçmenler var. Fişleri ve bağımsız doğrulayıcının sonucu itirazı inceleme yoludur."
   },
   "sign": {
     "kind_election": "bildirge",

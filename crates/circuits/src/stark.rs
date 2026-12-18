@@ -12,11 +12,11 @@
 //! (`crate::aggregate`). Without it (the wasm build) no recursion code is compiled.
 
 use p3_baby_bear::Poseidon2BabyBear;
-use p3_challenger::DuplexChallenger;
+use p3_challenger::{CanObserve, DuplexChallenger};
 use p3_commit::ExtensionMmcs;
 use p3_dft::Radix2DitParallel;
-use p3_field::Field;
 use p3_field::extension::BinomialExtensionField;
+use p3_field::{Field, PrimeCharacteristicRing};
 use p3_fri::{FriParameters, HidingFriPcs};
 use p3_merkle_tree::MerkleTreeHidingMmcs;
 use p3_symmetric::{PaddingFreeSponge, TruncatedPermutation};
@@ -136,7 +136,7 @@ impl StarkGenericConfig for Config {
     }
 }
 
-fn build_config(trace: StdRng, fri: StdRng, codewords: StdRng) -> Config {
+fn build_config(trace: StdRng, fri: StdRng, codewords: StdRng, start: Challenger) -> Config {
     let params = fri_params(ChallengeMmcs::new(hiding_mmcs(fri)));
     #[cfg(feature = "aggregation")]
     let recursion = crate::aggregate::LeafRecursionParams::new(&params);
@@ -148,7 +148,7 @@ fn build_config(trace: StdRng, fri: StdRng, codewords: StdRng) -> Config {
         codewords,
     );
     Config {
-        inner: Inner::new(pcs, Challenger::new(perm().clone())),
+        inner: Inner::new(pcs, start),
         #[cfg(feature = "aggregation")]
         recursion,
     }
@@ -158,17 +158,32 @@ fn build_config(trace: StdRng, fri: StdRng, codewords: StdRng) -> Config {
 /// `crypto.getRandomValues` in wasm): predictable seeds would let an observer strip the masks and
 /// break zero knowledge. Trace commitments, FRI commitments and random codewords get their own RNG.
 pub fn prover_config() -> Result<Config, CircuitError> {
-    Ok(build_config(os_rng()?, os_rng()?, os_rng()?))
+    Ok(build_config(
+        os_rng()?,
+        os_rng()?,
+        os_rng()?,
+        fresh_challenger(),
+    ))
 }
 
 /// Config for verifying. A verifier never commits, so its RNGs are never drawn from; fixed seeds
 /// keep verification free of any randomness source.
 pub fn verifier_config() -> Config {
+    fixed_config(fresh_challenger())
+}
+
+fn fixed_config(start: Challenger) -> Config {
     build_config(
         StdRng::seed_from_u64(0),
         StdRng::seed_from_u64(0),
         StdRng::seed_from_u64(0),
+        start,
     )
+}
+
+/// The Fiat–Shamir transcript of the two voter proofs starts empty.
+fn fresh_challenger() -> Challenger {
+    Challenger::new(perm().clone())
 }
 
 /// What a voter device has for proof 1.
@@ -263,6 +278,121 @@ pub fn verify_ballot(
         return Err(CircuitError::Vote(public.vote.0));
     }
     verify(&verifier_config(), &air, proof, &public.to_fields())
+        .map_err(|e| CircuitError::Verify(format!("{e:?}")))
+}
+
+// --- Survey (docs/decisions.md, "Ankette başkasının adına yanıt") -------------------------------------------
+//
+// After the result every N_e is public, so a survey answer must show that it comes from the one who knows the
+// s behind its N_e. The device proves the ballot circuit again, for the same voting root, with its answer
+// bound into the proof: the Fiat–Shamir transcript starts with [`SURVEY_DST`] and the answer instead of
+// empty. Every challenge of the proof depends on that start, so
+// - a ballot proof (published on Arweave) is not a survey answer, and a survey proof is not a ballot;
+// - a survey proof for one answer does not verify for the other;
+// - without s there is no proof, as for a ballot.
+// The circuit, its parameters and its soundness are the ballot proof's ([`crate::security`]). The vote in the
+// statement is always 0: the survey proves who answers, not how they voted.
+
+/// Domain-separation tag of a survey proof's transcript (the style of `zkv_core::derive::SECRET_DST`).
+pub const SURVEY_DST: &[u8] = b"ZK-PQC-VOTING-V1-SURVEY";
+
+/// A survey answer, as the transcript holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SurveyAnswer {
+    /// "My ballot is counted as I cast it."
+    Confirm,
+    /// "It is not."
+    Dispute,
+}
+
+impl SurveyAnswer {
+    const fn code(self) -> u32 {
+        match self {
+            Self::Confirm => 1,
+            Self::Dispute => 2,
+        }
+    }
+}
+
+/// The transcript's start for a survey answer: every byte of [`SURVEY_DST`], then the answer.
+fn survey_challenger(answer: SurveyAnswer) -> Challenger {
+    let mut challenger = fresh_challenger();
+    for &b in SURVEY_DST {
+        challenger.observe(F::from_u32(u32::from(b)));
+    }
+    challenger.observe(F::from_u32(answer.code()));
+    challenger
+}
+
+/// What a voter device has for a survey answer: what it had for its ballot, and the answer.
+pub struct SurveyInput<'a> {
+    pub secret: &'a Secret,
+    pub election_id: &'a ElectionId,
+    /// Path of C_e in the voting tree.
+    pub path: &'a MerklePath,
+    pub voting_root: zkv_core::field::Digest,
+    pub choices: u32,
+    pub answer: SurveyAnswer,
+}
+
+/// What a survey proof states: this N_e's owner, under this voting root, gives this answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SurveyPublic {
+    pub voting_root: zkv_core::field::Digest,
+    pub election_id: ElectionId,
+    pub nullifier: zkv_core::derive::Nullifier,
+    pub answer: SurveyAnswer,
+}
+
+impl SurveyPublic {
+    /// The ballot circuit's statement, with vote 0.
+    fn ballot(&self) -> BallotPublic {
+        BallotPublic {
+            voting_root: self.voting_root,
+            election_id: self.election_id,
+            nullifier: self.nullifier,
+            vote: Vote(0),
+        }
+    }
+}
+
+/// A survey proof: the ballot circuit, proven again with the answer bound into the transcript.
+pub fn prove_survey(input: &SurveyInput<'_>) -> Result<(Proof, SurveyPublic), CircuitError> {
+    let air = BallotAir::new(input.path.depth(), input.choices)?;
+    let public = SurveyPublic {
+        voting_root: input.voting_root,
+        election_id: *input.election_id,
+        nullifier: input.secret.nullifier(input.election_id),
+        answer: input.answer,
+    };
+    let trace = air.generate_trace(
+        &BallotWitness {
+            secret: &input.secret.field(),
+            path: input.path,
+        },
+        input.election_id,
+    )?;
+    let config = build_config(
+        os_rng()?,
+        os_rng()?,
+        os_rng()?,
+        survey_challenger(input.answer),
+    );
+    let proof = prove(&config, &air, trace, &public.ballot().to_fields())
+        .map_err(|e| CircuitError::Prove(format!("{e:?}")))?;
+    Ok((proof, public))
+}
+
+/// Verify a survey proof for a voting tree of `depth` levels and `choices` valid votes (from the manifest).
+pub fn verify_survey(
+    proof: &Proof,
+    public: &SurveyPublic,
+    depth: usize,
+    choices: u32,
+) -> Result<(), CircuitError> {
+    let air = BallotAir::new(depth, choices)?;
+    let config = fixed_config(survey_challenger(public.answer));
+    verify(&config, &air, proof, &public.ballot().to_fields())
         .map_err(|e| CircuitError::Verify(format!("{e:?}")))
 }
 

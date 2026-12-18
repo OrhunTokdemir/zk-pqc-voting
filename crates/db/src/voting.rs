@@ -11,6 +11,8 @@
 //!   aggregate proof is done and the result is signed.
 //! - [`stored_result`] is the aggregated result and the administration's signature on it, once there is
 //!   one; [`publication`] tells what of an election is on Arweave and Ethereum.
+//! - [`survey_totals`]: how many owners of counted ballots confirmed or disputed them, once the result is
+//!   final (the survey opens then).
 
 use std::collections::BTreeMap;
 
@@ -114,6 +116,26 @@ pub async fn unofficial_tally(
         *slot += n;
     }
     Ok(Some(tally))
+}
+
+/// The survey's totals `(confirm, dispute)`; `None` unless the election is final.
+pub async fn survey_totals(pool: &PgPool, election_id: &[u8]) -> Result<Option<(i64, i64)>> {
+    let phase: Option<String> =
+        sqlx::query_scalar("SELECT phase FROM elections WHERE election_id = $1")
+            .bind(election_id)
+            .fetch_optional(pool)
+            .await?;
+    if phase.as_deref() != Some("final") {
+        return Ok(None);
+    }
+    let totals = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE answer = 'confirm'), count(*) FILTER (WHERE answer = 'dispute') \
+         FROM poll_responses WHERE election_id = $1",
+    )
+    .bind(election_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(Some(totals))
 }
 
 /// The aggregator's result of `election`, and the same result signed by the administration once it is.

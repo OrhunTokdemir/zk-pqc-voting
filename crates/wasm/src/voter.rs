@@ -17,6 +17,7 @@ use js_sys::{Promise, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::future_to_promise;
 use zeroize::{Zeroize, Zeroizing};
+use zkv_api::voting::SurveyAnswer;
 use zkv_core::{ElectionId, Vote};
 
 use crate::device::{Anchors, Device, Outgoing, VerifiedImage};
@@ -412,6 +413,27 @@ impl Voter {
     #[wasm_bindgen(js_name = receiptFile)]
     pub fn receipt_file(&self, election: &str) -> Js<String> {
         Ok(self.device.receipt_file(&id(election)?)?)
+    }
+
+    // --- Survey ------------------------------------------------------------------------------------------------------
+
+    /// Proves the survey answer `confirm` or `dispute` (about half a second).
+    #[wasm_bindgen(js_name = proveSurvey)]
+    pub fn prove_survey(&mut self, election: &str, answer: &str) -> Js<()> {
+        let answer = SurveyAnswer::from_name(answer).ok_or(Error::WrongStep)?;
+        Ok(self.device.prove_survey(&id(election)?, answer)?)
+    }
+
+    #[wasm_bindgen(js_name = surveyRequest)]
+    pub fn survey_request(&self, election: &str) -> Js<RelayRequest> {
+        self.relay(self.device.survey_request(&id(election)?)?)
+    }
+
+    /// The answer that stands (JSON, `zkv_api::voting::SurveyResponse`).
+    #[wasm_bindgen(js_name = surveyAnswer)]
+    pub fn survey_answer(&self, request: &RelayRequest) -> Js<String> {
+        let a = request.answered()?;
+        json(&self.device.survey_answer(a.status, &a.body)?)
     }
 
     // --- Result ------------------------------------------------------------------------------------------------------

@@ -417,9 +417,11 @@ pub struct BallotResponse {
     pub receipt: Option<Signed<Receipt>>,
 }
 
-/// `POST /v1/survey` (relay): only (election id, N_e, answer); no IP or time is kept. **Not served
-/// yet:** deferred to phase 11 (docs/decisions.md, "Faz 5", "Anket"): once the result is published
-/// every N_e is public, so an endpoint that asks for nothing more would let anyone answer for anyone.
+/// `POST /v1/survey` (relay), once the result is final: a counted ballot's owner says whether it was counted
+/// as cast. After the result every N_e is public, so the answer carries a survey proof
+/// (`zkv_circuits::stark::prove_survey`): the ballot circuit proven again with the answer bound into it, which
+/// only the one who knows the s behind the N_e can make (docs/decisions.md, "Ankette başkasının adına
+/// yanıt"). The server verifies the proof and keeps only (election, N_e, answer): no proof, IP or time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SurveyRequest {
@@ -427,13 +429,56 @@ pub struct SurveyRequest {
     pub election_id: ElectionId,
     pub nullifier: Nullifier,
     pub answer: SurveyAnswer,
+    pub proof: ProofBytes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SurveyAnswer {
+    /// "My ballot is counted as I cast it."
     Confirm,
+    /// "It is not."
     Dispute,
+}
+
+impl SurveyAnswer {
+    /// The name stored in the database (`poll_responses.answer`), the same as in JSON.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Confirm => "confirm",
+            Self::Dispute => "dispute",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "confirm" => Some(Self::Confirm),
+            "dispute" => Some(Self::Dispute),
+            _ => None,
+        }
+    }
+}
+
+/// Answer to `POST /v1/survey`: the answer that stands for this N_e. The first valid answer is final, so
+/// `first` is false when an earlier one stood (and `answer` is that one). Only the N_e's owner, whose proof
+/// was just verified, learns it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurveyResponse {
+    pub v: u16,
+    pub answer: SurveyAnswer,
+    pub first: bool,
+}
+
+/// `GET /v1/elections/{election_id}/survey`, once the result is final: how many owners of counted ballots
+/// answered each way. Only totals are ever published. They rest on the voting server's word: the survey is
+/// not part of the result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurveyTotals {
+    pub v: u16,
+    pub confirm: u32,
+    pub dispute: u32,
 }
 
 /// Device-side check of a ballot answer that should carry a receipt: the voting server signed exactly

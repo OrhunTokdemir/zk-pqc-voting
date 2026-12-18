@@ -386,9 +386,12 @@ test('a signed result replaces the count, and a difference between them is an al
   const w = fake.world;
   w.elections[2].phase = 'final';
   w.tally.signed = { statement: { tally: [4, 2, 1], eligible: 8, commitments: 8, valid_ballots: 7 }, signature: 'x' };
+  w.tally.survey = { confirm: 5, dispute: 1 };
   await card('Sayılan oylama').click();
   await button(tr.election.open_result).click();
   await text(tr.result.official);
+  // The survey's totals, and that someone disputes.
+  await text(tr.result.survey_disputed);
   await picture('official');
   assert.equal(await page.locator('.notice.danger').count(), 0);
   // Two files, made in the browser.

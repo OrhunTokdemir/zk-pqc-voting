@@ -63,10 +63,30 @@ export function Result({ id, onBack }) {
               ]}
             />
           )}
+          {tally.data.survey && <Survey counts={tally.data.survey} />}
           {signed && <Download id={id} manifest={manifest} result={tally.data.signed} />}
         </>
       )}
     </Screen>
+  );
+}
+
+/** The survey's totals: what the voters said about their own counted ballots. Not part of the result. */
+function Survey({ counts }) {
+  const t = useTranslations('result');
+  const format = useFormatter();
+  return (
+    <>
+      <h2>{t('survey')}</h2>
+      <p>{t('survey_text')}</p>
+      <Facts
+        rows={[
+          [t('survey_confirm'), format.number(counts.confirm)],
+          [t('survey_dispute'), format.number(counts.dispute)],
+        ]}
+      />
+      {counts.dispute > 0 && <Notice kind="warning">{t('survey_disputed')}</Notice>}
+    </>
   );
 }
 

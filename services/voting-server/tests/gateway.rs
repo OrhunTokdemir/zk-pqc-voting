@@ -57,6 +57,7 @@ async fn outside_development_voter_requests_come_only_from_the_gateway() {
         "/v1/commitments/status",
         "/v1/ballots",
         "/v1/ballots/status",
+        "/v1/survey",
     ] {
         let a = send_from(&h, post(path, "{}"), direct).await;
         assert_eq!(

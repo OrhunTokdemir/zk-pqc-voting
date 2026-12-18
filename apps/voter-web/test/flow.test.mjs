@@ -22,7 +22,7 @@ const ok = (inner) => ({ status: 200, body: inner, retryAfter: null });
  */
 function world({ relay, ohttpKeys = () => ok('keys'), record = null, verifier } = {}) {
   const log = [];
-  const state = { commitment: 'none', ballot: 'none', vote: null, keys: false, pin: '28461937' };
+  const state = { commitment: 'none', ballot: 'none', vote: null, keys: false, pin: '28461937', phase: 'voting' };
   const stored = { record, attempts: NO_ATTEMPTS };
   let clock = 1_000_000;
   let sent = 0;
@@ -62,7 +62,11 @@ function world({ relay, ohttpKeys = () => ok('keys'), record = null, verifier } 
     protect = (key) => log.push(`protect ${key}`);
     save = async () => ({ commitment: state.commitment, ballot: state.ballot });
     election = () =>
-      JSON.stringify({ commitment: { step: state.commitment }, ballot: { step: state.ballot, vote: state.vote, receipt: state.receipt } });
+      JSON.stringify({
+        phase: state.phase,
+        commitment: { step: state.commitment },
+        ballot: { step: state.ballot, vote: state.vote, receipt: state.receipt },
+      });
     acceptEligibilityTree = () => log.push('check eligibility');
     provePermit = () => {
       log.push('prove permit');
@@ -87,6 +91,12 @@ function world({ relay, ohttpKeys = () => ok('keys'), record = null, verifier } 
     };
     ballotRequest = () => request(`ballot ${state.vote}`);
     ballotStatusRequest = () => request('ballot status');
+    proveSurvey = (_id, answer) => {
+      log.push(`prove survey ${answer}`);
+      state.survey = answer;
+    };
+    surveyRequest = () => request(`survey ${state.survey}`);
+    surveyAnswer = (r) => JSON.stringify(r.inner.answer);
     ballotAnswer = (_id, r) =>
       decided(r, ({ vote }) => {
         state.ballot = state.ballot === 'cast' && vote === state.vote ? 'counted' : 'other';
@@ -167,6 +177,16 @@ test('voting: an earlier ballot is looked for, then the ballot is stored before 
     'get keys', 'relay ballot status', 'get voting tree', 'check voting tree', 'prove ballot 1',
     'save none/cast', 'relay ballot 1', 'save none/counted',
   ]);
+});
+
+test('the survey: only after the final result and for a counted ballot; nothing is stored', async () => {
+  const w = world({ relay: (body) => (body.startsWith('survey') ? ok({ status: 200, answer: { answer: 'confirm', first: false } }) : undefined) });
+  await assert.rejects(w.flow.survey(ID, 'dispute'), { message: 'wrong_step' });
+  w.state.phase = 'final';
+  await assert.rejects(w.flow.survey(ID, 'dispute'), { message: 'wrong_step' });
+  w.state.ballot = 'counted';
+  assert.deepEqual(await w.flow.survey(ID, 'dispute'), { answer: 'confirm', first: false });
+  assert.deepEqual(w.log, ['get voting tree', 'check voting tree', 'prove survey dispute', 'get keys', 'relay survey dispute']);
 });
 
 test('a ballot that counted from another device is shown instead of proving a new one', async () => {

@@ -252,6 +252,15 @@ pub struct TallyResponse {
     pub unofficial: Vec<u64>,
     /// The official result: proven by the aggregate proof and signed by the administration.
     pub signed: Option<Signed<ElectionResult>>,
+    /// The survey's totals, once the result is final. The voting server's word: not part of the result.
+    pub survey: Option<SurveyCounts>,
+}
+
+/// How many owners of counted ballots confirmed or disputed them (`crate::voting::SurveyRequest`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurveyCounts {
+    pub confirm: u64,
+    pub dispute: u64,
 }
 
 /// `GET /v1/admin/elections/{election_id}/result-files`: the aggregator's result folder, which the

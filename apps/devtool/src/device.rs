@@ -26,10 +26,14 @@ use zkv_api::edevlet::{
 use zkv_api::publication::BallotProofItem;
 use zkv_api::voting::{
     BallotRequest, BallotResponse, BallotState, BallotStatusRequest, CommitmentRequest,
-    CommitmentResponse, CommitmentState, CommitmentStatusRequest, verify_receipt,
+    CommitmentResponse, CommitmentState, CommitmentStatusRequest, SurveyAnswer, SurveyRequest,
+    SurveyResponse, verify_receipt,
 };
 use zkv_api::{API_VERSION, ProofBytes};
-use zkv_circuits::stark::{BallotInput, PermitInput, prove_ballot, prove_permit, serialize};
+use zkv_circuits::stark::{
+    self, BallotInput, PermitInput, SurveyInput, prove_ballot, prove_permit, prove_survey,
+    serialize,
+};
 use zkv_core::merkle::MerkleTree;
 use zkv_core::statement::{Permit, Receipt, Signed};
 use zkv_core::{ElectionId, Nullifier, Secret, Vote};
@@ -352,7 +356,7 @@ pub async fn commit(
 }
 
 /// Proof 2 for `vote` against `tree` (its root may be the wrong one, for an injection).
-async fn ballot_proof(
+pub(crate) async fn ballot_proof(
     c: &Ctx,
     v: &Voter,
     tree: &Arc<MerkleTree>,
@@ -375,6 +379,80 @@ async fn ballot_proof(
         Ok(serialize(&proof))
     })
     .await
+}
+
+/// What a survey answer came back with: the answer that stands for the N_e and whether it is the one sent,
+/// or the code it was refused with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SurveyOutcome {
+    Stands { answer: SurveyAnswer, first: bool },
+    Refused(String),
+}
+
+/// `v`'s survey proof for `answer`. Not timed: the survey is not one of the measured steps.
+pub(crate) async fn survey_proof(
+    c: &Ctx,
+    v: &Voter,
+    tree: &Arc<MerkleTree>,
+    answer: SurveyAnswer,
+) -> Result<Vec<u8>, String> {
+    let (secret, tree, id, choices) = (v.secret.clone(), tree.clone(), c.election, c.choices);
+    let _permit = c.provers.acquire().await.map_err(|e| e.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        let leaf = *secret.commitment(&id).digest();
+        let position = tree.position(&leaf).ok_or("not in the voting tree")?;
+        let path = tree.path(position).map_err(|e| e.to_string())?;
+        let (proof, _) = prove_survey(&SurveyInput {
+            secret: &secret,
+            election_id: &id,
+            path: &path,
+            voting_root: tree.root(),
+            choices,
+            answer: match answer {
+                SurveyAnswer::Confirm => stark::SurveyAnswer::Confirm,
+                SurveyAnswer::Dispute => stark::SurveyAnswer::Dispute,
+            },
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(serialize(&proof))
+    })
+    .await
+    .map_err(|_| "proof task failed".to_owned())?
+}
+
+/// Sends a survey answer for `nullifier` with `proof`, which may be someone else's (an injection). A busy
+/// server is asked again, as the voter application does.
+pub(crate) async fn answer_survey(
+    c: &Ctx,
+    nullifier: Nullifier,
+    answer: SurveyAnswer,
+    proof: Vec<u8>,
+) -> Result<SurveyOutcome, String> {
+    let request = SurveyRequest {
+        v: API_VERSION,
+        election_id: c.election,
+        nullifier,
+        answer,
+        proof: ProofBytes(proof),
+    };
+    let mut tries = 0;
+    let a = loop {
+        let a = c.send(Target::Voting, "/v1/survey", &request).await?;
+        tries += 1;
+        let busy = matches!(a.code().as_str(), "unavailable" | "rate_limited");
+        if a.ok() || !busy || tries == 5 {
+            break a;
+        }
+        tokio::time::sleep(POLL).await;
+    };
+    if !a.ok() {
+        return Ok(SurveyOutcome::Refused(a.code()));
+    }
+    let r: SurveyResponse = a.json()?;
+    Ok(SurveyOutcome::Stands {
+        answer: r.answer,
+        first: r.first,
+    })
 }
 
 /// Sends one ballot and waits for its decision; a counted ballot's receipt is checked.

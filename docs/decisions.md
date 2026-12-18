@@ -1985,3 +1985,49 @@ karar planla birlikte soruldu (2026-12-16).
 - **Demo sayfası 3004'e taşındı:** 3002 `.env.example`'da baştan beri doğrulayıcının portuydu.
 - **Tarayıcı testleri için açık kayıtlar** (`crates/verify/examples/records_fixture.rs`): `crates/verify` testlerindeki bellek içi oylama, HTTP
   üzerinden; arkada servis yoktur.
+
+### Anket — teknik (PR 3)
+- **Anket ispatı** (`zkv_circuits::stark::prove_survey`): oy devresi aynen; Fiat–Shamir başlangıcı (transcript) boş değil,
+  `ZK-PQC-VOTING-V1-SURVEY` etiketinin baytları ve yanıt (1 = onay, 2 = itiraz) ile başlar. Bu, kütüphanenin kendi `StarkConfig`
+  başlangıcıyla yapılır; devre, parametreler ve güvenlik tahmini oy ispatınınkidir. Açık girdideki oy hep 0'dır: anket kimin yanıt
+  verdiğini ispatlar, nasıl oy verdiğini değil.
+- **Uçlar:** `POST /v1/survey` (yalnızca aktarıcıdan; ağ geçidinin izin listesine eklendi) ve `GET /v1/elections/{id}/survey`
+  (yalnızca toplamlar). İkisi de sonuç `final` olunca açılır; yanıt yalnızca sayılmış N_e için kabul edilir.
+- **İspatı sunucu doğrular, işçi değil** (oylama sunucusundaki "ispatları işçi doğrular" kuralının tek istisnası): anket sonucun parçası
+  değildir ve ispatı doğrulanmayan yanıt hiç saklanmamalıdır. Aynı anda en çok 2 doğrulama; fazlası 5 sn'ye kadar sırasını bekler, sonra "meşgul" alır. Doğrulanan yanıt
+  `INSERT … ON CONFLICT DO NOTHING` ile yazılır: ilk geçerli yanıt kesindir, sonraki geçerli yanıt hangisinin geçerli olduğunu öğrenir
+  (yalnızca o N_e'nin sahibi).
+- **Cihaz anketi saklamaz:** şifreli kaydın biçimi değişmez (değişseydi eski kayıtlar açılmazdı). Sayfa kapanırsa seçmen yeniden yanıt
+  verir; sunucu ilk yanıtı söyler. Yanıt yalnızca kendi oyu ya da "aynı N_e ile başka oy sayıldı" durumundaki cihazdan verilebilir.
+- **Panel** toplamları sonuç ekranında gösterir (`GET /v1/admin/elections/{id}/tally` yanıtında `survey`); itiraz varsa uyarır.
+- **devtool:** sayılan her sahte seçmen yanıt verir (her dördüncüsü itiraz); üç hile denemesi (başkasının N_e'si, değiştirilmiş yanıt,
+  yayımlanmış oy ispatı) reddedilmeli; ikinci yanıt ilkini değiştirmemeli; yayımlanan toplamlar yanıtlara eşit olmalı (misafir seçmen
+  bir onay ekleyebilir).
+
+### Ek ispat profili — karar (kullanıcı, 2026-12-18)
+- **Soru:** Faz 11'in sonunda, 2026-12-16'da ertelenen ikinci ispat profili. Seçenekler: standart-128 (BabyBear⁵, 128,4 bit tahmini,
+  ~64 kuantum sezgisel, ispat ~128 KiB) · yüksek (BabyBear⁸, 62 sorgu, 200,4 bit tahmini, 108,8 kanıtlanabilir, ~100 kuantum sezgisel,
+  ispat ~232 KiB) · gelecek çalışma.
+- **Karar: ek profil BabyBear⁸, yüksek hash biti hedefiyle.** Mevcut profil (BabyBear⁴ + birleştirme) aynen kalır.
+  - **Birleşik ispat yok** (BabyBear⁸ hiding ispatları sabitlenmiş Plonky3-recursion ile birleştirilemiyor). **Ethereum'a ispat yazılmaz;
+    yalnızca N_e kaydı** (`NullifierRegistry`) kullanılır.
+  - **Bütün oy ispatları yine Arweave'e** yüklenir. **Sayım, ispatlar tek tek doğrulanarak** yapılır (tam yeniden sayım); bu, sayımın ve
+    bağımsız doğrulamanın kendisidir.
+  - **Hash'ler ispata eşlik eder:** 12 elemanlı özet (~185 bit çakışma) 200 biti keserdi; genişlik-32 Poseidon2 (sabitlenmiş
+    `p3-baby-bear`'da `default_babybear_poseidon2_32` var) ve 13–16 elemanlı özet hedeflenir (~200–247 bit çakışma). STARK'ın iç katmanı
+    (Merkle taahhütleri, sponge, Fiat–Shamir) da aynı kapasiteye çıkar.
+- **Gerekçe:** 2026-12-16 kaydına göre evet cevabı Faz 12'den önce ayrı bir faz demektir; Faz 12 ölçümleri ve Faz 14 iki profili birlikte
+  kapsar. Kuantum düzeyi yine sezgiseldir ve 128'e ulaşmaz (BabyBear⁸ ~248 bitlik alan); hedef klasik payı büyütmektir.
+- **Faz başında sorulacaklar** (geri alması pahalı biçim kararları): özetin eleman sayısı ve Merkle düğümünde alan ayırma etiketi;
+  N_e'nin `bytes32`'ye sığmaması (sözleşmeye SHA-256(N_e) mi); bildirge sürüm 3'teki profil alanı; imzalı sonucun nerede durduğu (Ethereum'a
+  yalnızca N_e gidiyor); FRI parametreleri (sorgu sayısı, batch grinding) ve kanıtlanabilir değer; iç katman için genişlik-32 Poseidon2 mi
+  Plonky3'ün SHA-256 paketi mi (yeni bağımlılık, onay ister); Poseidon2'nin 2025–2026 kriptanalizine göre tur sayılarının yeterliliği
+  (o sırada bir kaynak araştırması da yapılıyor). Eski adı "standart-128" olan bu profil, o fazda adlandırılır.
+- **Ethereum'un neden yalnızca N_e aldığı, sayılarla:** bütün oy ispatlarını zincire yazmak 1.024 oyda ~243 MB, Osaka'da ~53,5 milyar gas
+  (1 gwei'de ~53 ETH), Amsterdam'da ~380 milyar (~380 ETH); varsayılan profilin paketinin ~650 katı. Maddi açıdan uygulanabilir değil.
+  İki profilin gerekçesi ve sınırları: [`proof-profiles.md`](proof-profiles.md).
+- **Kaynak araştırmasının sonucu (2026-12-18):** profilin ölçütü kanıtlanabilir bittir, tahmini değil. BabyBear⁸ bugün 108,8 kanıtlanabilir
+  bit; ~75 sorguyla ~128'e ulaşılabileceği tahmin edilir (faz başında `p3-security` ile doğrulanır). Tahmini 200,4 bit, 2025–2026'da
+  çürütülen yakınlık varsayımlarının yerine konan daha zayıf bir varsayıma dayanır ve ikincil göstergedir. Plonky3'ün Poseidon2 tur sayıları
+  her genişlikte 128 bit içindir: geniş özet yalnızca genel çakışma sınırını yükseltir, uçtan uca iddia 128'i aşmaz. Kuantum değerini yarıya
+  indirmek, QROM'da kanıtlanmış en kötü durumdur (Chiesa–Manohar–Spooner); README'deki "sezgisel" ifadesi profil fazında düzeltilir.

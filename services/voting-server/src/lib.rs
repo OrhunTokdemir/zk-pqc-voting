@@ -13,7 +13,9 @@
 //! - **Record first, decide afterwards** (task.md §3.5). A request passes cheap checks (body, phase and
 //!   time, permit signature, vote range, canonical proof bytes, limits on pending rows), is stored as
 //!   `pending` together with a verification job in one transaction, and the answer waits up to
-//!   [`DECISION_WAIT`] for the worker's decision. Proofs are verified by the worker, never here.
+//!   [`DECISION_WAIT`] for the worker's decision. Proofs are verified by the worker, never here; the one
+//!   exception is the survey ([`survey`]), whose answers are not part of the result and must not be stored
+//!   before their proof is verified.
 //! - **Nothing per request is logged.** Log lines are fixed texts with the (public) election id at most;
 //!   no N_e, C_e, proof, vote or address. Rows hold no time stamp.
 //! - **Schedule** ([`scheduler`]): after the registration cutoff the eligibility tree is fetched from
@@ -31,6 +33,7 @@ pub mod decided;
 pub mod elections;
 pub mod scheduler;
 pub mod store;
+pub mod survey;
 
 // The request gate, the error answer and strict body parsing are shared with e-Devlet (crates/net).
 pub use zkv_net::http::{error, guard, parse_body};
@@ -128,6 +131,8 @@ pub struct AppState {
     /// e-Devlet's anonymous listener, where the eligibility trees are fetched.
     pub edevlet: Client,
     pub counters: Arc<Counters>,
+    /// Survey proofs being verified ([`survey::SURVEY_CHECKS`] at most).
+    pub survey_checks: tokio::sync::Semaphore,
     pub clock: Clock,
     pub log: Log,
     /// (election, message) pairs already logged by [`AppState::log_once`].
@@ -161,6 +166,7 @@ impl AppState {
             decisions,
             edevlet: config.edevlet,
             counters: Arc::new(Counters::default()),
+            survey_checks: tokio::sync::Semaphore::new(survey::SURVEY_CHECKS),
             clock: config.clock,
             log: config.log,
             reported: Mutex::default(),
@@ -252,6 +258,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/commitments/status", post(commitments::status))
         .route("/v1/ballots", post(ballots::submit))
         .route("/v1/ballots/status", post(ballots::status))
+        .route("/v1/survey", post(survey::answer))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             voter_access,
@@ -293,6 +300,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/v1/elections/{election_id}/publication",
             get(elections::publication),
         )
+        .route("/v1/elections/{election_id}/survey", get(survey::totals))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             direct_limit,

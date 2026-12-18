@@ -87,7 +87,7 @@ export function world(now) {
       election(IDS.counting, 'Sayılan oylama', 'counting', at(-200, -200, -150, -150, -60), { voting_root: 'signed', result: 'waiting' }, { commitments: counts(8), ballots: counts(7) }),
       election(IDS.soon, 'Hazırlığı bekleyen oylama', 'preparation', at(-10, 60, 120, 120, 180), {}, { eligible: null }),
     ],
-    tally: { unofficial: [4, 2, 1], signed: null },
+    tally: { unofficial: [4, 2, 1], signed: null, survey: null },
     jobs: [{ id: 42, kind: 'arweave_upload', election_id: IDS.counting, attempts: 8, last_error: 'timeout' }],
     /** What the next preparations lead to: `ready`, `refused`, or a list of `working` steps first. */
     prepare: { steps: [{ step: 'checking' }], refused: null, images: [] },

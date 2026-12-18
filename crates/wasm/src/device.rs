@@ -30,11 +30,15 @@ use zkv_api::ohttp::{OhttpKeysResponse, verify_ohttp_keys};
 use zkv_api::voting::{
     BallotRejection, BallotRequest, BallotResponse, BallotState, BallotStatusRequest,
     CommitmentRejection, CommitmentRequest, CommitmentResponse, CommitmentState,
-    CommitmentStatusRequest, ElectionList, ElectionPhase, Publication, ResultResponse, VotingTree,
-    verify_preparation_end, verify_receipt, verify_result, verify_voting_tree,
+    CommitmentStatusRequest, ElectionList, ElectionPhase, Publication, ResultResponse,
+    SurveyAnswer, SurveyRequest, SurveyResponse, VotingTree, verify_preparation_end,
+    verify_receipt, verify_result, verify_voting_tree,
 };
 use zkv_api::{API_VERSION, ApiError, ClientCheckError, ProofBytes};
-use zkv_circuits::stark::{BallotInput, PermitInput, prove_ballot, prove_permit, serialize};
+use zkv_circuits::stark::{
+    self, BallotInput, PermitInput, SurveyInput, prove_ballot, prove_permit, prove_survey,
+    serialize,
+};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::manifest::{Manifest, Schedule, SignedManifest};
 use zkv_core::merkle::MerkleTree;
@@ -180,6 +184,9 @@ struct Listed {
     early_end: Option<u64>,
     eligibility: Option<MerkleTree>,
     voting: Option<MerkleTree>,
+    /// A survey answer proven in this session, sent (and sent again after a failure) as it is. Never stored:
+    /// the server keeps the first valid answer and says which stands, so a lost one is just given again.
+    survey: Option<(SurveyAnswer, ProofBytes)>,
 }
 
 /// Who e-Devlet says is registered for an identity.
@@ -420,13 +427,15 @@ impl Device {
                 .listed
                 .remove(&id)
                 .filter(|k| k.manifest.manifest == e.manifest.manifest);
-            let (eligibility, voting) = known.map_or((None, None), |k| (k.eligibility, k.voting));
+            let (eligibility, voting, survey) =
+                known.map_or((None, None, None), |k| (k.eligibility, k.voting, k.survey));
             let entry = Listed {
                 manifest: e.manifest,
                 phase: e.phase,
                 early_end,
                 eligibility,
                 voting,
+                survey,
             };
             // The same election twice in one list: the administration signed two manifests for it, or the
             // server repeats itself. Neither is shown twice.
@@ -767,6 +776,73 @@ impl Device {
             }
             _ => Err(Error::WrongStep),
         }
+    }
+
+    // --- Survey ------------------------------------------------------------------------------------------------
+
+    /// A survey answer (about half a second: the ballot circuit again, docs/decisions.md, "Ankette başkasının
+    /// adına yanıt"), once the result is final, for a ballot with this device's N_e that counted: its own, or
+    /// another one ("my ballot is not counted as I cast it" is then the natural answer). Needs the voting
+    /// tree of this session.
+    pub fn prove_survey(&mut self, id: &ElectionId, answer: SurveyAnswer) -> Result<()> {
+        let manifest = self.manifest(id)?;
+        let choices = manifest.choice_count();
+        match self.record(id)?.map(|r| &r.ballot) {
+            Some(BallotStep::Counted(_) | BallotStep::Other { .. }) => {}
+            _ => return Err(Error::WrongStep),
+        }
+        let listed = self.listed.get(id).ok_or(Error::UnknownElection)?;
+        if listed.phase != ElectionPhase::Final {
+            return Err(Error::WrongStep);
+        }
+        let tree = listed.voting.as_ref().ok_or(Error::WrongStep)?;
+        let position = tree
+            .position(self.commitment(id)?.digest())
+            .ok_or(Error::NotInVotingTree)?;
+        let path = tree.path(position).map_err(|_| Error::WrongTree)?;
+        let (proof, _) = prove_survey(&SurveyInput {
+            secret: &self.state()?.secret,
+            election_id: id,
+            path: &path,
+            voting_root: tree.root(),
+            choices,
+            answer: match answer {
+                SurveyAnswer::Confirm => stark::SurveyAnswer::Confirm,
+                SurveyAnswer::Dispute => stark::SurveyAnswer::Dispute,
+            },
+        })
+        .map_err(|_| Error::ProofFailed)?;
+        let proof = ProofBytes(serialize(&proof));
+        self.listed
+            .get_mut(id)
+            .ok_or(Error::UnknownElection)?
+            .survey = Some((answer, proof));
+        Ok(())
+    }
+
+    /// The proven answer to the voting server, through the relay.
+    pub fn survey_request(&self, id: &ElectionId) -> Result<Outgoing> {
+        let (answer, proof) = self
+            .listed
+            .get(id)
+            .and_then(|l| l.survey.as_ref())
+            .ok_or(Error::WrongStep)?;
+        Outgoing::new(
+            Target::Voting,
+            "/v1/survey",
+            &SurveyRequest {
+                v: API_VERSION,
+                election_id: *id,
+                nullifier: self.nullifier(id)?,
+                answer: *answer,
+                proof: proof.clone(),
+            },
+        )
+    }
+
+    /// Which answer stands for this N_e, and whether it is the one just sent.
+    pub fn survey_answer(&self, status: u16, body: &[u8]) -> Result<SurveyResponse> {
+        answer(status, body, |r: &SurveyResponse| r.v)
     }
 
     // --- Result ------------------------------------------------------------------------------------------------
