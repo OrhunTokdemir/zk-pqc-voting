@@ -12,14 +12,16 @@ use zk_pqc_voting_circuits::aggregate::{
 };
 use zk_pqc_voting_circuits::ballot::{Ballot, ElectionShape};
 use zk_pqc_voting_circuits::election::{Options, aggregate_election};
-use zk_pqc_voting_circuits::security::{MEVCUT, TableShape, batch_estimate, digest_collision_bits};
+use zk_pqc_voting_circuits::security::{
+    AGGREGATION, TableShape, batch_estimate, digest_collision_bits,
+};
 use zk_pqc_voting_circuits::stark::{BallotInput, prove_ballot, serialize};
 use zkv_core::derive::Secret;
 use zkv_core::election::{ElectionId, Vote};
 use zkv_core::merkle::{MAX_ELECTION_DEPTH, MerkleTree};
 
 fn report(name: &str, tables: &[TableShape]) {
-    let e = batch_estimate(&MEVCUT.aggregation, tables);
+    let e = batch_estimate(&AGGREGATION, tables);
     println!("\n{name}: {} tables", tables.len());
     for t in tables {
         println!(
@@ -64,7 +66,7 @@ fn check(tables: &[TableShape], proof: &AggProof) {
     for (t, o) in tables.iter().zip(opened) {
         // Permutation columns are extension-field columns, opened coordinate by coordinate.
         let permutation = if t.num_lookups > 0 {
-            (t.num_lookups + 1) * MEVCUT.aggregation.extension_degree
+            (t.num_lookups + 1) * AGGREGATION.extension_degree
         } else {
             0
         };
