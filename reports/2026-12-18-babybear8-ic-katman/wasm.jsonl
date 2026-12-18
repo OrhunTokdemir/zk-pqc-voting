@@ -1,0 +1,4 @@
+{"kind":"wasm-ballot","profile":"babybear4","depth":10,"runs":7,"prove_ms":503.6,"verify_ms":8.4,"size_bytes":122133,"linear_memory_bytes":9895936,"node":"v24.21.0"}
+{"kind":"wasm-ballot","profile":"babybear8-poseidon2","depth":10,"runs":7,"prove_ms":1235,"verify_ms":31.8,"size_bytes":443174,"linear_memory_bytes":20578304,"node":"v24.21.0"}
+{"kind":"wasm-ballot","profile":"babybear8-sha256","depth":10,"runs":7,"prove_ms":241.9,"verify_ms":7.4,"size_bytes":399526,"linear_memory_bytes":20578304,"node":"v24.21.0"}
+{"kind":"wasm-ballot","profile":"babybear8-blake3","depth":10,"runs":7,"prove_ms":187.7,"verify_ms":5.1,"size_bytes":399974,"linear_memory_bytes":20578304,"node":"v24.21.0"}
