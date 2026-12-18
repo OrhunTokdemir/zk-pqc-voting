@@ -4741,6 +4741,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "p3-sha256"
+version = "0.9.0-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "338f304042c3cd2095377a2ccaa51fe4a781fd04166b76f062a0b215329d8cc9"
+dependencies = [
+ "cpufeatures 0.3.2",
+ "p3-symmetric",
+ "p3-util",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "p3-sumcheck"
 version = "0.9.0-rc.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7701,6 +7713,7 @@ dependencies = [
  "p3-poseidon2-circuit-air",
  "p3-recursion",
  "p3-security",
+ "p3-sha256",
  "p3-symmetric",
  "p3-uni-stark",
  "postcard",

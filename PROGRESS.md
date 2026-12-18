@@ -413,8 +413,16 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] PR #484 bilinen sınır olarak yazıldı; `verifier-cli --recount` önerilen yol, CLI yeniden sayım yapılmadığında bunu söylüyor.
 - [x] README'de kuantum değerlerinin ifadesi düzeltildi; iki araştırma raporu tarihli adlarla repoda, kaynakları denetlendi.
 
-**2. PR: çekirdek ve devreler** — genişlik-32 Poseidon2, 15 elemanlı özet, devrelerin hash takımına göre genelleşmesi, BabyBear⁸
-yapılandırması, güvenlik testleri, olumsuz ve fark testleri, iç katman ölçümü (Poseidon2-32, SHA-256, BLAKE3) ve seçimi.
+**2. PR: çekirdek ve devreler** (bitti; PR #31)
+
+- [x] `crates/core`: hash takımları (`suite`: dar genişlik 16, geniş genişlik 32), 60 baytlık geniş özet, genişlik-32 Poseidon2
+      (Plonky3'ün bilinen cevabıyla), etiketli Merkle düğümü, geniş K, C_e, N_e ve fiş yaprağı (aynı s'den, sabitlenmiş değerlerle).
+- [x] `crates/circuits`: satır programı ve iki AIR hash takımına göre genel; varsayılan profilin AIR'leri ve testleri değişmedi.
+      Geniş takımın serbest girdi hücreleri kısıtlı (olumsuz testle).
+- [x] `stark_bb8`: BabyBear⁸, 76 sorgu, tuz 5, 8 rastgele kod sözcüğü; izin, oy ve anket ispatı. Güvenlik hesabı (kanıtlanabilir 129,8)
+      yapılandırmaya testle bağlı.
+- [x] İç katman ölçüldü (Poseidon2-32, SHA-256, BLAKE3; native, AVX2, WASM) ve **SHA-256** seçildi
+      ([rapor](reports/2026-12-18-babybear8-ic-katman.md)): tarayıcıda oy ispatı 242 ms, ~400 KB.
 
 **3. PR: biçimler ve servisler** — bildirge sürüm 3, iki K'li kayıt, göçler, e-Devlet, oylama sunucusu, doğrulama işçisi, OHTTP
 kovası, birleştiricide yeniden sayım işi, zincire SHA-256(N_e) ve ispatsız paket, devtool ve `make e2e` profil seçeneği.

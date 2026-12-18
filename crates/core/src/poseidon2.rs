@@ -53,6 +53,9 @@ pub enum Domain {
     Nullifier = 4,
     /// receipt leaf = H(N_e ‖ vote ‖ 0⁵ ‖ 5)
     Receipt = 5,
+    /// Merkle node of the wide suite only: `left ‖ right ‖ 0 ‖ 6` (`crate::poseidon2_wide`). The narrow
+    /// suite's nodes carry no tag (see the module docs).
+    Merkle = 6,
 }
 
 impl Domain {
@@ -133,6 +136,7 @@ mod tests {
             Domain::Commitment,
             Domain::Nullifier,
             Domain::Receipt,
+            Domain::Merkle,
         ]
         .map(|d| d.tag());
         for i in 0..tags.len() {

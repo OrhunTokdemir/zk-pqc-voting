@@ -2076,7 +2076,8 @@ geniş bir biçimde (700 / 900) aynı düşük derece testi değerleri çıktı:
   232,2'ye çıkarır (bağlayan terim katlama olur). Blowup 16'da sorgu başına ~2 bit (62 sorguda 139,8), ama iki kat LDE. Sorgu grinding'ini
   20/24 bite çıkarmak 72 sorguda 127,8/131,8 verir; tarayıcıda 2^20–2^24 hash ister.
 - **Karar:** ρ = 1/8, **76 sorgu**, 16 bit sorgu grinding'i, batch grinding kapalı, arity 8, 8 rastgele kod sözcüğü. Kanıtlanabilir 129,8,
-  tahmini 225,3. Yarılanmış (kuantum) değerler ~65 ve ~113.
+  tahmini 225,3. Yarılanmış (kuantum) değerler ~65 ve ~113. Geniş devrelerin gerçek biçimiyle (PR 2) tahmini değer **224,5**
+  (yarılanmış ~112); kanıtlanabilir değer biçimden bağımsız, 129,8.
 - **Gerekçe:** 128'in üstünde ~2 bitlik en küçük pay; batch grinding başlık değerine bir şey katmadan ispatçıya iş ekler. İz yüksekliği
   koşulu (`2 · (sorgu + 8) ≤ 256`) 76 sorguda tutar.
 
@@ -2105,6 +2106,7 @@ geniş bir biçimde (700 / 900) aynı düşük derece testi değerleri çıktı:
   MIT/Apache-2.0, `sha2 0.11` zaten ağaçta; ölçüm için yeni doğrudan bağımlılık onaylandı) ve BLAKE3 (`p3-blake3`, kilit dosyasında var).
   Seçilmeyenlerin bağımlılığı çıkarılır. 256 bit çıktılı bayt hash'i genel çakışmayı 128'de keser; bu, profilin tavanıdır. Bayt hash'i
   uygulama hash'i (Poseidon2) ile transkript hash'ini de ayırır (ePrint 2025/118).
+- **Ölçüm ve seçim:** aşağıda, "STARK'ın iç katmanı — ölçüm ve karar".
 
 ### Kayıt anahtarı — karar (kullanıcı)
 - **Soru:** genişlik-32 hash'le K farklı çıkar; yeni profilin oylamaları için e-Devlet geniş K'yi de bilmeli. Kullanıcı, birleştirilmeyen
@@ -2145,3 +2147,40 @@ geniş bir biçimde (700 / 900) aynı düşük derece testi değerleri çıktı:
 - README'deki "sezgisel" ifadesi düzeltildi: ispatlarda kuantum değeri sağlamlık bitlerinin yarısıdır; bu, kuantum rastgele kâhin
   modelinde (QROM) Fiat–Shamir ile derlenen STARK'lar için kanıtlanmış en kötü durumdur (Chiesa–Manohar–Spooner, ePrint 2019/834).
   Grover iyi paralelleşmediği için pratikte karamsardır.
+
+### STARK'ın iç katmanı — ölçüm ve karar (kullanıcı, 2026-12-18)
+Rapor: [`2026-12-18-babybear8-ic-katman.md`](../reports/2026-12-18-babybear8-ic-katman.md). Oy ispatı, derinlik 10, ortanca:
+
+| | WASM ispat / doğrulama | AVX2, 8 / 1 iş parçacığı | Boyut |
+|---|---|---|---|
+| BabyBear⁴ (karşılaştırma) | 504 / 8,4 ms | 30 / 85 ms | 122 KB |
+| BabyBear⁸ + Poseidon2-32 | 1.235 / 31,8 ms | 72 / 172 ms | 443 KB |
+| BabyBear⁸ + SHA-256 | 242 / 7,4 ms | 25 / 39 ms | 400 KB |
+| BabyBear⁸ + BLAKE3 | 188 / 5,1 ms | 22 / 38 ms | 400 KB |
+
+- **Karar: SHA-256.** NIST standardı (FIPS 180-4) ve kategori 2'nin referans hash'i; iç katmanda cebirsel hash kalmaz, transkript
+  uygulama hash'inden ayrılır. BLAKE3'ten tarayıcıda ~55 ms yavaş, native'de eşit (SHA-NI).
+- Merkle düğümü tam SHA-256'dır (`CompressionFunctionFromHasher`, dolgusuyla); `p3-sha256`'nın dolgusuz sıkıştırma işlevi
+  (`Sha256Compress`) daha hızlıdır ama FIPS 180-4'teki hash değildir, kullanılmaz. Yaprak: satırın alan elemanları bayt olarak
+  (`SerializingHasher`); sorgucu: transkriptin baytları üzerinde SHA-256 (`SerializingChallenger32` + `HashChallenger`).
+- `p3-sha256 =0.9.0-rc.2` doğrudan bağımlılık olarak kalır (MIT OR Apache-2.0; `sha2 0.11` zaten ağaçtaydı). `p3-blake3` doğrudan
+  bağımlılık değildir (kilit dosyasında başka bir paket üzerinden durur).
+- Toplam düzey `min(129,8 kanıtlanabilir, 128) = 128` bit: SHA-256'nın çakışma direnci profilin tavanıdır.
+- **Bulgu:** BabyBear⁸ ispatı ~400 KB; OHTTP istek kovası (320 KiB) ve BabyBear⁴'ün `MAX_PROOF_BYTES`'ı buna yetmez. BabyBear⁸ için
+  `MAX_PROOF_BYTES` 512 KiB; OHTTP sınıfı PR 3'te.
+
+### Çekirdek ve devreler — teknik (PR 2)
+- **Hash takımı** (`zkv_core::suite`): `Narrow` (genişlik 16, 8 eleman, etiketsiz düğüm) ve `Wide` (genişlik 32, 15 eleman, etiketli
+  düğüm). Merkle ağacı ve devrelerin satır programı takıma göre geneldir; dar takımın değerleri `poseidon2` modülünün değerleriyle aynıdır
+  (test), AIR biçimleri (327/380, 334/409) ve sabitlenmiş değerler değişmedi. Her profilin değerleri kendi türündedir
+  (`WideDigest`, `derive::wide`): bir profilin değeri ötekinin yerine geçemez.
+- **s** her iki profilde aynı 8 elemandır (aynı tohum, aynı türetme, aynı 24 kelime); geniş takımda sıfırla doldurulur.
+- **Serbest hücreler:** geniş takımın dar takımda olmayan girdi hücreleri (s'nin dolgusu, oylama kimliğinden sonraki sıfırlar, düğümün
+  sıfırı ve etiketi) devrede tek tek kısıtlanır. Olumsuz test her birini, permütasyonu dürüstçe yeniden hesaplayarak dener; kısıt
+  olmasaydı aynı s için ikinci bir N_e verilebilirdi.
+- **Geniş devreler:** oy AIR'i 640 sütun / 732 kısıt, izin 647 / 777; derece 3, 2⁸ satır (iz yüksekliği koşulu 76 sorguda tutar).
+- **İkili kodlama:** özetler `serde`'de sabit uzunlukta bayt demeti olarak yazılır (serde 32 baytın üstündeki dizileri desteklemez);
+  postcard çıktısı dar özet için değişmedi (test).
+- **Güvenlik hesabı:** `security::BABYBEAR8` ispatı üreten yapılandırmaya (`stark_bb8`) testle bağlıdır.
+- **Ölçüm düzeneği:** `reports/2026-12-18-babybear8-ic-katman/tools/` yalnızca ölçüm içindir; ürün kodu ve workspace üyesi değildir, üç
+  katmanlı `e00a4df` commit'inde derlenir.

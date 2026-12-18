@@ -1,0 +1,7 @@
+{"profile":"babybear4","proof":"ballot","depth":10,"runs":11,"prove_ms":29.7,"verify_ms":5.26,"size_bytes":121109}
+{"profile":"babybear8-poseidon2","proof":"ballot","depth":10,"runs":11,"prove_ms":71.7,"verify_ms":22.96,"size_bytes":444838}
+{"profile":"babybear8-poseidon2","proof":"permit","depth":10,"runs":11,"prove_ms":87.4,"verify_ms":24.60,"size_bytes":447510}
+{"profile":"babybear8-sha256","proof":"ballot","depth":10,"runs":11,"prove_ms":24.5,"verify_ms":4.51,"size_bytes":399846}
+{"profile":"babybear8-sha256","proof":"permit","depth":10,"runs":11,"prove_ms":23.8,"verify_ms":4.35,"size_bytes":401718}
+{"profile":"babybear8-blake3","proof":"ballot","depth":10,"runs":11,"prove_ms":22.1,"verify_ms":4.31,"size_bytes":401542}
+{"profile":"babybear8-blake3","proof":"permit","depth":10,"runs":11,"prove_ms":22.9,"verify_ms":4.33,"size_bytes":401910}

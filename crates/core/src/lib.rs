@@ -16,6 +16,10 @@
 //! | N_e | `H(s ‖ election_id ‖ NULLIFIER)`, from s, never from K |
 //! | receipt leaf | `H(N_e ‖ vote ‖ 0⁵ ‖ RECEIPT)` |
 //! | Merkle node | `H(left ‖ right)` |
+//!
+//! The BabyBear⁸ profile computes the same values with the wide suite: width-32 Poseidon2, 15-element
+//! digests, and Merkle nodes tagged `H(left ‖ right ‖ 0 ‖ MERKLE)` ([`poseidon2_wide`], [`suite`],
+//! [`derive::wide`]; docs/decisions.md, "Faz 11b").
 
 pub mod codec;
 pub mod derive;
@@ -28,11 +32,13 @@ pub mod manifest;
 pub mod merkle;
 pub mod packet;
 pub mod poseidon2;
+pub mod poseidon2_wide;
 pub mod profile;
 pub mod statement;
+pub mod suite;
 
 pub use derive::{Commitment, EligibilityLeaf, Nullifier, RegistrationKey, Secret, receipt_leaf};
 pub use election::{ElectionId, Vote};
 pub use error::Error;
-pub use field::{Digest, F};
+pub use field::{Digest, F, WideDigest};
 pub use packet::{CHAIN_PACKET_VERSION, ChainPacket};

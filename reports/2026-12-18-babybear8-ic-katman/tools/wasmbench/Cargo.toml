@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Measurement only (phase 11b, inner layer of the BabyBear⁸ profile): the ballot proof in wasm32 without
+# wasm-bindgen, driven from Node. Not product code and not a workspace member; the custom getrandom backend
+# lives only here. Build with ../build.sh.
+[package]
+name = "bb8_wasmbench"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zk-pqc-voting-circuits = { path = "../../../../crates/circuits", default-features = false }
+zkv-core = { package = "zk-pqc-voting-core", path = "../../../../crates/core", default-features = false, features = ["libcrux"] }
+getrandom = "0.4.4"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[workspace]

@@ -37,6 +37,8 @@ p3-matrix.workspace = true
 p3-merkle-tree.workspace = true
 p3-poseidon2-air.workspace = true
 p3-security.workspace = true
+# SHA-256, the BabyBear⁸ profile's STARK inner layer (docs/decisions.md, "Faz 11b").
+p3-sha256.workspace = true
 p3-symmetric.workspace = true
 p3-uni-stark.workspace = true
 postcard.workspace = true
