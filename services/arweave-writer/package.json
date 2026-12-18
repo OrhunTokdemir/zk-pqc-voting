@@ -16,7 +16,7 @@
     "@ardrive/turbo-sdk": "2.2.0",
     "@dha-team/arbundles": "1.2.0",
     "arweave": "1.15.7",
-    "bs58": "5.0.0",
+    "bs58": "6.0.0",
     "pg": "8.23.1"
   }
 }
