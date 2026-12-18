@@ -292,7 +292,7 @@ pub fn tree_depth(n: usize) -> u8 {
 fn describe(summary: &mut RunSummary, m: &Manifest, plan: &Assignment) {
     summary.election_id = m.election_id.to_hex();
     summary.candidates = m.candidates.len();
-    summary.group_size = m.group_size;
+    summary.group_size = m.group_size().unwrap_or(0);
     summary.tree_depth = m.tree_depth;
     summary.choices = m.candidates.iter().map(|c| c.name.clone()).collect();
     if m.blank_vote {

@@ -217,7 +217,7 @@ pub fn manifest(election_id: ElectionId, admin: &SigningKey, edevlet: &PublicKey
             voting_end: PREP_END + 86_400,
         },
         tree_depth: DEPTH,
-        group_size: 2,
+        proof_profile: zkv_core::manifest::ProofProfile::BabyBear4 { group_size: 2 },
         ethereum: EthereumSettings {
             profile: EthProfile::Anvil,
             chain_id: 31_337,

@@ -380,8 +380,12 @@ async fn aggregate(
         ));
         return Ok(());
     }
-    // Groups never exceed the manifest's group size (verifier-cli checks it) nor this deployment's.
-    let manifest_depth = manifest.group_size.trailing_zeros() as usize;
+    // Groups never exceed the manifest's group size (verifier-cli checks it) nor this deployment's. An
+    // election of the BabyBear⁸ profile is not aggregated: its count is the recount of every ballot proof.
+    let Some(group_size) = manifest.group_size() else {
+        return Err(Failure("profile_not_aggregated"));
+    };
+    let manifest_depth = group_size.trailing_zeros() as usize;
     if manifest_depth == 0 {
         return Err(Failure("group_size_unsupported")); // groups have at least 2 slots
     }

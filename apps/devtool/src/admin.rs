@@ -119,7 +119,9 @@ pub fn manifest(spec: &ManifestSpec, keys: &Keys) -> Result<SignedManifest, Stri
         },
         schedule: spec.schedule,
         tree_depth: spec.tree_depth,
-        group_size: spec.group_size,
+        proof_profile: zkv_core::manifest::ProofProfile::BabyBear4 {
+            group_size: spec.group_size,
+        },
         ethereum: EthereumSettings {
             profile: EthProfile::Anvil,
             chain_id: 31_337,

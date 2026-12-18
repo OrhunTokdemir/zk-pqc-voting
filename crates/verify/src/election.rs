@@ -563,7 +563,8 @@ fn check_result(
     let grouped = if result.valid_ballots == 0 {
         packet.groups == 0 && packet.statement.is_empty() && packet.proof.is_empty()
     } else {
-        (2..=u32::from(m.group_size)).contains(&slots)
+        m.group_size()
+            .is_some_and(|g| (2..=u32::from(g)).contains(&slots))
             && packet.groups == result.valid_ballots.div_ceil(slots)
     };
     if !grouped {

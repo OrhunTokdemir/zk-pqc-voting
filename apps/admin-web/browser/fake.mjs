@@ -22,7 +22,7 @@ export const IDS = { draft: hex(1), preparation: hex(2), voting: hex(3), countin
 /** A manifest as the admin API shows it, only as far as the panel reads it. */
 function manifest(id, name, schedule) {
   return {
-    format_version: 2,
+    format_version: 3,
     election_id: id,
     name,
     candidates: [
@@ -33,7 +33,7 @@ function manifest(id, name, schedule) {
     voter_criteria: { min_age: 18, max_age: null, provinces: [6, 34] },
     schedule,
     tree_depth: 4,
-    group_size: 2,
+    proof_profile: { babybear4: { group_size: 2 } },
     ethereum: { profile: 'anvil', chain_id: 31_337, contracts: [], institution_address: `0x${'04'.repeat(20)}` },
   };
 }

@@ -25,7 +25,23 @@ pub const OHTTP_KEYS: &str = "zk-pqc-voting/v1/ohttp-keys";
 /// The administration's order to end an election's preparation early (phase 10).
 pub const PREPARATION_END: &str = "zk-pqc-voting/v1/preparation-end";
 
-pub const ALL: [&str; 10] = [
+// The BabyBear⁸ profile's statements (`crate::statement::wide`, phase 11b): the same roles over the wide
+// values, each under its own domain, so a signature over one profile's statement never verifies as the other's.
+
+/// Registration acknowledgement for the wide K, signed by e-Devlet.
+pub const BB8_REGISTRATION: &str = "zk-pqc-voting/v1/bb8/registration";
+/// Eligibility-tree root of a BabyBear⁸ election, signed by e-Devlet.
+pub const BB8_ELIGIBILITY_ROOT: &str = "zk-pqc-voting/v1/bb8/eligibility-root";
+/// Permit on a wide C_e, signed by e-Devlet.
+pub const BB8_PERMIT: &str = "zk-pqc-voting/v1/bb8/permit";
+/// Frozen voting-tree root of a BabyBear⁸ election, signed by the administration.
+pub const BB8_VOTING_ROOT: &str = "zk-pqc-voting/v1/bb8/voting-root";
+/// Ballot receipt of a BabyBear⁸ election, signed by the voting server.
+pub const BB8_RECEIPT: &str = "zk-pqc-voting/v1/bb8/receipt";
+/// Result of a BabyBear⁸ election, signed by the administration.
+pub const BB8_RESULT: &str = "zk-pqc-voting/v1/bb8/result";
+
+pub const ALL: [&str; 16] = [
     MANIFEST,
     REGISTRATION,
     ELIGIBILITY_ROOT,
@@ -36,6 +52,12 @@ pub const ALL: [&str; 10] = [
     ADMIN_LOGIN,
     OHTTP_KEYS,
     PREPARATION_END,
+    BB8_REGISTRATION,
+    BB8_ELIGIBILITY_ROOT,
+    BB8_PERMIT,
+    BB8_VOTING_ROOT,
+    BB8_RECEIPT,
+    BB8_RESULT,
 ];
 
 #[cfg(test)]
