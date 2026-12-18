@@ -20,8 +20,8 @@ use zk_pqc_voting_circuits::permit::{PermitAirWide, PermitWitness};
 use zk_pqc_voting_circuits::rows::{CircuitSuite, P2_COLS_WIDE, TRACE_ROWS, row_outputs_of};
 use zk_pqc_voting_circuits::stark::SurveyAnswer;
 use zk_pqc_voting_circuits::stark_bb8::{
-    BallotInput, BallotPublic, MAX_PROOF_BYTES, PermitInput, PermitPublic, SurveyInput,
-    SurveyPublic, blake3, poseidon2, sha256,
+    self as bb8, BallotInput, BallotPublic, MAX_PROOF_BYTES, PermitInput, PermitPublic,
+    SurveyInput, SurveyPublic,
 };
 use zkv_core::derive::Secret;
 use zkv_core::derive::wide::{Commitment, Nullifier};
@@ -297,16 +297,16 @@ fn free_cells_are_constrained() {
 
 // --- STARK proofs -------------------------------------------------------------------------------------------
 
-/// Prove and verify both voter proofs and a survey answer with one inner layer, and check the negative cases
-/// that need a real proof (changed public input, corrupted bytes).
-macro_rules! prove_and_verify {
-    ($name:ident, $layer:ident) => {
-        #[test]
-        fn $name() {
+/// Prove and verify both voter proofs and a survey answer, and check the negative cases that need a real proof
+/// (changed public input, corrupted bytes, a survey proof as a ballot and the other way round).
+#[test]
+fn proofs_verify_and_wrong_ones_do_not() {
+    {
+        {
             let e = Election::new(3, 3);
             let s = &e.voters[1];
 
-            let (proof, public) = $layer::prove_permit(&PermitInput {
+            let (proof, public) = bb8::prove_permit(&PermitInput {
                 secret: s,
                 election_id: &e.id,
                 path: &e.eligibility_path(s),
@@ -314,12 +314,12 @@ macro_rules! prove_and_verify {
             })
             .unwrap();
             assert_eq!(public, e.permit_public(s));
-            $layer::verify_permit(&proof, &public, e.depth).unwrap();
+            bb8::verify_permit(&proof, &public, e.depth).unwrap();
             let mut other = public;
             other.commitment = Commitment(tweak(&public.commitment.0));
-            assert!($layer::verify_permit(&proof, &other, e.depth).is_err());
+            assert!(bb8::verify_permit(&proof, &other, e.depth).is_err());
 
-            let (proof, public) = $layer::prove_ballot(&BallotInput {
+            let (proof, public) = bb8::prove_ballot(&BallotInput {
                 secret: s,
                 election_id: &e.id,
                 path: &e.voting_path(s),
@@ -328,31 +328,31 @@ macro_rules! prove_and_verify {
                 choices: CHOICES,
             })
             .unwrap();
-            $layer::verify_ballot(&proof, &public, e.depth, CHOICES).unwrap();
-            let bytes = $layer::serialize(&proof);
+            bb8::verify_ballot(&proof, &public, e.depth, CHOICES).unwrap();
+            let bytes = bb8::serialize(&proof);
             assert!(bytes.len() <= MAX_PROOF_BYTES);
-            let decoded = $layer::decode_canonical(&bytes).expect("canonical bytes");
-            $layer::verify_ballot(&decoded, &public, e.depth, CHOICES).unwrap();
+            let decoded = bb8::decode_canonical(&bytes).expect("canonical bytes");
+            bb8::verify_ballot(&decoded, &public, e.depth, CHOICES).unwrap();
             // Changed vote, wrong depth, too few choices, trailing byte, flipped bytes.
             let mut changed = public;
             changed.vote = Vote(0);
-            assert!($layer::verify_ballot(&proof, &changed, e.depth, CHOICES).is_err());
-            assert!($layer::verify_ballot(&proof, &public, e.depth + 1, CHOICES).is_err());
+            assert!(bb8::verify_ballot(&proof, &changed, e.depth, CHOICES).is_err());
+            assert!(bb8::verify_ballot(&proof, &public, e.depth + 1, CHOICES).is_err());
             // Fewer choices than the vote needs: refused (natively, and by the circuit's range constraint).
-            assert!($layer::verify_ballot(&proof, &public, e.depth, 3).is_err());
+            assert!(bb8::verify_ballot(&proof, &public, e.depth, 3).is_err());
             let mut longer = bytes.clone();
             longer.push(0);
-            assert!($layer::decode_canonical(&longer).is_none());
+            assert!(bb8::decode_canonical(&longer).is_none());
             for at in [bytes.len() / 3, bytes.len() / 2, bytes.len() - 5] {
                 let mut flipped = bytes.clone();
                 flipped[at] ^= 0x01;
-                let accepted = $layer::decode_canonical(&flipped)
-                    .is_some_and(|p| $layer::verify_ballot(&p, &public, e.depth, CHOICES).is_ok());
+                let accepted = bb8::decode_canonical(&flipped)
+                    .is_some_and(|p| bb8::verify_ballot(&p, &public, e.depth, CHOICES).is_ok());
                 assert!(!accepted, "flipped byte {at}");
             }
 
             // The survey: bound to the answer, not a ballot, and a ballot proof is not an answer.
-            let (survey, sp) = $layer::prove_survey(&SurveyInput {
+            let (survey, sp) = bb8::prove_survey(&SurveyInput {
                 secret: s,
                 election_id: &e.id,
                 path: &e.voting_path(s),
@@ -361,31 +361,27 @@ macro_rules! prove_and_verify {
                 answer: SurveyAnswer::Dispute,
             })
             .unwrap();
-            $layer::verify_survey(&survey, &sp, e.depth, CHOICES).unwrap();
+            bb8::verify_survey(&survey, &sp, e.depth, CHOICES).unwrap();
             let flipped = SurveyPublic {
                 answer: SurveyAnswer::Confirm,
                 ..sp.clone()
             };
-            assert!($layer::verify_survey(&survey, &flipped, e.depth, CHOICES).is_err());
+            assert!(bb8::verify_survey(&survey, &flipped, e.depth, CHOICES).is_err());
             let as_ballot = BallotPublic {
                 vote: Vote(0),
                 ..public
             };
-            assert!($layer::verify_ballot(&survey, &as_ballot, e.depth, CHOICES).is_err());
+            assert!(bb8::verify_ballot(&survey, &as_ballot, e.depth, CHOICES).is_err());
             let ballot_as_answer = SurveyPublic {
                 voting_root: public.voting_root,
                 election_id: public.election_id,
                 nullifier: public.nullifier,
                 answer: SurveyAnswer::Confirm,
             };
-            assert!($layer::verify_survey(&proof, &ballot_as_answer, e.depth, CHOICES).is_err());
+            assert!(bb8::verify_survey(&proof, &ballot_as_answer, e.depth, CHOICES).is_err());
         }
-    };
+    }
 }
-
-prove_and_verify!(poseidon2_inner_layer, poseidon2);
-prove_and_verify!(sha256_inner_layer, sha256);
-prove_and_verify!(blake3_inner_layer, blake3);
 
 /// A cheating prover on a wrong witness: Plonky3 refuses in debug builds, and in release builds the proof it
 /// emits does not verify. Both count as a rejection.
@@ -398,44 +394,36 @@ fn stark_refuses_a_wrong_ballot_statement() {
     public.nullifier = other.nullifier_wide(&e.id);
     let pis = public.to_fields();
     let accepted = match catch_unwind(AssertUnwindSafe(|| {
-        p3_uni_stark::prove(&poseidon2::prover_config().unwrap(), &air, trace, &pis)
+        p3_uni_stark::prove(&bb8::prover_config().unwrap(), &air, trace, &pis)
     })) {
-        Ok(Ok(proof)) => poseidon2::verify_ballot(&proof, &public, e.depth, CHOICES).is_ok(),
+        Ok(Ok(proof)) => bb8::verify_ballot(&proof, &public, e.depth, CHOICES).is_ok(),
         _ => false,
     };
     assert!(!accepted);
 }
 
-/// The two profiles' proofs are not interchangeable, and neither are the inner layers'.
+/// The two profiles' proofs are not interchangeable.
 #[test]
-fn proofs_of_another_profile_or_layer_are_refused() {
+fn proofs_of_the_other_profile_are_refused() {
     use zk_pqc_voting_circuits::stark;
 
     // A BabyBear⁴ ballot proof is not a BabyBear⁸ one.
     let narrow = common_narrow_ballot();
-    assert!(poseidon2::decode_canonical(&narrow).is_none());
-    assert!(sha256::decode_canonical(&narrow).is_none());
+    assert!(bb8::decode_canonical(&narrow).is_none());
 
-    // A BabyBear⁸ proof is not a BabyBear⁴ one, nor one of another inner layer.
+    // A BabyBear⁸ proof is not a BabyBear⁴ one.
     let e = Election::new(2, 2);
     let s = &e.voters[0];
-    let input = BallotInput {
+    let (proof, _) = bb8::prove_ballot(&BallotInput {
         secret: s,
         election_id: &e.id,
         path: &e.voting_path(s),
         voting_root: e.voting.root(),
         vote: Vote(1),
         choices: CHOICES,
-    };
-    let (proof, public) = sha256::prove_ballot(&input).unwrap();
-    let bytes = sha256::serialize(&proof);
-    assert!(stark::decode_canonical(&bytes).is_none());
-    let accepted_by_blake3 = blake3::decode_canonical(&bytes)
-        .is_some_and(|p| blake3::verify_ballot(&p, &public, e.depth, CHOICES).is_ok());
-    assert!(!accepted_by_blake3);
-    let accepted_by_poseidon2 = poseidon2::decode_canonical(&bytes)
-        .is_some_and(|p| poseidon2::verify_ballot(&p, &public, e.depth, CHOICES).is_ok());
-    assert!(!accepted_by_poseidon2);
+    })
+    .unwrap();
+    assert!(stark::decode_canonical(&bb8::serialize(&proof)).is_none());
 }
 
 /// The bytes of an honest BabyBear⁴ ballot proof.

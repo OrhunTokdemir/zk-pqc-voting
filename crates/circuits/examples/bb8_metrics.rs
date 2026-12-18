@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The BabyBear⁸ profile's voter proofs with each STARK inner layer (docs/decisions.md, "Faz 11b"): median
-//! prove and verify time and proof size of the ballot proof (voting tree of depth 10, the largest an election
-//! may use) and the permit proof (same depth), against the BabyBear⁴ profile as the baseline.
+//! The BabyBear⁸ profile's voter proofs (docs/decisions.md, "Faz 11b"): median prove and verify time and proof
+//! size of the ballot proof (voting tree of depth 10, the largest an election may use) and the permit proof
+//! (same depth), against the BabyBear⁴ profile as the baseline. The comparison of the three inner layers that
+//! chose SHA-256 was made with this example at commit e00a4df (reports/2026-12-18-babybear8-ic-katman.md).
 //!
 //! `cargo run --release -p zk-pqc-voting-circuits --no-default-features --example bb8_metrics [runs]`
 //! (multi-threaded; `RAYON_NUM_THREADS=1` for one thread, as in a browser). Prints one JSON object per line.
@@ -10,7 +11,7 @@
 use std::time::Instant;
 
 use zk_pqc_voting_circuits::stark;
-use zk_pqc_voting_circuits::stark_bb8::{self, blake3, poseidon2, sha256};
+use zk_pqc_voting_circuits::stark_bb8;
 use zkv_core::derive::Secret;
 use zkv_core::election::{ElectionId, Vote};
 use zkv_core::field::{Digest, WideDigest};
@@ -65,16 +66,15 @@ fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
 }
 
-/// The BabyBear⁸ measurements of one inner layer (the modules have the same items).
-macro_rules! bb8 {
-    ($name:literal, $layer:ident, $runs:expr, $e:expr) => {{
-        let e = $e;
-        measure($name, "ballot", $runs, || {
+/// The BabyBear⁸ profile's two proofs.
+fn bb8(runs: usize, e: &ElectionId) {
+    {
+        measure("babybear8", "ballot", runs, || {
             let s = Secret::random().unwrap();
             let path = wide_path(e);
             let root = root_from_path(&s.commitment_wide(e).0, &path).unwrap();
             let t = Instant::now();
-            let (proof, public) = $layer::prove_ballot(&stark_bb8::BallotInput {
+            let (proof, public) = stark_bb8::prove_ballot(&stark_bb8::BallotInput {
                 secret: &s,
                 election_id: e,
                 path: &path,
@@ -85,16 +85,16 @@ macro_rules! bb8 {
             .unwrap();
             let p = ms(t);
             let t = Instant::now();
-            $layer::verify_ballot(&proof, &public, DEPTH, CHOICES).unwrap();
-            (p, ms(t), $layer::serialize(&proof).len())
+            stark_bb8::verify_ballot(&proof, &public, DEPTH, CHOICES).unwrap();
+            (p, ms(t), stark_bb8::serialize(&proof).len())
         });
-        measure($name, "permit", $runs, || {
+        measure("babybear8", "permit", runs, || {
             let s = Secret::random().unwrap();
             let path = wide_path(e);
             let leaf = s.registration_key_wide().eligibility_leaf(e).0;
             let root = root_from_path(&leaf, &path).unwrap();
             let t = Instant::now();
-            let (proof, public) = $layer::prove_permit(&stark_bb8::PermitInput {
+            let (proof, public) = stark_bb8::prove_permit(&stark_bb8::PermitInput {
                 secret: &s,
                 election_id: e,
                 path: &path,
@@ -103,10 +103,10 @@ macro_rules! bb8 {
             .unwrap();
             let p = ms(t);
             let t = Instant::now();
-            $layer::verify_permit(&proof, &public, DEPTH).unwrap();
-            (p, ms(t), $layer::serialize(&proof).len())
+            stark_bb8::verify_permit(&proof, &public, DEPTH).unwrap();
+            (p, ms(t), stark_bb8::serialize(&proof).len())
         });
-    }};
+    }
 }
 
 fn main() {
@@ -137,7 +137,5 @@ fn main() {
         (p, ms(t), stark::serialize(&proof).len())
     });
 
-    bb8!("babybear8-poseidon2", poseidon2, runs, &e);
-    bb8!("babybear8-sha256", sha256, runs, &e);
-    bb8!("babybear8-blake3", blake3, runs, &e);
+    bb8(runs, &e);
 }

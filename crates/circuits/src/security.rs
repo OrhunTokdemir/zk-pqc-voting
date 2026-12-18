@@ -246,8 +246,8 @@ pub const STANDART_128: Profile = Profile {
 };
 
 /// The BabyBear⁸ profile (docs/decisions.md, "Faz 11b"): 76 queries, the fewest with two bits of
-/// proven soundness above 128; 5 salt elements; no aggregation. Must equal the configuration in
-/// [`crate::stark_bb8`] (tested).
+/// proven soundness above 128; 5 salt elements; SHA-256 inner layer; no aggregation. Must equal the
+/// configuration in [`crate::stark_bb8`] (tested).
 pub const BABYBEAR8: Profile = Profile {
     name: "BabyBear⁸",
     ballot: ProofParams {
@@ -255,7 +255,7 @@ pub const BABYBEAR8: Profile = Profile {
         fri: BALLOT_FRI.with_queries(76),
         hiding_random_codewords: Some(8),
         salt_elems: 5,
-        commitment_hash: CommitmentHash::Poseidon2Wide,
+        commitment_hash: CommitmentHash::Sha256,
     },
     aggregation: None,
 };
@@ -871,8 +871,10 @@ mod tests {
             );
             assert!(close(e.proven.soundness, 129.8), "{}", e.proven.soundness);
             assert_eq!(e.proven.binding, "low-degree-test");
+            // SHA-256's 128-bit collision resistance caps the overall level: the profile's ceiling.
+            assert!(close(e.proven.total(), 128.0));
             assert!(
-                e.conjectured.soundness > 220.0,
+                close(e.conjectured.soundness, 224.5),
                 "{}",
                 e.conjectured.soundness
             );

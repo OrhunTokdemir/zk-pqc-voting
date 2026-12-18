@@ -11,19 +11,29 @@
 //! |---|---|
 //! | challenge field | BabyBear⁸ (~2^247.3) |
 //! | FRI | blowup 8, 76 queries, 16-bit query grinding, no batch grinding, folding arity 8 |
-//! | proven soundness | 129.8 bits (headline), conjectured 225.3 (secondary) |
+//! | soundness | 129.8 bits proven (the headline), 224.5 conjectured (secondary); capped at 128 by SHA-256 |
 //! | random codewords | 8 (at least the extension degree) |
 //! | Merkle salt | 5 elements per leaf (~154.5 bits; Plonky3: salt × element size ≥ target) |
+//! | inner layer | SHA-256 (FIPS 180-4) |
 //!
-//! There is no aggregation: every ballot proof is verified on its own, natively, by the count and by every
-//! independent verifier. So the STARK's inner layer (the Merkle commitments, their leaf hash, and the
-//! Fiat–Shamir challenger) need not be circuit-friendly. Three inner layers are built here from one macro to
-//! be measured against each other ([`poseidon2`], [`sha256`], [`blake3`]); the one the owner chooses stays,
-//! the others go. Everything is hash-based: no elliptic-curve or factoring assumption.
+//! **The STARK's inner layer is SHA-256**: the Merkle commitments hash each row's field elements as bytes, a
+//! node is SHA-256(left ‖ right), and the Fiat–Shamir challenger is SHA-256 over the transcript's bytes. There
+//! is no aggregation (every ballot proof is verified on its own, natively), so this layer need not be
+//! circuit-friendly. A byte hash keeps the algebraic hash out of the commitments and separates the transcript
+//! from the application hash (Poseidon2) that the circuit computes; its 256-bit output gives 128 bits of
+//! collision resistance, the profile's ceiling. Chosen by the owner after measuring it against width-32
+//! Poseidon2 and BLAKE3 (reports/2026-12-18-babybear8-ic-katman.md). Everything is hash-based: no elliptic-curve
+//! or factoring assumption.
 
-use p3_challenger::CanObserve;
+use p3_challenger::{CanObserve, HashChallenger, SerializingChallenger32};
+use p3_commit::ExtensionMmcs;
+use p3_dft::Radix2DitParallel;
 use p3_field::PrimeCharacteristicRing;
-use p3_fri::FriParameters;
+use p3_fri::{FriParameters, HidingFriPcs};
+use p3_merkle_tree::MerkleTreeHidingMmcs;
+use p3_sha256::Sha256;
+use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
+use p3_uni_stark::{StarkConfig, prove, verify};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use zkv_core::derive::Secret;
@@ -31,7 +41,6 @@ use zkv_core::derive::wide::{Commitment, Nullifier};
 use zkv_core::election::{ElectionId, Vote};
 use zkv_core::field::{F, WIDE_DIGEST_LEN, WideDigest};
 use zkv_core::merkle::MerklePath;
-use zkv_core::poseidon2::EXT_LEN;
 
 use crate::CircuitError;
 use crate::ballot::{BallotAirWide, BallotWitness, Pv as BallotPv};
@@ -55,8 +64,8 @@ const _: () = assert!(NUM_RANDOM_CODEWORDS >= EXTENSION_DEGREE);
 // The hiding PCS needs a trace of at least 2 · (queries + 4 · opening points) rows.
 const _: () = assert!(2 * (NUM_QUERIES + 4 * 2) <= crate::rows::TRACE_ROWS);
 
-/// Largest BabyBear⁸ proof the services accept (bytes). Measured proofs are given in docs/METRICS.md.
-pub const MAX_PROOF_BYTES: usize = 1024 * 1024;
+/// Largest BabyBear⁸ proof the services accept (bytes); honest proofs are ~400 KB (docs/METRICS.md).
+pub const MAX_PROOF_BYTES: usize = 512 * 1024;
 
 /// FRI parameters of the profile (docs/decisions.md, "Faz 11b", "FRI parametreleri").
 pub fn fri_params<M>(mmcs: M) -> FriParameters<M> {
@@ -170,292 +179,213 @@ pub struct SurveyInput<'a> {
     pub answer: SurveyAnswer,
 }
 
-// --- Inner layers -----------------------------------------------------------------------------------------
+// --- Configuration ------------------------------------------------------------------------------------------
 
-/// One inner layer: its types, then the whole configuration and the prove/verify functions over them.
-/// Every generated module has the same items, so a test or a measurement runs the same code on each.
-macro_rules! inner_layer {
-    (
-        $(#[$doc:meta])*
-        $module:ident,
-        types { $($types:item)* },
-        val_mmcs: |$rng:ident| $val_mmcs:expr,
-        challenger: $challenger:expr $(,)?
-    ) => {
-        $(#[$doc])*
-        pub mod $module {
-            use p3_commit::ExtensionMmcs;
-            use p3_dft::Radix2DitParallel;
-            use p3_fri::HidingFriPcs;
-            use p3_uni_stark::{StarkConfig, prove, verify};
+/// Leaf hash of the Merkle commitments: a row's field elements as bytes, through SHA-256.
+pub(crate) type Hash = SerializingHasher<Sha256>;
+/// Merkle node: SHA-256(left ‖ right), the full hash with its padding (FIPS 180-4).
+pub(crate) type Compress = CompressionFunctionFromHasher<Sha256, 2, 32>;
+/// Salted (hiding) Merkle commitments with 32-byte digests.
+pub(crate) type ValMmcs = MerkleTreeHidingMmcs<F, u8, Hash, Compress, StdRng, 2, 32, SALT_ELEMS>;
+pub(crate) type ChallengeMmcs = ExtensionMmcs<F, Challenge, ValMmcs>;
+/// Fiat–Shamir challenger: SHA-256 over the transcript's bytes.
+pub type Challenger = SerializingChallenger32<F, HashChallenger<u8, Sha256, 32>>;
+type Dft = Radix2DitParallel<F>;
+pub(crate) type Pcs = HidingFriPcs<F, Dft, ValMmcs, ChallengeMmcs, StdRng>;
+/// The STARK configuration of the profile.
+pub type Config = StarkConfig<Pcs, Challenge, Challenger>;
+/// A proof of the BabyBear⁸ profile.
+pub type Proof = p3_uni_stark::Proof<Config>;
 
-            use super::*;
-
-            $($types)*
-
-            pub(crate) type ChallengeMmcs = ExtensionMmcs<F, Challenge, ValMmcs>;
-            type Dft = Radix2DitParallel<F>;
-            pub(crate) type Pcs = HidingFriPcs<F, Dft, ValMmcs, ChallengeMmcs, StdRng>;
-            /// The STARK configuration.
-            pub type Config = StarkConfig<Pcs, Challenge, Challenger>;
-            /// A proof of this profile with this inner layer.
-            pub type Proof = p3_uni_stark::Proof<Config>;
-
-            fn val_mmcs($rng: StdRng) -> ValMmcs {
-                $val_mmcs
-            }
-
-            /// The Fiat–Shamir transcript of the voter proofs starts empty.
-            fn fresh_challenger() -> Challenger {
-                $challenger
-            }
-
-            fn build_config(trace: StdRng, fri: StdRng, codewords: StdRng, start: Challenger) -> Config {
-                let params = fri_params(ChallengeMmcs::new(val_mmcs(fri)));
-                let pcs = Pcs::new(
-                    Dft::default(),
-                    val_mmcs(trace),
-                    params,
-                    NUM_RANDOM_CODEWORDS,
-                    codewords,
-                );
-                Config::new(pcs, start)
-            }
-
-            /// Config for proving: salts and masks from fresh OS randomness, one generator each for the
-            /// trace commitments, the FRI commitments and the random codewords.
-            pub fn prover_config() -> Result<Config, CircuitError> {
-                Ok(build_config(os_rng()?, os_rng()?, os_rng()?, fresh_challenger()))
-            }
-
-            /// Config for verifying. A verifier never commits, so its generators are never drawn from.
-            pub fn verifier_config() -> Config {
-                fixed_config(fresh_challenger())
-            }
-
-            fn fixed_config(start: Challenger) -> Config {
-                build_config(
-                    StdRng::seed_from_u64(0),
-                    StdRng::seed_from_u64(0),
-                    StdRng::seed_from_u64(0),
-                    start,
-                )
-            }
-
-            /// The transcript's start for a survey answer: every byte of [`SURVEY_DST`], then the answer.
-            fn survey_challenger(answer: SurveyAnswer) -> Challenger {
-                let mut challenger = fresh_challenger();
-                for &b in SURVEY_DST {
-                    challenger.observe(F::from_u32(u32::from(b)));
-                }
-                challenger.observe(F::from_u32(answer.code()));
-                challenger
-            }
-
-            /// Proof 1. The statement is computed from the witness.
-            pub fn prove_permit(input: &PermitInput<'_>) -> Result<(Proof, PermitPublic), CircuitError> {
-                let air = PermitAirWide::new(input.path.depth())?;
-                let secret = input.secret.field();
-                let public = PermitPublic {
-                    eligibility_root: input.eligibility_root,
-                    election_id: *input.election_id,
-                    commitment: input.secret.commitment_wide(input.election_id),
-                };
-                let trace = air.generate_trace(
-                    &PermitWitness { secret: &secret, path: input.path },
-                    input.election_id,
-                )?;
-                let proof = prove(&prover_config()?, &air, trace, &public.to_fields())
-                    .map_err(|e| CircuitError::Prove(format!("{e:?}")))?;
-                Ok((proof, public))
-            }
-
-            /// Verify proof 1 for an eligibility tree of `depth` levels.
-            pub fn verify_permit(proof: &Proof, public: &PermitPublic, depth: usize) -> Result<(), CircuitError> {
-                let air = PermitAirWide::new(depth)?;
-                verify(&verifier_config(), &air, proof, &public.to_fields())
-                    .map_err(|e| CircuitError::Verify(format!("{e:?}")))
-            }
-
-            /// Proof 2. A vote outside `0..choices` is refused before proving.
-            pub fn prove_ballot(input: &BallotInput<'_>) -> Result<(Proof, BallotPublic), CircuitError> {
-                let air = BallotAirWide::new(input.path.depth(), input.choices)?;
-                if input.vote.0 >= input.choices {
-                    return Err(CircuitError::Vote(input.vote.0));
-                }
-                let secret = input.secret.field();
-                let public = BallotPublic {
-                    voting_root: input.voting_root,
-                    election_id: *input.election_id,
-                    nullifier: input.secret.nullifier_wide(input.election_id),
-                    vote: input.vote,
-                };
-                let trace = air.generate_trace(
-                    &BallotWitness { secret: &secret, path: input.path },
-                    input.election_id,
-                )?;
-                let proof = prove(&prover_config()?, &air, trace, &public.to_fields())
-                    .map_err(|e| CircuitError::Prove(format!("{e:?}")))?;
-                Ok((proof, public))
-            }
-
-            /// Verify proof 2 for a voting tree of `depth` levels and `choices` valid votes.
-            pub fn verify_ballot(
-                proof: &Proof,
-                public: &BallotPublic,
-                depth: usize,
-                choices: u32,
-            ) -> Result<(), CircuitError> {
-                let air = BallotAirWide::new(depth, choices)?;
-                // Checked natively too: `to_fields` reduces a vote ≥ p modulo p.
-                if public.vote.0 >= choices {
-                    return Err(CircuitError::Vote(public.vote.0));
-                }
-                verify(&verifier_config(), &air, proof, &public.to_fields())
-                    .map_err(|e| CircuitError::Verify(format!("{e:?}")))
-            }
-
-            /// A survey proof: the ballot circuit, proven again with the answer bound into the transcript.
-            pub fn prove_survey(input: &SurveyInput<'_>) -> Result<(Proof, SurveyPublic), CircuitError> {
-                let air = BallotAirWide::new(input.path.depth(), input.choices)?;
-                let public = SurveyPublic {
-                    voting_root: input.voting_root,
-                    election_id: *input.election_id,
-                    nullifier: input.secret.nullifier_wide(input.election_id),
-                    answer: input.answer,
-                };
-                let trace = air.generate_trace(
-                    &BallotWitness { secret: &input.secret.field(), path: input.path },
-                    input.election_id,
-                )?;
-                let config = build_config(os_rng()?, os_rng()?, os_rng()?, survey_challenger(input.answer));
-                let proof = prove(&config, &air, trace, &public.ballot().to_fields())
-                    .map_err(|e| CircuitError::Prove(format!("{e:?}")))?;
-                Ok((proof, public))
-            }
-
-            /// Verify a survey proof.
-            pub fn verify_survey(
-                proof: &Proof,
-                public: &SurveyPublic,
-                depth: usize,
-                choices: u32,
-            ) -> Result<(), CircuitError> {
-                let air = BallotAirWide::new(depth, choices)?;
-                let config = fixed_config(survey_challenger(public.answer));
-                verify(&config, &air, proof, &public.ballot().to_fields())
-                    .map_err(|e| CircuitError::Verify(format!("{e:?}")))
-            }
-
-            /// Proof bytes (postcard).
-            pub fn serialize(proof: &Proof) -> Vec<u8> {
-                postcard::to_allocvec(proof).expect("proof serialization does not fail")
-            }
-
-            /// The proof these bytes encode, if they are exactly its canonical encoding: at most
-            /// [`MAX_PROOF_BYTES`], decodable, and re-encoding gives the same bytes. A decoded proof can
-            /// still be invalid: verify it.
-            pub fn decode_canonical(bytes: &[u8]) -> Option<Proof> {
-                if bytes.len() > MAX_PROOF_BYTES {
-                    return None;
-                }
-                postcard::from_bytes::<Proof>(bytes)
-                    .ok()
-                    .filter(|p| serialize(p) == bytes)
-            }
-        }
-    };
+fn val_mmcs(rng: StdRng) -> ValMmcs {
+    ValMmcs::new(Hash::new(Sha256), Compress::new(Sha256), CAP_HEIGHT, rng)
 }
 
-inner_layer!(
-    /// Inner layer of width-32 Poseidon2: sponge of rate 16 and capacity 16 (~247 bits), 16-element Merkle
-    /// digests, a duplex challenger of the same permutation. No new dependency; the transcript and the
-    /// application hashes share the permutation.
-    poseidon2,
-    types {
-        use p3_baby_bear::Poseidon2BabyBear;
-        use p3_challenger::DuplexChallenger;
-        use p3_field::Field;
-        use p3_merkle_tree::MerkleTreeHidingMmcs;
-        use p3_symmetric::{PaddingFreeSponge, TruncatedPermutation};
-        use zkv_core::poseidon2_wide::perm;
+/// The Fiat–Shamir transcript of the voter proofs starts empty.
+fn fresh_challenger() -> Challenger {
+    Challenger::from_hasher(Vec::new(), Sha256)
+}
 
-        type Perm = Poseidon2BabyBear<32>;
-        pub(crate) type Hash = PaddingFreeSponge<Perm, 32, 16, 16>;
-        pub(crate) type Compress = TruncatedPermutation<Perm, 2, 16, 32>;
-        pub(crate) type ValMmcs = MerkleTreeHidingMmcs<
-            <F as Field>::Packing,
-            <F as Field>::Packing,
-            Hash,
-            Compress,
-            StdRng,
-            2,
-            16,
-            SALT_ELEMS,
-        >;
-        /// Fiat–Shamir challenger: a duplex sponge of the width-32 permutation (rate 16).
-        pub type Challenger = DuplexChallenger<F, Perm, 32, 16>;
-    },
-    val_mmcs: |rng| ValMmcs::new(
-        Hash::new(perm().clone()),
-        Compress::new(perm().clone()),
-        CAP_HEIGHT,
-        rng,
-    ),
-    challenger: Challenger::new(perm().clone()),
-);
+fn build_config(trace: StdRng, fri: StdRng, codewords: StdRng, start: Challenger) -> Config {
+    let params = fri_params(ChallengeMmcs::new(val_mmcs(fri)));
+    let pcs = Pcs::new(
+        Dft::default(),
+        val_mmcs(trace),
+        params,
+        NUM_RANDOM_CODEWORDS,
+        codewords,
+    );
+    Config::new(pcs, start)
+}
 
-inner_layer!(
-    /// Inner layer of SHA-256 (FIPS 180-4; `p3-sha256`): field elements serialized as bytes, Merkle nodes
-    /// SHA-256(left ‖ right), a hash challenger over the transcript's bytes. 256-bit output: 128-bit
-    /// collision resistance, the profile's ceiling.
-    sha256,
-    types {
-        use p3_challenger::{HashChallenger, SerializingChallenger32};
-        use p3_merkle_tree::MerkleTreeHidingMmcs;
-        use p3_sha256::Sha256;
-        use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
+/// Config for proving: salts and masks from fresh OS randomness (the browser's `crypto.getRandomValues` in
+/// wasm), one generator each for the trace commitments, the FRI commitments and the random codewords.
+/// Predictable seeds would let an observer strip the masks and break zero knowledge.
+pub fn prover_config() -> Result<Config, CircuitError> {
+    Ok(build_config(
+        os_rng()?,
+        os_rng()?,
+        os_rng()?,
+        fresh_challenger(),
+    ))
+}
 
-        pub(crate) type Hash = SerializingHasher<Sha256>;
-        pub(crate) type Compress = CompressionFunctionFromHasher<Sha256, 2, 32>;
-        pub(crate) type ValMmcs =
-            MerkleTreeHidingMmcs<F, u8, Hash, Compress, StdRng, 2, 32, SALT_ELEMS>;
-        /// Fiat–Shamir challenger: SHA-256 over the transcript's bytes.
-        pub type Challenger = SerializingChallenger32<F, HashChallenger<u8, Sha256, 32>>;
-    },
-    val_mmcs: |rng| ValMmcs::new(
-        Hash::new(Sha256),
-        Compress::new(Sha256),
-        CAP_HEIGHT,
-        rng,
-    ),
-    challenger: Challenger::from_hasher(Vec::new(), Sha256),
-);
+/// Config for verifying. A verifier never commits, so its generators are never drawn from; fixed seeds keep
+/// verification free of any randomness source.
+pub fn verifier_config() -> Config {
+    fixed_config(fresh_challenger())
+}
 
-inner_layer!(
-    /// Inner layer of BLAKE3 (`p3-blake3`): as [`sha256`], with BLAKE3's 256-bit output.
-    blake3,
-    types {
-        use p3_blake3::Blake3;
-        use p3_challenger::{HashChallenger, SerializingChallenger32};
-        use p3_merkle_tree::MerkleTreeHidingMmcs;
-        use p3_symmetric::{CompressionFunctionFromHasher, SerializingHasher};
+fn fixed_config(start: Challenger) -> Config {
+    build_config(
+        StdRng::seed_from_u64(0),
+        StdRng::seed_from_u64(0),
+        StdRng::seed_from_u64(0),
+        start,
+    )
+}
 
-        pub(crate) type Hash = SerializingHasher<Blake3>;
-        pub(crate) type Compress = CompressionFunctionFromHasher<Blake3, 2, 32>;
-        pub(crate) type ValMmcs =
-            MerkleTreeHidingMmcs<F, u8, Hash, Compress, StdRng, 2, 32, SALT_ELEMS>;
-        /// Fiat–Shamir challenger: BLAKE3 over the transcript's bytes.
-        pub type Challenger = SerializingChallenger32<F, HashChallenger<u8, Blake3, 32>>;
-    },
-    val_mmcs: |rng| ValMmcs::new(
-        Hash::new(Blake3),
-        Compress::new(Blake3),
-        CAP_HEIGHT,
-        rng,
-    ),
-    challenger: Challenger::from_hasher(Vec::new(), Blake3),
-);
+/// The transcript's start for a survey answer: every byte of [`SURVEY_DST`], then the answer (as in the
+/// BabyBear⁴ profile, `crate::stark`).
+fn survey_challenger(answer: SurveyAnswer) -> Challenger {
+    let mut challenger = fresh_challenger();
+    for &b in SURVEY_DST {
+        challenger.observe(F::from_u32(u32::from(b)));
+    }
+    challenger.observe(F::from_u32(answer.code()));
+    challenger
+}
 
-/// Number of elements of the election id in the public values (shared layout check).
-const _: () = assert!(EXT_LEN == 7);
+// --- Proofs -------------------------------------------------------------------------------------------------
+
+/// Proof 1. The statement is computed from the witness; the proof only verifies if the leaf really sits under
+/// `eligibility_root`.
+pub fn prove_permit(input: &PermitInput<'_>) -> Result<(Proof, PermitPublic), CircuitError> {
+    let air = PermitAirWide::new(input.path.depth())?;
+    let secret = input.secret.field();
+    let public = PermitPublic {
+        eligibility_root: input.eligibility_root,
+        election_id: *input.election_id,
+        commitment: input.secret.commitment_wide(input.election_id),
+    };
+    let trace = air.generate_trace(
+        &PermitWitness {
+            secret: &secret,
+            path: input.path,
+        },
+        input.election_id,
+    )?;
+    let proof = prove(&prover_config()?, &air, trace, &public.to_fields())
+        .map_err(|e| CircuitError::Prove(format!("{e:?}")))?;
+    Ok((proof, public))
+}
+
+/// Verify proof 1 for an eligibility tree of `depth` levels (the manifest's depth).
+pub fn verify_permit(
+    proof: &Proof,
+    public: &PermitPublic,
+    depth: usize,
+) -> Result<(), CircuitError> {
+    let air = PermitAirWide::new(depth)?;
+    verify(&verifier_config(), &air, proof, &public.to_fields())
+        .map_err(|e| CircuitError::Verify(format!("{e:?}")))
+}
+
+/// Proof 2. A vote outside `0..choices` is refused before proving.
+pub fn prove_ballot(input: &BallotInput<'_>) -> Result<(Proof, BallotPublic), CircuitError> {
+    let air = BallotAirWide::new(input.path.depth(), input.choices)?;
+    if input.vote.0 >= input.choices {
+        return Err(CircuitError::Vote(input.vote.0));
+    }
+    let secret = input.secret.field();
+    let public = BallotPublic {
+        voting_root: input.voting_root,
+        election_id: *input.election_id,
+        nullifier: input.secret.nullifier_wide(input.election_id),
+        vote: input.vote,
+    };
+    let trace = air.generate_trace(
+        &BallotWitness {
+            secret: &secret,
+            path: input.path,
+        },
+        input.election_id,
+    )?;
+    let proof = prove(&prover_config()?, &air, trace, &public.to_fields())
+        .map_err(|e| CircuitError::Prove(format!("{e:?}")))?;
+    Ok((proof, public))
+}
+
+/// Verify proof 2 for a voting tree of `depth` levels and `choices` valid votes (from the manifest).
+pub fn verify_ballot(
+    proof: &Proof,
+    public: &BallotPublic,
+    depth: usize,
+    choices: u32,
+) -> Result<(), CircuitError> {
+    let air = BallotAirWide::new(depth, choices)?;
+    // Checked natively too: `to_fields` reduces a vote ≥ p modulo p.
+    if public.vote.0 >= choices {
+        return Err(CircuitError::Vote(public.vote.0));
+    }
+    verify(&verifier_config(), &air, proof, &public.to_fields())
+        .map_err(|e| CircuitError::Verify(format!("{e:?}")))
+}
+
+/// A survey proof: the ballot circuit, proven again with the answer bound into the transcript.
+pub fn prove_survey(input: &SurveyInput<'_>) -> Result<(Proof, SurveyPublic), CircuitError> {
+    let air = BallotAirWide::new(input.path.depth(), input.choices)?;
+    let public = SurveyPublic {
+        voting_root: input.voting_root,
+        election_id: *input.election_id,
+        nullifier: input.secret.nullifier_wide(input.election_id),
+        answer: input.answer,
+    };
+    let trace = air.generate_trace(
+        &BallotWitness {
+            secret: &input.secret.field(),
+            path: input.path,
+        },
+        input.election_id,
+    )?;
+    let config = build_config(
+        os_rng()?,
+        os_rng()?,
+        os_rng()?,
+        survey_challenger(input.answer),
+    );
+    let proof = prove(&config, &air, trace, &public.ballot().to_fields())
+        .map_err(|e| CircuitError::Prove(format!("{e:?}")))?;
+    Ok((proof, public))
+}
+
+/// Verify a survey proof for a voting tree of `depth` levels and `choices` valid votes.
+pub fn verify_survey(
+    proof: &Proof,
+    public: &SurveyPublic,
+    depth: usize,
+    choices: u32,
+) -> Result<(), CircuitError> {
+    let air = BallotAirWide::new(depth, choices)?;
+    let config = fixed_config(survey_challenger(public.answer));
+    verify(&config, &air, proof, &public.ballot().to_fields())
+        .map_err(|e| CircuitError::Verify(format!("{e:?}")))
+}
+
+/// Proof bytes (postcard).
+pub fn serialize(proof: &Proof) -> Vec<u8> {
+    postcard::to_allocvec(proof).expect("proof serialization does not fail")
+}
+
+/// The proof these bytes encode, if they are exactly its canonical encoding: at most [`MAX_PROOF_BYTES`],
+/// decodable, and re-encoding gives the same bytes (no trailing bytes, no second spelling of the same proof).
+/// Every service and verifier checks proof bytes through this one function. A decoded proof can still be
+/// invalid: verify it.
+pub fn decode_canonical(bytes: &[u8]) -> Option<Proof> {
+    if bytes.len() > MAX_PROOF_BYTES {
+        return None;
+    }
+    postcard::from_bytes::<Proof>(bytes)
+        .ok()
+        .filter(|p| serialize(p) == bytes)
+}
