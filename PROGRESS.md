@@ -28,7 +28,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 8 | Arweave yazıcı + devtool | bitti (PR #16) |
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
-| 11 | Doğrulayıcı (web + CLI) ve anket | sürüyor |
+| 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
@@ -363,7 +363,7 @@ verilebilecek, kolay ayrılan işlerdir.
       [`docs/TESTS.md`](docs/TESTS.md) kataloğu (eksik girdi CI'ı kırar), `db` işinin adı düzeltildi.
       Dependabot kararı karar kaydında: `tools/arlocal` uyarıları Faz 15'e, ürün kodu uyarıları kendi fazında.
 
-## Faz 11 — Doğrulayıcı (web + CLI) ve anket (sürüyor)
+## Faz 11 — Doğrulayıcı (web + CLI) ve anket (bitti)
 
 **1. PR: doğrulama çekirdeği ve CLI** (bitti; PR #24)
 
@@ -384,10 +384,16 @@ verilebilecek, kolay ayrılan işlerdir.
 - [x] Tarayıcı testleri (Chromium ve Firefox): servis yokken doğrulama, sahte yayıncı, değiştirilmiş liste, bozuk ispat, hiçbir istekte N_e yok.
 - [x] `make e2e-web` sonunda servisler kapalıyken sayfa tarayıcıda doğruluyor; `make demo`'da "Doğrulayıcı" düğmesi ve seçmen uygulamasından bağlantı.
 
-**3. PR: anket** (issue #3)
+**3. PR: anket** (bitti; PR #29, issue #3)
 
 - [x] Anket ispatı: oy devresi, Fiat–Shamir başlangıcına "anket" etiketi ve yanıt eklenerek; başkasının N_e'siyle yanıt verilemiyor,
       yanıt değiştirilemiyor, yayımlanmış oy ispatı anket yanıtı olarak geçmiyor.
 - [x] Oylama sunucusu: `POST /v1/survey` (aktarıcıdan), `GET /v1/elections/{id}/survey` (yalnızca toplamlar); ilk geçerli yanıt kesin;
       yalnızca (oylama, N_e, yanıt) saklanıyor.
 - [x] Seçmen uygulamasının sonuç ekranında anket; panelde toplamlar; devtool'da sahte yanıtlar ve hile denemeleri.
+- [x] Ek ispat profili kararı (karar kaydı, "Ek ispat profili"; [`docs/proof-profiles.md`](docs/proof-profiles.md)).
+- Sonraki fazlara devredilenler:
+  - Yüksek profil (BabyBear⁸, geniş hash'ler, birleştirmesiz, Ethereum'a yalnızca N_e) → Faz 12'den önce ayrı faz.
+  - Plonky3-recursion'daki açık düzeltme (PR #484, hiding doğrulayıcıda eksik kısıt): birleşik ispata tek başına dayanan denetimi
+    etkiler; ne yapılacağı proje sahibine soruldu. Tam yeniden sayım etkilenmez.
+  - Dependabot'un Arweave yükleyicisi güncellemeleri (#26, #27, büyük sürüm) incelenecek.
