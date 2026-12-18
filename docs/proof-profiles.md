@@ -17,7 +17,7 @@ yazdıkları (birleşik ispat ve N_e listesi) bugünkü kurallarda (Osaka) ~83 M
 
 **Bedeli, düşük bit:**
 
-| | Tahmini (conjectured) | Kanıtlanabilir (proven) | Kuantum (sezgisel) |
+| | Tahmini (conjectured) | Kanıtlanabilir (proven) | Kuantum (yarılanmış) |
 |---|---|---|---|
 | Oy ve izin ispatı | 101,5 | 72,9 | ~51 |
 | Birleşik ispat | 90,2 | 74,0 | ~45 |
@@ -37,9 +37,14 @@ Bu profilde bile bağımsız doğrulayan birleşik ispata mahkûm değildir: tam
 
 ## Yüksek profil: BabyBear⁸, birleştirmesiz (planlı)
 
-**Ne:** oy ve izin ispatları BabyBear⁸ uzantısında, 62 sorguyla: **200,4 bit tahmini**, 108,8 kanıtlanabilir, ~100 kuantum (sezgisel).
-Hash'ler ispata eşlik eder: genişlik-32 Poseidon2 ve 13–16 elemanlı özet, ~200–247 bit çakışma direnci. 12 elemanlı özet (~185 bit)
-ispatın 200 bitini keserdi.
+**Ne:** oy ve izin ispatları BabyBear⁸ uzantısında. Profilin asıl kazancı **kanıtlanabilir** (proven) bittir: ~2²⁴⁷'lik alan, alan
+boyutuna bağlı hata terimlerini uzağa iter. 62 sorguyla bugün 108,8 kanıtlanabilir bit hesaplanıyor; yaklaşık 75 sorguyla ~128'e
+ulaşılabileceği tahmin ediliyor (faz başında `p3-security` ile doğrulanacak). Bu, Ethereum Vakfı'nın 2026'da zkVM'ler için koyduğu
+"128 bit kanıtlanabilir" çıtasıdır. Tahmini (conjectured) değer 200,4 bittir, ama yalnızca ikincil bir göstergedir: 2025–2026'da
+çürütülen yakınlık varsayımlarının yerine konan daha zayıf bir varsayıma dayanır; küçük taban alanına özgü bir saldırı hesaba katılınca
+~190'a iner (kendi kaba hesabımız). Hash'ler: genişlik-32 Poseidon2 ve 13–16 elemanlı özet (~200–247 bit genel çakışma sınırı).
+Ancak Plonky3, Poseidon2'nin tur sayılarını her genişlikte yalnızca 128 bit için ayarlar; devre içi hash Poseidon2'de kalacağı için
+uçtan uca iddia 128 bitin üstüne çıkmaz.
 
 **Denendi:** Faz 1'de (B6 ölçümleri, 8 elemanlı özetle) bir oy ispatı native 51,5 ms, tarayıcıda (WASM) 540 ms, 231,9 KiB tuttu;
 varsayılan profilde 40,6 ms, 435 ms, 118,6 KiB. Yani seçmen cihazında yaklaşık yarım saniye; daha ağır ama kullanılabilir. Geniş
@@ -49,10 +54,13 @@ hash'lerle yeniden ölçülecek; profilin kendisi Faz 12'den önce ayrı bir faz
 "denk güvenlik düzeyi hedefi" denir.
 - NIST'in güvenlik kategorileri simetrik ilkellere göre tanımlanır: kategori 1 AES-128 anahtar araması, kategori 2 SHA-256 çakışması,
   kategori 3 AES-192, kategori 5 AES-256.
-- Yüksek profil, ispatlarda kategori 1'e denk hedefi (≥ 128 bit klasik) geniş bir payla aşar (~200 bit, AES-192 ile AES-256 arası);
-  hash'lerde SHA-256'nın çakışma düzeyini (kategori 2) aşar.
-- Kuantum değeri **sezgiseldir** (sağlamlık terimleri yarıya indirilir) ve 128'e ulaşmaz: BabyBear⁸ yaklaşık 248 bitlik bir alandır,
-  bazı terimler alanın büyüklüğünü aşamaz. "256 bit klasik, Grover ile 128" bu alanla mümkün değildir.
+- Yüksek profilin hedefi, ispatlarda **kategori 1'e denk** düzeyi (≥ 128 bit) varsayıma değil, kanıtlanabilir bite dayanarak
+  tutturmaktır. Hash'lerde genel çakışma sınırı SHA-256'nın (kategori 2) üstündedir; permütasyonun cebirsel analizi 128 bittir.
+- Kuantum değeri bitlerin yarısıdır. Bu, kuantum rastgele kâhin modelinde (QROM) Fiat–Shamir ile derlenen STARK'lar için kanıtlanmış en
+  kötü durumdur (Chiesa–Manohar–Spooner, 2019); Grover iyi paralelleşmediği için pratikte karamsardır. NIST de AES-128'i kuantuma karşı
+  kategori 1 sayar.
+- "256 bit klasik, Grover ile 128" (AES-256, kategori 5) bu yığında mümkün değildir: ~2²⁵⁶'nın çok üstünde bir alan, 384 bitten uzun
+  çıktılı ve 256 bit için analiz edilmiş bir hash gerekir. Hiçbir standart kurumu STARK sağlamlığını bir NIST kategorisine eşlemez.
 
 **Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını tek tek doğrular: 1.024 oyda ~232 MiB indirme.
 

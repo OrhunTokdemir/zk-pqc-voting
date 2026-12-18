@@ -2026,3 +2026,8 @@ karar planla birlikte soruldu (2026-12-16).
 - **Ethereum'un neden yalnızca N_e aldığı, sayılarla:** bütün oy ispatlarını zincire yazmak 1.024 oyda ~243 MB, Osaka'da ~53,5 milyar gas
   (1 gwei'de ~53 ETH), Amsterdam'da ~380 milyar (~380 ETH); varsayılan profilin paketinin ~650 katı. Maddi açıdan uygulanabilir değil.
   İki profilin gerekçesi ve sınırları: [`proof-profiles.md`](proof-profiles.md).
+- **Kaynak araştırmasının sonucu (2026-12-18):** profilin ölçütü kanıtlanabilir bittir, tahmini değil. BabyBear⁸ bugün 108,8 kanıtlanabilir
+  bit; ~75 sorguyla ~128'e ulaşılabileceği tahmin edilir (faz başında `p3-security` ile doğrulanır). Tahmini 200,4 bit, 2025–2026'da
+  çürütülen yakınlık varsayımlarının yerine konan daha zayıf bir varsayıma dayanır ve ikincil göstergedir. Plonky3'ün Poseidon2 tur sayıları
+  her genişlikte 128 bit içindir: geniş özet yalnızca genel çakışma sınırını yükseltir, uçtan uca iddia 128'i aşmaz. Kuantum değerini yarıya
+  indirmek, QROM'da kanıtlanmış en kötü durumdur (Chiesa–Manohar–Spooner); README'deki "sezgisel" ifadesi profil fazında düzeltilir.

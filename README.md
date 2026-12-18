@@ -49,7 +49,7 @@ kaynaklar: [`docs/decisions.md`](docs/decisions.md) (Faz 1).
 İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
 
 Bu değerler varsayılan profilindir: oyları Ethereum'a yazılabilecek tek bir ispatta birleştirmek için seçildi ve bitleri bu yüzden
-düşüktür. Planlı ikinci profil (BabyBear⁸, geniş hash'ler, ~200 bit tahmini) birleştirmesizdir; Ethereum'a yalnızca N_e yazar, çünkü
+düşüktür. Planlı ikinci profil (BabyBear⁸, geniş hash'ler, hedef ~128 bit kanıtlanabilir) birleştirmesizdir; Ethereum'a yalnızca N_e yazar, çünkü
 bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).
 
 ## Bilinen sınırlar
@@ -139,7 +139,7 @@ them (phase 2 trial). A verifier that checks only the aggregated proof relies on
 group of 32; 74.0 provable); a full recount from the ballot proofs on Arweave relies on the ballot proofs'
 101.5. Quantum figures for proofs are a heuristic. These low figures are the price of aggregating every
 ballot into one proof small enough for Ethereum; they can rise once Plonky3-recursion supports higher
-extensions. A second, planned profile (BabyBear⁸, wide hashes, ~200 conjectured bits) has no aggregation and
+extensions. A second, planned profile (BabyBear⁸, wide hashes, aiming at ~128 provable bits) has no aggregation and
 writes only the N_e to Ethereum, since writing every ballot proof there would cost ~650 times more. See
 `docs/proof-profiles.md` and `docs/decisions.md`.
 
