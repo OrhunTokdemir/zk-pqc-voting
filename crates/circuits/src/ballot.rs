@@ -14,6 +14,10 @@
 //! The vote is constrained to `0..choices` (candidates, then the blank vote if the manifest has
 //! one; question S2.3). Like every public value it is also bound to the proof through the
 //! Fiat–Shamir transcript, so changing it invalidates the proof.
+//!
+//! The AIR is generic over the hash suite ([`BallotAirOf`]): [`BallotAir`] is the BabyBear⁴ profile's
+//! (width 16), [`BallotAirWide`] the BabyBear⁸ profile's (width 32, 15-element digests). The statement
+//! types here are the narrow ones; the wide ones are in [`crate::stark_bb8`].
 
 use p3_air::{Air, AirBuilder, BaseAir};
 use p3_field::PrimeCharacteristicRing;
@@ -24,23 +28,50 @@ use zkv_core::field::{DIGEST_LEN, Digest, F};
 use zkv_core::manifest::MAX_CANDIDATES;
 use zkv_core::merkle::{MerklePath, depth_supported};
 use zkv_core::poseidon2::{Domain, EXT_LEN};
+use zkv_core::suite::{Narrow, Wide};
 
 use crate::CircuitError;
-use crate::rows::{Ext, MAX_CONSTRAINT_DEGREE, P2Air, Primary, Program, Row, p2_air};
+use crate::rows::{CircuitSuite, Ext, MAX_CONSTRAINT_DEGREE, Primary, Program, Row};
 
 /// Most choices a ballot can have: every candidate plus the blank vote.
 pub const MAX_CHOICES: u32 = MAX_CANDIDATES as u32 + 1;
 /// Fewest choices (`Manifest::validate` asks for two).
 pub const MIN_CHOICES: u32 = 2;
 
-/// Public values layout.
+/// Public values layout for digests of `d` elements: `[root d, election id 7, N_e d, vote 1]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pv {
+    pub root: usize,
+    pub election_id: usize,
+    pub nullifier: usize,
+    pub vote: usize,
+    pub len: usize,
+}
+
+impl Pv {
+    pub const fn new(d: usize) -> Self {
+        let election_id = d;
+        let nullifier = election_id + EXT_LEN;
+        let vote = nullifier + d;
+        Self {
+            root: 0,
+            election_id,
+            nullifier,
+            vote,
+            len: vote + 1,
+        }
+    }
+}
+
+/// Public values layout of the narrow suite.
 pub mod pv {
-    use super::{DIGEST_LEN, EXT_LEN};
-    pub const ROOT: usize = 0;
-    pub const ELECTION_ID: usize = ROOT + DIGEST_LEN;
-    pub const NULLIFIER: usize = ELECTION_ID + EXT_LEN;
-    pub const VOTE: usize = NULLIFIER + DIGEST_LEN;
-    pub const LEN: usize = VOTE + 1;
+    use super::{DIGEST_LEN, Pv};
+    const PV: Pv = Pv::new(DIGEST_LEN);
+    pub const ROOT: usize = PV.root;
+    pub const ELECTION_ID: usize = PV.election_id;
+    pub const NULLIFIER: usize = PV.nullifier;
+    pub const VOTE: usize = PV.vote;
+    pub const LEN: usize = PV.len;
 }
 
 /// The statement of a ballot proof.
@@ -82,21 +113,28 @@ impl BallotPublic {
     }
 }
 
-/// Private witness: s and the path of C_e in the voting tree.
-pub struct BallotWitness<'a> {
+/// Private witness: s and the path of C_e in the voting tree (of the suite's digests).
+pub struct BallotWitness<'a, D = Digest> {
     pub secret: &'a SecretField,
-    pub path: &'a MerklePath,
+    pub path: &'a MerklePath<D>,
 }
 
-/// AIR of the ballot proof for a voting tree of `depth` levels and `choices` valid votes.
-pub struct BallotAir {
-    p2: P2Air,
+/// AIR of the ballot proof for a voting tree of `depth` levels and `choices` valid votes, over the hash
+/// suite `S`.
+pub struct BallotAirOf<S: CircuitSuite> {
+    p2: S::P2Air,
     depth: usize,
     choices: u32,
-    program: Program,
+    program: Program<S>,
+    pv: Pv,
 }
 
-impl BallotAir {
+/// The BabyBear⁴ profile's ballot AIR (width 16).
+pub type BallotAir = BallotAirOf<Narrow>;
+/// The BabyBear⁸ profile's ballot AIR (width 32).
+pub type BallotAirWide = BallotAirOf<Wide>;
+
+impl<S: CircuitSuite> BallotAirOf<S> {
     pub fn new(depth: usize, choices: u32) -> Result<Self, CircuitError> {
         if !depth_supported(depth) {
             return Err(CircuitError::Depth(depth));
@@ -104,6 +142,7 @@ impl BallotAir {
         if !(MIN_CHOICES..=MAX_CHOICES).contains(&choices) {
             return Err(CircuitError::Choices(choices));
         }
+        let pv = Pv::new(S::DIGEST_LEN);
         let mut rows = vec![Row::Tagged {
             primary: Primary::Secret,
             ext: Ext::ElectionId,
@@ -115,21 +154,20 @@ impl BallotAir {
             primary: Primary::Secret,
             ext: Ext::ElectionId,
             domain: Domain::Nullifier,
-            output: Some(pv::NULLIFIER),
+            output: Some(pv.nullifier),
         });
-        let program = Program {
-            rows,
-            root_row: depth,
-            pv_root: pv::ROOT,
-            pv_election_id: pv::ELECTION_ID,
-        };
-        program.assert_well_formed();
         Ok(Self {
-            p2: p2_air(),
+            p2: S::p2_air(),
             depth,
             choices,
-            program,
+            program: Program::new(rows, depth, pv.root, pv.election_id),
+            pv,
         })
+    }
+
+    /// The public values layout.
+    pub fn pv(&self) -> Pv {
+        self.pv
     }
 
     pub fn depth(&self) -> usize {
@@ -140,13 +178,13 @@ impl BallotAir {
         self.choices
     }
 
-    pub fn program(&self) -> &Program {
+    pub fn program(&self) -> &Program<S> {
         &self.program
     }
 
     pub fn generate_trace(
         &self,
-        w: &BallotWitness<'_>,
+        w: &BallotWitness<'_, S::Digest>,
         election_id: &ElectionId,
     ) -> Result<RowMajorMatrix<F>, CircuitError> {
         if w.path.depth() != self.depth || w.path.bits.len() != self.depth {
@@ -158,13 +196,13 @@ impl BallotAir {
     }
 }
 
-impl BaseAir<F> for BallotAir {
+impl<S: CircuitSuite> BaseAir<F> for BallotAirOf<S> {
     fn width(&self) -> usize {
         self.program.width()
     }
 
     fn num_public_values(&self) -> usize {
-        pv::LEN
+        self.pv.len
     }
 
     fn max_constraint_degree(&self) -> Option<usize> {
@@ -172,13 +210,13 @@ impl BaseAir<F> for BallotAir {
     }
 }
 
-impl<AB: AirBuilder<F = F>> Air<AB> for BallotAir {
+impl<AB: AirBuilder<F = F>, S: CircuitSuite> Air<AB> for BallotAirOf<S> {
     fn eval(&self, builder: &mut AB) {
         self.program.eval(&self.p2, builder);
 
         // vote ∈ 0..choices: ∏ (vote − c) = 0. The vote is a public value, so the product has
         // trace degree 0 and the constraint degree 1.
-        let vote: AB::Expr = builder.public_values()[pv::VOTE].into();
+        let vote: AB::Expr = builder.public_values()[self.pv.vote].into();
         let range = (0..self.choices)
             .map(|c| vote.clone() - AB::Expr::from_u32(c))
             .product::<AB::Expr>();
