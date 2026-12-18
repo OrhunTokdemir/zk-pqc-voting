@@ -4,9 +4,11 @@
 # scripts/test/gitignore.test.mjs içindeki "yok sayılmalı / izlenmeli" listelerini de güncelleyin.
 
 # -----------------------------------------------------------------------------
-# Yerel plan dosyası (yayımlanmaz)
+# Yerel plan dosyası ve araştırma notları (yayımlanmaz)
 # -----------------------------------------------------------------------------
 /task.md
+# Araştırma raporlarının ham notları (yerel); raporların kendisi reports/ altında yayımlanır.
+/research_notes/
 
 # -----------------------------------------------------------------------------
 # Sırlar
