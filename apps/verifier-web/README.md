@@ -17,7 +17,9 @@ Statik dosyalardan oluşur. Denetimin kendisi Rust'tır (`crates/verify`), WebAs
   (`receipt.json`) sayfada okunur. Sunucunun imzaladığı bir fiş listede yoksa ya da başka oy gösteriyorsa sayfa bunu itiraz kanıtı olarak
   söyler.
 
-Ethereum'daki **birleşik ispatın** matematiğini bu sayfa denetlemez (birkaç GB bellek ister); onu `verifier-cli` denetler.
+Ethereum'daki **birleşik ispatın** matematiğini bu sayfa denetlemez (birkaç GB bellek ister); onu `verifier-cli` denetler. Sayfanın
+sonucu bu yüzden birleşik ispata değil, oy ispatlarının yeniden sayımına dayanır; birleşik ispatın devre içi doğrulayıcısındaki açık
+upstream düzeltmesinden (Plonky3-recursion PR #484) etkilenmez ([`docs/proof-profiles.md`](../../docs/proof-profiles.md)).
 
 Her denetimin sonucu "geçti", "kaldı" (kayıt yanlış) ya da "denetlenemedi"dir (okunamadı). Okunamayan kayıt hiçbir zaman geçerli
 sayılmaz.

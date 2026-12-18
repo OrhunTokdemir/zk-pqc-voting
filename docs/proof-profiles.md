@@ -1,11 +1,12 @@
 # İspat profilleri
 
-Sistemde iki ispat profili var (biri planlı). İkisi de yalnızca hash tabanlıdır (STARK, Poseidon2). Aralarındaki seçim,
-**güvenlik payı** (bit) ile **doğrulamanın maliyeti** arasındadır: Ethereum'a ne yazılabildiği ve bağımsız doğrulayanın ne
-kadar indirip doğruladığı. Kararlar: [`decisions.md`](decisions.md) (Faz 1, Faz 2, "Ek ispat profili"). Sayılar Plonky3'ün kendi
-güvenlik hesaplayıcısıyla (`p3-security`) ve [`METRICS.md`](METRICS.md)'deki ölçümlerle bulunmuştur.
+Sistemde iki ispat profili var: **BabyBear⁴ + birleştirme** (varsayılan) ve **BabyBear⁸** (Faz 11b'de yapılıyor). İkisi de
+yalnızca hash tabanlıdır (STARK, Poseidon2). Aralarındaki seçim, **güvenlik payı** (bit) ile **doğrulamanın maliyeti** arasındadır:
+Ethereum'a ne yazılabildiği ve bağımsız doğrulayanın ne kadar indirip doğruladığı. Oylamanın profili imzalı bildirgede yazar.
+Kararlar: [`decisions.md`](decisions.md) (Faz 1, Faz 2, "Ek ispat profili", "Faz 11b"). Sayılar Plonky3'ün kendi güvenlik
+hesaplayıcısıyla (`p3-security`) ve [`METRICS.md`](METRICS.md)'deki ölçümlerle bulunmuştur.
 
-## Varsayılan profil: BabyBear⁴ ve özyinelemeli birleştirme
+## BabyBear⁴ + birleştirme (varsayılan)
 
 **Ne:** oy ispatları 32'lik gruplarda birleştirilir, gruplar ikişer ikişer birleştirilir (özyinelemeli birleştirme, recursive
 aggregation). Sonunda bütün oyların yerine geçen tek bir **birleşik ispat** (aggregate proof) kalır. Boyutu oy sayısıyla neredeyse
@@ -28,33 +29,55 @@ bilgili (hiding) FRI için yalnızca **4. derece uzantıda** (BabyBear⁴) sunuy
 katlama) 128 bitin altında kalır; sorgu sayısını artırmak bunu düzeltmez. Faz 2'de BabyBear⁵ ispatlarını birleştirme denendi;
 kütüphanede desteklenmediği için durdu.
 
+**Bilinen sınırlar:**
+- **Devre içi doğrulayıcıda açık bir düzeltme (Plonky3-recursion PR #484).** Tuzlu (salted) Merkle yapraklarının katsayıları devre içi
+  doğrulayıcıda yalnızca paketli toplamlarıyla kısıtlanıyor; düzeltme upstream'de henüz birleştirilmedi ve sabitlenen sürüm (`3a69ba6`)
+  etkileniyor. Birleştirme devresi tam bu yolu kullanır. Somut bir sahte ispat gösterilmedi, ama birleşik ispatın 90,2 / 74,0 bitlik
+  değerleri devrenin tam kısıtlı olduğu varsayımıyla hesaplandı. Tehdit, kötü niyetli ya da ele geçirilmiş bir birleştiricidir.
+  **Etkilenmeyenler:** doğrulama işçisinin her oyu gönderildiği anda yaptığı doğal (native) doğrulama ve tam yeniden sayım. Bu yüzden
+  önerilen denetim tam yeniden sayımdır (aşağıda). Düzeltme, upstream birleştirince sürüm yükseltmesiyle (proje sahibinin onayıyla)
+  alınır.
+- **Taahhüt tuzu 128 bitin altında.** Hiding Merkle taahhüdü yaprak başına 4 tuz elemanı kullanır: ~123,6 bit. Plonky3'ün kuralı
+  "tuz × eleman boyu ≥ hedef güvenlik"tir; bu, taahhüdün gizlilik (hiding) payıdır, sağlamlık değil. Profil değişmez.
+
+**Tam yeniden sayım önerilen yoldur:** bağımsız doğrulayan birleşik ispata mahkûm değildir. Tam yeniden sayım
+([`apps/verifier-cli`](../apps/verifier-cli/README.md) `--recount`, [`apps/verifier-web`](../apps/verifier-web/README.md)) Arweave'deki
+oy ispatlarını tek tek doğal doğrulayıcıyla doğrular; 90,2'ye ve PR #484'e değil, oy ispatının 101,5 bitine dayanır.
+
 **Gelecek:** Plonky3-recursion 5. ya da 8. derece uzantıda hiding FRI doğrulamasını desteklediğinde, aynı birleştirme yüksek bitlerle
 yapılabilir; o zaman yüksek bitli birleşik ispat Ethereum'a da yazılabilir. Kanarya testi (`crates/circuits/tests/bb5_trial.rs`) bu
 desteği fark eder. Kütüphane sürümü projede sabittir, yükseltme proje sahibinin onayıyla yapılır.
 
-Bu profilde bile bağımsız doğrulayan birleşik ispata mahkûm değildir: tam yeniden sayım ([`apps/verifier-cli`](../apps/verifier-cli/README.md),
-[`apps/verifier-web`](../apps/verifier-web/README.md)) Arweave'deki oy ispatlarını tek tek doğrular ve 90,2'ye değil 101,5 bite dayanır.
+## BabyBear⁸, birleştirmesiz (Faz 11b'de yapılıyor)
 
-## Yüksek profil: BabyBear⁸, birleştirmesiz (planlı)
+**Ne:** oy ve izin ispatları BabyBear⁸ uzantısında. Birleşik ispat yoktur: sayım da bağımsız doğrulama da her oy ispatını tek tek
+doğal doğrulayıcıyla doğrular. Profilin asıl kazancı **kanıtlanabilir** (proven) bittir: ~2²⁴⁷'lik alan, alan boyutuna bağlı hata
+terimlerini uzağa iter; geriye sorgu terimi kalır ve o da sorgu sayısıyla büyür.
 
-**Ne:** oy ve izin ispatları BabyBear⁸ uzantısında. Profilin asıl kazancı **kanıtlanabilir** (proven) bittir: ~2²⁴⁷'lik alan, alan
-boyutuna bağlı hata terimlerini uzağa iter. 62 sorguyla bugün 108,8 kanıtlanabilir bit hesaplanıyor; yaklaşık 75 sorguyla ~128'e
-ulaşılabileceği tahmin ediliyor (faz başında `p3-security` ile doğrulanacak). Bu, Ethereum Vakfı'nın 2026'da zkVM'ler için koyduğu
-"128 bit kanıtlanabilir" çıtasıdır. Tahmini (conjectured) değer 200,4 bittir, ama yalnızca ikincil bir göstergedir: 2025–2026'da
-çürütülen yakınlık varsayımlarının yerine konan daha zayıf bir varsayıma dayanır; küçük taban alanına özgü bir saldırı hesaba katılınca
-~190'a iner (kendi kaba hesabımız). Hash'ler: genişlik-32 Poseidon2 ve 13–16 elemanlı özet (~200–247 bit genel çakışma sınırı).
-Ancak Plonky3, Poseidon2'nin tur sayılarını her genişlikte yalnızca 128 bit için ayarlar; devre içi hash Poseidon2'de kalacağı için
-uçtan uca iddia 128 bitin üstüne çıkmaz.
+| | Değer | Not |
+|---|---|---|
+| Kanıtlanabilir sağlamlık | **129,8** | Başlık değeri; 76 sorgu, ρ = 1/8, 16 bit sorgu grinding'i. Kategori 1'e denk hedef |
+| Tahmini sağlamlık | 225,3 | İkincil; Diamond–Gruen "random words" varsayımı altında (ePrint 2025/2010) |
+| Kuantum (yarılanmış) | ~65 / ~113 | Kanıtlanabilir / tahmini |
+| Devre içi hash | genişlik-32 Poseidon2, 15 elemanlı özet | Genel çakışma ~231,8 bit; cebirsel analiz 128 bit |
+| Merkle düğümü | `sol ‖ sağ ‖ 0 ‖ MERKLE` | Her hash alan ayırma etiketli |
+| Taahhüt tuzu | 5 eleman | ~154,5 bit |
+| STARK'ın iç katmanı | ölçülüyor | Poseidon2-32, SHA-256, BLAKE3 karşılaştırılıyor |
 
-**Denendi:** Faz 1'de (B6 ölçümleri, 8 elemanlı özetle) bir oy ispatı native 51,5 ms, tarayıcıda (WASM) 540 ms, 231,9 KiB tuttu;
-varsayılan profilde 40,6 ms, 435 ms, 118,6 KiB. Yani seçmen cihazında yaklaşık yarım saniye; daha ağır ama kullanılabilir. Geniş
-hash'lerle yeniden ölçülecek; profilin kendisi Faz 12'den önce ayrı bir fazda yapılacak.
+**Neden 128'de durur:** Plonky3, Poseidon2'nin tur sayılarını her genişlikte yalnızca 128 bit için ayarlar ve devre içi hash Poseidon2'de
+kalır. Uçtan uca güvenlik `min(sağlamlık, hash'in çakışma direnci)` olduğu için savunulabilir tavan 128 bittir; geniş özet yalnızca genel
+çakışma sınırını yükseltir. ePrint 2026/306 (Poseidon2'nin iç matrisinden tur atlayan saldırılar) güvenlik payını daraltmıştır; makalenin
+gövdesi okunamadığı için genişlik 32'de kaç tur atlandığı doğrulanmadı. Tur sayıları değiştirilmez: ek tur kendi sabitlerimiz, yani kendi
+kriptografimiz olurdu.
+
+**Denendi:** Faz 1'de (B6 ölçümleri, 8 elemanlı özet ve 62 sorguyla) bir oy ispatı native 51,5 ms, tarayıcıda (WASM) 540 ms, 231,9 KiB
+tuttu; varsayılan profilde 40,6 ms, 435 ms, 118,6 KiB. Geniş hash'ler ve 76 sorguyla bu fazda yeniden ölçülür.
 
 **NIST ile ilişkisi:** NIST, STARK'lar ve Poseidon2 için bir standart yayımlamamıştır; bu yüzden "NIST uyumlu" ya da "onaylı" değil,
 "denk güvenlik düzeyi hedefi" denir.
 - NIST'in güvenlik kategorileri simetrik ilkellere göre tanımlanır: kategori 1 AES-128 anahtar araması, kategori 2 SHA-256 çakışması,
   kategori 3 AES-192, kategori 5 AES-256.
-- Yüksek profilin hedefi, ispatlarda **kategori 1'e denk** düzeyi (≥ 128 bit) varsayıma değil, kanıtlanabilir bite dayanarak
+- BabyBear⁸ profilinin hedefi, ispatlarda **kategori 1'e denk** düzeyi (≥ 128 bit) varsayıma değil, kanıtlanabilir bite dayanarak
   tutturmaktır. Hash'lerde genel çakışma sınırı SHA-256'nın (kategori 2) üstündedir; permütasyonun cebirsel analizi 128 bittir.
 - Kuantum değeri bitlerin yarısıdır. Bu, kuantum rastgele kâhin modelinde (QROM) Fiat–Shamir ile derlenen STARK'lar için kanıtlanmış en
   kötü durumdur (Chiesa–Manohar–Spooner, 2019); Grover iyi paralelleşmediği için pratikte karamsardır. NIST de AES-128'i kuantuma karşı
@@ -62,9 +85,10 @@ hash'lerle yeniden ölçülecek; profilin kendisi Faz 12'den önce ayrı bir faz
 - "256 bit klasik, Grover ile 128" (AES-256, kategori 5) bu yığında mümkün değildir: ~2²⁵⁶'nın çok üstünde bir alan, 384 bitten uzun
   çıktılı ve 256 bit için analiz edilmiş bir hash gerekir. Hiçbir standart kurumu STARK sağlamlığını bir NIST kategorisine eşlemez.
 
-**Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını tek tek doğrular: 1.024 oyda ~232 MiB indirme.
+**Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını indirip doğrular: 1.024 oyda B6 ölçümüyle ~232 MiB;
+geniş hash'ler ve 76 sorguyla daha fazla (bu fazda ölçülür).
 
-## Ethereum: yüksek profilde neden yalnızca N_e
+## Ethereum: BabyBear⁸ profilinde neden ispat yok
 
 Birleşik ispat olmayınca, sonucun ispatı olarak zincire yazılabilecek tek şey bütün oy ispatlarıdır. Bu, maddi açıdan uygulanabilir
 değildir. Gas miktarları ölçümdür: Faz 7'de yerel Anvil'de iki kural setiyle ölçülen bayt başı oranla (Osaka ~220, Amsterdam
@@ -75,12 +99,14 @@ ETH = gas × gas fiyatı, burada fiyat 1 gwei varsayılmıştır. Gerçek tutar 
 | | Bayt | Osaka gas (1 gwei'de) | Amsterdam gas (1 gwei'de) |
 |---|---|---|---|
 | Varsayılan: birleşik ispat ve 1.024 N_e | ~0,37 MB | ~83 M (~0,08 ETH) | ~580 M (~0,58 ETH) |
-| Yüksek: 1.024 oy ispatının hepsi | ~243 MB | ~53,5 milyar (~53 ETH) | ~380 milyar (~380 ETH) |
+| 1.024 oy ispatının hepsi (yazılmaz; B6 boyutuyla) | ~243 MB | ~53,5 milyar (~53 ETH) | ~380 milyar (~380 ETH) |
+| BabyBear⁸: 1.024 SHA-256(N_e) ve ispatsız imzalı sonuç | ~36 KB | ~1,7 M + ~0,9 M | ~2,2 M + ~6,2 M |
 
-- Yaklaşık **650 kat** pahalı. Tek bir oy ispatı Osaka'da ~52 M gas tutar, neredeyse bir tam blok. 1.024 oy, Osaka'da ~890 tam bloğu,
-  yani Ethereum'un ~3 saatlik kapasitesinin tamamını kaplardı (ölçümlerdeki 60 M gas'lık blok sınırı ve 12 saniyelik bloklarla).
-  Oran gas fiyatından bağımsızdır: hangi fiyatta olursa olsun ~650 kattır.
-- Bu yüzden yüksek profilde Ethereum'a **yalnızca N_e kaydı** (`NullifierRegistry`; 1.024 N_e ~1,7–2,2 M gas) yazılır. Bütün oy
-  ispatları ve imzalı sonuç Arweave'de durur; sayım ispatlar tek tek doğrulanarak yapılır.
-- **Bilinen sınır:** bu profilde Ethereum sonucun ispatını taşımaz. Sonucu ve ispatlarını değişmez biçimde taşıyan Arweave'dir; Ethereum
-  her N_e'nin bir kez sayıldığını değişmez biçimde kaydeder.
+- Bütün oy ispatları varsayılan paketin yaklaşık **650 katı** tutar. Tek bir oy ispatı Osaka'da ~52 M gas, neredeyse bir tam blok.
+  1.024 oy, Osaka'da ~890 tam bloğu, yani Ethereum'un ~3 saatlik kapasitesinin tamamını kaplardı (ölçümlerdeki 60 M gas'lık blok sınırı ve
+  12 saniyelik bloklarla). Oran gas fiyatından bağımsızdır.
+- Bu yüzden BabyBear⁸ profilinde Ethereum'a ispat yazılmaz. Yazılanlar: **N_e kaydı** (`NullifierRegistry`; her N_e'nin SHA-256'sı,
+  çünkü 15 elemanlı N_e `bytes32`'ye sığmaz; 1.024 N_e ölçümle 1,69 M / 2,15 M gas) ve **ispatsız imzalı sonuç paketi** (~4 KB, mevcut
+  `ProofRegistry`/`SSTORE2Store` yoluyla; gas'ı bayt başı orandan hesap, ölçüm değil). Bütün oy ispatları Arweave'de durur.
+- **Bilinen sınır:** bu profilde Ethereum sonucun ispatını taşımaz; sonucu ve imzasını, her N_e'nin bir kez sayıldığını değişmez biçimde
+  kaydeder. Zincirdeki teklik denetimi SHA-256'nın çakışma düzeyine (128 bit) dayanır. İspatları değişmez biçimde taşıyan Arweave'dir.

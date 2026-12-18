@@ -6,8 +6,10 @@ Bir oylamanın sonucunu bağımsız olarak doğrular. Oylamanın hiçbir servisi
 
 ```sh
 export ETH_RPC_URL=…   # Ethereum düğümü; adresinde erişim anahtarı olabilir, bu yüzden seçenek değildir
-verifier-cli election <oylama kimliği> --admin-key <yönetimin açık anahtarı>
+verifier-cli election <oylama kimliği> --admin-key <yönetimin açık anahtarı> --recount
 ```
+
+Önerilen denetim `--recount` iledir (tam yeniden sayım, aşağıda "Bilinen sınır").
 
 Güvenilen tek şey yönetimin ML-DSA açık anahtarıdır: onu güvendiğiniz bir kaynaktan alın. Öteki anahtarlar, Arweave
 yayıncısı, zincir, sözleşmeler ve kurumun hesabı o anahtarla imzalı bildirgeden okunur.
@@ -16,7 +18,7 @@ yayıncısı, zincir, sözleşmeler ve kurumun hesabı o anahtarla imzalı bildi
 |---|---|
 | (yok) | imzalar, ağaçlar, oy listesi, Ethereum kayıtları ve birleşik ispat |
 | `--all-layers` | birleşik ispatın altındaki bütün ispatlar da |
-| `--recount` | tam yeniden sayım: her oyun kendi ispatı (oy başına ~120 KB indirilir) |
+| `--recount` | **önerilen:** tam yeniden sayım, her oyun kendi ispatı (oy başına ~120 KB indirilir) |
 | `--receipt <dosya>` | kendi oyunuz: uygulamadan indirdiğiniz fiş listede aranır. Fişten hiçbir şey gönderilmez |
 | `--gateway <adres>` | Arweave ağ geçidi (varsayılan `https://arweave.net`) |
 
@@ -28,6 +30,10 @@ Her denetimin sonucu `ok`, `FAIL` (kayıt yanlış) ya da `??`'dir (okunamadı, 
 | 1 | geçersiz |
 | 2 | kullanım ya da girdi hatası |
 | 3 | yanlış bir şey yok, ama her şey denetlenemedi |
+
+**Bilinen sınır (Plonky3-recursion PR #484):** birleşik ispatın devre içi doğrulayıcısında upstream'de açık bir düzeltme var; sabitlenen
+sürüm etkileniyor. `--recount` olmadan sonuç yalnızca birleşik ispata dayanır ve komut bunu çıktısında söyler. `--recount` her oy
+ispatını doğal doğrulayıcıyla denetler ve bu düzeltmeden etkilenmez ([`docs/proof-profiles.md`](../../docs/proof-profiles.md)).
 
 **Sınırlar:** Ethereum düğümünün yanıtlarının zincirin kendisi olduğu ispatlanmaz; düğüm bir kaydı saklayabilir ya da eskisini
 gösterebilir, ama yönetimin imzasını taşıyan bir sonuç uyduramaz. Birleşik ispatın
