@@ -39,7 +39,9 @@ imza ya da hash alabilir. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar".
 
 `N_e`'nin K'den değil s'den geldiğini, oylamalar ve seçmenler arasında değerlerin ayrıştığını, `Debug`
 çıktısının gizli değer göstermediğini denetler. Devreler bu türetmelerin aynısını ispatlar; sabitlenmiş
-değerler (pinned values) sessiz bir değişikliği yakalar. *İş:* Rust. *Karar:* Faz 1, "Kesinleşen kararlar".
+değerler (pinned values) sessiz bir değişikliği yakalar. BabyBear⁸ profilinin geniş türetmeleri (aynı s'den
+genişlik-32 hash'le K, C_e, N_e) ayrıca sabitlenir ve dar olanlarla hiçbir ortak parça taşımadıkları denetlenir.
+*İş:* Rust. *Karar:* Faz 1, "Kesinleşen kararlar"; Faz 11b, "Devre içi hash".
 
 ### `crates/core/src/domains.rs`
 **Özet:** Alan ayırma (domain separation) etiketleri birbirinden farklı ve geçerli.
@@ -52,9 +54,10 @@ Aynı hash farklı amaçlar için kullanıldığında çakışma olmaması için
 *İş:* Rust.
 
 ### `crates/core/src/field.rs`
-**Özet:** Alan elemanı (field element) kodlaması kanonik: metinde hex, ikilide 32 bayt, sıralama kanonik değere göre.
+**Özet:** Alan elemanı (field element) kodlaması kanonik: metinde hex, ikilide 32 bayt (geniş özet 60 bayt), sıralama kanonik değere göre.
 
-Kanonik olmayan bir kodlama aynı değeri iki farklı baytla temsil eder. *İş:* Rust.
+Kanonik olmayan bir kodlama aynı değeri iki farklı baytla temsil eder. Dar ve geniş özetin baytları birbirinin yerine
+okunmaz. *İş:* Rust.
 
 ### `crates/core/src/h2f.rs`
 **Özet:** Alana hash (hash-to-field) RFC 9380 test vektörleriyle uyumlu.
@@ -75,7 +78,7 @@ Paket, doğrulayıcının sonucu zincirden okuyup denetlediği tek kaynaktır. *
 "Zincir paketi".
 
 ### `crates/core/src/merkle.rs`
-**Özet:** Merkle ağacı kökü elle hesaplananla aynı; her yol doğrulanıyor, oynanmış yol reddediliyor.
+**Özet:** Merkle ağacı kökü elle hesaplananla aynı; her yol doğrulanıyor, oynanmış yol reddediliyor; geniş takımın ağacı etiketli düğümlerle aynı biçimde çalışıyor.
 
 Uygunluk ve oylama ağaçları bu kodla kurulur; izin ve oy ispatları bu köklere bağlanır. *İş:* Rust.
 
@@ -83,6 +86,12 @@ Uygunluk ve oylama ağaçları bu kodla kurulur; izin ve oy ispatları bu kökle
 **Özet:** Poseidon2 permütasyonu Plonky3'ün bilinen cevabına (known answer) uyuyor; alan etiketleri ayrışıyor.
 
 Devre içindeki hash ile devre dışındaki aynı olmalı. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre incelemesi".
+
+### `crates/core/src/poseidon2_wide.rs`
+**Özet:** Genişlik-32 Poseidon2 permütasyonu Plonky3'ün bilinen cevabına uyuyor; fiş yaprağının düzeni ve alan etiketleri ayrışıyor.
+
+BabyBear⁸ profilinin bütün devre içi hash'leri bu permütasyonla hesaplanır; sabitler değişirse bütün değerler ve
+devreler de değişirdi. *İş:* Rust. *Karar:* Faz 11b, "Devre içi hash".
 
 ### `crates/core/src/profile.rs`
 **Özet:** STARK profil adları metne çevrilip geri okunuyor.
@@ -93,6 +102,12 @@ Devre içindeki hash ile devre dışındaki aynı olmalı. *İş:* Rust. *Karar:
 **Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması, OHTTP anahtar yapılandırmasının imzası ve sıkı JSON biçimi; erken bitirme iletisinin yalnızca ilan edilen hazırlığı kısaltabilmesi.
 
 *İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş); Faz 6, "Ağ geçidi anahtar yapılandırması".
+
+### `crates/core/src/suite.rs`
+**Özet:** İki hash takımının girdi düzeni: alanlar çakışmıyor, dar takım `poseidon2` modülünün değerlerini aynen veriyor, geniş takımda s sıfırla dolduruluyor ve Merkle düğümü etiketli.
+
+Ağaç ve devreler bu takımlar üzerinden genel yazıldı; dar takımın aynılığı varsayılan profilin değişmediğini gösterir.
+*İş:* Rust. *Karar:* Faz 11b, "Devre içi hash".
 
 ---
 
@@ -215,8 +230,10 @@ Seçmen, oyunun sayıldığını kendi fişiyle denetler. *İş:* Rust. *Karar:*
 **Özet:** İspat güvenlik hesabı: profiller hedef bit düzeyine en az sorguyla ulaşıyor, AIR şekilleri devreden okunuyor.
 
 Bilinen sınır (oy ispatı 101,5 bit, birleştirme 90,2 bit tahmini) buradaki hesapla üretilir ve README'deki
-sayılarla tutarlı kalmalı. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre incelemesi"; Faz 2,
-"Birleştirme ispatının güvenliği".
+sayılarla tutarlı kalmalı. BabyBear⁸ profili için test, kanıtlanabilir sağlamlık, devre içi özetin ve iç katmanın
+çakışma sınırı, sponge ve sorgucu kapasitesi ya da tuz 128 bitin altına düşerse, ya da buradaki parametreler ispatı
+üreten yapılandırmadan (`stark_bb8`) ayrılırsa kırılır. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre
+incelemesi"; Faz 2, "Birleştirme ispatının güvenliği"; Faz 11b, "FRI parametreleri".
 
 ### `crates/circuits/tests/voter_proofs.rs`
 **Özet:** İki seçmen ispatı: dürüst ispatlar doğrulanıyor; yanlış kök, oylama kimliği, C_e, N_e, seçenek dışı oy ve değiştirilmiş açık girdi reddediliyor.
@@ -225,6 +242,16 @@ Hile yapan ispatlayıcı (cheating prover), kısıtları sağlamayan bir iz (tra
 modellenir. Her devre değeri devre dışı referansla (`zkv_core::derive`) karşılaştırılır; oynanmış ispat
 baytları da reddedilir. Servislerin ispat baytlarını aldığı tek kapı `decode_canonical` de burada sınanır
 (sondaki fazla bayt, kesik ya da aşırı büyük girdi reddedilir). *İş:* Rust (~1 dk). *Karar:* Faz 2 kabul ölçütleri (PROGRESS.md).
+
+### `crates/circuits/tests/voter_proofs_bb8.rs`
+**Özet:** BabyBear⁸ profilinin seçmen ispatları: devre değerleri geniş türetmelerle aynı; dürüst ispatlar doğrulanıyor; olumsuz durumlar ve öteki profilin ispatları reddediliyor.
+
+Olumsuz durumlar: yanlış kök, oylama kimliği, başkasının C_e'si ve N_e'si, seçenek dışı oy, değiştirilmiş açık girdi,
+bozuk ispat baytları, oy yerine anket ispatı ve tersi. Geniş takımda dar takımda olmayan girdi hücreleri var
+(s'nin sıfır dolgusu, oylama kimliğinden sonraki sıfırlar, Merkle düğümünün sıfırı ve etiketi). Test her birine
+sıfır dışı bir değer yazar, permütasyonu dürüstçe yeniden hesaplar ve açık değeri yeni çıktıya taşır; bunu yalnızca
+o hücrenin kısıtı reddedebilir. Bu kısıtlar olmasaydı aynı s için ikinci bir N_e verilebilirdi. *İş:* Rust.
+*Karar:* Faz 11b.
 
 ### `crates/circuits/tests/survey.rs`
 **Özet:** Anket ispatı yalnızca N_e'nin sahibi için ve yalnızca kendi yanıtı için doğrulanıyor; yayımlanmış oy ispatı anket yanıtı, anket ispatı da oy olarak geçmiyor.

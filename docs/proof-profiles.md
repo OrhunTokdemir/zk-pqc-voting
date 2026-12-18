@@ -57,12 +57,12 @@ terimlerini uzağa iter; geriye sorgu terimi kalır ve o da sorgu sayısıyla b�
 | | Değer | Not |
 |---|---|---|
 | Kanıtlanabilir sağlamlık | **129,8** | Başlık değeri; 76 sorgu, ρ = 1/8, 16 bit sorgu grinding'i. Kategori 1'e denk hedef |
-| Tahmini sağlamlık | 225,3 | İkincil; Diamond–Gruen "random words" varsayımı altında (ePrint 2025/2010) |
-| Kuantum (yarılanmış) | ~65 / ~113 | Kanıtlanabilir / tahmini |
+| Tahmini sağlamlık | 224,5 | İkincil; Diamond–Gruen "random words" varsayımı altında (ePrint 2025/2010) |
+| Kuantum (yarılanmış) | ~65 / ~112 | Kanıtlanabilir / tahmini |
 | Devre içi hash | genişlik-32 Poseidon2, 15 elemanlı özet | Genel çakışma ~231,8 bit; cebirsel analiz 128 bit |
 | Merkle düğümü | `sol ‖ sağ ‖ 0 ‖ MERKLE` | Her hash alan ayırma etiketli |
 | Taahhüt tuzu | 5 eleman | ~154,5 bit |
-| STARK'ın iç katmanı | ölçülüyor | Poseidon2-32, SHA-256, BLAKE3 karşılaştırılıyor |
+| STARK'ın iç katmanı | SHA-256 (FIPS 180-4) | Merkle taahhütleri ve Fiat–Shamir; çakışma 128 bit, profilin tavanı. Ölçümle seçildi |
 
 **Neden 128'de durur:** Plonky3, Poseidon2'nin tur sayılarını her genişlikte yalnızca 128 bit için ayarlar ve devre içi hash Poseidon2'de
 kalır. Uçtan uca güvenlik `min(sağlamlık, hash'in çakışma direnci)` olduğu için savunulabilir tavan 128 bittir; geniş özet yalnızca genel
@@ -70,8 +70,10 @@ kalır. Uçtan uca güvenlik `min(sağlamlık, hash'in çakışma direnci)` oldu
 gövdesi okunamadığı için genişlik 32'de kaç tur atlandığı doğrulanmadı. Tur sayıları değiştirilmez: ek tur kendi sabitlerimiz, yani kendi
 kriptografimiz olurdu.
 
-**Denendi:** Faz 1'de (B6 ölçümleri, 8 elemanlı özet ve 62 sorguyla) bir oy ispatı native 51,5 ms, tarayıcıda (WASM) 540 ms, 231,9 KiB
-tuttu; varsayılan profilde 40,6 ms, 435 ms, 118,6 KiB. Geniş hash'ler ve 76 sorguyla bu fazda yeniden ölçülür.
+**Ölçüldü (2026-12-18):** bir oy ispatı tarayıcıyla aynı tek iş parçacıklı WASM'da 242 ms, doğrulaması 7,4 ms, boyutu ~400 KB;
+varsayılan profilde 504 ms, 8,4 ms, 122 KB. Varsayılan profilden hızlıdır, çünkü ispatçının işinin çoğu iç katmanın hash'idir ve
+SHA-256, SIMD'siz WASM'da Poseidon2'den çok daha hızlıdır. Ayrıntı ve öteki iç katmanlar:
+[`2026-12-18-babybear8-ic-katman.md`](../reports/2026-12-18-babybear8-ic-katman.md).
 
 **NIST ile ilişkisi:** NIST, STARK'lar ve Poseidon2 için bir standart yayımlamamıştır; bu yüzden "NIST uyumlu" ya da "onaylı" değil,
 "denk güvenlik düzeyi hedefi" denir.
@@ -85,8 +87,8 @@ tuttu; varsayılan profilde 40,6 ms, 435 ms, 118,6 KiB. Geniş hash'ler ve 76 so
 - "256 bit klasik, Grover ile 128" (AES-256, kategori 5) bu yığında mümkün değildir: ~2²⁵⁶'nın çok üstünde bir alan, 384 bitten uzun
   çıktılı ve 256 bit için analiz edilmiş bir hash gerekir. Hiçbir standart kurumu STARK sağlamlığını bir NIST kategorisine eşlemez.
 
-**Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını indirip doğrular: 1.024 oyda B6 ölçümüyle ~232 MiB;
-geniş hash'ler ve 76 sorguyla daha fazla (bu fazda ölçülür).
+**Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını indirip doğrular: 1.024 oyda ~410 MB indirme
+(oy başına ~400 KB); doğrulaması tarayıcıda oy başına ~7,4 ms. 1.024 oyluk ölçüm bu fazın sonundadır.
 
 ## Ethereum: BabyBear⁸ profilinde neden ispat yok
 
