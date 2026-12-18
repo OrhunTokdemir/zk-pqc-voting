@@ -65,14 +65,15 @@ okunmaz. *İş:* Rust.
 *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre incelemesi".
 
 ### `crates/core/src/manifest.rs`
-**Özet:** Oylama bildirgesi doğrulama kuralları, ML-DSA imzası, kanonik bayt denetimi; sürüm 2'den başka biçim reddediliyor.
+**Özet:** Oylama bildirgesi doğrulama kuralları, ML-DSA imzası, kanonik bayt denetimi; sürüm 3'ten başka biçim reddediliyor; iki ispat profili de imzalanıp okunuyor.
 
 Bildirge oylamanın kamuya açık tanımıdır; bozuk ya da imzasız bir bildirge kabul edilmemeli. Sözleşme
 adları yalnızca bilinen üç addan biri olabilir; yanlış yazılmış bir ad reddedilir. Aday resminin özeti de imzanın
-altındadır: eklenen, silinen ya da değişen özet imzayı bozar. *İş:* Rust.
+altındadır: eklenen, silinen ya da değişen özet imzayı bozar. İspat profili (`babybear4` grup boyuyla ya da `babybear8`) de
+imzanın altındadır. *İş:* Rust. *Karar:* Faz 11b, "Bildirge sürüm 3".
 
 ### `crates/core/src/packet.rs`
-**Özet:** Zincir paketi gidip dönüyor ve imzası doğrulanıyor; başka sürüm, fazla bayt ve kesik paket reddediliyor; sayım değişince imza tutmuyor.
+**Özet:** Zincir paketi gidip dönüyor ve imzası doğrulanıyor; başka sürüm, fazla bayt ve kesik paket reddediliyor; sayım değişince imza tutmuyor; BabyBear⁸'in ispatsız paketi (sürüm 2) ile öteki profilin paketi birbirinin yerine okunmuyor.
 
 Paket, doğrulayıcının sonucu zincirden okuyup denetlediği tek kaynaktır. *İş:* Rust. *Karar:* Faz 7,
 "Zincir paketi".
@@ -99,9 +100,10 @@ devreler de değişirdi. *İş:* Rust. *Karar:* Faz 11b, "Devre içi hash".
 *İş:* Rust. *Karar:* Faz 1, "Varsayılan profil".
 
 ### `crates/core/src/statement.rs`
-**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması, OHTTP anahtar yapılandırmasının imzası ve sıkı JSON biçimi; erken bitirme iletisinin yalnızca ilan edilen hazırlığı kısaltabilmesi.
+**Özet:** İmzalı iletiler ve fiş: alan ayırmalı ML-DSA imzası, fişin hükümsüzleştirici ve oya bağlanması, OHTTP anahtar yapılandırmasının imzası ve sıkı JSON biçimi; erken bitirme iletisinin yalnızca ilan edilen hazırlığı kısaltabilmesi; BabyBear⁸ iletilerinin kendi alan etiketleri.
 
-*İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş); Faz 6, "Ağ geçidi anahtar yapılandırması".
+Dar bir iletinin imzası geniş bir iletiye (ya da tersine) taşınamaz. *İş:* Rust. *Karar:* Faz 1, "Kapanış soruları" (imzalı fiş);
+Faz 6, "Ağ geçidi anahtar yapılandırması"; Faz 11b.
 
 ### `crates/core/src/suite.rs`
 **Özet:** İki hash takımının girdi düzeni: alanlar çakışmıyor, dar takım `poseidon2` modülünün değerlerini aynen veriyor, geniş takımda s sıfırla dolduruluyor ve Merkle düğümü etiketli.

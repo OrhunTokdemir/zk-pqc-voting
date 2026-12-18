@@ -424,8 +424,13 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] İç katman ölçüldü (Poseidon2-32, SHA-256, BLAKE3; native, AVX2, WASM) ve **SHA-256** seçildi
       ([rapor](reports/2026-12-18-babybear8-ic-katman.md)): tarayıcıda oy ispatı 242 ms, ~400 KB.
 
-**3. PR: biçimler ve servisler** — bildirge sürüm 3, iki K'li kayıt, göçler, e-Devlet, oylama sunucusu, doğrulama işçisi, OHTTP
-kovası, birleştiricide yeniden sayım işi, zincire SHA-256(N_e) ve ispatsız paket, devtool ve `make e2e` profil seçeneği.
+**3a. PR: biçimler** (bitti; PR #32)
+
+- [x] Bildirge sürüm 3: `proof_profile` (`BabyBear4 { group_size }` ya da `BabyBear8`); sürüm 2 reddediliyor.
+- [x] BabyBear⁸'in imzalı iletileri kendi alan etiketleriyle; zincir paketi sürüm 2 (ispatsız imzalı sonuç).
+
+**3b. PR: servisler** — iki K'li kayıt, göçler, e-Devlet, oylama sunucusu, doğrulama işçisi, OHTTP kovası, birleştiricide
+yeniden sayım işi, zincire SHA-256(N_e) ve ispatsız paket, devtool ve `make e2e` profil seçeneği.
 
 **4. PR: doğrulayıcılar ve arayüzler** — `crates/verify`, verifier-cli ve web, imza öncesi tam yeniden sayım (iki profilde), seçmen
 uygulaması, panelde profil seçimi ve açıklaması.

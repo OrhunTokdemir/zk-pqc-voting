@@ -2184,3 +2184,17 @@ Rapor: [`2026-12-18-babybear8-ic-katman.md`](../reports/2026-12-18-babybear8-ic-
 - **Güvenlik hesabı:** `security::BABYBEAR8` ispatı üreten yapılandırmaya (`stark_bb8`) testle bağlıdır.
 - **Ölçüm düzeneği:** `reports/2026-12-18-babybear8-ic-katman/tools/` yalnızca ölçüm içindir; ürün kodu ve workspace üyesi değildir, üç
   katmanlı `e00a4df` commit'inde derlenir.
+
+### PR 3'ün bölünmesi — teknik (2026-12-18)
+PR 3 (biçimler ve servisler) yaklaşık 45 dosyaya dokunduğu için ikiye bölündü: **3a** biçimler (`faz-11b-bicimler`), **3b** BabyBear⁸'in
+servis yolu (`faz-11b-servisler`). Faz altı PR'dır; PR 4 ve 5 aynen kalır.
+
+### Biçimler — teknik (PR 3a)
+- **Bildirge sürüm 3:** `group_size` alanı kalktı, yerine `proof_profile` geldi: `BabyBear4 { group_size }` ya da `BabyBear8`. JSON'da
+  `"proof_profile": {"babybear4": {"group_size": 32}}` ya da `"proof_profile": "babybear8"`. Sürüm 2 ilk bayttan reddedilir.
+  Panelin taslakları profil seçimi gelene dek (PR 4) BabyBear⁴'tür; birleştirici bir BabyBear⁸ oylamasını yeniden sayım işi gelene dek
+  (PR 3b) `profile_not_aggregated` ile reddeder.
+- **BabyBear⁸ iletileri** (`statement::wide`): kayıt onayı, uygunluk kökü, izin, oylama kökü, fiş ve sonuç, geniş değerlerle; her biri
+  kendi alan etiketiyle imzalanır (`zk-pqc-voting/v1/bb8/<amaç>`). Dar iletiler ve etiketleri değişmedi.
+- **Zincir paketi sürüm 2** (`ResultPacket`): yalnızca imzalı geniş sonuç (~3,4 KB). Her profilin okuyucusu ötekinin paketini ilk
+  bayttan reddeder.
