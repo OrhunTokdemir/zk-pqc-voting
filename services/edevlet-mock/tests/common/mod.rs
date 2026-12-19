@@ -154,6 +154,16 @@ impl Answer {
     }
 }
 
+/// The BabyBear⁸ K registered with `key`: the tests' secrets are `[b; 32]`, so the wide K is the one of the
+/// secret whose narrow K this is (a registration carries both keys of one secret).
+pub fn wide_of(key: &zkv_core::RegistrationKey) -> zkv_core::derive::wide::RegistrationKey {
+    (0..=u8::MAX)
+        .map(|b| zkv_core::derive::Secret::from_bytes([b; 32]))
+        .find(|s| &s.registration_key() == key)
+        .map(|s| s.registration_key_wide())
+        .expect("a test key of a [b; 32] secret")
+}
+
 pub fn peer(last: u8) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, last], 40_000))
 }

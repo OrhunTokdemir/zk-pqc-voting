@@ -41,7 +41,8 @@ fn eligibility_body(m: &SignedManifest) -> String {
 
 async fn register(h: &Harness, identity: &str, key: &RegistrationKey) {
     let body = json!({"v": 1, "identity": identity, "password": PASSWORD,
-                      "registration_key": key.to_hex()});
+                      "registration_key": key.to_hex(),
+                      "registration_key_wide": wide_of(key).to_hex()});
     h.state.limiter.clear();
     let a = send(
         &h.identified,
@@ -416,7 +417,8 @@ async fn anonymous_listener_rules() {
     );
     // Registration is not reachable on this listener at all.
     let body = json!({"v": 1, "identity": "TEST-0001", "password": PASSWORD,
-                      "registration_key": secret(9).registration_key().to_hex()});
+                      "registration_key": secret(9).registration_key().to_hex(),
+                      "registration_key_wide": secret(9).registration_key_wide().to_hex()});
     let a = send(
         &h.anonymous,
         post("/v1/registration", body.to_string()),

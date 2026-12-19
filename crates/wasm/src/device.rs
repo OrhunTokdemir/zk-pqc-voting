@@ -317,8 +317,8 @@ impl Device {
             .is_some_and(|s| s.registration.is_some())
     }
 
-    /// `POST /v1/registration`: the only request that carries K. Goes to e-Devlet directly, with the
-    /// voter's identity and password.
+    /// `POST /v1/registration`: the only request that carries K, both proof profiles' keys from the same s
+    /// (docs/decisions.md, "Faz 11b"). Goes to e-Devlet directly, with the voter's identity and password.
     pub fn registration_request(
         &self,
         identity: &str,
@@ -329,17 +329,21 @@ impl Device {
             identity: identity.to_owned(),
             password: Password::new(password.to_owned()),
             registration_key: self.state()?.secret.registration_key(),
+            registration_key_wide: self.state()?.secret.registration_key_wide(),
         };
         serde_json::to_vec(&request)
             .map(Zeroizing::new)
             .map_err(|_| Error::Crypto)
     }
 
-    /// e-Devlet's answer: it must have signed exactly this device's K.
+    /// e-Devlet's answer: it must have signed exactly this device's two keys. The record keeps the
+    /// BabyBear⁴ acknowledgement only, as before (its format does not change); the wide K is derived from s
+    /// whenever needed.
     pub fn registration_answer(&mut self, status: u16, body: &[u8]) -> Result<()> {
         let response: RegisterResponse = answer(status, body, |r: &RegisterResponse| r.v)?;
         let key = self.state()?.secret.registration_key();
-        verify_registration_ack(&response, &self.anchors.edevlet, &key)?;
+        let key_wide = self.state()?.secret.registration_key_wide();
+        verify_registration_ack(&response, &self.anchors.edevlet, &key, &key_wide)?;
         self.state_mut()?.registration = Some(response.acknowledgement);
         Ok(())
     }

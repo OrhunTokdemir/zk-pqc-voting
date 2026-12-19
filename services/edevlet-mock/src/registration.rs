@@ -3,6 +3,9 @@
 //! Registration and its status (identified listener). Sessionless: each request carries the identity,
 //! the password and (for registration) K, and is authenticated on its own.
 //!
+//! A registration carries both proof profiles' K from the same secret (docs/decisions.md, "Faz 11b"): they
+//! are stored in one row, acknowledged together and replaced together.
+//!
 //! Order of checks for each request, cheapest first:
 //! 1. the body parses strictly and has the right API version;
 //! 2. the identity has the `TEST-` shape (a real identity number is refused before anything else);
@@ -23,7 +26,9 @@ use zkv_api::edevlet::{
 };
 use zkv_api::{API_VERSION, ErrorCode};
 use zkv_core::RegistrationKey;
-use zkv_core::field::Digest;
+use zkv_core::derive::wide::RegistrationKey as WideRegistrationKey;
+use zkv_core::field::{Digest, WideDigest};
+use zkv_core::statement::wide::RegistrationAck as WideRegistrationAck;
 use zkv_core::statement::{RegistrationAck, Signed};
 
 use crate::accounts::{is_test_identity, verify_password};
@@ -91,8 +96,12 @@ pub async fn authenticate(
     }
 }
 
-/// The signed acknowledgement for K, with its fingerprint.
-fn acknowledge(state: &AppState, key: RegistrationKey) -> AppResult<RegisterResponse> {
+/// The signed acknowledgements for both keys, with the BabyBear⁴ K's fingerprint.
+fn acknowledge(
+    state: &AppState,
+    key: RegistrationKey,
+    key_wide: WideRegistrationKey,
+) -> AppResult<RegisterResponse> {
     let acknowledgement = Signed::sign(
         RegistrationAck {
             registration_key: key,
@@ -100,9 +109,17 @@ fn acknowledge(state: &AppState, key: RegistrationKey) -> AppResult<RegisterResp
         &state.signer,
     )
     .map_err(|_| AppError::internal())?;
+    let acknowledgement_wide = Signed::sign(
+        WideRegistrationAck {
+            registration_key: key_wide,
+        },
+        &state.signer,
+    )
+    .map_err(|_| AppError::internal())?;
     Ok(RegisterResponse {
         v: API_VERSION,
         acknowledgement,
+        acknowledgement_wide,
         fingerprint: key.fingerprint(),
     })
 }
@@ -114,9 +131,9 @@ fn is_unique_violation(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(d) if d.code().as_deref() == Some(UNIQUE_VIOLATION))
 }
 
-/// `POST /v1/registration`: registers K for the identity. The same K again is idempotent (a fresh
-/// acknowledgement); a new K revokes the old one in the same transaction; a K that was ever registered
-/// (by anyone) is refused.
+/// `POST /v1/registration`: registers K (both profiles' keys) for the identity. The same keys again are
+/// idempotent (fresh acknowledgements); new keys revoke the old ones in the same transaction; a key that was
+/// ever registered (by anyone) is refused.
 pub async fn register(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -125,12 +142,13 @@ pub async fn register(
     let request: RegisterRequest = parse_body(&body, |r: &RegisterRequest| r.v)?;
     authenticate(&state, peer, &request.identity, &request.password).await?;
 
-    let key = request.registration_key;
+    let (key, key_wide) = (request.registration_key, request.registration_key_wide);
     let key_bytes = key.digest().to_bytes().to_vec();
+    let key_wide_bytes = key_wide.digest().to_bytes().to_vec();
     let mut tx = state.pool.begin().await?;
     // Lock the identity's active registration (if any) so two requests for one identity serialize.
-    let active: Option<(i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, registration_key FROM registrations \
+    let active: Option<(i64, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT id, registration_key, registration_key_wide FROM registrations \
          WHERE identity = $1 AND NOT revoked FOR UPDATE",
     )
     .bind(&request.identity)
@@ -138,21 +156,25 @@ pub async fn register(
     .await?;
 
     match active {
-        Some((_, current)) if current == key_bytes => {
-            // Already the active K: nothing changes.
+        Some((_, current, current_wide))
+            if current == key_bytes && current_wide.as_deref() == Some(&key_wide_bytes[..]) =>
+        {
+            // Already the active keys: nothing changes.
         }
         other => {
-            if let Some((id, _)) = other {
+            if let Some((id, _, _)) = other {
                 sqlx::query("UPDATE registrations SET revoked = true WHERE id = $1")
                     .bind(id)
                     .execute(&mut *tx)
                     .await?;
             }
             let inserted = sqlx::query(
-                "INSERT INTO registrations (identity, registration_key) VALUES ($1, $2)",
+                "INSERT INTO registrations (identity, registration_key, registration_key_wide) \
+                 VALUES ($1, $2, $3)",
             )
             .bind(&request.identity)
             .bind(&key_bytes)
+            .bind(&key_wide_bytes)
             .execute(&mut *tx)
             .await;
             match inserted {
@@ -171,7 +193,7 @@ pub async fn register(
     }
     tx.commit().await?;
     Counters::bump(&state.counters.registrations);
-    Ok(Json(acknowledge(&state, key)?))
+    Ok(Json(acknowledge(&state, key, key_wide)?))
 }
 
 /// `POST /v1/registration/status`: the identity's active K, so a voter can see whether it was replaced.
@@ -183,20 +205,31 @@ pub async fn status(
     let request: StatusRequest = parse_body(&body, |r: &StatusRequest| r.v)?;
     authenticate(&state, peer, &request.identity, &request.password).await?;
 
-    let active: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT registration_key FROM registrations WHERE identity = $1 AND NOT revoked",
+    let active: Option<(Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT registration_key, registration_key_wide FROM registrations \
+         WHERE identity = $1 AND NOT revoked",
     )
     .bind(&request.identity)
     .fetch_optional(&state.pool)
     .await?;
-    let key = active
-        .map(|bytes| Digest::from_bytes(&bytes).map(RegistrationKey))
-        .transpose()
-        .map_err(|_| AppError::internal())?;
+    let (key, key_wide) = match active {
+        None => (None, None),
+        Some((bytes, wide)) => {
+            let key = Digest::from_bytes(&bytes)
+                .map(RegistrationKey)
+                .map_err(|_| AppError::internal())?;
+            let key_wide = wide
+                .map(|b| WideDigest::from_bytes(&b).map(WideRegistrationKey))
+                .transpose()
+                .map_err(|_| AppError::internal())?;
+            (Some(key), key_wide)
+        }
+    };
     Counters::bump(&state.counters.status_queries);
     Ok(Json(StatusResponse {
         v: API_VERSION,
         fingerprint: key.map(|k| k.fingerprint()),
         registration_key: key,
+        registration_key_wide: key_wide,
     }))
 }

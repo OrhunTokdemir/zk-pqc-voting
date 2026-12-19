@@ -15,6 +15,7 @@ pub mod images;
 pub mod ohttp;
 pub mod publication;
 pub mod voting;
+pub mod wide;
 
 use core::fmt;
 

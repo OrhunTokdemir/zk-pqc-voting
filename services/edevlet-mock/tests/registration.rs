@@ -20,8 +20,9 @@ fn k(byte: u8) -> RegistrationKey {
 }
 
 fn register_body(identity: &str, password: &str, key: &RegistrationKey) -> String {
-    json!({"v": 1, "identity": identity, "password": password, "registration_key": key.to_hex()})
-        .to_string()
+    json!({"v": 1, "identity": identity, "password": password, "registration_key": key.to_hex(),
+           "registration_key_wide": wide_of(key).to_hex()})
+    .to_string()
 }
 
 async fn register(h: &Harness, identity: &str, key: &RegistrationKey) -> Answer {
@@ -88,12 +89,16 @@ async fn one_active_key_and_a_key_never_twice() {
     assert_eq!(a.status, StatusCode::OK);
     let ack: RegisterResponse = a.json();
     assert_eq!(
-        verify_registration_ack(&ack, &h.edevlet_public, &k(1)),
+        verify_registration_ack(&ack, &h.edevlet_public, &k(1), &wide_of(&k(1))),
         Ok(())
     );
     // The device would reject the same answer for another K (a swapped K is detected).
     assert_eq!(
-        verify_registration_ack(&ack, &h.edevlet_public, &k(2)),
+        verify_registration_ack(&ack, &h.edevlet_public, &k(2), &wide_of(&k(2))),
+        Err(ClientCheckError::WrongValue)
+    );
+    assert_eq!(
+        verify_registration_ack(&ack, &h.edevlet_public, &k(1), &wide_of(&k(2))),
         Err(ClientCheckError::WrongValue)
     );
     assert_eq!(active_key(&h, "TEST-0001").await, Some(k(1)));
@@ -265,17 +270,25 @@ async fn strict_parsing() {
     let h = Harness::new().await;
     h.add_account("TEST-0001", "1990-01-01", 6).await;
     let key = k(1);
+    let wide = wide_of(&key).to_hex();
     let cases = [
         // Unknown field.
         json!({"v": 1, "identity": "TEST-0001", "password": PASSWORD,
-               "registration_key": key.to_hex(), "session": "x"}),
+               "registration_key": key.to_hex(), "registration_key_wide": wide, "session": "x"}),
         // Uppercase hex: another spelling of the same K.
         json!({"v": 1, "identity": "TEST-0001", "password": PASSWORD,
-               "registration_key": key.to_hex().to_ascii_uppercase()}),
-        // Missing field, wrong version.
+               "registration_key": key.to_hex().to_ascii_uppercase(), "registration_key_wide": wide}),
+        // Missing fields (either key), wrong version.
         json!({"v": 1, "identity": "TEST-0001", "password": PASSWORD}),
-        json!({"v": 2, "identity": "TEST-0001", "password": PASSWORD,
+        json!({"v": 1, "identity": "TEST-0001", "password": PASSWORD,
                "registration_key": key.to_hex()}),
+        json!({"v": 1, "identity": "TEST-0001", "password": PASSWORD,
+               "registration_key_wide": wide}),
+        json!({"v": 2, "identity": "TEST-0001", "password": PASSWORD,
+               "registration_key": key.to_hex(), "registration_key_wide": wide}),
+        // The wide K where the narrow one goes.
+        json!({"v": 1, "identity": "TEST-0001", "password": PASSWORD,
+               "registration_key": wide, "registration_key_wide": wide}),
     ];
     for case in cases {
         let a = send(
@@ -332,7 +345,8 @@ async fn bit_flipped_registrations_are_refused_or_detected() {
                 assert_eq!(a.status, StatusCode::OK, "byte {i} bit {bit}");
                 let ack: RegisterResponse = a.json();
                 assert!(
-                    verify_registration_ack(&ack, &h.edevlet_public, &mine).is_err(),
+                    verify_registration_ack(&ack, &h.edevlet_public, &mine, &wide_of(&mine))
+                        .is_err(),
                     "byte {i} bit {bit}: accepted and the device would not notice"
                 );
                 detected += 1;

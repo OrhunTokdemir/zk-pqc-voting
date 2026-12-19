@@ -20,7 +20,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
+use zkv_core::derive::wide::RegistrationKey as WideRegistrationKey;
 use zkv_core::manifest::SignedManifest;
+use zkv_core::statement::wide::RegistrationAck as WideRegistrationAck;
 use zkv_core::statement::{EligibilityRoot, Permit, RegistrationAck, Signed};
 use zkv_core::{Commitment, ElectionId, EligibilityLeaf, RegistrationKey};
 
@@ -53,13 +55,20 @@ impl fmt::Debug for Password {
 
 /// `POST /v1/registration` (identified listener): register K for this identity. Only `TEST-` identities
 /// exist in the mock. A new K revokes the identity's previous one; a K is never registered twice.
+///
+/// The request carries both profiles' K, derived from the same secret (docs/decisions.md, "Faz 11b",
+/// "Kayıt anahtarı"), so one registration serves elections of either profile. They are registered and
+/// replaced together.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterRequest {
     pub v: u16,
     pub identity: String,
     pub password: Password,
+    /// K of the BabyBear⁴ profile.
     pub registration_key: RegistrationKey,
+    /// K of the BabyBear⁸ profile.
+    pub registration_key_wide: WideRegistrationKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,8 +76,11 @@ pub struct RegisterRequest {
 pub struct RegisterResponse {
     pub v: u16,
     pub acknowledgement: Signed<RegistrationAck>,
-    /// K's short fingerprint, for the voter to compare on screen. The device also checks the signed K
-    /// itself ([`verify_registration_ack`]).
+    /// The acknowledgement of the BabyBear⁸ profile's K, under its own signing domain.
+    pub acknowledgement_wide: Signed<WideRegistrationAck>,
+    /// K's short fingerprint, for the voter to compare on screen. The device also checks both signed keys
+    /// itself ([`verify_registration_ack`]). Both keys are always replaced together, so the BabyBear⁴ K's
+    /// fingerprint shows a replacement of either.
     pub fingerprint: String,
 }
 
@@ -88,6 +100,8 @@ pub struct StatusResponse {
     pub v: u16,
     /// The active K, if any.
     pub registration_key: Option<RegistrationKey>,
+    /// The active registration's BabyBear⁸ K; `None` also for a registration from before that profile.
+    pub registration_key_wide: Option<WideRegistrationKey>,
     pub fingerprint: Option<String>,
 }
 
@@ -148,19 +162,25 @@ pub struct EligibilityCounts {
 /// Smallest count published per province or age band; smaller cells are hidden.
 pub const MIN_PUBLISHED_COUNT: u32 = 5;
 
-/// Device-side check of a registration answer: e-Devlet signed exactly the K this device derived, and
-/// the fingerprint shown to the voter is that K's. A man in the middle that swapped K fails here.
+/// Device-side check of a registration answer: e-Devlet signed exactly the two keys this device derived,
+/// and the fingerprint shown to the voter is the BabyBear⁴ K's. A man in the middle that swapped either K
+/// fails here.
 #[cfg(any(feature = "aws-lc", feature = "libcrux"))]
 pub fn verify_registration_ack(
     response: &RegisterResponse,
     edevlet_key: &zkv_pq_crypto::mldsa::PublicKey,
     expected: &RegistrationKey,
+    expected_wide: &WideRegistrationKey,
 ) -> Result<(), ClientCheckError> {
     let ack = response
         .acknowledgement
         .verify(edevlet_key)
         .map_err(|_| ClientCheckError::BadSignature)?;
-    if &ack.registration_key != expected {
+    let ack_wide = response
+        .acknowledgement_wide
+        .verify(edevlet_key)
+        .map_err(|_| ClientCheckError::BadSignature)?;
+    if &ack.registration_key != expected || &ack_wide.registration_key != expected_wide {
         return Err(ClientCheckError::WrongValue);
     }
     if response.fingerprint != expected.fingerprint() {
@@ -241,12 +261,23 @@ mod tests {
     }
 
     #[cfg(feature = "aws-lc")]
-    fn register_response(key: &SigningKey, k: RegistrationKey) -> RegisterResponse {
+    fn register_response(
+        key: &SigningKey,
+        k: RegistrationKey,
+        kw: WideRegistrationKey,
+    ) -> RegisterResponse {
         RegisterResponse {
             v: API_VERSION,
             acknowledgement: Signed::sign(
                 RegistrationAck {
                     registration_key: k,
+                },
+                key,
+            )
+            .unwrap(),
+            acknowledgement_wide: Signed::sign(
+                WideRegistrationAck {
+                    registration_key: kw,
                 },
                 key,
             )
@@ -262,6 +293,7 @@ mod tests {
             identity: "TEST-0001".into(),
             password: Password::new("hunter2-but-longer".into()),
             registration_key: secret(1).registration_key(),
+            registration_key_wide: secret(1).registration_key_wide(),
         };
         let dbg = format!("{r:?}");
         assert!(!dbg.contains("hunter2"));
@@ -283,7 +315,12 @@ mod tests {
 
         let k = secret(1).registration_key();
         let ok = serde_json::json!({"v": 1, "identity": "TEST-1", "password": "pw",
-            "registration_key": k.to_hex()});
+            "registration_key": k.to_hex(),
+            "registration_key_wide": secret(1).registration_key_wide().to_hex()});
+        // Both keys are required.
+        let mut one = ok.clone();
+        one.as_object_mut().unwrap().remove("registration_key_wide");
+        assert!(serde_json::from_value::<RegisterRequest>(one).is_err());
         assert!(serde_json::from_value::<RegisterRequest>(ok.clone()).is_ok());
         let mut upper = ok;
         upper["registration_key"] = k.to_hex().to_ascii_uppercase().into();
@@ -298,41 +335,59 @@ mod tests {
         let key = edevlet_key();
         let public = key.public_key().clone();
         let mine = secret(1).registration_key();
+        let mine_w = secret(1).registration_key_wide();
         let theirs = secret(2).registration_key();
+        let theirs_w = secret(2).registration_key_wide();
 
-        let good = register_response(&key, mine);
-        assert_eq!(verify_registration_ack(&good, &public, &mine), Ok(()));
-
-        // A man in the middle registered its own K: e-Devlet's signature is genuine but on another K.
-        let swapped = register_response(&key, theirs);
+        let good = register_response(&key, mine, mine_w);
         assert_eq!(
-            verify_registration_ack(&swapped, &public, &mine),
-            Err(ClientCheckError::WrongValue)
+            verify_registration_ack(&good, &public, &mine, &mine_w),
+            Ok(())
         );
+
+        // A man in the middle registered its own K (or only its own wide K): e-Devlet's signatures are
+        // genuine but on another key.
+        for swapped in [
+            register_response(&key, theirs, theirs_w),
+            register_response(&key, mine, theirs_w),
+            register_response(&key, theirs, mine_w),
+        ] {
+            assert_eq!(
+                verify_registration_ack(&swapped, &public, &mine, &mine_w),
+                Err(ClientCheckError::WrongValue)
+            );
+        }
 
         // Signed by another key.
         let forged = register_response(
             &SigningKey::from_seed(&Seed::from_bytes([4; 32])).unwrap(),
             mine,
+            mine_w,
         );
         assert_eq!(
-            verify_registration_ack(&forged, &public, &mine),
+            verify_registration_ack(&forged, &public, &mine, &mine_w),
             Err(ClientCheckError::BadSignature)
         );
 
-        // The statement was altered after signing.
+        // A statement was altered after signing.
         let mut altered = good.clone();
         altered.acknowledgement.statement.registration_key = theirs;
         assert_eq!(
-            verify_registration_ack(&altered, &public, &mine),
+            verify_registration_ack(&altered, &public, &mine, &mine_w),
+            Err(ClientCheckError::BadSignature)
+        );
+        let mut altered = good.clone();
+        altered.acknowledgement_wide.statement.registration_key = theirs_w;
+        assert_eq!(
+            verify_registration_ack(&altered, &public, &mine, &mine_w),
             Err(ClientCheckError::BadSignature)
         );
 
-        // Right signature, wrong fingerprint on screen.
+        // Right signatures, wrong fingerprint on screen.
         let mut wrong_fp = good;
         wrong_fp.fingerprint = theirs.fingerprint();
         assert_eq!(
-            verify_registration_ack(&wrong_fp, &public, &mine),
+            verify_registration_ack(&wrong_fp, &public, &mine, &mine_w),
             Err(ClientCheckError::WrongFingerprint)
         );
     }
