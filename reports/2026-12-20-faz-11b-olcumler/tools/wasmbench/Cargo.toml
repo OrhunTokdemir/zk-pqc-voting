@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Measurement only (phase 11b, PR 5): the permit and ballot proofs of both proof profiles in wasm32 without
+# wasm-bindgen, driven from Node and from browsers. Not product code and not a workspace member; the custom
+# getrandom backend lives only here. Build and run with ../wasm.sh.
+[package]
+name = "faz11b_wasmbench"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zk-pqc-voting-circuits = { path = "../../../../crates/circuits", default-features = false }
+zkv-core = { package = "zk-pqc-voting-core", path = "../../../../crates/core", default-features = false, features = ["libcrux"] }
+getrandom = "0.4.4"
+
+# No [profile.release] block: cargo's default release settings, the same as the voter's wasm build (the
+# workspace sets none for release).
+[workspace]

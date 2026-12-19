@@ -1,6 +1,6 @@
 # İspat profilleri
 
-Sistemde iki ispat profili var: **BabyBear⁴ + birleştirme** (varsayılan) ve **BabyBear⁸** (Faz 11b'de yapılıyor). İkisi de
+Sistemde iki ispat profili var: **BabyBear⁴ + birleştirme** (varsayılan) ve **BabyBear⁸** (Faz 11b). İkisi de
 yalnızca hash tabanlıdır (STARK, Poseidon2). Aralarındaki seçim, **güvenlik payı** (bit) ile **doğrulamanın maliyeti** arasındadır:
 Ethereum'a ne yazılabildiği ve bağımsız doğrulayanın ne kadar indirip doğruladığı. Oylamanın profili imzalı bildirgede yazar.
 Kararlar: [`decisions.md`](decisions.md) (Faz 1, Faz 2, "Ek ispat profili", "Faz 11b"). Sayılar Plonky3'ün kendi güvenlik
@@ -48,7 +48,7 @@ oy ispatlarını tek tek doğal doğrulayıcıyla doğrular; 90,2'ye ve PR #484'
 yapılabilir; o zaman yüksek bitli birleşik ispat Ethereum'a da yazılabilir. Kanarya testi (`crates/circuits/tests/bb5_trial.rs`) bu
 desteği fark eder. Kütüphane sürümü projede sabittir, yükseltme proje sahibinin onayıyla yapılır.
 
-## BabyBear⁸, birleştirmesiz (Faz 11b'de yapılıyor)
+## BabyBear⁸, birleştirmesiz
 
 **Ne:** oy ve izin ispatları BabyBear⁸ uzantısında. Birleşik ispat yoktur: sayım da bağımsız doğrulama da her oy ispatını tek tek
 doğal doğrulayıcıyla doğrular. Profilin asıl kazancı **kanıtlanabilir** (proven) bittir: ~2²⁴⁷'lik alan, alan boyutuna bağlı hata
@@ -73,7 +73,9 @@ kriptografimiz olurdu.
 **Ölçüldü (2026-12-18):** bir oy ispatı tarayıcıyla aynı tek iş parçacıklı WASM'da 242 ms, doğrulaması 7,4 ms, boyutu ~400 KB;
 varsayılan profilde 504 ms, 8,4 ms, 122 KB. Varsayılan profilden hızlıdır, çünkü ispatçının işinin çoğu iç katmanın hash'idir ve
 SHA-256, SIMD'siz WASM'da Poseidon2'den çok daha hızlıdır. Ayrıntı ve öteki iç katmanlar:
-[`2026-12-18-babybear8-ic-katman.md`](../reports/2026-12-18-babybear8-ic-katman.md).
+[`2026-12-18-babybear8-ic-katman.md`](../reports/2026-12-18-babybear8-ic-katman.md). Faz sonu ölçümleri (2026-12-20; native, AVX2,
+AVX-512, WASM, tarayıcı, bellek): [`METRICS.md`](METRICS.md), "Faz 11b ölçümleri". Uygulamanın derlemesiyle (LTO yok) oy ispatı
+Chromium'da 271 ms, Firefox'ta 338 ms; BabyBear⁴'te 539 ve 660 ms.
 
 **NIST ile ilişkisi:** NIST, STARK'lar ve Poseidon2 için bir standart yayımlamamıştır; bu yüzden "NIST uyumlu" ya da "onaylı" değil,
 "denk güvenlik düzeyi hedefi" denir. Profilin NIST standardı olan tek parçası iç katmanın SHA-256'sıdır (FIPS 180-4, `sha2` 0.11.3
@@ -90,8 +92,9 @@ SHA-256 FIPS 180-4, AES-256-GCM FIPS 197 + SP 800-38D; IETF protokolleri): READM
   çıktılı ve 256 bit için analiz edilmiş bir hash gerekir. Hiçbir standart kurumu STARK sağlamlığını bir NIST kategorisine eşlemez.
 
 **Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını indirip doğrular: 1.024 oyda ~414 MB indirme
-(oy başına ~403 KB; aşağıda "Ayrı ispatların boyutu"); doğrulaması tarayıcıda oy başına ~7,4 ms. 1.024 oyluk süre ölçümü bu fazın
-sonundadır.
+(oy başına ~403 KB; aşağıda "Ayrı ispatların boyutu"); doğrulaması tarayıcıda oy başına ~8–11 ms. **Ölçüm (2026-12-20, 1.024 oy, yerelde):** bağımsız doğrulayıcı 1.014 oy
+öğesini (~411 MB) ArLocal'dan indirip doğruladı; bütün denetimlerle 7,4–7,6 s. Yerelde indirme anlıktır; gerçek ağda süreyi bağlantı
+belirler (100 Mbit/s'de ~33 s, tahmin). Ayrıntı: [`METRICS.md`](METRICS.md), "Faz 11b ölçümleri".
 
 ## Ayrı ispatların boyutu
 

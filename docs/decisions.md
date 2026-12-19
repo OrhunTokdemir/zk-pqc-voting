@@ -2426,3 +2426,29 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   - Oylama yayımlandıktan sonra devtool'u başka profille yeniden başlatmak yerine bu sade yol seçildi.
   - devtool'un aşama adı BabyBear⁸'de "kapanış ve yeniden sayım" (birleştirme yok).
 - **CI:** `e2e-web` iki profil için bir matris: iki iş aynı anda koşar, toplam süreye eklenmez.
+
+### Oylama başına harcamaların kaydı — karar (kullanıcı, 2026-12-20)
+- **Bulgu:** zincir istemcisi her Ethereum işleminin ücretini hesaplıyor (`gas_used × effective_gas_price`, wei), Arweave yazıcısı da
+  Turbo'nun her yüklemede aldığı krediyi (winc) okuyor; ama ikisi de kaydedilmiyor. devtool raporu yalnızca işlem sayısını ve toplam
+  gas'ı yazar; panelin `wallets` tablosu yalnızca anlık bakiyeleri tutar (oylama başına maliyet değil).
+- **Karar:** Faz 12'de. Her oylamanın harcamaları veritabanına kaydedilir ("bu oylamada harcananlar": işlem başına ETH ücreti ve Turbo
+  kredisi, toplamlarıyla) ve oylama raporunda gösterilir. Gerçek tutarlar Faz 14'ün Sepolia ve turbo-dev koşularında anlam kazanır
+  (Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz).
+
+### 1.024 oyluk ölçümün kapsamı — karar (kullanıcı, 2026-12-20)
+- **Plan:** iki profilde 1.024 oyluk uçtan uca koşu (`make e2e`, AVX-512 derlemesi) ve bağımsız doğrulayıcının ArLocal'dan yeniden sayımı.
+- **Gözlem:** BabyBear⁸ koşusunun süresinin çoğu ArLocal'a yüklemedir ve ArLocal büyüdükçe yavaşlar (oy başına bir paket ve bir kazı;
+  tek iş parçacıklı test düğümü). ArLocal `--persist` olmadan her açılışta veritabanını siler; koşu boş düğümle başlar.
+- **Karar:** bu PR'da yalnızca BabyBear⁸ koşusu. BabyBear⁴'ün 1.024 oyluk koşusu ve yeniden sayımı **Faz 12'de**, güncel metriklerle
+  ölçülür. METRICS'teki BabyBear⁴ değerleri Faz 8'inkilerdir; yeniden sayımı "ölçülmedi" diye yazılır.
+- **Derleme:** 1.024 oyluk koşuların servisleri x86-64-v4 (AVX-512) ile derlenir (kullanıcı, 2026-12-20; makinede AVX-512 var ve
+  Plonky3 BabyBear için ayrı AVX-512 kodu kullanır). Native ispat tablosu genel, AVX2 ve AVX-512 derlemelerini yan yana verir.
+
+### Faz sonu ölçümleri — teknik (PR 5, 2026-12-20)
+- **WASM ve tarayıcı:** seçmen paketinde BabyBear⁸ için ayrı doğrulama işlevi yok; iki profilin izin ve oy ispatı, PR 2'deki gibi
+  yalnızca ölçüm için bir wasm32 düzeneğiyle (`reports/2026-12-20-faz-11b-olcumler/tools/wasmbench`, workspace üyesi değil) ölçüldü:
+  uygulamanın derleme ayarlarıyla, Node'da ve tarayıcıda Web Worker içinde. Ürüne ölçüm için işlev eklenmedi.
+- **Bulgu, `simd128`:** BabyBear⁸'i 1,3–1,7 kat hızlandırıyor, BabyBear⁴'ü 1,2–2,0 kat yavaşlatıyor. Uygulama Faz 9 kararıyla
+  `simd128`'siz kalır; iki profilli bir derleme seçimi gerekirse Faz 12'de ölçümle sorulur.
+- **Native tablo** üç derlemede (genel, AVX2, AVX-512) ve iki iş parçacığı ayarında; tepe bellek her ispat türü ayrı süreçte ölçülür
+  (`bb8_metrics` örneği, `tools/native.sh`).

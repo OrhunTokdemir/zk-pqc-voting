@@ -29,7 +29,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
-| 11b | BabyBear⁸ ispat profili (birleştirmesiz) | sürüyor (dal `faz-11b-cihaz`) |
+| 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
@@ -401,7 +401,7 @@ verilebilecek, kolay ayrılan işlerdir.
     birleştirince (proje sahibinin onayıyla), birleştirmenin yeniden ölçümü Faz 12'de.
   - Dependabot'un Arweave yükleyicisi güncellemeleri (#26, #27, büyük sürüm) → Faz 14'ün başında.
 
-## Faz 11b — BabyBear⁸ ispat profili (sürüyor)
+## Faz 11b — BabyBear⁸ ispat profili (bitti)
 
 Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profiles.md`](docs/proof-profiles.md).
 
@@ -483,4 +483,23 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] `make e2e-web PROFILE=babybear8`; CI'da `e2e-web` iki profilde aynı anda.
 - [x] Sahte oylama sayfası (`make demo`): sahte seçmenlerin ispat profili seçiliyor; devtool'un reddettiği oylamanın nedeni sayfada.
 
-**5. PR: ölçüm ve kapanış** — `docs/METRICS.md` (native, AVX2, WASM, tarayıcı, 1.024 oyluk yeniden sayım), README güvenlik tablosu.
+**5. PR: ölçüm ve kapanış** (bitti; PR #38. Karar kaydında "1.024 oyluk ölçümün kapsamı")
+
+- [x] Faz sonu denetimleri: #37 birleştirildi; Plonky3-recursion PR #484 hâlâ açık, sabit `3a69ba6` upstream'in son commit'i.
+- [x] [`docs/METRICS.md`](docs/METRICS.md), "Faz 11b ölçümleri": iki profilin izin ve oy ispatı native (genel, AVX2, AVX-512; 1 ve 8
+      iş parçacığı, tepe bellek), WASM (Node) ve tarayıcıda (Chromium, Firefox; `simd128` kapalı ve açık); ispat ve paket boyutları;
+      1.024 oyluk BabyBear⁸ oylaması ve bağımsız yeniden sayımı (yerelde, AVX-512). Ham sonuçlar ve araçlar
+      [`reports/2026-12-20-faz-11b-olcumler/`](reports/2026-12-20-faz-11b-olcumler/).
+- [x] README: güvenlik tablosunda BabyBear⁸ sütunu (var olan değerler aynı), İngilizce özette not;
+      [`docs/proof-profiles.md`](docs/proof-profiles.md) son hâli.
+
+**Faz sonu özeti.** BabyBear⁸ profili uçtan uca çalışıyor: kanıtlanabilir 129,8 bit (genel düzey 128, iç katmanın SHA-256'sı),
+birleştirme yok, sayım ve bağımsız doğrulama her oy ispatını tek tek doğrular. Ölçümlerde ispat ~403 KB (BabyBear⁴ ~121 KB) ama
+daha hızlı (tarayıcıda oy ispatı ~270 ms, BabyBear⁴'te ~540 ms); 1.024 oyun yerel bağımsız yeniden sayımı 7,5 s. Bulgular:
+`simd128` BabyBear⁸'i hızlandırıyor, BabyBear⁴'ü yavaşlatıyor (uygulama `simd128`'siz kalır); BabyBear⁸'de sunucunun taahhüt ve oy
+kararları yavaş (Faz 12'ye); ArLocal'a yükleme yerel koşuların darboğazı.
+
+**Faz 12'ye devredilen:** oylama başına harcamalar (işlem başına ETH ücreti ve Turbo kredisi, toplamlarıyla) veritabanına
+kaydedilir ve oylama raporunda gösterilir (karar kaydı, "Oylama başına harcamaların kaydı"). BabyBear⁴'ün 1.024 oyluk koşusu ve yeniden sayımı,
+güncel metriklerle (karar kaydı, "1.024 oyluk ölçümün kapsamı"). BabyBear⁸'de taahhüt ve oy kararlarının
+yavaşlığının nedeni (1.024 oyda p50 5,1 ve 7,7 s; [`METRICS.md`](docs/METRICS.md), "Faz 11b ölçümleri").

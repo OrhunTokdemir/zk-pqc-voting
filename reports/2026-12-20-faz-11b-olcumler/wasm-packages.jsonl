@@ -1,0 +1,3 @@
+{"file":"target/wasm-pkg/web/zk_pqc_voting_wasm_bg.wasm","what":"voter package (web), no simd128","bytes":5102250,"gzip9_bytes":1004813}
+{"file":"target/wasm-pkg/web-simd/zk_pqc_voting_wasm_bg.wasm","what":"voter package (web), simd128","bytes":5001430,"gzip9_bytes":972057}
+{"file":"target/wasm-pkg/verify/zk_pqc_voting_verify_wasm_bg.wasm","what":"verifier page package","bytes":2431613,"gzip9_bytes":475191}
