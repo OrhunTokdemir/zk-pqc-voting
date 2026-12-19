@@ -17,7 +17,8 @@ use alloy::signers::local::PrivateKeySigner;
 use sqlx::PgPool;
 use zk_pqc_voting_aggregator::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
 use zk_pqc_voting_aggregator::worker::{self, ElectionJob, Worker};
-use zk_pqc_voting_verifier_cli::verify_result;
+use zk_pqc_voting_verifier_cli::{ReceiptCommitment, verify_result};
+
 use zkv_api::publication::{BallotEntry, BallotList, Kind, LayerProofItem, Part};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::secret::Secret as ChainSecret;
@@ -42,6 +43,14 @@ use zkv_db::{Database, JobKind};
 use zkv_pq_crypto::mldsa::{Seed, SigningKey};
 
 use zkv_chain::alloy;
+
+/// The receipt commitment of a BabyBear⁴ outcome.
+fn narrow(c: ReceiptCommitment) -> Digest {
+    match c {
+        ReceiptCommitment::Narrow(d) => d,
+        ReceiptCommitment::Wide(_) => panic!("a BabyBear⁴ election's outcome"),
+    }
+}
 
 /// Anvil's public test key #0 (not a secret; .env.example).
 const ANVIL_KEY: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -618,7 +627,7 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
         (tally.clone(), eligible, commitments, valid),
         (vec![3, 3, 2], 8, 8, 8)
     );
-    assert_eq!(receipt, outcome.receipt_commitment.to_bytes());
+    assert_eq!(receipt, narrow(outcome.receipt_commitment).to_bytes());
     let grouped: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ballots WHERE election_id = $1 AND state = 'grouped'",
     )
@@ -797,7 +806,7 @@ async fn an_election_without_a_ballot_reaches_the_chain() {
             eligible: 3,
             commitments: 3,
             valid_ballots,
-            receipt_commitment: outcome.receipt_commitment,
+            receipt_commitment: narrow(outcome.receipt_commitment),
         };
         to_canonical_bytes(&Signed::sign(result, &e.admin).unwrap()).unwrap()
     };

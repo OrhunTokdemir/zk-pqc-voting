@@ -18,7 +18,7 @@ yayıncısı, zincir, sözleşmeler ve kurumun hesabı o anahtarla imzalı bildi
 |---|---|
 | (yok) | imzalar, ağaçlar, oy listesi, Ethereum kayıtları ve birleşik ispat |
 | `--all-layers` | birleşik ispatın altındaki bütün ispatlar da |
-| `--recount` | **önerilen:** tam yeniden sayım, her oyun kendi ispatı (oy başına ~120 KB indirilir) |
+| `--recount` | **önerilen:** tam yeniden sayım, her oyun kendi ispatı (oy başına ~122 KB indirilir). BabyBear⁸ oylamasında seçenek olmadan da yapılır (oy başına ~403 KB) |
 | `--receipt <dosya>` | kendi oyunuz: uygulamadan indirdiğiniz fiş listede aranır. Fişten hiçbir şey gönderilmez |
 | `--gateway <adres>` | Arweave ağ geçidi (varsayılan `https://arweave.net`) |
 
@@ -35,6 +35,10 @@ Her denetimin sonucu `ok`, `FAIL` (kayıt yanlış) ya da `??`'dir (okunamadı, 
 sürüm etkileniyor. `--recount` olmadan sonuç yalnızca birleşik ispata dayanır ve komut bunu çıktısında söyler. `--recount` her oy
 ispatını doğal doğrulayıcıyla denetler ve bu düzeltmeden etkilenmez ([`docs/proof-profiles.md`](../../docs/proof-profiles.md)).
 
+**BabyBear⁸ oylaması** ([`docs/proof-profiles.md`](../../docs/proof-profiles.md)): birleşik ispat yoktur, Ethereum'da yalnızca ispatsız
+imzalı sonuç ve SHA-256(N_e) kaydı vardır. Oyların geçerliliğini yalnızca yeniden sayım gösterdiği için komut onu her zaman yapar;
+oylamanın profilini imzalı bildirgeden okur ve çıktısında yazar.
+
 **Sınırlar:** Ethereum düğümünün yanıtlarının zincirin kendisi olduğu ispatlanmaz; düğüm bir kaydı saklayabilir ya da eskisini
 gösterebilir, ama yönetimin imzasını taşıyan bir sonuç uyduramaz. Birleşik ispatın
 denetimi 32'lik gruplarda ~2,4 GB bellek ve yaklaşık yarım dakika ister.
@@ -42,4 +46,7 @@ denetimi 32'lik gruplarda ~2,4 GB bellek ve yaklaşık yarım dakika ister.
 ## Diskteki sonuç klasörü
 
 `verifier-cli verify <klasör> [--admin-key <dosya>]`, birleştiricinin klasörünü yayımlanmadan önce denetler; yönetim
-sonucu imzalamadan önce bunu çalıştırır.
+sonucu imzalamadan önce bunu çalıştırır (admin-cli kendiliğinden çalıştırır). Denetim iki profilde de **tam yeniden sayımdır**: klasördeki
+her oy öğesi (`ballots/ballot-<i>.bin`) yayımlanan listeyle (`ballot-list.bin`) eşleştirilir, ispatı doğrulanır, liste birleşik ispatla
+aynı sonucu ve `nullifiers.bin`'i vermelidir. Oy içeren bir sonuç bu denetim geçmeden imzalanmaz. BabyBear⁸ klasöründe birleştirme
+dosyası yoktur; sonuç yeniden sayımın kendisidir.

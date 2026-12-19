@@ -6,10 +6,10 @@
 //! The content is a list of [`Line`]s. The terminal prints them ([`Line::terminal`]); the panel gets the same
 //! list as JSON and draws it. So both show the same words, and there is one place that decides them.
 
+use crate::sign::AnyResult;
 use zk_pqc_voting_verifier_cli::NO_BALLOTS;
 use zkv_api::images::{CandidateImage, ImageType};
 use zkv_core::manifest::Manifest;
-use zkv_core::statement::ElectionResult;
 
 use serde::Serialize;
 
@@ -303,26 +303,30 @@ fn choices(lang: Lang, m: &Manifest) -> Vec<String> {
 }
 
 /// The result as it will be signed.
-pub fn result(lang: Lang, m: &Manifest, r: &ElectionResult) -> Vec<Line> {
+pub fn result(lang: Lang, m: &Manifest, r: &AnyResult) -> Vec<Line> {
     let mut out = vec![
         Line::field(lang.pick("Oylama", "Election"), clean(&m.name)),
         Line::field(lang.pick("Kimlik", "Id"), m.election_id.to_hex()),
         Line::field(
+            lang.pick("İspat profili", "Proof profile"),
+            m.proof_profile.name(),
+        ),
+        Line::field(
             lang.pick("Uygun seçmen", "Eligible voters"),
-            count(lang, r.eligible.into()),
+            count(lang, r.eligible().into()),
         ),
         Line::field(
             lang.pick("Hazırlanan seçmen", "Prepared voters"),
-            count(lang, r.commitments.into()),
+            count(lang, r.commitments().into()),
         ),
         Line::field(
             lang.pick("Geçerli oy", "Valid votes"),
-            count(lang, r.valid_ballots.into()),
+            count(lang, r.valid_ballots().into()),
         ),
     ];
-    for (name, votes) in choices(lang, m).into_iter().zip(&r.tally) {
+    for (name, votes) in choices(lang, m).into_iter().zip(r.tally()) {
         let votes = *votes;
-        let share = percent(lang, votes, r.valid_ballots);
+        let share = percent(lang, votes, r.valid_ballots());
         let text = format!("{} {share}", count(lang, votes.into()));
         out.push(Line::field(&name, text.trim_end()).under(1));
     }

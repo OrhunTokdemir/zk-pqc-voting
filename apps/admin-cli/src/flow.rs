@@ -28,14 +28,15 @@ use zkv_api::voting::{
     ElectionInfo, PreparationEndRequest, ResultDraft, ResultRequest, VotingRootRequest,
     VotingTreeDraft,
 };
+use zkv_api::wide;
 use zkv_core::ElectionId;
-use zkv_core::manifest::Manifest;
+use zkv_core::manifest::{Manifest, ProofProfile};
 use zkv_core::statement::{ElectionResult, PreparationEnd, Signed, VotingRoot};
 use zkv_pq_crypto::mldsa::SigningKey;
 
 use crate::clients::{Clients, Failure, Session, get, post};
 use crate::show::{self, Line};
-use crate::sign::{self, Trust};
+use crate::sign::{self, AnyResult, Trust};
 use crate::text::{Lang, clean, duration, time};
 
 /// The current time in Unix seconds. Injected, so that tests can let things run out.
@@ -47,8 +48,10 @@ pub const DEFAULT_LEAD: u64 = 120;
 /// Attempts to hand the order to the voting server after e-Devlet took it, and the pause between them.
 const END_ATTEMPTS: u32 = 3;
 const END_PAUSE: Duration = Duration::from_secs(2);
-/// Bounds of a result folder: 1,024 ballots in groups of 2 are about 1,000 files.
-const MAX_RESULT_FILES: usize = 4_096;
+/// Bounds of a result folder. 1,024 ballots in groups of 2 are about 2,050 proof files and, for the full
+/// recount, 1,024 ballot items: ~3,100 files. Bytes: ~0.41 GB for 1,024 BabyBear⁸ ballots (~403 KB each, measured;
+/// docs/proof-profiles.md), less for BabyBear⁴ with its aggregation.
+const MAX_RESULT_FILES: usize = 8_192;
 const MAX_RESULT_BYTES: u64 = 2 << 30;
 
 const VOTING: &str = "voting-server";
@@ -91,13 +94,16 @@ impl Kind {
     }
 }
 
-/// The content that will be signed, exactly.
+/// The content that will be signed, exactly. A BabyBear⁸ election's root and result are their own statements,
+/// signed under their own domains (docs/decisions.md, "Faz 11b").
 enum Content {
     /// Boxed: a manifest with its pictures is far larger than the others.
     Election(Box<Draft>),
     PreparationEnd(PreparationEnd),
     VotingRoot(VotingRoot),
+    WideVotingRoot(zkv_core::statement::wide::VotingRoot),
     Result(ElectionResult),
+    WideResult(zkv_core::statement::wide::ElectionResult),
 }
 
 /// Checked content that waits for the administration's decision, with the lines that show it.
@@ -113,8 +119,8 @@ impl Prepared {
         match self.content {
             Content::Election(_) => Kind::Election,
             Content::PreparationEnd(_) => Kind::PreparationEnd,
-            Content::VotingRoot(_) => Kind::VotingRoot,
-            Content::Result(_) => Kind::Result,
+            Content::VotingRoot(_) | Content::WideVotingRoot(_) => Kind::VotingRoot,
+            Content::Result(_) | Content::WideResult(_) => Kind::Result,
         }
     }
 
@@ -147,7 +153,10 @@ impl Prepared {
         match &self.content {
             Content::Election(draft) => Some(draft.manifest.schedule.registration_cutoff - 1),
             Content::PreparationEnd(order) => Some(order.ends_at - 1),
-            Content::VotingRoot(_) | Content::Result(_) => None,
+            Content::VotingRoot(_)
+            | Content::WideVotingRoot(_)
+            | Content::Result(_)
+            | Content::WideResult(_) => None,
         }
     }
 }
@@ -383,16 +392,29 @@ impl Flow {
     pub async fn voting_root(&self, lang: Lang, id: &ElectionId) -> Result<Prepared, String> {
         let info = self.published(id).await?;
         let manifest = sign::check_published(&info, id, &self.trust)?.clone();
-        let draft: VotingTreeDraft = get(
-            &self.clients.voting,
-            VOTING,
-            &format!("/v1/elections/{}/voting-tree/draft", id.to_hex()),
-        )
-        .await
-        .map_err(Failure::into_text)?;
-        sign::check_voting_root(&draft, id, manifest.tree_depth, &self.trust.e_devlet)?;
+        let path = format!("/v1/elections/{}/voting-tree/draft", id.to_hex());
+        // The draft of the election's proof profile (the manifest says which); the other profile's does not
+        // parse.
+        let (prepared, root_hex, content) = if is_wide(&manifest) {
+            let draft: wide::VotingTreeDraft = get(&self.clients.voting, VOTING, &path)
+                .await
+                .map_err(Failure::into_text)?;
+            sign::check_voting_root_wide(&draft, id, manifest.tree_depth, &self.trust.e_devlet)?;
+            let hex = draft.root.root.to_hex();
+            (
+                draft.root.leaf_count,
+                hex,
+                Content::WideVotingRoot(draft.root),
+            )
+        } else {
+            let draft: VotingTreeDraft = get(&self.clients.voting, VOTING, &path)
+                .await
+                .map_err(Failure::into_text)?;
+            sign::check_voting_root(&draft, id, manifest.tree_depth, &self.trust.e_devlet)?;
+            let hex = draft.root.root.to_hex();
+            (draft.root.leaf_count, hex, Content::VotingRoot(draft.root))
+        };
         let eligible = self.eligible(id, &manifest).await?;
-        let prepared = draft.root.leaf_count;
         if prepared > eligible {
             return Err("the voting tree has more leaves than there are eligible voters".into());
         }
@@ -416,9 +438,10 @@ impl Flow {
                 },
             ),
             Line::field(
-                lang.pick("Oylama kökü", "Voting root"),
-                draft.root.root.to_hex(),
+                lang.pick("İspat profili", "Proof profile"),
+                manifest.proof_profile.name(),
             ),
+            Line::field(lang.pick("Oylama kökü", "Voting root"), root_hex),
             Line::check(lang.pick(
                 "Denetlendi: her yaprakta e-Devlet'in izni var, tekrar yok, kök yapraklardan yeniden \
                  hesaplandı.",
@@ -438,12 +461,13 @@ impl Flow {
             election_id: *id,
             name: manifest.name,
             lines,
-            content: Content::VotingRoot(draft.root),
+            content,
         })
     }
 
     /// Prepares the result: downloads the aggregator's folder, verifies every proof in it on this computer
-    /// and compares the draft with what it shows.
+    /// (every ballot's own proof too: the full recount, in both profiles) and compares the draft with what it
+    /// shows.
     pub async fn result(
         &self,
         lang: Lang,
@@ -453,19 +477,24 @@ impl Flow {
     ) -> Result<Prepared, String> {
         let info = self.published(id).await?;
         let manifest = sign::check_published(&info, id, &self.trust)?.clone();
-        let draft: ResultDraft = get(
-            &self.clients.voting,
-            VOTING,
-            &format!("/v1/elections/{}/result/draft", id.to_hex()),
-        )
-        .await
-        .map_err(Failure::into_text)?;
+        let path = format!("/v1/elections/{}/result/draft", id.to_hex());
+        let draft = if is_wide(&manifest) {
+            let draft: wide::ResultDraft = get(&self.clients.voting, VOTING, &path)
+                .await
+                .map_err(Failure::into_text)?;
+            AnyResult::Wide(draft.result)
+        } else {
+            let draft: ResultDraft = get(&self.clients.voting, VOTING, &path)
+                .await
+                .map_err(Failure::into_text)?;
+            AnyResult::Narrow(draft.result)
+        };
         let eligible = self.eligible(id, &manifest).await?;
 
         let folder = Scratch::new()?;
         download(session, id, &folder, &on_progress).await?;
         on_progress(Progress::Verifying { last: None });
-        let (checked_manifest, result) = (manifest.clone(), draft.result.clone());
+        let (checked_manifest, result) = (manifest.clone(), draft.clone());
         // CPU work of seconds, off the async threads. The folder goes with it and is removed at its end,
         // also if nobody waits for the outcome any more.
         let checks = tokio::task::spawn_blocking(move || {
@@ -478,7 +507,7 @@ impl Flow {
         .await
         .map_err(|_| "the verification stopped")??;
 
-        let mut lines = show::result(lang, &manifest, &draft.result);
+        let mut lines = show::result(lang, &manifest, &draft);
         lines.push(Line::heading(
             lang.pick("Bu bilgisayarda doğrulandı", "Verified on this computer"),
         ));
@@ -487,11 +516,15 @@ impl Flow {
             "İmzalanan sonuç zincire ve Arweave'e yazılır; geri alınamaz.",
             "The signed result is written to the chain and to Arweave; it cannot be taken back.",
         )));
+        let content = match draft {
+            AnyResult::Narrow(r) => Content::Result(r),
+            AnyResult::Wide(r) => Content::WideResult(r),
+        };
         Ok(Prepared {
             election_id: *id,
             name: manifest.name,
             lines,
-            content: Content::Result(draft.result),
+            content,
         })
     }
 
@@ -574,8 +607,26 @@ impl Flow {
                     .await
                     .map_err(refused)
             }
+            Content::WideVotingRoot(root) => {
+                let request = wide::VotingRootRequest {
+                    v: API_VERSION,
+                    root: Signed::sign(root, key).map_err(failed)?,
+                };
+                self.to_voting(&format!("{election}/voting-root"), &request)
+                    .await
+                    .map_err(refused)
+            }
             Content::Result(result) => {
                 let request = ResultRequest {
+                    v: API_VERSION,
+                    result: Signed::sign(result, key).map_err(failed)?,
+                };
+                self.to_voting(&format!("{election}/result"), &request)
+                    .await
+                    .map_err(refused)
+            }
+            Content::WideResult(result) => {
+                let request = wide::ResultRequest {
                     v: API_VERSION,
                     result: Signed::sign(result, key).map_err(failed)?,
                 };
@@ -597,15 +648,24 @@ impl Flow {
         .map_err(Failure::into_text)
     }
 
-    /// The number of eligible voters, from e-Devlet's signed and published list.
+    /// The number of eligible voters, from e-Devlet's signed and published list (of the election's profile).
     async fn eligible(&self, id: &ElectionId, manifest: &Manifest) -> Result<u32, String> {
-        let tree: EligibilityTree = get(
-            &self.clients.e_devlet_anonymous,
-            EDEVLET,
-            &format!("/v1/elections/{}/eligibility", id.to_hex()),
-        )
-        .await
-        .map_err(Failure::into_text)?;
+        let path = format!("/v1/elections/{}/eligibility", id.to_hex());
+        let anonymous = &self.clients.e_devlet_anonymous;
+        if is_wide(manifest) {
+            let tree: wide::EligibilityTree = get(anonymous, EDEVLET, &path)
+                .await
+                .map_err(Failure::into_text)?;
+            return sign::check_eligibility_wide(
+                &tree,
+                id,
+                manifest.tree_depth,
+                &self.trust.e_devlet,
+            );
+        }
+        let tree: EligibilityTree = get(anonymous, EDEVLET, &path)
+            .await
+            .map_err(Failure::into_text)?;
         sign::check_eligibility(&tree, id, manifest.tree_depth, &self.trust.e_devlet)
     }
 
@@ -620,6 +680,11 @@ impl Flow {
             .await
             .map(|_| ())
     }
+}
+
+/// Whether the election is of the BabyBear⁸ profile: its trees, root and result are the wide ones.
+fn is_wide(manifest: &Manifest) -> bool {
+    matches!(manifest.proof_profile, ProofProfile::BabyBear8)
 }
 
 /// Downloads the result folder of `id`. Names and sizes are the server's claims: names outside the folder

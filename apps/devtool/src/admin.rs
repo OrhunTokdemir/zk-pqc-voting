@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use zk_pqc_voting_admin_cli::sign::{check_result, check_voting_root};
+use zk_pqc_voting_admin_cli::sign::{AnyResult, check_result, check_voting_root};
 use zkv_api::admin::PublishElectionRequest;
 use zkv_api::edevlet::EligibilityRequest;
 use zkv_api::images::CandidateImage;
@@ -311,8 +311,11 @@ pub async fn sign_result(
     let a = poll(net, &format!("/v1/elections/{hex}/result/draft"), limit).await?;
     let draft: ResultDraft = a.json()?;
     // Seconds of CPU work (every proof in the folder is verified), so it runs off the async threads.
-    let (dir, checked_manifest, result) =
-        (folder.to_path_buf(), manifest.clone(), draft.result.clone());
+    let (dir, checked_manifest, result) = (
+        folder.to_path_buf(),
+        manifest.clone(),
+        AnyResult::Narrow(draft.result.clone()),
+    );
     let lines = tokio::task::spawn_blocking(move || {
         check_result(&dir, &checked_manifest, &result, eligible, &mut |_| {})
     })
