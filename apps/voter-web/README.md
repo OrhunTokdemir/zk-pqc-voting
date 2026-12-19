@@ -19,7 +19,8 @@ make e2e-web ARGS=--manual
 Bütün servisler ve 8 sahte seçmen bu makinede başlar; uygulama <http://127.0.0.1:3000> adresindedir. Deneme hesabınız
 (`TEST-…` kimliği ve parolası) `data/e2e/run/guest.json` dosyasına yazılır. Kaydolunca oylama yayımlanır; hazırlık ve oylama
 yaklaşık beşer dakika açık kalır. `ARGS` olmadan aynı adımları Playwright yapar (önce
-`npx playwright install chromium`).
+`npx playwright install chromium`). `PROFILE=babybear8` aynı oylamayı BabyBear⁸ profilinde kurar
+([`docs/proof-profiles.md`](../../docs/proof-profiles.md)): ispatlar daha büyük, oylama ekranı bunu söyler.
 
 ## Derlemek ve sunmak
 

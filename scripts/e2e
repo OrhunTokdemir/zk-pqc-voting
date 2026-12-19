@@ -6,8 +6,8 @@
 #
 #   ZKV_CONFIG=e2e scripts/e2e [devtool options]   make e2e: Anvil + ArLocal, the committed public settings
 #                                                  of .env.e2e (no secret; .env is never opened).
-#                                                  E2E_PROFILE=babybear8 (make e2e PROFILE=babybear8): an
-#                                                  election of the BabyBear⁸ proof profile
+#                                                  E2E_PROFILE=babybear8 (make e2e PROFILE=babybear8, also
+#                                                  make e2e-web): an election of the BabyBear⁸ proof profile
 #   ZKV_CONFIG=e2e scripts/e2e --web [--manual] [devtool options]
 #                                                  make e2e-web: the same system with the voter application
 #                                                  (127.0.0.1:VOTER_WEB_PORT) and one more voter, the guest,
