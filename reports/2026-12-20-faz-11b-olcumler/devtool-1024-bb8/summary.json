@@ -1,0 +1,234 @@
+{
+  "format": "zkv-devtool-run/v1",
+  "election_id": "6d24fa34e5aae1104dc6e1031c761a2f3880db68ed07c1247f971d62",
+  "voters": 1024,
+  "guest": false,
+  "direct": false,
+  "eth": "anvil",
+  "arweave": "arlocal",
+  "candidates": 2,
+  "proof_profile": "BabyBear⁸",
+  "group_size": 0,
+  "tree_depth": 10,
+  "machine": {
+    "cores": 8,
+    "free_memory_gb": 21.39978790283203,
+    "proof_concurrency": 8,
+    "requests_in_flight": 32
+  },
+  "injections": {
+    "double": 10,
+    "invalid": 10,
+    "race": 10,
+    "unsigned": 10,
+    "wrong_root": 10
+  },
+  "phases": [
+    {
+      "name": "hazırlık (anahtarlar, servisler, zincir)",
+      "start_s": 0.000087044,
+      "end_s": 0.760920917
+    },
+    {
+      "name": "sahte seçmenler ve TEST- hesapları",
+      "start_s": 0.760934009,
+      "end_s": 10.867630247
+    },
+    {
+      "name": "e-Devlet kaydı",
+      "start_s": 10.867646854,
+      "end_s": 22.071425304
+    },
+    {
+      "name": "bildirgenin yayımı ve kesim",
+      "start_s": 22.071448842,
+      "end_s": 39.216467989
+    },
+    {
+      "name": "izinler ve taahhütler",
+      "start_s": 39.216480183,
+      "end_s": 83.412813809
+    },
+    {
+      "name": "oylama kökünün imzası",
+      "start_s": 83.412833686,
+      "end_s": 110.813457798
+    },
+    {
+      "name": "oylar",
+      "start_s": 110.813482321,
+      "end_s": 156.168524823
+    },
+    {
+      "name": "kapanış ve yeniden sayım",
+      "start_s": 156.168551275,
+      "end_s": 7132.352440471
+    },
+    {
+      "name": "Ethereum ve Arweave yayını",
+      "start_s": 7132.352464146,
+      "end_s": 7138.37101118
+    },
+    {
+      "name": "anket",
+      "start_s": 7138.371037645,
+      "end_s": 7157.291576049
+    },
+    {
+      "name": "son denetimler",
+      "start_s": 7157.291612976,
+      "end_s": 7167.339718723
+    }
+  ],
+  "stages": {
+    "ballot_decision": {
+      "count": 1014,
+      "p50": 7737.476333,
+      "p90": 14126.842196,
+      "p99": 15765.100066,
+      "max": 15963.530108,
+      "mean": 8872.549737147932
+    },
+    "ballot_proof": {
+      "count": 1055,
+      "p50": 310.112872,
+      "p90": 413.452074,
+      "p99": 517.010597,
+      "max": 580.7979049999999,
+      "mean": 303.1464241962089
+    },
+    "commitment_decision": {
+      "count": 1014,
+      "p50": 5120.928017,
+      "p90": 7051.667899,
+      "p99": 7633.272214,
+      "max": 7703.313684000001,
+      "mean": 4800.700531793889
+    },
+    "permit_proof": {
+      "count": 1024,
+      "p50": 320.973754,
+      "p90": 449.17378,
+      "p99": 549.083063,
+      "max": 666.84049,
+      "mean": 316.97945956054656
+    },
+    "register": {
+      "count": 1024,
+      "p50": 344.485254,
+      "p90": 369.18827500000003,
+      "p99": 411.47141700000003,
+      "max": 434.990388,
+      "mean": 343.9532543476566
+    },
+    "request": {
+      "count": 6925,
+      "p50": 69.732448,
+      "p90": 1314.406553,
+      "p99": 1467.8140850000002,
+      "max": 1806.217381,
+      "mean": 410.8415347572565
+    }
+  },
+  "sizes": {
+    "aggregate_packet": "3413",
+    "arweave_bytes": "411417757",
+    "arweave_items": "1019",
+    "ballot_proof": "398630–405606",
+    "permit_proof": "398422–405974"
+  },
+  "chain": {
+    "transactions": 4,
+    "gas": 2610436
+  },
+  "commitments_accepted": 1014,
+  "commitment_refusals": {
+    "bad_request": 10
+  },
+  "ballots_counted": 1014,
+  "ballot_refusals": {
+    "conflict": 10,
+    "duplicate": 10,
+    "invalid_proof": 20
+  },
+  "choices": [
+    "Aday 1",
+    "Aday 2",
+    "Boş oy"
+  ],
+  "expected_tally": [
+    339,
+    339,
+    336
+  ],
+  "proven_tally": [
+    339,
+    339,
+    336
+  ],
+  "checks": [
+    {
+      "name": "imzasız taahhütler reddedildi",
+      "ok": true,
+      "detail": "10 gönderildi, 10 reddedildi"
+    },
+    {
+      "name": "oy enjeksiyonları reddedildi",
+      "ok": true,
+      "detail": "40 gönderildi, 40 reddedildi"
+    },
+    {
+      "name": "aynı anda gönderilen iki oydan tam biri sayıldı",
+      "ok": true,
+      "detail": "10 seçmen; önce varan sayıldı: a oyu 4, b oyu 6 kez"
+    },
+    {
+      "name": "ankete yalnızca oyun sahibi yanıt verebildi, ilk yanıt geçerli",
+      "ok": true,
+      "detail": "1014 yanıt (onay 761, itiraz 253); 3 hile denemesinden 3 reddedildi; ikinci yanıt ilkini değiştirmedi; yayımlanan toplam: onay 761, itiraz 253"
+    },
+    {
+      "name": "ispatlanan sayım beklenen sayıma eşit",
+      "ok": true,
+      "detail": "beklenen [339, 339, 336], ispatlanan [339, 339, 336]"
+    },
+    {
+      "name": "sonuçtaki sayılar ağaçlara ve sayılan oylara eşit",
+      "ok": true,
+      "detail": "uygun 1024, taahhüt 1014, geçerli oy 1014"
+    },
+    {
+      "name": "zincirden geri okunan paket klasördekiyle aynı",
+      "ok": true,
+      "detail": "3413 bayt"
+    },
+    {
+      "name": "Arweave öğeleri beklenenle bayt bayt aynı",
+      "ok": true,
+      "detail": "1019 öğe; eksik ya da farklı 0, fazla 0"
+    },
+    {
+      "name": "listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı",
+      "ok": true,
+      "detail": "1014 oy, grupsuz (BabyBear⁸)"
+    },
+    {
+      "name": "her sahte seçmenin oyu yayımlanan listede",
+      "ok": true,
+      "detail": "1014 seçmen, 0 eksik ya da farklı"
+    },
+    {
+      "name": "açık dosyalarda seçmen değeri ve adres yok",
+      "ok": true,
+      "detail": "4 dosya, 9219 değer tarandı; bulunan dosya: yok"
+    }
+  ],
+  "verifier": [
+    "ok   manifest signed by the trusted admin key",
+    "ok   voting root signed by the admin, for this election and depth",
+    "ok   BabyBear⁸: no aggregate proof, the count is the recount",
+    "ok   full recount: every ballot's own proof, the list gives the result 1014 ballots"
+  ],
+  "peak_rss_mib": 1776.625,
+  "total_s": 7167.339718988
+}

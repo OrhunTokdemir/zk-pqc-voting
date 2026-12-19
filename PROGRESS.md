@@ -487,4 +487,5 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 
 **Faz 12'ye devredilen:** oylama başına harcamalar (işlem başına ETH ücreti ve Turbo kredisi, toplamlarıyla) veritabanına
 kaydedilir ve oylama raporunda gösterilir (karar kaydı, "Oylama başına harcamaların kaydı"). BabyBear⁴'ün 1.024 oyluk koşusu ve yeniden sayımı,
-güncel metriklerle (karar kaydı, "1.024 oyluk ölçümün kapsamı").
+güncel metriklerle (karar kaydı, "1.024 oyluk ölçümün kapsamı"). BabyBear⁸'de taahhüt ve oy kararlarının
+yavaşlığının nedeni (1.024 oyda p50 5,1 ve 7,7 s; [`METRICS.md`](docs/METRICS.md), "Faz 11b ölçümleri").

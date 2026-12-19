@@ -363,7 +363,48 @@ profilin de kodunu taşır; profil başına ayrı paket yoktur.
 Faz 9'daki seçmen paketi 4.046.957 bayttı (`gzip -9` ile 867.370); büyüme BabyBear⁸ yolundan (genişlik-32 Poseidon2, `stark_bb8`,
 SHA-256 iç katmanı) ve Faz 10–11'in eklerinden gelir.
 
-### 1.024 oyun yeniden sayımı (yerelde, Anvil + ArLocal)
+### 1.024 oyluk BabyBear⁸ oylaması ve yeniden sayımı (yerelde, Anvil + ArLocal)
 
-ÖLÇÜM SÜRÜYOR
+`CARGO_BUILD_JOBS=4 RUSTFLAGS="-C target-cpu=x86-64-v4" make e2e PROFILE=babybear8 ARGS="--voters 1024 --candidates 2 --invalid 1%
+--double 1% --race 1% --wrong-root 1% --unsigned 1%"`: devtool'un sahte seçmenleri aktarıcı üzerinden, servisler AVX-512 derlemesiyle;
+koşudan sonra bağımsız doğrulayıcı (`verifier-cli election`) yalnızca Anvil ve ArLocal'dan okur. Faz 8'deki 1.024 oyluk BabyBear⁴ koşusuyla
+aynı ayarlar (2 aday, her enjeksiyondan 10 seçmen). Rapor:
+[`reports/2026-12-20-faz-11b-olcumler/devtool-1024-bb8/`](../reports/2026-12-20-faz-11b-olcumler/devtool-1024-bb8/report.html).
+
+BabyBear⁴ sütunu Faz 8'in koşusudur (2026-12-16, AVX2 derlemesi): aynı gün ve aynı derlemeyle ölçülmedi. BabyBear⁴'ün 1.024 oyluk
+koşusu ve yeniden sayımı Faz 12'de güncel metriklerle ölçülür (karar kaydı, "1.024 oyluk ölçümün kapsamı").
+
+| Ölçüm | BabyBear⁸ (2026-12-20, AVX-512) | BabyBear⁴ (Faz 8, AVX2) |
+|---|---:|---:|
+| Toplam süre (devtool) | 7.167 s (119,5 dk) | 2.980 s (49,7 dk) |
+| e-Devlet kaydı (bütün seçmenler) | 11,2 s | 10,6 s |
+| İzin + taahhüt (bütün seçmenler) | 44,2 s | 52,6 s |
+| Oylar (bütün seçmenler) | 45,4 s | 50,4 s |
+| Kapanıştan yayına | 6.976 s: yeniden sayım ve ArLocal'a yükleme | 2.805 s: birleştirme 863 s, kalanı yükleme |
+| İzin ispatı / oy ispatı p50 (8 eşzamanlı) | 321 / 310 ms | 405 / 371 ms |
+| Taahhüt kararı p50 / p90 | 5.121 / 7.052 ms | 183 / 251 ms |
+| Oy kararı p50 / p90 | 7.737 / 14.127 ms | 181 / 267 ms |
+| Aktarıcı üzerinden istek: sayı, p50 / p90 | 6.925, 70 / 1.314 ms | 3.092, 154 / 238 ms |
+| Zincir: işlem / gas | 4 / 2,61 M | 11 / 80,0 M |
+| Arweave (ArLocal): öğe / bayt | 1.019 / 411,4 MB | 1.019 / 126,9 MB |
+| devtool tepe belleği | 1.777 MiB | 2.519 MiB |
+| **Bağımsız doğrulayıcının yeniden sayımı** (ArLocal'dan) | **1.014 oy öğesi indirildi ve doğrulandı; bütün denetimlerle 7,4–7,6 s** (3 çalışma) | ölçülmedi (Faz 12) |
+
+- **Sonuç:** 1.014 oy sayıldı (339 / 339 / 336); reddedilenler: 10 imzasız taahhüt, 20 geçersiz ispat (10 bozuk, 10 yanlış kök), 10 çift
+  oy ve 10 eşzamanlı ikinci oy. devtool'un 11 son denetimi ve bağımsız doğrulayıcının beklenen dört sonucu (iki kez geçerli; Ethereum
+  düğümü olmadan "tam denetlenemedi"; başka anahtarla geçersiz) tuttu.
+- **Yeniden sayımın indirmesi:** Arweave'e yazılan 411.417.757 baytın neredeyse tamamı oy öğeleridir (1.014 öğe, öğe başına 5 parça).
+  Yerelde (ArLocal, aynı makine) indirme ve doğrulama birlikte saniyeler sürer. Gerçek ağda süre bağlantıya bağlıdır: 100 Mbit/s'de
+  yalnızca indirme ~33 s olur (**tahmin**, ölçülmedi; gerçek ağ ölçümleri Faz 14'te).
+- **Birleştiricinin yeniden sayımı ve yönetimin imza öncesi yeniden sayımı ayrı zamanlanmadı:** ikisi de "kapanıştan yayına" süresinin
+  içindedir; günlükleri süre yazmaz. Bu süreyi ArLocal'a yükleme belirler.
+- **ArLocal'a yükleme bu koşunun darboğazıdır:** yazıcı her oy öğesini ayrı bir paket olarak gönderir ve ardından ArLocal'a bir blok
+  kazdırır (`/mine`). Tek iş parçacıklı test düğümü büyüdükçe yavaşlar: başta dakikada ~15 oy öğesi, sonda ~3. ArLocal her açılışta
+  veritabanını siler (`--persist` yok); koşu boş düğümle başladı. Gerçek Arweave ve Turbo yolunu ilgilendirmez.
+- **Bulgu: BabyBear⁸'de taahhüt ve oy kararları ~28–43 kat yavaş** (p50 5,1 ve 7,7 s; Faz 8'in BabyBear⁴ koşusunda ~0,2 s). Aktarıcıdan
+  geçen istek de daha çok: 6.925 (Faz 8'de 3.092). Bunun 1.014'ü Faz 8'de olmayan anket yanıtlarıdır; kalan artış, kararlar 1 s'den
+  geç geldiği için cihazların durum sorgularıdır. Tek ispatın doğrulaması birkaç ms sürdüğü için (yukarıdaki native tablo) neden tek
+  başına doğrulama süresi değildir. Nedeni bu PR'da incelenmedi; Faz 12'de iki profilin koşusuyla ölçülür.
+- **Zincir:** BabyBear⁸ Ethereum'a ispat yazmaz: 3.413 baytlık ispatsız sonuç paketi (2 işlem, 0,94 M gas) ve 1.014 SHA-256(N_e)
+  kaydı (2 işlem, 1,67 M gas). BabyBear⁴'te birleşik ispat ve N_e listesi 80,0 M gas'tı.
 
