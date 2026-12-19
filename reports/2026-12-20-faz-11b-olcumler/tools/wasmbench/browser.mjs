@@ -2,6 +2,7 @@
 // Measurement only (phase 11b, PR 5): the harness in Chromium and Firefox (Playwright, headless), in a Web
 // Worker, for the build without and with simd128. Uses the browser tests' static file server.
 // node browser.mjs <plain.wasm> <simd.wasm> <runs> [browser,...]
+/* global Worker */ // used inside page.evaluate, which runs in the browser
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import playwright from 'playwright';

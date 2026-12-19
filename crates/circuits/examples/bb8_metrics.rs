@@ -83,6 +83,12 @@ fn measure(name: &str, runs: usize, mut run: impl FnMut() -> (f64, f64, usize)) 
     );
 }
 
+/// One measurement of one proof: (prove ms, verify ms, size in bytes).
+type Sample = (f64, f64, usize);
+
+/// A proof kind by name, with the function that proves and verifies one of it.
+type Kind = (&'static str, fn(&ElectionId) -> Sample);
+
 /// Milliseconds since `t`.
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
@@ -184,7 +190,7 @@ fn main() {
     let e = ElectionId::random().unwrap();
 
     // Every proof kind, by the name `only` selects it with.
-    let kinds: [(&str, fn(&ElectionId) -> (f64, f64, usize)); 4] = [
+    let kinds: [Kind; 4] = [
         ("babybear4-ballot", bb4_ballot),
         ("babybear4-permit", bb4_permit),
         ("babybear8-ballot", bb8_ballot),
