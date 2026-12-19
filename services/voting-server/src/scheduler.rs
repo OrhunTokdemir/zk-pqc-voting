@@ -30,10 +30,11 @@ use zkv_api::API_VERSION;
 use zkv_api::ProofBytes;
 use zkv_api::edevlet::{EligibilityTree, verify_eligibility_tree};
 use zkv_api::publication::{BallotEntry, BallotList, BallotProofItem, Kind, Part};
+use zkv_api::wide;
 use zkv_core::codec::to_canonical_bytes;
 use zkv_core::merkle::MerkleTree;
 use zkv_core::statement::VotingRoot;
-use zkv_core::{Digest, ElectionId, Nullifier, Vote};
+use zkv_core::{Digest, ElectionId, Nullifier, Vote, WideDigest};
 
 use zkv_api::voting::ElectionPhase;
 use zkv_db::audit::{self, Action};
@@ -151,18 +152,48 @@ async fn fetch_eligibility_tree(state: &AppState, id: &ElectionId) -> AppResult<
             return Ok(false);
         }
     };
-    let Ok(tree) = serde_json::from_slice::<EligibilityTree>(&body) else {
+    // The tree of the election's profile, checked against e-Devlet's key; then e-Devlet's signed root, the
+    // leaves as stored, and the tree's bytes, published as received (crates/api publication).
+    let malformed = || {
         state.log_once(id, "the eligibility tree from e-Devlet is malformed");
-        return Ok(false);
+        Ok(false)
     };
-    if verify_eligibility_tree(&tree, &manifest.keys.e_devlet, id, manifest.tree_depth).is_err() {
+    let unverified = || {
         state.log_once(id, "the eligibility tree from e-Devlet does not verify");
-        return Ok(false);
-    }
-    let root = to_canonical_bytes(&tree.root).map_err(|_| AppError::internal())?;
-    let leaves: Vec<_> = tree.leaves.iter().map(|l| *l.digest()).collect();
-    // Published as received: e-Devlet's signed root with every leaf (crates/api publication).
-    let tree_bytes = to_canonical_bytes(&tree).map_err(|_| AppError::internal())?;
+        Ok(false)
+    };
+    let (root, leaves, tree_bytes) = if election.is_wide() {
+        let Ok(tree) = serde_json::from_slice::<wide::EligibilityTree>(&body) else {
+            return malformed();
+        };
+        if wide::verify_eligibility_tree(&tree, &manifest.keys.e_devlet, id, manifest.tree_depth)
+            .is_err()
+        {
+            return unverified();
+        }
+        let leaves: Vec<WideDigest> = tree.leaves.iter().map(|l| *l.digest()).collect();
+        (
+            to_canonical_bytes(&tree.root),
+            digest_bytes(&leaves),
+            to_canonical_bytes(&tree),
+        )
+    } else {
+        let Ok(tree) = serde_json::from_slice::<EligibilityTree>(&body) else {
+            return malformed();
+        };
+        if verify_eligibility_tree(&tree, &manifest.keys.e_devlet, id, manifest.tree_depth).is_err()
+        {
+            return unverified();
+        }
+        let leaves: Vec<Digest> = tree.leaves.iter().map(|l| *l.digest()).collect();
+        (
+            to_canonical_bytes(&tree.root),
+            digest_bytes(&leaves),
+            to_canonical_bytes(&tree),
+        )
+    };
+    let root = root.map_err(|_| AppError::internal())?;
+    let tree_bytes = tree_bytes.map_err(|_| AppError::internal())?;
 
     let mut tx = state.pool.begin().await?;
     let election = store::require(&mut *tx, id, Lock::Update).await?;
@@ -175,7 +206,7 @@ async fn fetch_eligibility_tree(state: &AppState, id: &ElectionId) -> AppResult<
     )
     .bind(election.key())
     .bind(&root)
-    .bind(digest_bytes(&leaves))
+    .bind(&leaves)
     .execute(&mut *tx)
     .await?;
     arweave::publish(&mut tx, id, Kind::EligibilityTree, Part::Only, &tree_bytes)
@@ -232,24 +263,50 @@ async fn freeze_voting_tree(state: &AppState, id: &ElectionId) -> AppResult<bool
     .bind(&key)
     .fetch_all(&mut *tx)
     .await?;
-    let accepted = digests(&rows.concat()).ok_or_else(AppError::internal)?;
-    let count = accepted.len();
     let depth = election.manifest().tree_depth;
-    let Ok(tree) = MerkleTree::build_sorted(accepted, usize::from(depth)) else {
+    // The tree of the election's profile over the accepted C_e: the unsigned root's bytes and the real
+    // leaves in tree order, without the padding. `None`: more commitments than the depth allows.
+    let built = if election.is_wide() {
+        let accepted: Vec<WideDigest> = digests(&rows.concat()).ok_or_else(AppError::internal)?;
+        let count = accepted.len();
+        MerkleTree::build_sorted(accepted, usize::from(depth))
+            .ok()
+            .map(|tree| {
+                let draft = zkv_core::statement::wide::VotingRoot {
+                    election_id: *id,
+                    root: tree.root(),
+                    leaf_count: u32::try_from(count).map_err(|_| AppError::internal())?,
+                    tree_depth: depth,
+                };
+                let draft = to_canonical_bytes(&draft).map_err(|_| AppError::internal())?;
+                Ok::<_, AppError>((draft, digest_bytes(&tree.leaves()[..count])))
+            })
+            .transpose()?
+    } else {
+        let accepted: Vec<Digest> = digests(&rows.concat()).ok_or_else(AppError::internal)?;
+        let count = accepted.len();
+        MerkleTree::build_sorted(accepted, usize::from(depth))
+            .ok()
+            .map(|tree| {
+                let draft = VotingRoot {
+                    election_id: *id,
+                    root: tree.root(),
+                    leaf_count: u32::try_from(count).map_err(|_| AppError::internal())?,
+                    tree_depth: depth,
+                };
+                let draft = to_canonical_bytes(&draft).map_err(|_| AppError::internal())?;
+                Ok::<_, AppError>((draft, digest_bytes(&tree.leaves()[..count])))
+            })
+            .transpose()?
+    };
+    let Some((draft, leaves)) = built else {
         state.log_once(id, "the voting tree cannot be built");
         return Ok(false);
     };
-    let draft = VotingRoot {
-        election_id: *id,
-        root: tree.root(),
-        leaf_count: u32::try_from(count).map_err(|_| AppError::internal())?,
-        tree_depth: depth,
-    };
     sqlx::query("INSERT INTO voting_trees (election_id, draft, leaves) VALUES ($1, $2, $3)")
         .bind(&key)
-        .bind(to_canonical_bytes(&draft).map_err(|_| AppError::internal())?)
-        // The real leaves in tree order, without the padding.
-        .bind(digest_bytes(&tree.leaves()[..count]))
+        .bind(&draft)
+        .bind(&leaves)
         .execute(&mut *tx)
         .await?;
     audit::record(&mut *tx, None, Action::VotingTreeFrozen, Some(id), &[])
@@ -343,6 +400,15 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
     .bind(&key)
     .fetch_all(&mut *tx)
     .await?;
+    if election.is_wide() {
+        let count = publish_counted_wide(&mut tx, id, rows).await?;
+        tx.commit().await?;
+        state.log(&format!(
+            "election {}: closed; {count} counted ballots queued for Arweave",
+            id.to_hex()
+        ));
+        return Ok(true);
+    }
     let mut counted = rows
         .into_iter()
         .map(|(n, vote, seq)| {
@@ -393,6 +459,61 @@ async fn close_election(state: &AppState, id: &ElectionId) -> AppResult<bool> {
         counted.len()
     ));
     Ok(true)
+}
+
+/// The closing of a BabyBear⁸ election, as for the other profile: every counted ballot's proof (wide N_e,
+/// BabyBear⁸ proof) and the ballot list, sorted by N_e, queued for Arweave in the closing transaction.
+/// Returns how many ballots were counted.
+async fn publish_counted_wide(
+    tx: &mut sqlx::PgConnection,
+    id: &ElectionId,
+    rows: Vec<(Vec<u8>, i32, i64)>,
+) -> AppResult<usize> {
+    use zkv_core::derive::wide::Nullifier as WideNullifier;
+    let mut counted = rows
+        .into_iter()
+        .map(|(n, vote, seq)| {
+            let nullifier = WideDigest::from_bytes(&n).map(WideNullifier).ok()?;
+            Some((nullifier, Vote(u32::try_from(vote).ok()?), seq))
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(AppError::internal)?;
+    counted.sort_by_key(|c| c.0);
+    for (nullifier, vote, seq) in &counted {
+        // One proof at a time: an election's proofs together can be large.
+        let proof: Vec<u8> = sqlx::query_scalar("SELECT proof FROM ballots WHERE seq = $1")
+            .bind(seq)
+            .fetch_one(&mut *tx)
+            .await?;
+        let item = wide::BallotProofItem {
+            v: API_VERSION,
+            election_id: *id,
+            nullifier: *nullifier,
+            vote: *vote,
+            proof: ProofBytes(proof),
+        };
+        arweave::publish(
+            tx,
+            id,
+            Kind::BallotProof,
+            Part::BallotWide(*nullifier),
+            &item.to_bytes(),
+        )
+        .await
+        .map_err(db_error)?;
+    }
+    let entries = counted
+        .iter()
+        .map(|(nullifier, vote, _)| wide::BallotEntry {
+            nullifier: *nullifier,
+            vote: *vote,
+        })
+        .collect();
+    let list = wide::BallotList::new(*id, entries).map_err(|_| AppError::internal())?;
+    arweave::publish(tx, id, Kind::BallotList, Part::Only, &list.to_bytes())
+        .await
+        .map_err(db_error)?;
+    Ok(counted.len())
 }
 
 /// Elections ready for aggregation: counting, every ballot proof and the list on Arweave (so a full

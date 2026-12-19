@@ -398,6 +398,7 @@ impl Net {
         let (proof_id, layer) = match part {
             Part::Only => (None, None),
             Part::Ballot(n) => (Some(n.0.to_hex()), None),
+            Part::BallotWide(n) => (Some(n.0.to_hex()), None),
             Part::Layer(l) => (None, Some(l.to_string())),
         };
         let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());

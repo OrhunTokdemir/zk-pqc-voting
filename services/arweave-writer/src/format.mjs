@@ -78,6 +78,8 @@ export function buildIndex({ kind, electionId, proofId = null, layer = null, byt
 export const indexBytes = (index) => Buffer.from(JSON.stringify(index), 'utf8');
 
 const HEX64 = /^[0-9a-f]{64}$/;
+/** A ballot's N_e: 64 hex characters (BabyBear⁴ profile) or 120 (BabyBear⁸, docs/decisions.md "Faz 11b"). */
+const NULLIFIER_HEX = /^(?:[0-9a-f]{64}|[0-9a-f]{120})$/;
 const HEX56 = /^[0-9a-f]{56}$/;
 const ITEM_ID = /^[A-Za-z0-9_-]{43}$/;
 
@@ -96,7 +98,7 @@ export function checkIndex(index) {
   if (!KINDS.includes(index.kind)) fail('kind');
   if (typeof index.election_id !== 'string' || !HEX56.test(index.election_id)) fail('election_id');
   if (hasProofId(index.kind) !== (index.proof_id !== undefined)) fail('proof_id presence');
-  if (index.proof_id !== undefined && !HEX64.test(index.proof_id)) fail('proof_id');
+  if (index.proof_id !== undefined && !NULLIFIER_HEX.test(index.proof_id)) fail('proof_id');
   if (hasLayer(index.kind) !== (index.layer !== undefined)) fail('layer presence');
   if (index.layer !== undefined && !(typeof index.layer === 'string' && LAYER.test(index.layer))) fail('layer');
   if (!Number.isSafeInteger(index.size) || index.size < 1) fail('size');

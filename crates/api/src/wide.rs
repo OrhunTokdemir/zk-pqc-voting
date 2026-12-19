@@ -199,6 +199,111 @@ pub struct SurveyRequest {
     pub proof: ProofBytes,
 }
 
+// --- Publication (Arweave) ------------------------------------------------------------------------------
+
+/// One counted ballot of a BabyBear⁸ election, as published (`ballot-proof`): what anyone needs to verify
+/// the BabyBear⁸ proof against the voting root. No receipt, no sequence number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BallotProofItem {
+    pub v: u16,
+    pub election_id: ElectionId,
+    pub nullifier: Nullifier,
+    pub vote: Vote,
+    pub proof: ProofBytes,
+}
+
+impl BallotProofItem {
+    /// Canonical bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        zkv_core::codec::to_canonical_bytes(self).unwrap_or_default()
+    }
+
+    /// Decodes canonical bytes of the current version.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, crate::publication::PublicationError> {
+        use crate::publication::PublicationError;
+        let item: Self =
+            zkv_core::codec::from_canonical_bytes(bytes).map_err(|_| PublicationError::Codec)?;
+        if item.v != crate::API_VERSION {
+            return Err(PublicationError::Version);
+        }
+        Ok(item)
+    }
+}
+
+/// One entry of a BabyBear⁸ election's ballot list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BallotEntry {
+    pub nullifier: Nullifier,
+    pub vote: Vote,
+}
+
+/// Every counted (N_e, vote) of a BabyBear⁸ election (`ballot-list`), strictly ascending by N_e. Unsigned on
+/// purpose, as [`crate::publication::BallotList`]: the result's receipt commitment rebuilt from it, and the
+/// N_e record on Ethereum (SHA-256 of each N_e), must match it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BallotList {
+    pub v: u16,
+    pub election_id: ElectionId,
+    pub entries: Vec<BallotEntry>,
+}
+
+impl BallotList {
+    /// A list of `entries` in any order; refuses a duplicate N_e.
+    pub fn new(
+        election_id: ElectionId,
+        mut entries: Vec<BallotEntry>,
+    ) -> Result<Self, crate::publication::PublicationError> {
+        entries.sort_by_key(|e| e.nullifier);
+        let list = Self {
+            v: crate::API_VERSION,
+            election_id,
+            entries,
+        };
+        list.check()?;
+        Ok(list)
+    }
+
+    /// The version is known and the entries are strictly ascending by N_e.
+    pub fn check(&self) -> Result<(), crate::publication::PublicationError> {
+        use crate::publication::PublicationError;
+        if self.v != crate::API_VERSION {
+            return Err(PublicationError::Version);
+        }
+        if self
+            .entries
+            .windows(2)
+            .any(|w| w[0].nullifier >= w[1].nullifier)
+        {
+            return Err(PublicationError::Order);
+        }
+        Ok(())
+    }
+
+    /// Canonical bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        zkv_core::codec::to_canonical_bytes(self).unwrap_or_default()
+    }
+
+    /// Decodes canonical bytes and checks the order.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, crate::publication::PublicationError> {
+        let list: Self = zkv_core::codec::from_canonical_bytes(bytes)
+            .map_err(|_| crate::publication::PublicationError::Codec)?;
+        list.check()?;
+        Ok(list)
+    }
+
+    /// The vote counted for `nullifier`, if it is in the list (binary search).
+    pub fn vote_of(&self, nullifier: &Nullifier) -> Option<Vote> {
+        self.entries
+            .binary_search_by(|e| e.nullifier.cmp(nullifier))
+            .ok()
+            .map(|i| self.entries[i].vote)
+    }
+}
+
 // --- Checks ----------------------------------------------------------------------------------------------------
 
 /// [`crate::edevlet::verify_eligibility_tree`] for a BabyBear⁸ election's tree.

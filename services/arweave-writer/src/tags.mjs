@@ -12,7 +12,7 @@
 //   Election-Id= <56 hex>
 //   Kind       = manifest | eligibility-tree | preparation-end | voting-tree | ballot-proof | ballot-list |
 //                layer-proof | aggregate-proof
-//   Proof-Id   = <N_e, 64 hex>                (ballot proofs only)
+//   Proof-Id   = <N_e, 64 or 120 hex>         (ballot proofs only; 120 in a BabyBear⁸ election)
 //   Layer      = <level>-<index>              (layer proofs only: the proof's place in the aggregation)
 //   Type       = index | chunk
 //   Sha256     = <hex>                        (index: of the whole item; chunk: of the chunk)

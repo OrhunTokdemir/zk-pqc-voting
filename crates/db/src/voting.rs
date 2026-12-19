@@ -138,37 +138,82 @@ pub async fn survey_totals(pool: &PgPool, election_id: &[u8]) -> Result<Option<(
     Ok(Some(totals))
 }
 
+/// A `results` row: tally, eligible, commitments, valid ballots, receipt commitment, signed result.
+type ResultRow = (Vec<i32>, i32, i32, i32, Vec<u8>, Option<Vec<u8>>);
+const BAD_RESULT: Error = Error::Invalid("a stored result does not decode");
+
+async fn result_row<'e>(
+    executor: impl PgExecutor<'e>,
+    election: &ElectionId,
+) -> Result<Option<ResultRow>> {
+    Ok(sqlx::query_as(
+        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment, signed_result \
+         FROM results WHERE election_id = $1",
+    )
+    .bind(election.to_bytes().as_slice())
+    .fetch_optional(executor)
+    .await?)
+}
+
+fn count(n: i32) -> Result<u32> {
+    u32::try_from(n).map_err(|_| BAD_RESULT)
+}
+
 /// The aggregator's result of `election`, and the same result signed by the administration once it is.
 /// `None` until the election is aggregated.
 pub async fn stored_result<'e>(
     executor: impl PgExecutor<'e>,
     election: &ElectionId,
 ) -> Result<Option<(ElectionResult, Option<Signed<ElectionResult>>)>> {
-    type Row = (Vec<i32>, i32, i32, i32, Vec<u8>, Option<Vec<u8>>);
-    const BAD: Error = Error::Invalid("a stored result does not decode");
-    let row: Option<Row> = sqlx::query_as(
-        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment, signed_result \
-         FROM results WHERE election_id = $1",
-    )
-    .bind(election.to_bytes().as_slice())
-    .fetch_optional(executor)
-    .await?;
-    let Some((tally, eligible, commitments, valid, receipt_commitment, signed)) = row else {
+    let Some((tally, eligible, commitments, valid, receipt_commitment, signed)) =
+        result_row(executor, election).await?
+    else {
         return Ok(None);
     };
-    let count = |n: i32| u32::try_from(n).map_err(|_| BAD);
     let result = ElectionResult {
         election_id: *election,
         tally: tally.into_iter().map(count).collect::<Result<_>>()?,
         eligible: count(eligible)?,
         commitments: count(commitments)?,
         valid_ballots: count(valid)?,
-        receipt_commitment: Digest::from_bytes(&receipt_commitment).map_err(|_| BAD)?,
+        receipt_commitment: Digest::from_bytes(&receipt_commitment).map_err(|_| BAD_RESULT)?,
     };
     let signed = signed
         .map(|bytes| from_canonical_bytes(&bytes))
         .transpose()
-        .map_err(|_| BAD)?;
+        .map_err(|_| BAD_RESULT)?;
+    Ok(Some((result, signed)))
+}
+
+/// [`stored_result`] of a BabyBear⁸ election: the counted result (every ballot proof verified) and its
+/// signed form, as BabyBear⁸ statements (docs/decisions.md, "Faz 11b").
+pub async fn stored_result_wide<'e>(
+    executor: impl PgExecutor<'e>,
+    election: &ElectionId,
+) -> Result<
+    Option<(
+        zkv_core::statement::wide::ElectionResult,
+        Option<Signed<zkv_core::statement::wide::ElectionResult>>,
+    )>,
+> {
+    let Some((tally, eligible, commitments, valid, receipt_commitment, signed)) =
+        result_row(executor, election).await?
+    else {
+        return Ok(None);
+    };
+    let result = zkv_core::statement::wide::ElectionResult {
+        election_id: *election,
+        tally: tally.into_iter().map(count).collect::<Result<_>>()?,
+        eligible: count(eligible)?,
+        commitments: count(commitments)?,
+        valid_ballots: count(valid)?,
+        receipt_commitment: zkv_core::field::WideDigest::from_bytes(&receipt_commitment)
+            .map_err(|_| BAD_RESULT)?,
+    };
+    let signed = signed
+        .map(|bytes| from_canonical_bytes(&bytes))
+        .transpose()
+        .map_err(|_| BAD_RESULT)?;
     Ok(Some((result, signed)))
 }
 
