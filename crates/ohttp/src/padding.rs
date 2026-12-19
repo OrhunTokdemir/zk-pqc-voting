@@ -16,6 +16,12 @@
 //! about 6 KB; [`RESPONSE_BUCKET`] is 16 KiB. The aggregate proofs (≈ 360–430 KB) never travel through the
 //! relay: they are the same public bytes for everyone and are read directly. A test checks that the
 //! largest real request fits one bucket, so a change of proof profile that breaks this is noticed.
+//!
+//! **The BabyBear⁸ profile** (docs/decisions.md, "Faz 11b"): its proofs are about 400 KB, ≈ 540 KB in a JSON
+//! body, so they need two buckets. A device pads *every* request of such an election to
+//! [`BABYBEAR8_REQUEST_BUCKETS`] ([`encode_request_padded`]): its status queries look like its ballots, as in
+//! the other profile. The relay learns the profile, which the signed manifest makes public anyway. Two
+//! buckets are whole buckets, so the relay and the gateway take them as they are.
 
 use std::io::Cursor;
 
@@ -33,6 +39,8 @@ pub const RESPONSE_BUCKET: usize = 16 * 1024;
 pub const MAX_REQUEST_BUCKETS: usize = 4;
 /// The largest answer: 32 buckets (512 KiB).
 pub const MAX_RESPONSE_BUCKETS: usize = 32;
+/// Buckets of every request a device sends for a BabyBear⁸ election (640 KiB).
+pub const BABYBEAR8_REQUEST_BUCKETS: usize = 2;
 
 /// A request as the gateway forwards it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,19 +66,45 @@ pub struct InnerResponse {
 /// Encodes a JSON `POST` to `authority` and `path`, padded to [`REQUEST_BUCKET`]: the only request a
 /// device sends.
 pub fn encode_request(authority: &str, path: &str, json_body: &[u8]) -> Result<Vec<u8>> {
-    encode_inner_request(&InnerRequest {
+    encode_request_padded(authority, path, json_body, 1)
+}
+
+/// [`encode_request`], padded to at least `min_buckets` buckets: [`BABYBEAR8_REQUEST_BUCKETS`] for every
+/// request of a BabyBear⁸ election.
+pub fn encode_request_padded(
+    authority: &str,
+    path: &str,
+    json_body: &[u8],
+    min_buckets: usize,
+) -> Result<Vec<u8>> {
+    let request = InnerRequest {
         method: "POST".into(),
         scheme: "https".into(),
         authority: authority.into(),
         path: path.into(),
         headers: vec![("content-type".into(), "application/json".into())],
         body: json_body.to_vec(),
-    })
+    };
+    pad(
+        &request_message(&request),
+        REQUEST_BUCKET,
+        min_buckets,
+        MAX_REQUEST_BUCKETS,
+    )
 }
 
 /// Encodes any request, padded to [`REQUEST_BUCKET`] (the tests build requests a device would not
 /// send, to check the gateway refuses them).
 pub fn encode_inner_request(request: &InnerRequest) -> Result<Vec<u8>> {
+    pad(
+        &request_message(request),
+        REQUEST_BUCKET,
+        1,
+        MAX_REQUEST_BUCKETS,
+    )
+}
+
+fn request_message(request: &InnerRequest) -> Message {
     let mut m = Message::request(
         request.method.as_bytes().to_vec(),
         request.scheme.as_bytes().to_vec(),
@@ -81,7 +115,7 @@ pub fn encode_inner_request(request: &InnerRequest) -> Result<Vec<u8>> {
         m.put_header(name.as_str(), value.as_str());
     }
     m.write_content(&request.body);
-    pad(&m, REQUEST_BUCKET, MAX_REQUEST_BUCKETS)
+    m
 }
 
 /// Encodes an answer, padded to [`RESPONSE_BUCKET`]. Informational (1xx) statuses are not answers.
@@ -95,7 +129,7 @@ pub fn encode_response(status: u16, content_type: Option<&str>, body: &[u8]) -> 
         m.put_header("content-type", ct);
     }
     m.write_content(body);
-    pad(&m, RESPONSE_BUCKET, MAX_RESPONSE_BUCKETS)
+    pad(&m, RESPONSE_BUCKET, 1, MAX_RESPONSE_BUCKETS)
 }
 
 /// Decodes a padded request. Refuses any other size than whole buckets, the indeterminate-length form,
@@ -172,11 +206,12 @@ pub fn is_valid_response_len(len: usize) -> bool {
 const KNOWN_LENGTH_REQUEST: u8 = 0;
 const KNOWN_LENGTH_RESPONSE: u8 = 1;
 
-fn pad(m: &Message, bucket: usize, max_buckets: usize) -> Result<Vec<u8>> {
+/// The message, zero-padded to whole buckets: as few as it needs, but at least `min_buckets`.
+fn pad(m: &Message, bucket: usize, min_buckets: usize, max_buckets: usize) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     m.write_bhttp(Mode::KnownLength, &mut out)
         .map_err(|_| Error::Malformed)?;
-    let buckets = out.len().div_ceil(bucket).max(1);
+    let buckets = out.len().div_ceil(bucket).max(min_buckets.max(1));
     if buckets > max_buckets {
         return Err(Error::TooLarge);
     }
@@ -224,6 +259,22 @@ fn fields(m: &Message) -> Result<Vec<(String, String)>> {
 
 #[cfg(test)]
 mod tests {
+    /// A BabyBear⁸ election's requests: a status query and a ballot both take two buckets, and decode.
+    #[test]
+    fn babybear8_requests_take_two_buckets() {
+        for body in [vec![b'{'; 200], vec![b'x'; 600_000]] {
+            let padded = super::encode_request_padded(
+                "voting",
+                "/v1/ballots",
+                &body,
+                super::BABYBEAR8_REQUEST_BUCKETS,
+            )
+            .unwrap();
+            assert_eq!(padded.len(), 2 * super::REQUEST_BUCKET);
+            assert_eq!(super::decode_request(&padded).unwrap().body, body);
+        }
+    }
+
     use super::*;
 
     #[test]
