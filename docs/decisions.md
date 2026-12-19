@@ -2434,3 +2434,12 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
 - **Karar:** Faz 12'de. Her oylamanın harcamaları veritabanına kaydedilir ("bu oylamada harcananlar": işlem başına ETH ücreti ve Turbo
   kredisi, toplamlarıyla) ve oylama raporunda gösterilir. Gerçek tutarlar Faz 14'ün Sepolia ve turbo-dev koşularında anlam kazanır
   (Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz).
+
+### 1.024 oyluk ölçümün kapsamı — karar (kullanıcı, 2026-12-20)
+- **Plan:** iki profilde 1.024 oyluk uçtan uca koşu (`make e2e`, AVX-512 derlemesi) ve bağımsız doğrulayıcının ArLocal'dan yeniden sayımı.
+- **Gözlem:** BabyBear⁸ koşusunun süresinin çoğu ArLocal'a yüklemedir ve ArLocal büyüdükçe yavaşlar (oy başına bir paket ve bir kazı;
+  tek iş parçacıklı test düğümü). ArLocal `--persist` olmadan her açılışta veritabanını siler; koşu boş düğümle başlar.
+- **Karar:** bu PR'da yalnızca BabyBear⁸ koşusu. BabyBear⁴'ün 1.024 oyluk koşusu ve yeniden sayımı **Faz 12'de**, güncel metriklerle
+  ölçülür. METRICS'teki BabyBear⁴ değerleri Faz 8'inkilerdir; yeniden sayımı "ölçülmedi" diye yazılır.
+- **Derleme:** 1.024 oyluk koşuların servisleri x86-64-v4 (AVX-512) ile derlenir (kullanıcı, 2026-12-20; makinede AVX-512 var ve
+  Plonky3 BabyBear için ayrı AVX-512 kodu kullanır). Native ispat tablosu genel, AVX2 ve AVX-512 derlemelerini yan yana verir.
