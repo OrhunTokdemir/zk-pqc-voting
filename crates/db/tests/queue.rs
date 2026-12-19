@@ -247,8 +247,18 @@ async fn an_error_kind_must_be_a_plain_word() {
         job.retry("proof for N_e 0x1234 failed").await,
         Err(zk_pqc_voting_db::Error::Invalid(_))
     ));
-    // The refused retry dropped the job's transaction: the job is back, attempts unchanged.
-    let job = take(&t.pool, &JobKind::ALL).await.unwrap().unwrap();
+    // The refused retry dropped the job's transaction: the job is back, attempts unchanged. sqlx rolls a
+    // dropped transaction back while its connection returns to the pool, in the background; until then
+    // the row is still locked and `take` (SKIP LOCKED) passes it over. So wait for it, up to two seconds.
+    let mut back = None;
+    for _ in 0..100 {
+        back = take(&t.pool, &JobKind::ALL).await.unwrap();
+        if back.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let job = back.expect("the job is free again after the rollback");
     assert_eq!(job.attempts(), 0);
 
     // The database has the same rule, for any other client of the table (e.g. arweave-writer).
