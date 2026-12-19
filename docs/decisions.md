@@ -2279,3 +2279,31 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   ağ testi 4b'yi bekler: admin-api taslakları o zamana dek yalnızca BabyBear⁴ üretir.
 - **Gerekçe:** PR #484 açıkken yönetim sonucu yalnızca birleşik ispata dayanarak imzalamamalı. Bedeli oy başına bir ispatın indirilip
   doğrulanmasıdır (boyutlar: [`proof-profiles.md`](proof-profiles.md), "Ayrı ispatların boyutu").
+
+### PR 4b'nin bölünmesi — karar (kullanıcı, 2026-12-19)
+- **Seçenekler:** önce motor, sonra ekranlar · cihaz ve seçmen uygulaması, sonra panel, devtool ve e2e · tek PR.
+- **Karar: önce motor, sonra ekranlar.** İki faz altı PR; PR 5 aynen kalır.
+  - **4b-i, `faz-11b-cihaz`:** `crates/wasm` cihazının BabyBear⁸ yolu (geniş K, C_e, N_e; `stark_bb8` ile izin, oy ve anket ispatı;
+    geniş fiş; her istek 2 kova) ve yerel kaydın sürüm 3'ü; admin-api taslaklarında profil alanı (yalnızca API); devtool'un doğal
+    cihazı, `scenario full --profile babybear8` ve imza öncesi denetimde `AnyResult::Wide`; admin-cli'nin gerçek servislerle
+    BabyBear⁸ testi; `make e2e`'nin profil seçeneği ve `e2e.yml` işi; README rozetleri.
+  - **4b-ii, `faz-11b-ekranlar`:** seçmen uygulaması (profil adı ve açıklaması, ilerleme metni, BabyBear⁸ tarayıcı akışı), admin-web
+    sihirbazında profil seçimi ve tarayıcı testi, ilgili README'ler.
+- **Gerekçe:** seçmen uygulamasının tarayıcı testi devtool senaryosunun misafir seçmeniyle çalışır; devtool bildirgeyi kendisi kurar
+  (taslak kullanmaz). Böylece her PR kendi uçtan uca testini taşır. admin-cli'nin gerçek servis testi taslaktan başladığı için
+  taslağın profil alanı 4b-i'dedir; panelin ekranı 4b-ii'de.
+
+### Cihazın yerel kaydı, sürüm 3 — karar (kullanıcı, 2026-12-19)
+- **Bağlam:** cihazın tek şifreli kaydında (yerel biçim, sürüm 2) profile bağlı iki imzalı değer var: e-Devlet'in izni ve sunucunun
+  fişi. BabyBear⁸'de ikisinin de geniş türü var (60 baytlık C_e ve N_e); ispatlar opak bayttır. İkili biçim (postcard) konuma bağlı
+  olduğu için her seçenek yeni bir sürüm ister.
+- **Seçenekler:** sürüm 3, profil etiketli adımlar, sürüm 2 reddedilir · aynı biçim ve sürüm 2'den göç · sürüm 3, iki ayrı oylama
+  haritası.
+- **Karar: sürüm 3, profil etiketli adımlar.** Tek oylama haritası kalır; izin ve fiş "dar | geniş" etiketli birer tür olur. Etiket,
+  kayıttaki imzalı bildirgenin profiliyle tutmazsa kayıt bozuk sayılır. Sürüm 2 kayıt reddedilir (Faz 10'daki 1→2 emsali); seçmen
+  "bozulmuş" yerine kendi mesajını görür: kayıt eski bir sürümün, 24 kelimeyle geri yüklenir.
+- **Gerekçe:** gerçek seçmen kaydı yok, yalnızca geliştirme verisi var; 3a'dan önceki sürüm 2 kayıtlar (bildirge sürüm 2) zaten
+  açılmıyor. 24 kelimeyle geri yüklenen cihaz s'yi geri alır, verilmiş oyun fişini N_e ile yeniden bulur (`findBallot`). Göç kodu
+  yalnızca geliştirme kayıtlarını korurdu; iki harita adım türlerini ikiye katlardı.
+- **Bedel:** devam eden bir BabyBear⁸ oylaması, karar çıkana dek kayıtta ~403 KB'lık bir ispat tutar (izin ispatı kabul edilene,
+  oy ispatı karar verilene dek); her kayıt yazımı bütün kaydı yeniden şifreler.

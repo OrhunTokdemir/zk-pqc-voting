@@ -33,6 +33,7 @@ pub mod rows;
 pub mod security;
 pub mod stark;
 pub mod stark_bb8;
+pub mod voter;
 
 /// Errors of the circuits crate. Messages carry no private value.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

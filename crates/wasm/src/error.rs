@@ -20,9 +20,13 @@ pub enum Error {
     /// The record does not open with this PIN (or it was altered: the two look the same).
     #[error("wrong_pin")]
     WrongPin,
-    /// The stored record is not one this version wrote.
+    /// The stored record is damaged, or not one this version could have written.
     #[error("bad_record")]
     BadRecord,
+    /// The stored record is of an older local format (docs/decisions.md, "Cihazın yerel kaydı, sürüm 3"): the
+    /// voter restores from the 24 words.
+    #[error("old_record")]
+    OldRecord,
     /// Not 24 words.
     #[error("phrase_length")]
     PhraseLength,

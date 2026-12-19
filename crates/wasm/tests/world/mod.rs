@@ -8,9 +8,12 @@
 //!
 //! - Answers are built from the real API types and signed with real keys; a permit or a ballot is accepted
 //!   only if its proof verifies. So a device that passes here sends what the real services accept.
-//! - [`World::seen`] keeps every request as the service read it, after the OHTTP decryption: the tests look
-//!   there for anything that must never leave the device.
+//! - [`Services::seen`] keeps every request as the service read it, after the OHTTP decryption: the tests
+//!   look there for anything that must never leave the device.
 //! - [`Fault`] makes one answer dishonest or broken.
+//! - **Both proof profiles** (docs/decisions.md, "Faz 11b"): [`Services<P>`] runs one election of profile
+//!   `P`; [`World`] is the BabyBear⁴ one, [`WideWorld`] the BabyBear⁸ one (wide values, BabyBear⁸ proofs,
+//!   two-bucket requests). The server-side bodies of each profile come from [`Serve`].
 
 #![allow(dead_code)] // the two users need different parts
 
@@ -18,37 +21,322 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use zkv_api::edevlet::{
-    EligibilityTree, PermitRequest, PermitResponse, RegisterRequest, RegisterResponse,
-    StatusRequest, StatusResponse,
-};
+use zkv_api::edevlet::{RegisterRequest, RegisterResponse, StatusRequest, StatusResponse};
 use zkv_api::images::{CandidateImage, CandidateImages};
 use zkv_api::ohttp::OhttpKeysResponse;
+use zkv_api::profile::{Narrow, VoterProfile, Wide};
 use zkv_api::voting::{
-    BallotRequest, BallotResponse, BallotState, BallotStatusRequest, CommitmentRequest,
-    CommitmentResponse, CommitmentState, CommitmentStatusRequest, ElectionList, ElectionPhase,
-    ListedElection, Publication, PublishedCount, ResultResponse, SurveyAnswer, SurveyRequest,
-    SurveyResponse, VotingLeaf, VotingTree,
+    BallotState, CommitmentState, ElectionList, ElectionPhase, ListedElection, Publication,
+    PublishedCount, SurveyAnswer, SurveyResponse,
 };
 use zkv_api::{API_VERSION, ApiError, ErrorCode, ImageBytes};
-use zkv_circuits::ballot::BallotPublic;
-use zkv_circuits::permit::PermitPublic;
-use zkv_circuits::stark::{SurveyPublic, deserialize, verify_ballot, verify_permit, verify_survey};
-use zkv_core::derive::EligibilityLeaf;
-use zkv_core::field::Digest;
+use zkv_circuits::voter::VoterProofs;
 use zkv_core::manifest::{
     ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, ImageDigest,
-    Manifest, ManifestKeys, NamedAddress, Schedule, SignedManifest, SolanaAddress, VoterCriteria,
+    Manifest, ManifestKeys, NamedAddress, ProofProfile, Schedule, SignedManifest, SolanaAddress,
+    VoterCriteria,
 };
 use zkv_core::merkle::MerkleTree;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
-use zkv_core::statement::{
-    ElectionResult, EligibilityRoot, KeyConfigBytes, OhttpKeys, Permit, PreparationEnd, Receipt,
-    RegistrationAck, Signed, VotingRoot,
-};
-use zkv_core::{Commitment, ElectionId, Nullifier, RegistrationKey, Secret, Vote};
+use zkv_core::statement::{KeyConfigBytes, OhttpKeys, PreparationEnd, RegistrationAck, Signed};
+use zkv_core::{ElectionId, RegistrationKey, Secret, Vote};
 use zkv_ohttp::{GatewayKey, Kem, encode_list, padding};
 use zkv_pq_crypto::mldsa::{Seed, SigningKey};
+
+/// The registration keys a device sent: both profiles' K of one s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keys {
+    pub narrow: RegistrationKey,
+    pub wide: zkv_core::derive::wide::RegistrationKey,
+}
+
+impl Keys {
+    pub fn of(secret: &Secret) -> Self {
+        Self {
+            narrow: secret.registration_key(),
+            wide: secret.registration_key_wide(),
+        }
+    }
+}
+
+/// What the in-memory services do differently in the two proof profiles: the bodies and statements they
+/// read and sign. [`serve!`] implements it for both, from the same text with each profile's modules.
+pub trait Serve: VoterProfile + VoterProofs {
+    /// The profile the test election's manifest signs.
+    fn proof_profile() -> ProofProfile;
+    /// The eligibility leaf of a registered voter's K, in this profile.
+    fn leaf_of(keys: &Keys, election: &ElectionId) -> Self::Digest;
+    fn eligibility_tree(
+        election: ElectionId,
+        leaves: &[Self::Digest],
+        root: Self::Digest,
+        signer: &SigningKey,
+    ) -> Self::EligibilityTree;
+    fn sign_permit(
+        election: ElectionId,
+        commitment: Self::Commitment,
+        signer: &SigningKey,
+    ) -> Signed<Self::Permit>;
+    fn permit_response(permit: Signed<Self::Permit>) -> Self::PermitResponse;
+    /// (election, C_e, proof) of a permit request.
+    fn read_permit_request(r: &Self::PermitRequest) -> (ElectionId, Self::Commitment, &[u8]);
+    /// The permit of a commitment request, and the C_e it signs.
+    fn read_commitment_request(r: &Self::CommitmentRequest) -> &Signed<Self::Permit>;
+    fn permitted(permit: &Self::Permit) -> Self::Commitment;
+    fn commitment_response(
+        commitment: Self::Commitment,
+        state: CommitmentState,
+    ) -> Self::CommitmentResponse;
+    fn read_commitment_status(r: &Self::CommitmentStatusRequest) -> Self::Commitment;
+    fn voting_tree(
+        election: ElectionId,
+        leaves: Vec<(Self::Commitment, Signed<Self::Permit>)>,
+        root: Self::Digest,
+        signer: &SigningKey,
+    ) -> Self::VotingTree;
+    /// (election, N_e, vote, proof) of a ballot.
+    fn read_ballot_request(r: &Self::BallotRequest) -> (ElectionId, Self::Nullifier, Vote, &[u8]);
+    fn read_ballot_status(r: &Self::BallotStatusRequest) -> Self::Nullifier;
+    /// (election, N_e, answer, proof) of a survey answer.
+    fn read_survey_request(
+        r: &Self::SurveyRequest,
+    ) -> (ElectionId, Self::Nullifier, SurveyAnswer, &[u8]);
+    fn ballot_response(
+        state: BallotState,
+        receipt: Option<Signed<Self::Receipt>>,
+    ) -> Self::BallotResponse;
+    fn receipt(election: ElectionId, nullifier: Self::Nullifier, vote: Vote) -> Self::Receipt;
+    #[allow(clippy::too_many_arguments)]
+    fn result_response(
+        election: ElectionId,
+        tally: Vec<u32>,
+        eligible: u32,
+        commitments: u32,
+        receipt_commitment: Self::Digest,
+        signer: &SigningKey,
+    ) -> Self::ResultResponse;
+    fn nullifier_digest(nullifier: &Self::Nullifier) -> Self::Digest;
+}
+
+/// Implements [`Serve`] for one profile: `$bodies` holds its API bodies, `$values` its derived values and
+/// `$statements` its signed statements.
+macro_rules! serve {
+    ($suite:ty, $profile:expr, $key:ident, $bodies:path, $values:path, $statements:path) => {
+        impl Serve for $suite {
+            fn proof_profile() -> ProofProfile {
+                $profile
+            }
+
+            fn leaf_of(keys: &Keys, election: &ElectionId) -> Self::Digest {
+                *keys.$key.eligibility_leaf(election).digest()
+            }
+
+            fn eligibility_tree(
+                election: ElectionId,
+                leaves: &[Self::Digest],
+                root: Self::Digest,
+                signer: &SigningKey,
+            ) -> Self::EligibilityTree {
+                use $bodies as b;
+                use $statements as st;
+                use $values as val;
+                b::EligibilityTree {
+                    v: API_VERSION,
+                    root: Signed::sign(
+                        st::EligibilityRoot {
+                            election_id: election,
+                            root,
+                            leaf_count: leaves.len() as u32,
+                            tree_depth: DEPTH,
+                        },
+                        signer,
+                    )
+                    .unwrap(),
+                    leaves: leaves.iter().map(|d| val::EligibilityLeaf(*d)).collect(),
+                }
+            }
+
+            fn sign_permit(
+                election: ElectionId,
+                commitment: Self::Commitment,
+                signer: &SigningKey,
+            ) -> Signed<Self::Permit> {
+                use $statements as st;
+                Signed::sign(
+                    st::Permit {
+                        election_id: election,
+                        commitment,
+                    },
+                    signer,
+                )
+                .unwrap()
+            }
+
+            fn permit_response(permit: Signed<Self::Permit>) -> Self::PermitResponse {
+                use $bodies as b;
+                b::PermitResponse {
+                    v: API_VERSION,
+                    permit,
+                }
+            }
+
+            fn read_permit_request(
+                r: &Self::PermitRequest,
+            ) -> (ElectionId, Self::Commitment, &[u8]) {
+                (r.election_id, r.commitment, &r.proof.0)
+            }
+
+            fn read_commitment_request(r: &Self::CommitmentRequest) -> &Signed<Self::Permit> {
+                &r.permit
+            }
+
+            fn permitted(permit: &Self::Permit) -> Self::Commitment {
+                permit.commitment
+            }
+
+            fn commitment_response(
+                commitment: Self::Commitment,
+                state: CommitmentState,
+            ) -> Self::CommitmentResponse {
+                use $bodies as b;
+                b::CommitmentResponse {
+                    v: API_VERSION,
+                    commitment,
+                    state,
+                }
+            }
+
+            fn read_commitment_status(r: &Self::CommitmentStatusRequest) -> Self::Commitment {
+                r.commitment
+            }
+
+            fn voting_tree(
+                election: ElectionId,
+                leaves: Vec<(Self::Commitment, Signed<Self::Permit>)>,
+                root: Self::Digest,
+                signer: &SigningKey,
+            ) -> Self::VotingTree {
+                use $bodies as b;
+                use $statements as st;
+                b::VotingTree {
+                    v: API_VERSION,
+                    root: Signed::sign(
+                        st::VotingRoot {
+                            election_id: election,
+                            root,
+                            leaf_count: leaves.len() as u32,
+                            tree_depth: DEPTH,
+                        },
+                        signer,
+                    )
+                    .unwrap(),
+                    leaves: leaves
+                        .into_iter()
+                        .map(|(commitment, permit)| b::VotingLeaf { commitment, permit })
+                        .collect(),
+                }
+            }
+
+            fn read_ballot_request(
+                r: &Self::BallotRequest,
+            ) -> (ElectionId, Self::Nullifier, Vote, &[u8]) {
+                (r.election_id, r.nullifier, r.vote, &r.proof.0)
+            }
+
+            fn read_ballot_status(r: &Self::BallotStatusRequest) -> Self::Nullifier {
+                r.nullifier
+            }
+
+            fn read_survey_request(
+                r: &Self::SurveyRequest,
+            ) -> (ElectionId, Self::Nullifier, SurveyAnswer, &[u8]) {
+                (r.election_id, r.nullifier, r.answer, &r.proof.0)
+            }
+
+            fn ballot_response(
+                state: BallotState,
+                receipt: Option<Signed<Self::Receipt>>,
+            ) -> Self::BallotResponse {
+                use $bodies as b;
+                b::BallotResponse {
+                    v: API_VERSION,
+                    state,
+                    receipt,
+                }
+            }
+
+            fn receipt(
+                election: ElectionId,
+                nullifier: Self::Nullifier,
+                vote: Vote,
+            ) -> Self::Receipt {
+                use $statements as st;
+                st::Receipt::new(election, nullifier, vote)
+            }
+
+            fn result_response(
+                election: ElectionId,
+                tally: Vec<u32>,
+                eligible: u32,
+                commitments: u32,
+                receipt_commitment: Self::Digest,
+                signer: &SigningKey,
+            ) -> Self::ResultResponse {
+                use $bodies as b;
+                use $statements as st;
+                b::ResultResponse {
+                    v: API_VERSION,
+                    result: Signed::sign(
+                        st::ElectionResult {
+                            election_id: election,
+                            valid_ballots: tally.iter().sum(),
+                            tally,
+                            eligible,
+                            commitments,
+                            receipt_commitment,
+                        },
+                        signer,
+                    )
+                    .unwrap(),
+                }
+            }
+
+            fn nullifier_digest(nullifier: &Self::Nullifier) -> Self::Digest {
+                *nullifier.digest()
+            }
+        }
+    };
+}
+
+/// The BabyBear⁴ profile's bodies (two modules of the API).
+mod narrow_bodies {
+    pub use zkv_api::edevlet::{EligibilityTree, PermitResponse};
+    pub use zkv_api::voting::{
+        BallotResponse, CommitmentResponse, ResultResponse, VotingLeaf, VotingTree,
+    };
+}
+
+serve!(
+    Narrow,
+    ProofProfile::BabyBear4 { group_size: 2 },
+    narrow,
+    narrow_bodies,
+    zkv_core::derive,
+    zkv_core::statement
+);
+serve!(
+    Wide,
+    ProofProfile::BabyBear8,
+    wide,
+    zkv_api::wide,
+    zkv_core::derive::wide,
+    zkv_core::statement::wide
+);
+
+/// The BabyBear⁴ election (the default of every earlier test and fixture).
+pub type World = Services<Narrow>;
+/// The BabyBear⁸ election.
+pub type WideWorld = Services<Wide>;
 
 pub const DEPTH: u8 = 3;
 /// Two candidates and the blank vote.
@@ -152,7 +440,13 @@ pub const PICTURE: &[u8] = include_bytes!("../../../api/fixtures/cat-orange.jpg"
 /// A valid picture that no manifest here names.
 const OTHER_PICTURE: &[u8] = include_bytes!("../../../api/fixtures/cat-yawning.png");
 
+/// The test election's manifest (BabyBear⁴, as before the second profile).
 pub fn manifest() -> Manifest {
+    manifest_for(ProofProfile::BabyBear4 { group_size: 2 })
+}
+
+/// The test election's manifest with `proof_profile`.
+pub fn manifest_for(proof_profile: ProofProfile) -> Manifest {
     Manifest {
         format_version: FORMAT_VERSION,
         election_id: election_id(),
@@ -181,7 +475,7 @@ pub fn manifest() -> Manifest {
             voting_end: CUTOFF + 10_800,
         },
         tree_depth: DEPTH,
-        proof_profile: zkv_core::manifest::ProofProfile::BabyBear4 { group_size: 2 },
+        proof_profile,
         ethereum: EthereumSettings {
             profile: EthProfile::Anvil,
             chain_id: 31_337,
@@ -218,7 +512,8 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Answer> {
     serde_json::from_slice(body).map_err(|_| refuse(ErrorCode::BadRequest))
 }
 
-pub struct World {
+/// One election of profile `P` and the services around it.
+pub struct Services<P: Serve> {
     pub phase: ElectionPhase,
     pub faults: BTreeSet<Fault>,
     pub seen: Vec<Seen>,
@@ -232,22 +527,24 @@ pub struct World {
     /// Signs what a [`Fault`] forges.
     rogue: SigningKey,
     gateway: GatewayKey,
-    registered: Option<RegistrationKey>,
+    registered: Option<Keys>,
     /// Accepted C_e of this run with their permits (the other voters' are added when the tree is built).
-    commitments: BTreeMap<Commitment, Signed<Permit>>,
+    commitments: BTreeMap<P::Commitment, Signed<P::Permit>>,
     /// The first valid ballot of each N_e.
-    ballots: BTreeMap<Nullifier, Vote>,
+    ballots: BTreeMap<P::Nullifier, Vote>,
     /// The first valid survey answer of each counted N_e.
-    pub survey: BTreeMap<Nullifier, SurveyAnswer>,
+    pub survey: BTreeMap<P::Nullifier, SurveyAnswer>,
+    /// Every request that went through the relay, with the buckets its padding filled.
+    pub relayed_buckets: Vec<usize>,
 }
 
-impl Default for World {
+impl<P: Serve> Default for Services<P> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl World {
+impl<P: Serve> Services<P> {
     pub fn new() -> Self {
         Self {
             phase: ElectionPhase::Registration,
@@ -264,7 +561,13 @@ impl World {
             commitments: BTreeMap::new(),
             ballots: BTreeMap::new(),
             survey: BTreeMap::new(),
+            relayed_buckets: Vec::new(),
         }
+    }
+
+    /// The manifest of this election (its profile is `P`'s).
+    pub fn manifest(&self) -> Manifest {
+        manifest_for(P::proof_profile())
     }
 
     /// The keys built into the voter application: (administration, e-Devlet), base64.
@@ -285,14 +588,14 @@ impl World {
     }
 
     /// A ballot that another device with the same s sent first.
-    pub fn rival_ballot(&mut self, nullifier: Nullifier, vote: Vote) {
+    pub fn rival_ballot(&mut self, nullifier: P::Nullifier, vote: Vote) {
         self.ballots.entry(nullifier).or_insert(vote);
     }
 
     /// K and C_e of a voter who is already registered and prepared (the fixture of the Node tests).
     pub fn add_prepared_voter(&mut self, secret: &Secret) {
-        self.registered = Some(secret.registration_key());
-        let commitment = secret.commitment(&election_id());
+        self.registered = Some(Keys::of(secret));
+        let commitment = P::commitment(secret, &election_id());
         let permit = self.sign_permit(commitment);
         self.commitments.insert(commitment, permit);
     }
@@ -349,6 +652,8 @@ impl World {
             return None;
         }
         let (plain, response) = self.gateway.decapsulate(encrypted).ok()?;
+        self.relayed_buckets
+            .push(plain.len() / padding::REQUEST_BUCKET);
         let request = padding::decode_request(&plain).ok()?;
         let json = [("content-type".to_owned(), "application/json".to_owned())];
         let (status, body) = if request.method != "POST" || request.headers != json {
@@ -380,7 +685,10 @@ impl World {
                 if (r.identity.as_str(), r.password.expose()) != (IDENTITY, PASSWORD) {
                     return Err(refuse(ErrorCode::Unauthorized));
                 }
-                self.registered = Some(r.registration_key);
+                self.registered = Some(Keys {
+                    narrow: r.registration_key,
+                    wide: r.registration_key_wide,
+                });
                 let key = if self.faulty(Fault::WrongAcknowledgement) {
                     others()[0].registration_key()
                 } else {
@@ -412,9 +720,9 @@ impl World {
                 }
                 Ok(ok(&StatusResponse {
                     v: API_VERSION,
-                    registration_key: self.registered,
-                    registration_key_wide: None,
-                    fingerprint: self.registered.map(|k| k.fingerprint()),
+                    registration_key: self.registered.map(|k| k.narrow),
+                    registration_key_wide: self.registered.map(|k| k.wide),
+                    fingerprint: self.registered.map(|k| k.narrow.fingerprint()),
                 }))
             }
             _ => Err(refuse(ErrorCode::NotFound)),
@@ -438,24 +746,24 @@ impl World {
         }
     }
 
-    fn eligibility_leaves(&self) -> Vec<EligibilityLeaf> {
-        let mut keys: Vec<RegistrationKey> =
-            others().iter().map(Secret::registration_key).collect();
-        if !self.faulty(Fault::NotEligible) {
-            keys.extend(self.registered);
-        }
-        let mut leaves: Vec<EligibilityLeaf> = keys
+    /// The eligibility tree's leaves in this profile, sorted.
+    fn eligibility_leaves(&self) -> Vec<P::Digest> {
+        let mut leaves: Vec<P::Digest> = others()
             .iter()
-            .map(|k| k.eligibility_leaf(&election_id()))
+            .map(|s| P::eligibility_leaf(s, &election_id()))
             .collect();
-        leaves.sort_by(|a, b| a.digest().cmp(b.digest()));
+        if !self.faulty(Fault::NotEligible)
+            && let Some(keys) = &self.registered
+        {
+            leaves.push(P::leaf_of(keys, &election_id()));
+        }
+        leaves.sort();
         leaves
     }
 
-    fn eligibility_root(&self) -> (Vec<EligibilityLeaf>, Digest) {
+    fn eligibility_root(&self) -> (Vec<P::Digest>, P::Digest) {
         let leaves = self.eligibility_leaves();
-        let digests = leaves.iter().map(|l| *l.digest()).collect();
-        let tree = MerkleTree::build_sorted(digests, usize::from(DEPTH)).unwrap();
+        let tree = MerkleTree::build_sorted(leaves.clone(), usize::from(DEPTH)).unwrap();
         (leaves, tree.root())
     }
 
@@ -469,55 +777,33 @@ impl World {
         } else {
             &self.edevlet
         };
-        ok(&EligibilityTree {
-            v: API_VERSION,
-            root: Signed::sign(
-                EligibilityRoot {
-                    election_id: election_id(),
-                    root,
-                    leaf_count: leaves.len() as u32,
-                    tree_depth: DEPTH,
-                },
-                signer,
-            )
-            .unwrap(),
-            leaves,
-        })
+        ok(&P::eligibility_tree(election_id(), &leaves, root, signer))
     }
 
-    fn sign_permit(&self, commitment: Commitment) -> Signed<Permit> {
-        Signed::sign(
-            Permit {
-                election_id: election_id(),
-                commitment,
-            },
-            &self.edevlet,
-        )
-        .unwrap()
+    fn sign_permit(&self, commitment: P::Commitment) -> Signed<P::Permit> {
+        P::sign_permit(election_id(), commitment, &self.edevlet)
     }
 
     fn permit(&self, body: &[u8]) -> Result<Answer, Answer> {
-        let r: PermitRequest = parse(body)?;
-        let proof = deserialize(&r.proof.0).ok_or_else(|| refuse(ErrorCode::Forbidden))?;
-        let public = PermitPublic {
-            eligibility_root: self.eligibility_root().1,
-            election_id: r.election_id,
-            commitment: r.commitment,
-        };
-        if r.election_id != election_id()
-            || verify_permit(&proof, &public, usize::from(DEPTH)).is_err()
+        let r: P::PermitRequest = parse(body)?;
+        let (election, commitment, proof) = P::read_permit_request(&r);
+        if election != election_id()
+            || !P::verify_permit_proof(
+                proof,
+                self.eligibility_root().1,
+                &election,
+                P::commitment_digest(&commitment),
+                usize::from(DEPTH),
+            )
         {
             return Err(refuse(ErrorCode::Forbidden));
         }
         let commitment = if self.faulty(Fault::WrongPermit) {
-            others()[0].commitment(&election_id())
+            P::commitment(&others()[0], &election_id())
         } else {
-            r.commitment
+            commitment
         };
-        Ok(ok(&PermitResponse {
-            v: API_VERSION,
-            permit: self.sign_permit(commitment),
-        }))
+        Ok(ok(&P::permit_response(self.sign_permit(commitment))))
     }
 
     // --- The voting server -----------------------------------------------------------------------------------------
@@ -572,19 +858,19 @@ impl World {
         };
         if self.faulty(Fault::ForgedManifest) {
             // The forger can name itself as the administration, but not sign as the real one.
-            let mut m = manifest();
+            let mut m = self.manifest();
             m.keys.admin = self.rogue.public_key().clone();
             list(m.sign(&self.rogue).unwrap());
         } else if self.faulty(Fault::ForeignEdevletKey) {
-            let mut m = manifest();
+            let mut m = self.manifest();
             m.keys.e_devlet = self.rogue.public_key().clone();
             list(m.sign(&self.admin).unwrap());
         } else if self.faulty(Fault::ChangedManifest) {
-            let mut m = manifest();
+            let mut m = self.manifest();
             m.candidates[0].name = "Başka bir aday".into();
             list(m.sign(&self.admin).unwrap());
         } else {
-            list(manifest().sign(&self.admin).unwrap());
+            list(self.manifest().sign(&self.admin).unwrap());
         }
         ok(&ElectionList {
             v: API_VERSION,
@@ -593,54 +879,58 @@ impl World {
     }
 
     fn commitment(&mut self, body: &[u8]) -> Result<Answer, Answer> {
-        let r: CommitmentRequest = parse(body)?;
+        let r: P::CommitmentRequest = parse(body)?;
         if self.phase != ElectionPhase::Preparation {
             return Err(refuse(ErrorCode::WrongPhase));
         }
-        let permit = r
-            .permit
+        let signed = P::read_commitment_request(&r);
+        let permit = signed
             .verify(self.edevlet.public_key())
             .map_err(|_| refuse(ErrorCode::Forbidden))?;
-        let commitment = permit.commitment;
-        self.commitments.insert(commitment, r.permit);
+        let commitment = P::permitted(permit);
+        self.commitments.insert(commitment, signed.clone());
         Ok(Self::commitment_answer(commitment))
     }
 
-    fn commitment_answer(commitment: Commitment) -> Answer {
-        ok(&CommitmentResponse {
-            v: API_VERSION,
+    fn commitment_answer(commitment: P::Commitment) -> Answer {
+        ok(&P::commitment_response(
             commitment,
-            state: CommitmentState::Accepted,
-        })
+            CommitmentState::Accepted,
+        ))
     }
 
     fn commitment_status(&self, body: &[u8]) -> Result<Answer, Answer> {
-        let r: CommitmentStatusRequest = parse(body)?;
-        if self.commitments.contains_key(&r.commitment) {
-            Ok(Self::commitment_answer(r.commitment))
+        let r: P::CommitmentStatusRequest = parse(body)?;
+        let commitment = P::read_commitment_status(&r);
+        if self.commitments.contains_key(&commitment) {
+            Ok(Self::commitment_answer(commitment))
         } else {
             Err(refuse(ErrorCode::NotFound))
         }
     }
 
-    fn voting_leaves(&self) -> Vec<VotingLeaf> {
-        let mut leaves: BTreeMap<Commitment, Signed<Permit>> = others()
+    /// The voting tree's leaves with their permits, sorted by C_e.
+    fn voting_leaves(&self) -> Vec<(P::Commitment, Signed<P::Permit>)> {
+        let mut leaves: BTreeMap<P::Commitment, Signed<P::Permit>> = others()
             .iter()
-            .map(|s| s.commitment(&election_id()))
+            .map(|s| P::commitment(s, &election_id()))
             .map(|c| (c, self.sign_permit(c)))
             .collect();
         if !self.faulty(Fault::DroppedCommitment) {
             leaves.extend(self.commitments.clone());
         }
+        // A tree's leaves are sorted by their digests (the order of C_e's own `Ord` is the same).
+        let mut leaves: Vec<_> = leaves.into_iter().collect();
+        leaves.sort_by_key(|(c, _)| P::commitment_digest(c));
         leaves
-            .into_iter()
-            .map(|(commitment, permit)| VotingLeaf { commitment, permit })
-            .collect()
     }
 
-    fn voting_root(&self) -> (Vec<VotingLeaf>, Digest) {
+    fn voting_root(&self) -> (Vec<(P::Commitment, Signed<P::Permit>)>, P::Digest) {
         let leaves = self.voting_leaves();
-        let digests = leaves.iter().map(|l| *l.commitment.digest()).collect();
+        let digests = leaves
+            .iter()
+            .map(|(c, _)| P::commitment_digest(c))
+            .collect();
         let tree = MerkleTree::build_sorted(digests, usize::from(DEPTH)).unwrap();
         (leaves, tree.root())
     }
@@ -653,68 +943,62 @@ impl World {
             return refuse(ErrorCode::WrongPhase);
         }
         let (leaves, root) = self.voting_root();
-        ok(&VotingTree {
-            v: API_VERSION,
-            root: Signed::sign(
-                VotingRoot {
-                    election_id: election_id(),
-                    root,
-                    leaf_count: leaves.len() as u32,
-                    tree_depth: DEPTH,
-                },
-                &self.admin,
-            )
-            .unwrap(),
-            leaves,
-        })
+        ok(&P::voting_tree(election_id(), leaves, root, &self.admin))
     }
 
     fn ballot(&mut self, body: &[u8]) -> Result<Answer, Answer> {
-        let r: BallotRequest = parse(body)?;
+        let r: P::BallotRequest = parse(body)?;
+        let (election, nullifier, vote, proof) = P::read_ballot_request(&r);
         if self.phase != ElectionPhase::Voting {
             return Err(refuse(ErrorCode::WrongPhase));
         }
         if self.faulty(Fault::RivalBallot) {
-            self.rival_ballot(r.nullifier, Vote((r.vote.0 + 1) % CHOICES));
+            self.rival_ballot(nullifier, Vote((vote.0 + 1) % CHOICES));
         }
-        if !self.ballots.contains_key(&r.nullifier) {
-            let proof = deserialize(&r.proof.0).ok_or_else(|| refuse(ErrorCode::BadRequest))?;
-            let public = BallotPublic {
-                voting_root: self.voting_root().1,
-                election_id: r.election_id,
-                nullifier: r.nullifier,
-                vote: r.vote,
-            };
-            verify_ballot(&proof, &public, usize::from(DEPTH), CHOICES)
-                .map_err(|_| refuse(ErrorCode::BadRequest))?;
-            self.ballots.insert(r.nullifier, r.vote);
+        if !self.ballots.contains_key(&nullifier) {
+            if !P::verify_ballot_proof(
+                proof,
+                self.voting_root().1,
+                &election,
+                P::nullifier_digest(&nullifier),
+                vote,
+                usize::from(DEPTH),
+                CHOICES,
+            ) {
+                return Err(refuse(ErrorCode::BadRequest));
+            }
+            self.ballots.insert(nullifier, vote);
         }
-        Ok(self.ballot_answer(r.nullifier))
+        Ok(self.ballot_answer(nullifier))
     }
 
     /// As the voting server: once final, for counted N_e, with a valid survey proof; the first answer stands.
     fn answer_survey(&mut self, body: &[u8]) -> Result<Answer, Answer> {
-        let r: SurveyRequest = parse(body)?;
+        let r: P::SurveyRequest = parse(body)?;
+        let (election, nullifier, answer, proof) = P::read_survey_request(&r);
         if self.phase != ElectionPhase::Final {
             return Err(refuse(ErrorCode::WrongPhase));
         }
-        if !self.ballots.contains_key(&r.nullifier) {
+        if !self.ballots.contains_key(&nullifier) {
             return Err(refuse(ErrorCode::Forbidden));
         }
-        let proof = deserialize(&r.proof.0).ok_or_else(|| refuse(ErrorCode::BadRequest))?;
-        let public = SurveyPublic {
-            voting_root: self.voting_root().1,
-            election_id: r.election_id,
-            nullifier: r.nullifier,
-            answer: match r.answer {
-                SurveyAnswer::Confirm => zkv_circuits::stark::SurveyAnswer::Confirm,
-                SurveyAnswer::Dispute => zkv_circuits::stark::SurveyAnswer::Dispute,
-            },
+        let transcript_answer = match answer {
+            SurveyAnswer::Confirm => zkv_circuits::stark::SurveyAnswer::Confirm,
+            SurveyAnswer::Dispute => zkv_circuits::stark::SurveyAnswer::Dispute,
         };
-        verify_survey(&proof, &public, usize::from(DEPTH), CHOICES)
-            .map_err(|_| refuse(ErrorCode::BadRequest))?;
-        let first = !self.survey.contains_key(&r.nullifier);
-        let answer = *self.survey.entry(r.nullifier).or_insert(r.answer);
+        if !P::verify_survey_proof(
+            proof,
+            self.voting_root().1,
+            &election,
+            P::nullifier_digest(&nullifier),
+            transcript_answer,
+            usize::from(DEPTH),
+            CHOICES,
+        ) {
+            return Err(refuse(ErrorCode::BadRequest));
+        }
+        let first = !self.survey.contains_key(&nullifier);
+        let answer = *self.survey.entry(nullifier).or_insert(answer);
         Ok(ok(&SurveyResponse {
             v: API_VERSION,
             answer,
@@ -723,23 +1007,20 @@ impl World {
     }
 
     fn ballot_status(&mut self, body: &[u8]) -> Result<Answer, Answer> {
-        let r: BallotStatusRequest = parse(body)?;
-        if self.ballots.contains_key(&r.nullifier) {
-            Ok(self.ballot_answer(r.nullifier))
+        let r: P::BallotStatusRequest = parse(body)?;
+        let nullifier = P::read_ballot_status(&r);
+        if self.ballots.contains_key(&nullifier) {
+            Ok(self.ballot_answer(nullifier))
         } else {
             Err(refuse(ErrorCode::NotFound))
         }
     }
 
     /// The counted ballot of `nullifier` with its receipt, or "pending" while decisions are slow.
-    fn ballot_answer(&mut self, nullifier: Nullifier) -> Answer {
+    fn ballot_answer(&mut self, nullifier: P::Nullifier) -> Answer {
         if self.slow_decisions > 0 {
             self.slow_decisions -= 1;
-            return ok(&BallotResponse {
-                v: API_VERSION,
-                state: BallotState::Pending,
-                receipt: None,
-            });
+            return ok(&P::ballot_response(BallotState::Pending, None));
         }
         let election = if self.faulty(Fault::ReceiptOfAnotherElection) {
             ElectionId::from_bytes(&[8; 28]).unwrap()
@@ -752,11 +1033,8 @@ impl World {
             &self.server
         };
         let vote = self.ballots[&nullifier];
-        ok(&BallotResponse {
-            v: API_VERSION,
-            state: BallotState::Verified,
-            receipt: Some(Signed::sign(Receipt::new(election, nullifier, vote), signer).unwrap()),
-        })
+        let receipt = Signed::sign(P::receipt(election, nullifier, vote), signer).unwrap();
+        ok(&P::ballot_response(BallotState::Verified, Some(receipt)))
     }
 
     fn result(&self) -> Answer {
@@ -773,21 +1051,14 @@ impl World {
         } else {
             &self.admin
         };
-        ok(&ResultResponse {
-            v: API_VERSION,
-            result: Signed::sign(
-                ElectionResult {
-                    election_id: election_id(),
-                    valid_ballots: tally.iter().sum(),
-                    tally,
-                    eligible: self.eligibility_leaves().len() as u32,
-                    commitments: leaves.len() as u32,
-                    // Any digest: the device shows it, the verifier checks it.
-                    receipt_commitment: root,
-                },
-                signer,
-            )
-            .unwrap(),
-        })
+        // Any digest as the receipt commitment: the device shows it, the verifier checks it.
+        ok(&P::result_response(
+            election_id(),
+            tally,
+            self.eligibility_leaves().len() as u32,
+            leaves.len() as u32,
+            root,
+            signer,
+        ))
     }
 }

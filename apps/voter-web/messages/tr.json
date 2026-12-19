@@ -252,6 +252,7 @@
     "network_failed": "Sunucuya ulaşılamadı. Bağlantınızı denetleyip yeniden deneyin.",
     "no_record": "Bu cihazda kayıt yok.",
     "bad_record": "Bu cihazdaki kayıt bozulmuş. 24 kelimeyle geri yükleyin.",
+    "old_record": "Bu cihazdaki kayıt uygulamanın eski bir sürümüne ait. 24 kelimeyle geri yükleyin: kaydınız ve fişleriniz geri gelir.",
     "secret_exists": "Bu cihazda zaten bir gizli değer var.",
     "locked": "Oturum kapalı. PIN'inizi girin.",
     "wrong_pin": "PIN yanlış.",
