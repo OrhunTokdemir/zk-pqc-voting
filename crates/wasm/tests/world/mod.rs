@@ -338,6 +338,12 @@ pub type World = Services<Narrow>;
 /// The BabyBear⁸ election.
 pub type WideWorld = Services<Wide>;
 
+/// The voting tree's leaves of a profile: each C_e with the e-Devlet permit it was accepted with.
+type VotingLeaves<P> = Vec<(
+    <P as VoterProfile>::Commitment,
+    Signed<<P as VoterProfile>::Permit>,
+)>;
+
 pub const DEPTH: u8 = 3;
 /// Two candidates and the blank vote.
 pub const CHOICES: u32 = 3;
@@ -910,7 +916,7 @@ impl<P: Serve> Services<P> {
     }
 
     /// The voting tree's leaves with their permits, sorted by C_e.
-    fn voting_leaves(&self) -> Vec<(P::Commitment, Signed<P::Permit>)> {
+    fn voting_leaves(&self) -> VotingLeaves<P> {
         let mut leaves: BTreeMap<P::Commitment, Signed<P::Permit>> = others()
             .iter()
             .map(|s| P::commitment(s, &election_id()))
@@ -925,7 +931,7 @@ impl<P: Serve> Services<P> {
         leaves
     }
 
-    fn voting_root(&self) -> (Vec<(P::Commitment, Signed<P::Permit>)>, P::Digest) {
+    fn voting_root(&self) -> (VotingLeaves<P>, P::Digest) {
         let leaves = self.voting_leaves();
         let digests = leaves
             .iter()
