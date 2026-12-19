@@ -466,6 +466,13 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] `make e2e PROFILE=babybear8`; `e2e.yml`'de BabyBear⁸ seçimi aynı işte ikinci adım olarak.
 - [x] README'de CI ve lisans rozetleri.
 
+**Ara PR: CI süresi** (bitti; PR #36. Karar kaydında "CI süresi")
+
+- [x] `e2e.yml`'de üç uçtan uca seçim (sahte seçmenler, tarayıcıdaki seçmen, panel) ayrı koşucularda aynı anda; tek
+      paylaşılan Rust önbelleği.
+- [x] Panel testinin takvimi test koşusu için kısaltıldı (kayıt 2–3 dk sonra, hazırlık 3, ara 1, oylama 2 dk); test pencere
+      payını raporuna yazıyor; kabul ölçütü yerelde 1 ve CI'da 3 koşu, her pencerede ~60 s pay.
+
 **4b-ii. PR: ekranlar** (`faz-11b-ekranlar`) — seçmen uygulamasında profil adı ve açıklaması (TR + EN), BabyBear⁸ ispat süresine ve
 boyutuna uygun ilerleme metni, tarayıcıda BabyBear⁸ akışı testi (`make e2e-web` profili dahil); panel sihirbazında profil seçimi
 (BabyBear⁴ grup boyutuyla ya da BabyBear⁸, TR + EN açıklama) ve tarayıcı testi; ilgili README'ler.

@@ -16,7 +16,9 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
   testleri, `make test-chain` (ikisi de ci.yml `foundry`); *Arweave* = PostgreSQL ve kendi başlattığı
   ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`); *Birleştirici* = PostgreSQL ve Anvil ile
   birleştiricinin kuyruk döngüsü, release derlemesiyle, `make test-aggregator` (e2e.yml `e2e`); *Uçtan uca* =
-  `make e2e`, sahte seçmenlerle bütün bir oylama, ve `make e2e-web`, aynısı tarayıcıdaki bir seçmenle (e2e.yml `e2e`). Rust işinde PostgreSQL ve ağır testler,
+  `make e2e`, sahte seçmenlerle bütün bir oylama, iki ispat profilinde (e2e.yml `e2e`); `make e2e-web`, aynısı
+  tarayıcıdaki bir seçmenle (e2e.yml `e2e-web`); `make e2e-admin`, panelden kurulan bir oylama (e2e.yml
+  `e2e-admin`). Üç uçtan uca iş aynı anda, ayrı koşucularda çalışır. Rust işinde PostgreSQL ve ağır testler,
   Node işinde Arweave testi "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
 - Test adları kodda İngilizcedir; tablodaki adlar onlardan otomatik üretilir (`_` → boşluk).
@@ -1103,7 +1105,7 @@ oy gönderildikten sonra kapanan sayfa fişi sonraki açılışta alıyor; tek s
 **Özet:** `make e2e-web`: gerçek servislerdeki bütün bir oylamaya bir seçmen tarayıcıdan katılıyor; indirdiği fiş yayımlanan listeyle aynı.
 
 Kayıt, hazırlık, oy, fiş ve imzalı sonuç ekranlardan geçilerek yapılır; 8 sahte seçmen aynı anda oy verir. İndirilen fişi
-devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e`).
+devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e-web`).
 
 ### `apps/voter-web/browser/screens.test.mjs`
 **Özet:** Seçmen ekranlarda ilk açılıştan sonuca ve ankete kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor.
@@ -1177,7 +1179,7 @@ Faz 11b, "Doğrulayıcıda BabyBear⁸".
 **Özet:** `make e2e-web`'in sonunda bütün servisler kapalıyken, seçmen kendi bağlantısı ve fişiyle oylamayı tarayıcıda doğruluyor ve oyunu buluyor.
 
 Sayfa yalnızca Anvil ve ArLocal'a bağlanır; başka bir adrese ya da N_e içeren bir istek testi düşürür. Fiş, tarayıcıdaki
-seçmenin indirdiği dosyadır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e`).
+seçmenin indirdiği dosyadır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e-web`).
 
 ---
 
@@ -1189,7 +1191,10 @@ seçmenin indirdiği dosyadır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e
 Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonra panelde zaman çizelgesi, indirilen
 sonuç dosyaları ve kopyalama gerçek verilerle denetlenir. Sonda devtool'un bütün denetimleri (hile
 denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. En sonda sayfanın "Doğrulayıcı" düğmesi oylamayı,
-seçmen uygulamasındaki doğrulama bağlantısı da seçmenin kendi oyunu doğrulayıcı sayfasında gösterir. *İş:* Uçtan uca (`make e2e-admin`, e2e.yml `e2e`).
+seçmen uygulamasındaki doğrulama bağlantısı da seçmenin kendi oyunu doğrulayıcı sayfasında gösterir. Takvim bir test
+koşusu için kısaltılmıştır (kayıt 2–3 dk sonra kapanır; hazırlık 3, ara 1, oylama 2 dk); test, seçmenin hazırlığı ve oyu
+bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *İş:* Uçtan uca (`make e2e-admin`, e2e.yml
+`e2e-admin`). *Karar:* "CI süresi".
 *Karar:* Faz 10, "Sahte oylama sayfası".
 
 ### `scripts/test/demo.test.mjs`

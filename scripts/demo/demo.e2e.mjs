@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import playwright from 'playwright';
 import admin from '../../apps/admin-web/messages/tr.json' with { type: 'json' };
+import { toLocal } from '../../apps/admin-web/src/core/times.mjs';
 import { createSteps } from '../../apps/voter-web/browser/steps.mjs';
 import verifier from '../../apps/verifier-web/messages/tr.json' with { type: 'json' };
 import voter from '../../apps/voter-web/messages/tr.json' with { type: 'json' };
@@ -39,7 +40,7 @@ after(async () => {
   server?.close();
 });
 
-test('one person sets up, signs and votes in a mock election, with buttons only', { timeout: 60 * MINUTE }, async () => {
+test('one person sets up, signs and votes in a mock election, with buttons only', { timeout: 60 * MINUTE }, async (t) => {
   const context = await browser.newContext({ locale: 'tr-TR', viewport: { width: 1000, height: 900 } });
   const problems = [];
   context.on('console', (e) => e.type() === 'error' && problems.push(e.text()));
@@ -74,7 +75,11 @@ test('one person sets up, signs and votes in a mock election, with buttons only'
   const steps = createSteps(() => app, { account: () => account, pin: '28461937' });
   await steps.setUp(voter);
 
-  // As the administration: a new election with the ready-made quick schedule, a little shorter.
+  // As the administration: a new election from the ready-made quick schedule, shortened for a test run
+  // (docs/decisions.md, "CI süresi"). Registration closes at a chosen time two to three minutes ahead: the
+  // "as soon as possible" start leaves five, time for a person to read the election and sign it. Then 3 minutes
+  // of preparation, the 1-minute pause in which the voting root is signed (the wizard's advice: without it the
+  // voting opens late) and 2 minutes of voting.
   const panel = await follow(m.open_admin);
   const button = (name) => panel.getByRole('button', { name, exact: true });
   const sign = async (kind) => {
@@ -91,9 +96,18 @@ test('one person sets up, signs and votes in a mock election, with buttons only'
   await button(admin.wizard.next).click();
   await button(admin.wizard.next).click();
   await button(admin.wizard.preset_quick).click();
-  for (const [part, minutes] of [['preparation', 4], ['pause', 1], ['voting', 3]]) {
+  const cutoff = Math.ceil((Date.now() / 1000 + 2 * 60) / 60) * 60;
+  const lengths = { preparation: 3, pause: 1, voting: 2 };
+  await panel.getByLabel(admin.wizard.start_at, { exact: true }).check();
+  await panel.getByLabel(admin.wizard.start_date, { exact: true }).fill(toLocal(cutoff));
+  for (const [part, minutes] of Object.entries(lengths)) {
     await panel.getByLabel(admin.wizard[`length_${part}`], { exact: true }).fill(String(minutes));
   }
+  const preparationEnd = cutoff + lengths.preparation * 60;
+  const votingEnd = preparationEnd + (lengths.pause + lengths.voting) * 60;
+  // How much of a window was left when this voter's step was done, in the test's report: the shortened
+  // schedule is kept only while every run leaves about a minute (docs/decisions.md, "CI süresi").
+  const left = (step, end) => t.diagnostic(`${step}: ${Math.round(end - Date.now() / 1000)} s before its window closes`);
   await button(admin.wizard.next).click();
   await button(admin.wizard.create).click();
   await sign('election');
@@ -102,11 +116,13 @@ test('one person sets up, signs and votes in a mock election, with buttons only'
 
   await steps.showElection(voter, 'preparation', { within: 8 * MINUTE });
   await steps.prepare(voter, 2 * MINUTE);
+  left('preparation done', preparationEnd);
   await picture(panel, 'preparation');
   await sign('voting-root');
   await steps.showElection(voter, 'voting', { within: 5 * MINUTE });
   await steps.castChoice(voter, 1);
   await app.getByText(voter.receipt.counted_title).waitFor({ timeout: 2 * MINUTE });
+  left('ballot counted', votingEnd);
   await sign('result');
   await steps.showElection(voter, 'final', { within: 10 * MINUTE });
   await steps.button(voter.election.result).click();

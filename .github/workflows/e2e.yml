@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 #
 # Heavy tests: recursive aggregation of ballot proofs, merging, the independent verifier and the
-# BabyBear⁵ trial canary (`make test-heavy`, release); and the end-to-end election (`make e2e`): devtool's
-# 8 fake voters through the relay on Anvil + ArLocal, in both proof profiles (BabyBear⁴, then BabyBear⁸), with
-# the aggregator's loop and the Arweave writer tested first. Uses no secrets (only Anvil's public test key and keys made on the runner); see
-# docs/decisions.md for the workflow rules, enforced by scripts/check-workflows.mjs in guard.yml.
+# BabyBear⁵ trial canary (`make test-heavy`, release). And three end-to-end elections, each on its own runner
+# so that they run at the same time (docs/decisions.md, "CI süresi"):
+#   e2e        devtool's 8 fake voters through the relay on Anvil + ArLocal, in both proof profiles (BabyBear⁴,
+#              then BabyBear⁸), with the aggregator's loop and the Arweave writer tested first (`make e2e`);
+#   e2e-web    the same with one more voter in Chromium, and the verifier page (`make e2e-web`);
+#   e2e-admin  one person sets up, signs and votes in a mock election from the panel (`make e2e-admin`).
+# Uses no secrets (only Anvil's public test key and keys made on the runner); see docs/decisions.md for the
+# workflow rules, enforced by scripts/check-workflows.mjs in guard.yml.
 name: e2e
 
 on:
@@ -83,12 +87,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/test-summary.mjs --title "Heavy tests (make test-heavy)" cargo "$RUNNER_TEMP/test.log" >> "$GITHUB_STEP_SUMMARY"
 
-  # The whole election on one runner: Postgres (Compose), Anvil, ArLocal and every service, release with
-  # AVX2. The aggregator's loop and the writer are tested on their own first, so a failure names its part.
+  # The end-to-end jobs below share one setup: Postgres (Compose), Anvil, ArLocal and every service, release
+  # with AVX2. They build the same release programs, so they share one Rust cache; only e2e-admin, whose build
+  # is the widest (the services, devtool, admin-cli and the voter's WebAssembly), saves it, so the three never
+  # race to write it and the repository's 10 GB of caches hold one copy.
+  #
+  # Fake voters: the aggregator's loop and the writer are tested on their own first, so a failure names its
+  # part; then one election in each proof profile.
   e2e:
-    name: End-to-end election (8 fake voters, relay, Anvil + ArLocal)
+    name: End-to-end election (8 fake voters, relay, Anvil + ArLocal; BabyBear⁴ and BabyBear⁸)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +107,8 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: x86-64-v3
+          shared-key: x86-64-v3-e2e
+          save-if: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -143,14 +153,59 @@ jobs:
           make e2e PROFILE=babybear8
       - name: End-to-end BabyBear⁸ summary
         if: ${{ !cancelled() && steps.wide.outcome != 'skipped' }}
-        run: node scripts/test-summary.mjs --title "End-to-end election, BabyBear⁸ (make e2e PROFILE=babybear8)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
-      # The same system once more with a voter in Chromium. Its report replaces the last one in reports/e2e/,
-      # so that one is kept under its own name.
-      - name: Install pinned wasm-bindgen and Playwright's Chromium
         run: |
-          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools wasm-bindgen
-          npx --no playwright install --with-deps chromium
+          node scripts/test-summary.mjs --title "End-to-end election, BabyBear⁸ (make e2e PROFILE=babybear8)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
           mv reports/e2e reports/e2e-babybear8
+      # The run's public reports only (no fake voter's secret: those stay in data/, which is never uploaded).
+      - name: Upload the run reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: |
+            reports/e2e/
+            reports/e2e-fake-voters/
+            reports/e2e-babybear8/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The same system with one more voter, the guest, in Chromium; then the verifier page checks the election.
+  e2e-web:
+    name: End-to-end election with a voter in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: x86-64-v3-e2e
+          save-if: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/arlocal/package-lock.json
+      - name: Install pinned Foundry and wasm-bindgen (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools foundry
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools wasm-bindgen
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install the Node packages and Playwright's Chromium (lockfiles; ArLocal's git dependency is pinned by commit)
+        run: |
+          npm ci
+          npm --prefix tools/arlocal ci --allow-git=all
+          npx --no playwright install --with-deps chromium
+      # Random development keys and passwords under secrets/dev/; they exist only on this runner and are
+      # never printed.
+      - name: Generate the development keys
+        run: ZKV_CONFIG=e2e node scripts/keys-dev.mjs
       - name: End-to-end election with a voter in a browser
         id: web
         run: make e2e-web NODE_TEST_REPORT="$RUNNER_TEMP/e2e-web.jsonl"
@@ -159,12 +214,56 @@ jobs:
         run: |
           node scripts/test-summary.mjs --title "End-to-end election with a voter in a browser (make e2e-web)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
           node scripts/test-summary.mjs --title "The voter in the browser" node "$RUNNER_TEMP/e2e-web.jsonl" >> "$GITHUB_STEP_SUMMARY"
-      # A mock election from the page of `make demo`: one person sets it up, signs it and votes in it.
+      # The run's public report only (no fake voter's secret: those stay in data/, which is never uploaded).
+      - name: Upload the run report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-web-report
+          path: reports/e2e/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # A mock election from the page of `make demo`: one person sets it up, signs it and votes in it.
+  e2e-admin:
+    name: End-to-end election from the panel, in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      # The one job that saves the shared cache (see above).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: x86-64-v3-e2e
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/arlocal/package-lock.json
+      - name: Install pinned Foundry and wasm-bindgen (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools foundry
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools wasm-bindgen
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install the Node packages and Playwright's Chromium (lockfiles; ArLocal's git dependency is pinned by commit)
+        run: |
+          npm ci
+          npm --prefix tools/arlocal ci --allow-git=all
+          npx --no playwright install --with-deps chromium
+      # Random development keys and passwords under secrets/dev/; they exist only on this runner and are
+      # never printed.
+      - name: Generate the development keys
+        run: ZKV_CONFIG=e2e node scripts/keys-dev.mjs
       - name: End-to-end election from the panel, in a browser
         id: admin
-        run: |
-          mv reports/e2e reports/e2e-web
-          make e2e-admin NODE_TEST_REPORT="$RUNNER_TEMP/e2e-admin.jsonl"
+        run: make e2e-admin NODE_TEST_REPORT="$RUNNER_TEMP/e2e-admin.jsonl"
       - name: End-to-end panel summary
         if: ${{ !cancelled() && steps.admin.outcome != 'skipped' }}
         run: |
@@ -175,11 +274,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-report
-          path: |
-            reports/e2e/
-            reports/e2e-fake-voters/
-            reports/e2e-babybear8/
-            reports/e2e-web/
+          name: e2e-admin-report
+          path: reports/e2e/
           if-no-files-found: warn
           retention-days: 30
