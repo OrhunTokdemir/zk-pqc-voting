@@ -2225,3 +2225,26 @@ servis yolu (`faz-11b-servisler`). Faz altı PR'dır; PR 4 ve 5 aynen kalır.
 - **PR 4'e kalanlar:** devtool `scenario full --profile babybear8`, `make e2e`'nin profil seçeneği ve `e2e.yml` işi, cihazın BabyBear⁸
   ispatı ve dolgusu, yönetimin geniş kökleri imzalaması (admin-cli), doğrulayıcıların BabyBear⁸ yolu. Plan bunların bir kısmını PR 3'e
   koymuştu; cihaz ve yönetim aracı olmadan senaryo kurulamadığından taşındı.
+
+### PR 4'ün bölünmesi — teknik (2026-12-19)
+PR 4 (doğrulayıcılar ve arayüzler) iki faz altı PR'a bölündü; seçmen cihazı (`crates/wasm`, ~1.100 satır) bütünüyle dar profile göre
+yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 aynen kalır.
+- **4a, `faz-11b-dogrulama`:** `crates/verify`'ın BabyBear⁸ yolu, verifier-cli ve verifier-web, admin-cli'nin geniş kökü ve sonucu
+  imzalaması, imza öncesi tam yeniden sayım (iki profilde), "NIST uyumlu" kuralının belgeleri, BabyBear⁸'de ayrı ispatların boyutu.
+  Uçtan uca sınama sentetik ama gerçek imzalı ve gerçek ispatlı kayıtlarla yapılır.
+- **4b, `faz-11b-arayuzler`:** cihazın ve seçmen uygulamasının BabyBear⁸ ispatı ve 2 kovalık dolgusu, admin-api taslaklarında ve
+  admin-web sihirbazında profil seçimi, devtool `scenario full --profile babybear8`, `make e2e`'nin profil seçeneği, `e2e.yml` işi ve
+  bunların tarayıcı testleri. Cihazın yerel kasa biçimi değişeceği için 4b'nin başında sorulur.
+
+### "NIST uyumlu" ifadesi — kural (kullanıcı, 2026-12-19)
+- **Kural:** "NIST uyumlu" yalnızca gerçekten bir NIST standardını karşılayan parça için denir ve standardın adı yazılır: ML-DSA-65 →
+  FIPS 204, ML-KEM-768 → FIPS 203, SHA-256 → FIPS 180-4, SHA-3 → FIPS 202. Uyulan protokoller de yazılabilir (OHTTP RFC 9458, BHTTP
+  RFC 9292, TLS 1.3 RFC 8446); bunlar IETF standardıdır, NIST'in değil.
+- STARK, FRI, Poseidon2 ve BabyBear için NIST standardı yoktur; orada "NIST kategori N'ye denk hedef" ifadesi kalır.
+- **Algoritma uyumu** (FIPS 203/204/180-4/202) ile **FIPS 140-3 modül doğrulaması** (CMVP) ayrı tutulur: ikincisi yalnızca FIPS kipinde
+  doğrulanmış bir modül gerçekten kullanılıyorsa yazılır. NIST güvenlik kategorileri de ayrı bir kavramdır.
+- Hibritlerde (TLS X25519MLKEM768, OHTTP X-Wing) yalnızca ML-KEM bileşeni FIPS 203'tür.
+- Her iddia koddan ve kütüphaneden doğrulanarak yazılır (hangi kütüphane, hangi parametre seti). Liste: README "Güvenlik düzeyleri" ve
+  [`proof-profiles.md`](proof-profiles.md).
+- **Gerekçe:** önceki genel yasak ("NIST uyumlu deme") imza, KEM ve hash katmanlarının gerçek uyumunu gizliyordu. Faz 11b'nin ilk
+  talimatındaki "NIST uyumlu deme" satırının yerini alır.
