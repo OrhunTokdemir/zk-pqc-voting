@@ -272,10 +272,11 @@ pub const fn ballot_item_bytes(profile: ProofProfile) -> usize {
         ProofProfile::BabyBear8 => BABYBEAR8_BALLOT_ITEM_BYTES,
     }
 }
-/// A BabyBear⁴ ballot's published item, about.
-const BABYBEAR4_BALLOT_ITEM_BYTES: usize = 125_000;
-/// A BabyBear⁸ ballot's published item, about.
-const BABYBEAR8_BALLOT_ITEM_BYTES: usize = 400_000;
+/// A BabyBear⁴ ballot's published item: at most 122,710 bytes measured (docs/proof-profiles.md, "Ayrı ispatların
+/// boyutu"; `apps/devtool/examples/proof_sizes.rs`).
+const BABYBEAR4_BALLOT_ITEM_BYTES: usize = 123_000;
+/// A BabyBear⁸ ballot's published item: at most 404,547 bytes measured (same).
+const BABYBEAR8_BALLOT_ITEM_BYTES: usize = 405_000;
 
 /// The checks so far and what they established.
 #[derive(Clone, Debug, Default)]
