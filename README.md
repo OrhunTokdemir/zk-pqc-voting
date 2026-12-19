@@ -39,24 +39,25 @@ bitlerinin yarısıdır: kuantum rastgele kâhin modelinde (QROM) Fiat–Shamir 
 (Chiesa–Manohar–Spooner, 2019); Grover iyi paralelleşmediği için pratikte karamsardır. Ayrıntı ve kaynaklar:
 [`docs/decisions.md`](docs/decisions.md) (Faz 1, Faz 11b).
 
-| Bileşen | Klasik | Kuantum | Not |
-|---|---|---|---|
-| Poseidon2 özeti (8 BabyBear elemanı), ön görüntü | ~247 | ~124 | |
-| Poseidon2 özeti, çakışma | ~123,6 | ~123,6 | Doğum günü sınırı, NIST görüşü (256 bit hash çakışması = kat. 2); BHT ~82 yalnızca kuramsal alt sınır |
-| oylama_id (7 rastgele eleman) | ~216 | — | Gizli değil; tekrar olasılığı ihmal edilebilir |
-| Seçmen sırrı s (32 bayt) | 256 | 128 | Alan elemanlarına RFC 9380 hash_to_field ile |
-| ML-DSA-65 | kat. 3 | kat. 3 | FIPS 204 |
-| AES-256-GCM | 256 | 128 | kat. 5 |
-| SHA-256 | 128 çakışma, 256 ön görüntü | 128 | kat. 2 |
-| Oturum belirteci (256 bit) | 256 | 128 | |
-| Argon2id | parolaya bağlı | parolaya bağlı | OWASP alt sınırı m=19 MiB, t=2, p=1 |
-| Oy ve izin ispatı (STARK) | **101,5 tahmini** | 50,7 (yarılanmış) | **Bilinen sınır.** Mevcut profil (BabyBear⁴); 72,9 kanıtlanabilir. 128 bitlik BabyBear⁵ ispatları sabitlenmiş Plonky3-recursion ile birleştirilemedi (Faz 2 denemesi) |
-| Birleştirme ispatı (STARK) | **90,2 tahmini** | 45,1 (yarılanmış) | **Bilinen sınır**, yalnızca birleşik ispatı doğrulayan için. 32'lik grup ispatı; birleştirme 93,2; 74,0 kanıtlanabilir. Arweave'deki oy ispatlarından tam yeniden sayım birleştirme ispatına güvenmez, oy ispatının sınırına (101,5) dayanır |
+| Bileşen | Klasik | Kuantum | BabyBear⁸ profili | Not |
+|---|---|---|---|---|
+| Poseidon2 özeti (8 BabyBear elemanı), ön görüntü | ~247 | ~124 | Genişlik-32 Poseidon2, 15 eleman: genel ~463; cebirsel analiz 128 | |
+| Poseidon2 özeti, çakışma | ~123,6 | ~123,6 | ~231,8 genel; cebirsel analiz 128 | Doğum günü sınırı, NIST görüşü (256 bit hash çakışması = kat. 2); BHT ~82 yalnızca kuramsal alt sınır |
+| oylama_id (7 rastgele eleman) | ~216 | — | Aynı | Gizli değil; tekrar olasılığı ihmal edilebilir |
+| Seçmen sırrı s (32 bayt) | 256 | 128 | Aynı (aynı s, aynı 24 kelime) | Alan elemanlarına RFC 9380 hash_to_field ile |
+| ML-DSA-65 | kat. 3 | kat. 3 | Aynı | FIPS 204 |
+| AES-256-GCM | 256 | 128 | Aynı | kat. 5 |
+| SHA-256 | 128 çakışma, 256 ön görüntü | 128 | Aynı; ayrıca STARK'ın iç katmanı (Merkle, Fiat–Shamir) | kat. 2 |
+| Oturum belirteci (256 bit) | 256 | 128 | Aynı | |
+| Argon2id | parolaya bağlı | parolaya bağlı | Aynı | OWASP alt sınırı m=19 MiB, t=2, p=1 |
+| Oy ve izin ispatı (STARK) | **101,5 tahmini** | 50,7 (yarılanmış) | **129,8 kanıtlanabilir**, ~65 yarılanmış; 224,5 tahmini (ikincil), ~112 yarılanmış. 76 sorgu, tuz 5 eleman | **Bilinen sınır.** Mevcut profil (BabyBear⁴); 72,9 kanıtlanabilir. 128 bitlik BabyBear⁵ ispatları sabitlenmiş Plonky3-recursion ile birleştirilemedi (Faz 2 denemesi) |
+| Birleştirme ispatı (STARK) | **90,2 tahmini** | 45,1 (yarılanmış) | Yok: her oy ispatı tek tek doğrulanır (tam yeniden sayım) | **Bilinen sınır**, yalnızca birleşik ispatı doğrulayan için. 32'lik grup ispatı; birleştirme 93,2; 74,0 kanıtlanabilir. Arweave'deki oy ispatlarından tam yeniden sayım birleştirme ispatına güvenmez, oy ispatının sınırına (101,5) dayanır |
 
-İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır.
+İspatların genel düzeyi, taahhüt hash'inin çakışma sınırıyla (~123,6 bit) sınırlıdır. BabyBear⁸ profilinde genel düzey 128 bittir:
+`min(129,8 kanıtlanabilir, 128)`; tavan, iç katmandaki SHA-256'nın çakışma direncidir.
 
-Bu değerler varsayılan profilin (BabyBear⁴ + birleştirme) değerleridir: oyları Ethereum'a yazılabilecek tek bir ispatta birleştirmek
-için seçildi ve bitleri bu yüzden düşüktür. İkinci profil (BabyBear⁸, Faz 11b'de yapılıyor) birleştirmesizdir ve 128 bit kanıtlanabilir
+"Klasik" ve "Kuantum" sütunları varsayılan profilin (BabyBear⁴ + birleştirme) değerleridir: oyları Ethereum'a yazılabilecek tek bir ispatta birleştirmek
+için seçildi ve bitleri bu yüzden düşüktür. İkinci profil (BabyBear⁸, tablodaki sütun) birleştirmesizdir ve 128 bit kanıtlanabilir
 sağlamlığı hedefler (76 sorguyla 129,8); geniş hash'ler kullanır. Ethereum'a ispat yazmaz, yalnızca N_e kaydını ve ispatsız imzalı sonucu
 yazar, çünkü bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Bir BabyBear⁸ oy ispatı ~403 KB'tır (varsayılan profilde ~121 KB);
 1.024 oyun yeniden sayımı ~414 MB indirir. Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).

@@ -2,7 +2,8 @@
 
 Her metriğin tanımı, birimi ve gizlilik notu. Canlı metrikler (Prometheus) ve deney raporları Faz 12'de
 eklenir; bu sayfa şimdilik çevrim dışı ölçümleri (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı;
-Faz 7: Ethereum'a yazımın gas'ı; Faz 8: uçtan uca oylama; Faz 9: seçmenin tarayıcısı) içerir.
+Faz 7: Ethereum'a yazımın gas'ı; Faz 8: uçtan uca oylama; Faz 9: seçmenin tarayıcısı; Faz 11b: iki ispat profili yan yana)
+içerir.
 
 ## Gizlilik kuralları
 
@@ -274,3 +275,95 @@ Faz 2).
 - WASM paketi: 4.046.957 bayt, `gzip -9` ile 867.370 bayt. Faz 2'deki paketten (2.186.996 bayt) büyüktür; OHTTP,
   ML-DSA doğrulaması, Argon2id, BIP-39 ve cihaz durumu eklendi.
 - WASM yüklemesi her satırda tek ölçümdür, yalnızca büyüklük sırası verir.
+
+## Faz 11b ölçümleri — iki ispat profili yan yana (2026-12-20)
+
+BabyBear⁴ + birleştirme (varsayılan) ve BabyBear⁸ (birleştirmesiz) profillerinin seçmen ispatları, paketleri ve 1.024 oyun yeniden
+sayımı ([`proof-profiles.md`](proof-profiles.md)). Makine: Intel Core i7-1165G7 (4 çekirdek / 8 iş parçacığı; AVX2, AVX-512 F/VL/BW/DQ/IFMA
+ve SHA-NI var), 30 GB bellek, Linux; Rust 1.100.1, Node 24.21.0, Playwright'ın Chromium 160 ve Firefox 162'si (ekransız). Bütün
+değerler **ölçümdür**; tahmin olanlar "tahmin" diye yazılır. Ham sonuçlar ve araçlar:
+[`reports/2026-12-20-faz-11b-olcumler/`](../reports/2026-12-20-faz-11b-olcumler/).
+
+Üç native derleme ayarı:
+
+| Ad | Ayar | Nerede kullanılır |
+|---|---|---|
+| Genel | `RUSTFLAGS` yok (x86-64) | Yerel `make` hedefleri |
+| AVX2 | `-C target-cpu=x86-64-v3` | CI (`heavy`, `e2e`) ve Faz 2–8 tabloları |
+| AVX-512 | `-C target-cpu=x86-64-v4` | Bu bölümün 1.024 oyluk koşuları; Plonky3 `avx512f` ile BabyBear için ayrı kod kullanır |
+
+### Seçmen ispatları, native
+
+`reports/2026-12-20-faz-11b-olcumler/tools/native.sh 21`: her derlemede
+`cargo run --release -p zk-pqc-voting-circuits --no-default-features --example bb8_metrics 21 <tür>`, her ispat türü ayrı süreçte
+(tepe bellek o türün kendisinin olsun diye), `RAYON_NUM_THREADS=1` ve `8`. Ağaç derinliği 10 (bir oylamanın en büyüğü), 4 seçenek;
+bir ısınma ispatından sonra 21 tekrarın ortancası. Süreler ms, ispat / doğrulama.
+
+| Derleme | İş parçacığı | BabyBear⁴ oy | BabyBear⁴ izin | BabyBear⁸ oy | BabyBear⁸ izin |
+|---|---|---:|---:|---:|---:|
+| Genel | 1 | 446,5 / 6,2 | 475,2 / 6,3 | 114,3 / 3,9 | 163,7 / 5,3 |
+| Genel | 8 | 166,6 / 9,5 | 152,5 / 9,1 | 49,8 / 5,5 | 50,0 / 5,5 |
+| AVX2 | 1 | 93,9 / 4,9 | 89,8 / 4,7 | 40,4 / 3,2 | 38,5 / 3,2 |
+| AVX2 | 8 | 31,5 / 5,5 | 34,0 / 6,0 | 24,1 / 4,6 | 23,9 / 4,5 |
+| AVX-512 | 1 | 52,4 / 4,2 | 50,5 / 4,0 | 35,9 / 3,0 | 34,4 / 3,0 |
+| AVX-512 | 8 | 21,6 / 5,5 | 25,2 / 6,0 | 20,8 / 4,2 | 20,8 / 4,2 |
+
+| Tepe bellek (sürecin `VmHWM`'i, MiB) | BabyBear⁴ | BabyBear⁸ |
+|---|---:|---:|
+| 1 iş parçacığı | 12,8–13,3 | 19,9–20,3 |
+| 8 iş parçacığı | 13,7–14,5 | 22,4–22,8 |
+
+- **BabyBear⁸ ispatı her derlemede daha hızlıdır.** İspatçının işinin çoğu iç katmanın hash'idir: BabyBear⁸'de SHA-256 (SHA-NI ile
+  donanımda), BabyBear⁴'te Poseidon2. BabyBear⁴ vektör komutlarından çok kazanır (genelden AVX-512'ye ~8,5 kat), BabyBear⁸ az (~3,2 kat).
+- AVX-512, AVX2'ye göre BabyBear⁴'ü tek iş parçacığında ~1,8 kat, BabyBear⁸'i ~1,1 kat hızlandırır.
+- Doğrulama iki profilde de birkaç ms'dir; çok iş parçacığı doğrulamayı yavaşlatır (iş bölüştürmeye değmeyecek kadar küçük; Faz 8'deki
+  gözlem).
+- Bellek ispat başına küçüktür; tepe değer sürecin tamamıdır (program ve kütüphaneler dahil).
+- **İspat boyutu** (bu ölçümlerin bütün ispatları, 126'şar): BabyBear⁴ oy 118.613–122.965, izin 119.181–123.662 bayt; BabyBear⁸ oy
+  399.302–405.638, izin 400.118–405.590 bayt. Ortancalar ve anket ispatı: [`proof-profiles.md`](proof-profiles.md), "Ayrı ispatların
+  boyutu".
+- Faz 2'deki AVX2 değerleriyle (oy 81 ms, izin 93 ms; başka gün) aynı büyüklüktedir.
+
+### Seçmen ispatları, WASM (Node) ve tarayıcı
+
+`reports/2026-12-20-faz-11b-olcumler/tools/wasm.sh 11`: yalnızca ölçüm için bir wasm32 düzeneği (`tools/wasmbench`, ürün kodu ve
+workspace üyesi değil), seçmen uygulamasının derlemesiyle aynı ayarlarla (tek iş parçacığı, cargo'nun varsayılan release ayarı), `simd128`
+kapalı ve açık. Node'da ve tarayıcıda bir Web Worker içinde (uygulamanın ispatladığı yer). Her ispat türü kendi örneğinde
+(instance); bir soğuk ispattan sonra 11 tekrarın ortancası; doğrulama ispatın çözülmesini (decode) de içerir. Süreler ms, ispat / doğrulama.
+Seçmen paketinde BabyBear⁸ için ayrı bir doğrulama işlevi olmadığı için düzenek kullanıldı; ispat işlevleri pakettekilerle aynıdır.
+
+| Çalışma ortamı | `simd128` | BabyBear⁴ oy | BabyBear⁴ izin | BabyBear⁸ oy | BabyBear⁸ izin |
+|---|---|---:|---:|---:|---:|
+| Node 24.21.0 | kapalı | 467 / 7,5 | 527 / 7,5 | 270 / 8,3 | 284 / 8,3 |
+| Node 24.21.0 | açık | 913 / 13,3 | 890 / 12,9 | 204 / 8,7 | 203 / 8,6 |
+| Chromium 160 | kapalı | 539 / 7,4 | 530 / 7,5 | 271 / 8,3 | 302 / 7,9 |
+| Chromium 160 | açık | 869 / 12,8 | 964 / 12,9 | 204 / 8,8 | 206 / 8,6 |
+| Firefox 162 | kapalı | 660 / 10 | 660 / 10 | 338 / 11 | 310 / 9 |
+| Firefox 162 | açık | 862 / 13 | 802 / 12 | 194 / 9 | 228 / 9 |
+
+- **Tepe bellek** (WASM doğrusal belleğinin son boyu; WASM belleği yalnızca büyür): BabyBear⁴ 9,4–14,7 MiB, BabyBear⁸ 16,7–26,9 MiB.
+  Aynı türde ortamdan ortama değişir, çünkü bellek ayırıcının büyüme adımlarına bağlıdır.
+- Uygulamanın derlemesinde (`simd128` kapalı) BabyBear⁸ ispatı tarayıcıda BabyBear⁴'ünkünün ~yarısı kadar sürer.
+- **Bulgu:** `simd128` BabyBear⁴'ü 1,2–2,0 kat yavaşlatır (Faz 9'daki gözlem), BabyBear⁸'i ise 1,3–1,7 kat hızlandırır. Uygulama
+  Faz 9 kararıyla `simd128` olmadan derlenir; bu bölüm bunu değiştirmez.
+- Firefox'un zamanlayıcısı ms çözünürlüklüdür; değerleri tam sayıdır.
+- PR 2'nin ölçümünde (LTO'lu düzenek) BabyBear⁸ oy ispatı Node'da 242 ms idi; burada uygulamanın ayarıyla (LTO yok) 270 ms.
+
+### Paketler
+
+`make wasm-pkg`; `simd128` derlemesi `make browser-measure`'ın ilk iki adımıyla. Rust 1.100.1, wasm-bindgen 0.2.130. Paketler iki
+profilin de kodunu taşır; profil başına ayrı paket yoktur.
+
+| Paket | Bayt | `gzip -9` |
+|---|---:|---:|
+| Seçmen uygulaması (`target/wasm-pkg/web`, `simd128` yok) | 5.102.250 | 1.004.813 |
+| Seçmen uygulaması, `simd128` (`target/wasm-pkg/web-simd`; ölçüm için) | 5.001.430 | 972.057 |
+| Doğrulama sayfası (`target/wasm-pkg/verify`) | 2.431.613 | 475.191 |
+
+Faz 9'daki seçmen paketi 4.046.957 bayttı (`gzip -9` ile 867.370); büyüme BabyBear⁸ yolundan (genişlik-32 Poseidon2, `stark_bb8`,
+SHA-256 iç katmanı) ve Faz 10–11'in eklerinden gelir.
+
+### 1.024 oyun yeniden sayımı (yerelde, Anvil + ArLocal)
+
+ÖLÇÜM SÜRÜYOR
+
