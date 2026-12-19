@@ -148,7 +148,9 @@ function answer(w, method, path, body, query) {
     return ok({ drafts: w.drafts.map((d) => ({ election_id: d.manifest.election_id, name: d.manifest.name, schedule: d.manifest.schedule, created_at: d.created_at })) });
   }
   if (path === '/v1/admin/drafts') {
-    const made = { ...manifest(IDS.created, body.name, body.schedule), ...body, candidates: body.candidates.map((c, i) => ({ ...c, number: i + 1, image: null })) };
+    // As the server: the profile's name becomes the manifest's profile, BabyBear⁴ with the server's group size.
+    const proof_profile = body.proof_profile === 'babybear8' ? 'babybear8' : { babybear4: { group_size: 2 } };
+    const made = { ...manifest(IDS.created, body.name, body.schedule), ...body, proof_profile, candidates: body.candidates.map((c, i) => ({ ...c, number: i + 1, image: null })) };
     w.drafts.push({ manifest: made, images: body.candidates.flatMap((c, i) => (c.image ? [{ number: i + 1, data: c.image }] : [])), created_at: w.now });
     return ok({ election_id: IDS.created });
   }

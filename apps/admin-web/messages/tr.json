@@ -72,7 +72,12 @@
     "age_between": "{min}–{max}",
     "provinces": "İller",
     "provinces_all": "Bütün iller",
-    "most": "En çok seçmen"
+    "most": "En çok seçmen",
+    "proof_profile": "İspat profili",
+    "count": "Sayımın ispatı",
+    "count_groups": "{group} oyluk gruplar, tek bir birleşik ispat",
+    "count_groups_server": "Gruplar hâlinde tek bir birleşik ispat (grup boyutunu sunucu belirler)",
+    "count_recount": "Birleştirme yok: her oy ispatı tek tek doğrulanır"
   },
   "draft": {
     "title": "Taslak",
@@ -166,7 +171,8 @@
     "ballot-proof": "Oy ispatı",
     "ballot-list": "Sayılan oylar listesi",
     "layer-proof": "Ara katman ispatı",
-    "aggregate-proof": "Birleşik ispat"
+    "aggregate-proof": "Birleşik ispat",
+    "result-packet": "İmzalı sonuç (ispatsız)"
   },
   "result": {
     "title": "Sonuç",
@@ -193,7 +199,8 @@
     "survey_text": "Sayılan oyların sahipleri, oylarının verdikleri gibi sayılıp sayılmadığını yanıtlar. Her yanıt, yalnızca o oyun sahibinin üretebileceği bir ispat taşır. Toplamlar oylama sunucusunun sayımıdır ve sonucun parçası değildir.",
     "survey_confirm": "Doğru sayıldı",
     "survey_dispute": "İtiraz",
-    "survey_disputed": "İtiraz eden seçmenler var. Fişleri ve bağımsız doğrulayıcının sonucu itirazı inceleme yoludur."
+    "survey_disputed": "İtiraz eden seçmenler var. Fişleri ve bağımsız doğrulayıcının sonucu itirazı inceleme yoludur.",
+    "official_recount": "Resmî sonuç: her oy ispatı tek tek doğrulanarak sayıldı (BabyBear⁸, birleşik ispat yok) ve imzanızı taşıyor."
   },
   "sign": {
     "kind_election": "bildirge",
@@ -374,7 +381,10 @@
     "problem_length_pause": "Ara bir tam sayı olmalı; sıfır olabilir.",
     "problem_length_voting": "Oylama süresi sıfırdan büyük bir tam sayı olmalı.",
     "copied": "“{name}” kopyalandı. Her şeyi değiştirebilirsiniz; takvimi yeniden seçmeniz gerekir.",
-    "copied_no_pictures": "Resimler gelmedi: o oylama bu panelden hazırlanmamış. Gerekirse resimleri yeniden seçin."
+    "copied_no_pictures": "Resimler gelmedi: o oylama bu panelden hazırlanmamış. Gerekirse resimleri yeniden seçin.",
+    "proof_profile": "İspat profili",
+    "profile_babybear4": "Oy ispatları gruplar hâlinde birleştirilir; Ethereum'a tek bir birleşik ispat yazılır. Grup boyutunu sunucu belirler. Her oy ispatı ~120 KB.",
+    "profile_babybear8": "Daha geniş özetler ve en az 128 bitlik kanıtlanabilir ispat güvenliği. Birleştirme yok: sayım ve bağımsız doğrulama her oy ispatını tek tek denetler (1.024 oyda ~414 MB indirme). Her oy ispatı ~400 KB."
   },
   "errors": {
     "unknown": "Beklenmeyen bir hata oluştu ({code}).",

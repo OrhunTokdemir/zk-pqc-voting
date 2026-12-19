@@ -197,6 +197,9 @@ function Published({ publication, manifest }) {
   const t = useTranslations('published');
   const kind = useTranslations('kind');
   const { items, ballot_proofs: proofs, layer_proofs: layers, on_ethereum: onEthereum } = publication;
+  // In a BabyBear⁸ election the item of kind `aggregate-proof` is the signed result without a proof
+  // (docs/proof-profiles.md): it is named for what it holds.
+  const itemKind = (k) => (k === 'aggregate-proof' && manifest.proof_profile === 'babybear8' ? 'result-packet' : k);
   return (
     <>
       <h2>{t('title')}</h2>
@@ -204,7 +207,7 @@ function Published({ publication, manifest }) {
         rows={[
           [t('ethereum', { profile: manifest.ethereum.profile }), t(onEthereum ? 'written' : 'not_yet')],
           ...items.map((item) => [
-            `${kind.has(item.kind) ? kind(item.kind) : item.kind} (Arweave)`,
+            `${kind.has(itemKind(item.kind)) ? kind(itemKind(item.kind)) : item.kind} (Arweave)`,
             item.arweave_id ? <Code key={item.sha256}>{item.arweave_id}</Code> : t('not_yet'),
           ]),
           [t('proofs'), t('proofs_done', { uploaded: proofs.uploaded, total: proofs.total })],

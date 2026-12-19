@@ -28,7 +28,12 @@ export function Result({ id, onBack }) {
       <Loading live={election.error ? election : tally} />
       {manifest && votes && (
         <>
-          {signed ? <Notice kind="success">{t('official')}</Notice> : <Notice kind="warning">{t('unofficial')}</Notice>}
+          {/* BabyBear⁸ has no aggregate proof: its result rests on every ballot proof, checked one by one. */}
+          {signed ? (
+            <Notice kind="success">{t(manifest.proof_profile === 'babybear8' ? 'official_recount' : 'official')}</Notice>
+          ) : (
+            <Notice kind="warning">{t('unofficial')}</Notice>
+          )}
           {differs && <Notice kind="danger">{t('differs')}</Notice>}
           {sum === 0 && <Notice kind="warning">{t('no_votes')}</Notice>}
           <table>

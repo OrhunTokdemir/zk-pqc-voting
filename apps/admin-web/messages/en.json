@@ -72,7 +72,12 @@
     "age_between": "{min}–{max}",
     "provinces": "Provinces",
     "provinces_all": "Every province",
-    "most": "Most voters"
+    "most": "Most voters",
+    "proof_profile": "Proof profile",
+    "count": "Proof of the count",
+    "count_groups": "Groups of {group} ballots, one aggregate proof",
+    "count_groups_server": "One aggregate proof over groups (the server sets the group size)",
+    "count_recount": "No aggregation: every ballot proof is verified one by one"
   },
   "draft": {
     "title": "Draft",
@@ -166,7 +171,8 @@
     "ballot-proof": "Ballot proof",
     "ballot-list": "List of counted ballots",
     "layer-proof": "Layer proof",
-    "aggregate-proof": "Aggregate proof"
+    "aggregate-proof": "Aggregate proof",
+    "result-packet": "Signed result (no proof)"
   },
   "result": {
     "title": "Result",
@@ -193,7 +199,8 @@
     "survey_text": "The owners of counted ballots say whether they were counted as cast. Every answer carries a proof only that ballot's owner can make. The totals are the voting server's count and not part of the result.",
     "survey_confirm": "Counted right",
     "survey_dispute": "Disputed",
-    "survey_disputed": "Some voters dispute their ballot. Their receipts and the independent verifier's result are the way to look into it."
+    "survey_disputed": "Some voters dispute their ballot. Their receipts and the independent verifier's result are the way to look into it.",
+    "official_recount": "Official result: counted by verifying every ballot proof one by one (BabyBear⁸, no aggregate proof) and signed by you."
   },
   "sign": {
     "kind_election": "manifest",
@@ -374,7 +381,10 @@
     "problem_length_pause": "The pause must be a whole number; zero is allowed.",
     "problem_length_voting": "The voting needs a whole number above zero.",
     "copied": "“{name}” was copied. You can change everything; the schedule has to be chosen anew.",
-    "copied_no_pictures": "The pictures did not come along: that election was not prepared in this panel. Choose them again if you need them."
+    "copied_no_pictures": "The pictures did not come along: that election was not prepared in this panel. Choose them again if you need them.",
+    "proof_profile": "Proof profile",
+    "profile_babybear4": "Ballot proofs are combined group by group; one aggregate proof goes to Ethereum. The server sets the group size. Each ballot proof is ~120 KB.",
+    "profile_babybear8": "Wider digests and at least 128 bits of provable proof security. No aggregation: the count and the independent verification check every ballot proof one by one (~414 MB to download for 1,024 ballots). Each ballot proof is ~400 KB."
   },
   "errors": {
     "unknown": "An unexpected error occurred ({code}).",
