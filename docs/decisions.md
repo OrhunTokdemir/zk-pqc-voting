@@ -2379,6 +2379,21 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
 
   "Süre", e2e iş akışının toplam süresidir; eskiden ~30 dk'ydı.
 
+### PR öncesi yerel denetimler — karar (kullanıcı, 2026-12-19)
+- **Soru:** Yerelde koşan her denetim CI'da da var. Buna rağmen bir PR'dan önce bütün liste mi koşmalı? Liste test, test-db,
+  birleştirici, wasm, tarayıcı, iki profilde uçtan uca, heavy, deny ve licenses; yerelde 45–60 dk sürüyordu.
+- **Seçenekler:** her PR'da bütün liste; ya da hızlı denetimler ve değişikliğin kendi testleri, gerisi CI'da.
+- **Karar:** "ileride hızlı ve ilgili testler yeter, gerisi CI'da" (PR #37'den sonraki PR'lar için).
+- **Hep koşanlar:** `make test`, `make lint`, `gitleaks git --staged`.
+- **Değişikliğe göre:**
+  - İş akışları değiştiyse: `make check-workflows`.
+  - Ekranlar değiştiyse: `make browser-test`.
+  - Bir servis ya da cihaz değiştiyse: kendi testleri ve onu kapsayan uçtan uca.
+  - Birleştirme, devre ya da heavy testler değiştiyse: AVX2'li `test-heavy`.
+  - Bağımlılıklar değiştiyse: `deny` ve `licenses`.
+- **Gerekçe:** CI hepsini ~13 dk'da koşuyor. CI kırılırsa düzeltilip bir kez daha push edilir; hiçbir test geçsin diye gevşetilmez
+  ("CI süresi" kararı).
+
 ### Ekranlar — teknik (PR 4b-ii, 2026-12-19)
 - **Seçmen uygulaması:**
   - Oylamanın ayrıntısında, takvimin altında "İspat profili" satırı: ad ve tek cümlelik anlam. BabyBear⁴ için gruplar hâlinde birleşik
