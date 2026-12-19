@@ -12,6 +12,7 @@
 //! - [`device`]: one fake voter's requests and checks; [`admin`]: the administration's part; [`survey`]: the
 //!   survey after the result.
 //!   [`panel`]: the same part done by a person in the panel.
+//! - [`profile`]: what a run does differently in the BabyBear⁴ and BabyBear⁸ proof profiles.
 //! - [`net`]: relay (OHTTP) and direct clients; [`arweave`]: reading the items back from ArLocal.
 //! - [`limits`], [`stats`], [`store`], [`report`]: concurrency, timings, private files, the run report.
 //! - [`voter_config`]: the public keys and addresses for a development build of the voter application.
@@ -24,6 +25,7 @@ pub mod guest;
 pub mod limits;
 pub mod net;
 pub mod panel;
+pub mod profile;
 pub mod report;
 pub mod scenario;
 pub mod stats;

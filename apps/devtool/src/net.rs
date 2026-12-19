@@ -154,20 +154,22 @@ impl Net {
         })
     }
 
-    /// A voter request: a JSON `POST` to `target`, through the relay unless `--direct`. Returns the
-    /// answer and how long the exchange took (encryption included).
+    /// A voter request: a JSON `POST` to `target`, through the relay unless `--direct`, padded to
+    /// `buckets` OHTTP buckets (the election's profile's). Returns the answer and how long the exchange took
+    /// (encryption included).
     pub async fn voter_post(
         &self,
         target: Target,
         path: &str,
         body: &impl Serialize,
+        buckets: usize,
     ) -> Result<(Answer, Duration), String> {
         let json = serde_json::to_vec(body).map_err(|e| e.to_string())?;
         let mut wait = Duration::from_millis(500);
         for _ in 0..MAX_TRIES {
             let started = Instant::now();
             let answer = match &self.relay {
-                Some((relay, key)) => relayed(relay, key, target, path, &json).await?,
+                Some((relay, key)) => relayed(relay, key, target, path, &json, buckets).await?,
                 None => {
                     let c = match target {
                         Target::Voting => &self.voting,
@@ -238,9 +240,10 @@ async fn relayed(
     target: Target,
     path: &str,
     json: &[u8],
+    buckets: usize,
 ) -> Result<Answer, String> {
-    let padded =
-        padding::encode_request(target.authority(), path, json).map_err(|e| e.to_string())?;
+    let padded = padding::encode_request_padded(target.authority(), path, json, buckets)
+        .map_err(|e| e.to_string())?;
     let (enc_request, state) =
         encapsulate(key, SymmetricSuite::DEFAULT, &padded).map_err(|e| e.to_string())?;
     let reply = relay

@@ -17,13 +17,12 @@ use serde::{Deserialize, Serialize};
 use zk_pqc_voting_edevlet_mock::accounts::TestAccount;
 use zkv_api::API_VERSION;
 use zkv_api::edevlet::{Password, StatusRequest, StatusResponse};
-use zkv_api::publication::{BallotEntry, BallotList};
-use zkv_core::statement::Receipt;
 use zkv_core::statement::Signed;
-use zkv_core::{ElectionId, Nullifier, Vote};
+use zkv_core::{ElectionId, Vote};
 use zkv_pq_crypto::mldsa::PublicKey;
 
 use crate::net::Net;
+use crate::profile::Run;
 use crate::store;
 
 const INVITATION: &str = "guest.json";
@@ -116,27 +115,26 @@ impl Guest {
     }
 }
 
-/// The published entry that no fake voter cast: the guest's ballot, if there is one. More than one means
-/// that somebody else's ballot was counted.
-pub fn find_ballot(
-    published: &BallotList,
-    counted: &[(Nullifier, Vote, [u8; 32])],
-) -> Result<Option<BallotEntry>, String> {
+/// The published (N_e, vote) that no fake voter cast: the guest's ballot, if there is one. More than one
+/// means that somebody else's ballot was counted. `N` is the profile's N_e.
+pub fn find_ballot<N: Copy + Eq>(
+    published: &[(N, Vote)],
+    counted: &[(N, Vote, [u8; 32])],
+) -> Result<Option<(N, Vote)>, String> {
     let mut others = published
-        .entries
         .iter()
-        .filter(|e| counted.iter().all(|(n, _, _)| *n != e.nullifier));
-    let found = others.next().cloned();
+        .filter(|(nullifier, _)| counted.iter().all(|(n, _, _)| n != nullifier));
+    let found = others.next().copied();
     match others.count() {
         0 => Ok(found),
         more => Err(format!("{} published ballots are nobody's", more + 1)),
     }
 }
 
-/// Compares the guest's published ballot with the receipt the browser saved. Returns the check's result
-/// and what the report says about it (no N_e and no vote).
-pub fn compare(
-    found: Option<&BallotEntry>,
+/// Compares the guest's published ballot with the receipt the browser saved (the profile's signed receipt).
+/// Returns the check's result and what the report says about it (no N_e and no vote).
+pub fn compare<P: Run>(
+    found: Option<&(P::Nullifier, Vote)>,
     dir: &Path,
     server: &PublicKey,
     id: &ElectionId,
@@ -154,18 +152,17 @@ pub fn compare(
         }
         Err(e) => return Err(format!("{RECEIPT}: {e}")),
     };
-    let receipt: Signed<Receipt> =
+    let receipt: Signed<P::Receipt> =
         serde_json::from_slice(&file).map_err(|_| "the guest's receipt is not readable")?;
     let Ok(receipt) = receipt.verify(server) else {
         return Ok((false, "fişin imzası geçersiz"));
     };
-    let Some(entry) = found else {
+    let Some(&(nullifier, vote)) = found else {
         return Ok((false, "fiş var, oy listede yok"));
     };
-    let same = receipt.election_id == *id
-        && receipt.is_consistent()
-        && receipt.nullifier == entry.nullifier
-        && receipt.vote == entry.vote;
+    let same = P::receipt_fits(receipt, id)
+        && P::receipt_nullifier(receipt) == nullifier
+        && P::receipt_vote(receipt) == vote;
     Ok((
         same,
         if same {
@@ -184,29 +181,28 @@ mod tests {
         ElectionId::from_bytes(&[7; 28]).unwrap()
     }
 
-    fn entry(n: u8, vote: u32) -> BallotEntry {
-        BallotEntry {
-            nullifier: zkv_core::Secret::from_bytes([n; 32]).nullifier(&election()),
-            vote: Vote(vote),
-        }
+    fn entry(n: u8, vote: u32) -> (zkv_core::Nullifier, Vote) {
+        (
+            zkv_core::Secret::from_bytes([n; 32]).nullifier(&election()),
+            Vote(vote),
+        )
     }
 
     #[test]
     fn the_guest_is_the_one_entry_that_is_no_fake_voters() {
-        let list = |e: Vec<BallotEntry>| BallotList::new(election(), e).unwrap();
         let mut all = vec![entry(1, 0), entry(2, 1), entry(3, 2)];
-        all.sort_by_key(|e| e.nullifier);
+        all.sort_by_key(|e| e.0);
         let of = |keep: &[u32]| -> Vec<_> {
             all.iter()
-                .filter(|e| keep.contains(&e.vote.0))
-                .map(|e| (e.nullifier, e.vote, [0; 32]))
+                .filter(|e| keep.contains(&e.1.0))
+                .map(|e| (e.0, e.1, [0; 32]))
                 .collect()
         };
-        assert_eq!(find_ballot(&list(all.clone()), &of(&[0, 1, 2])), Ok(None));
-        let found = find_ballot(&list(all.clone()), &of(&[0, 1])).unwrap();
+        assert_eq!(find_ballot(&all, &of(&[0, 1, 2])), Ok(None));
+        let found = find_ballot(&all, &of(&[0, 1])).unwrap();
         assert_eq!(found, Some(entry(3, 2)));
         // Two unknown ballots: one of them is not the guest's.
-        assert!(find_ballot(&list(all.clone()), &of(&[0])).is_err());
+        assert!(find_ballot(&all, &of(&[0])).is_err());
     }
 
     #[test]

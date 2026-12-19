@@ -5,41 +5,35 @@
 //! 1. **Registration** (before the cutoff): K to e-Devlet; the signed acknowledgement must name exactly
 //!    this K ([`verify_registration_ack`]).
 //! 2. **Commitment** (preparation): proof 1 against the downloaded and checked eligibility tree, the
-//!    permit from e-Devlet (checked: [`verify_permit`]), then C_e with the permit and the proof to the
+//!    permit from e-Devlet (checked: `VoterProfile::verify_permit`), then C_e with the permit and the proof to the
 //!    voting server; the device asks for the decision until it is made.
 //! 3. **Ballot** (voting): proof 2 against the checked voting tree, (N_e, vote, proof) to the voting
 //!    server; the receipt must be signed by the server for exactly this election, N_e and vote
-//!    ([`verify_receipt`]).
+//!    (`VoterProfile::verify_receipt`).
 //!
 //! Injections send what a faulty or dishonest device would, and record how the system answered.
 //! Nothing here prints s, K, N_e or C_e.
+//!
+//! Every step is generic over the election's proof profile ([`Run`]): BabyBear⁴ or BabyBear⁸ values, bodies,
+//! proofs and checks, and every anonymous request padded to the profile's OHTTP buckets ([`Ctx::buckets`]).
+//! Registration sends both profiles' K, as the voter application does.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
 use tokio::sync::Semaphore;
-use zkv_api::edevlet::{
-    Password, PermitRequest, PermitResponse, RegisterRequest, RegisterResponse, verify_permit,
-    verify_registration_ack,
-};
-use zkv_api::publication::BallotProofItem;
-use zkv_api::voting::{
-    BallotRequest, BallotResponse, BallotState, BallotStatusRequest, CommitmentRequest,
-    CommitmentResponse, CommitmentState, CommitmentStatusRequest, SurveyAnswer, SurveyRequest,
-    SurveyResponse, verify_receipt,
-};
+use zkv_api::edevlet::{Password, RegisterRequest, RegisterResponse, verify_registration_ack};
+use zkv_api::voting::{BallotState, CommitmentState, SurveyAnswer, SurveyResponse};
 use zkv_api::{API_VERSION, ProofBytes};
-use zkv_circuits::stark::{
-    self, BallotInput, PermitInput, SurveyInput, prove_ballot, prove_permit, prove_survey,
-    serialize,
-};
+use zkv_circuits::stark;
 use zkv_core::merkle::MerkleTree;
-use zkv_core::statement::{Permit, Receipt, Signed};
-use zkv_core::{ElectionId, Nullifier, Secret, Vote};
+use zkv_core::statement::Signed;
+use zkv_core::{ElectionId, Secret, Vote};
 use zkv_pq_crypto::mldsa::{PublicKey, Seed, SigningKey};
 
 use crate::net::{Net, Target};
+use crate::profile::Run;
 use crate::stats::Stage;
 
 /// How long a device waits for a decision before giving up.
@@ -101,8 +95,12 @@ pub struct Ctx {
     pub requests: Arc<Semaphore>,
     /// Random wait of up to this many seconds before each voter request (0 in development).
     pub jitter_secs: f64,
-    /// The first receipt that checked out, kept for the independent verifier's run.
-    pub receipt: Arc<OnceLock<Signed<Receipt>>>,
+    /// OHTTP buckets every anonymous request is padded to: the election's profile's
+    /// (`VoterProfile::REQUEST_BUCKETS`), as the voter application pads them.
+    pub buckets: usize,
+    /// The first receipt that checked out, as the voter application saves it (the signed receipt's JSON),
+    /// kept for the independent verifier's run.
+    pub receipt: Arc<OnceLock<String>>,
 }
 
 /// One fake voter.
@@ -195,7 +193,10 @@ impl Ctx {
     ) -> Result<crate::net::Answer, String> {
         jitter(self.jitter_secs).await;
         let _permit = self.requests.acquire().await.map_err(|e| e.to_string())?;
-        let (answer, took) = self.net.voter_post(target, path, body).await?;
+        let (answer, took) = self
+            .net
+            .voter_post(target, path, body, self.buckets)
+            .await?;
         self.timings.add(Stage::Request, took);
         Ok(answer)
     }
@@ -247,28 +248,21 @@ pub async fn register(
 
 /// Proof 1, the permit and the commitment; `unsigned` sends the commitment with a permit e-Devlet never
 /// signed (an injection) instead.
-pub async fn commit(
+pub async fn commit<P: Run>(
     c: &Ctx,
     v: &Voter,
-    eligibility: &Arc<MerkleTree>,
+    eligibility: &Arc<MerkleTree<P::Digest>>,
     unsigned: bool,
 ) -> Result<CommitOutcome, String> {
     let id = c.election;
-    let commitment = v.secret.commitment(&id);
+    let commitment = P::commitment(&v.secret, &id);
     let proof = {
         let (secret, tree) = (v.secret.clone(), eligibility.clone());
         c.prove(Stage::PermitProof, move || {
-            let leaf = *secret.registration_key().eligibility_leaf(&id).digest();
+            let leaf = P::eligibility_leaf(&secret, &id);
             let position = tree.position(&leaf).ok_or("not in the eligibility tree")?;
             let path = tree.path(position).map_err(|e| e.to_string())?;
-            let (proof, _) = prove_permit(&PermitInput {
-                secret: &secret,
-                election_id: &id,
-                path: &path,
-                eligibility_root: tree.root(),
-            })
-            .map_err(|e| e.to_string())?;
-            Ok(serialize(&proof))
+            P::prove_permit(&secret, &id, &path, tree.root()).map_err(|e| e.to_string())
         })
         .await?
     };
@@ -280,72 +274,39 @@ pub async fn commit(
             *Secret::random().map_err(|e| e.to_string())?.expose_bytes(),
         ))
         .map_err(|e| e.to_string())?;
-        Signed::sign(
-            Permit {
-                election_id: id,
-                commitment,
-            },
-            &forger,
-        )
-        .map_err(|e| e.to_string())?
+        Signed::sign(P::permit(id, commitment), &forger).map_err(|e| e.to_string())?
     } else {
-        let answer = c
-            .send(
-                Target::Edevlet,
-                "/v1/permits",
-                &PermitRequest {
-                    v: API_VERSION,
-                    election_id: id,
-                    commitment,
-                    proof: ProofBytes(proof.clone()),
-                },
-            )
-            .await?;
+        let request = P::permit_request(id, commitment, ProofBytes(proof.clone()));
+        let answer = c.send(Target::Edevlet, "/v1/permits", &request).await?;
         if !answer.ok() {
             return Ok(CommitOutcome::Refused(format!("permit_{}", answer.code())));
         }
-        let response: PermitResponse = answer.json()?;
-        verify_permit(&response, &c.edevlet_key, &id, &commitment)
+        let response: P::PermitResponse = answer.json()?;
+        P::verify_permit(&response, &c.edevlet_key, &id, &commitment)
             .map_err(|e| format!("permit: {e}"))?;
-        response.permit
+        P::permit_of(response)
     };
 
     let started = Instant::now();
-    let answer = c
-        .send(
-            Target::Voting,
-            "/v1/commitments",
-            &CommitmentRequest {
-                v: API_VERSION,
-                permit,
-                proof: ProofBytes(proof),
-            },
-        )
-        .await?;
+    let request = P::commitment_request(permit, ProofBytes(proof));
+    let answer = c.send(Target::Voting, "/v1/commitments", &request).await?;
     if !answer.ok() {
         return Ok(CommitOutcome::Refused(answer.code()));
     }
-    let mut state = answer.json::<CommitmentResponse>()?.state;
+    let mut state = P::commitment_state(&answer.json::<P::CommitmentResponse>()?).1;
     while state == CommitmentState::Pending {
         if started.elapsed() > DECISION_TIMEOUT {
             return Err("commitment: no decision in time".into());
         }
         tokio::time::sleep(POLL).await;
+        let request = P::commitment_status_request(id, commitment);
         let answer = c
-            .send(
-                Target::Voting,
-                "/v1/commitments/status",
-                &CommitmentStatusRequest {
-                    v: API_VERSION,
-                    election_id: id,
-                    commitment,
-                },
-            )
+            .send(Target::Voting, "/v1/commitments/status", &request)
             .await?;
         if !answer.ok() {
             return Ok(CommitOutcome::Refused(answer.code()));
         }
-        state = answer.json::<CommitmentResponse>()?.state;
+        state = P::commitment_state(&answer.json::<P::CommitmentResponse>()?).1;
     }
     match state {
         CommitmentState::Accepted => {
@@ -358,27 +319,18 @@ pub async fn commit(
 }
 
 /// Proof 2 for `vote` against `tree` (its root may be the wrong one, for an injection).
-pub(crate) async fn ballot_proof(
+pub(crate) async fn ballot_proof<P: Run>(
     c: &Ctx,
     v: &Voter,
-    tree: &Arc<MerkleTree>,
+    tree: &Arc<MerkleTree<P::Digest>>,
     vote: Vote,
 ) -> Result<Vec<u8>, String> {
     let (secret, tree, id, choices) = (v.secret.clone(), tree.clone(), c.election, c.choices);
     c.prove(Stage::BallotProof, move || {
-        let leaf = *secret.commitment(&id).digest();
+        let leaf = P::commitment_digest(&P::commitment(&secret, &id));
         let position = tree.position(&leaf).ok_or("not in the voting tree")?;
         let path = tree.path(position).map_err(|e| e.to_string())?;
-        let (proof, _) = prove_ballot(&BallotInput {
-            secret: &secret,
-            election_id: &id,
-            path: &path,
-            voting_root: tree.root(),
-            vote,
-            choices,
-        })
-        .map_err(|e| e.to_string())?;
-        Ok(serialize(&proof))
+        P::prove_ballot(&secret, &id, &path, tree.root(), vote, choices).map_err(|e| e.to_string())
     })
     .await
 }
@@ -392,31 +344,24 @@ pub enum SurveyOutcome {
 }
 
 /// `v`'s survey proof for `answer`. Not timed: the survey is not one of the measured steps.
-pub(crate) async fn survey_proof(
+pub(crate) async fn survey_proof<P: Run>(
     c: &Ctx,
     v: &Voter,
-    tree: &Arc<MerkleTree>,
+    tree: &Arc<MerkleTree<P::Digest>>,
     answer: SurveyAnswer,
 ) -> Result<Vec<u8>, String> {
     let (secret, tree, id, choices) = (v.secret.clone(), tree.clone(), c.election, c.choices);
     let _permit = c.provers.acquire().await.map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
-        let leaf = *secret.commitment(&id).digest();
+        let leaf = P::commitment_digest(&P::commitment(&secret, &id));
         let position = tree.position(&leaf).ok_or("not in the voting tree")?;
         let path = tree.path(position).map_err(|e| e.to_string())?;
-        let (proof, _) = prove_survey(&SurveyInput {
-            secret: &secret,
-            election_id: &id,
-            path: &path,
-            voting_root: tree.root(),
-            choices,
-            answer: match answer {
-                SurveyAnswer::Confirm => stark::SurveyAnswer::Confirm,
-                SurveyAnswer::Dispute => stark::SurveyAnswer::Dispute,
-            },
-        })
-        .map_err(|e| e.to_string())?;
-        Ok(serialize(&proof))
+        let answer = match answer {
+            SurveyAnswer::Confirm => stark::SurveyAnswer::Confirm,
+            SurveyAnswer::Dispute => stark::SurveyAnswer::Dispute,
+        };
+        P::prove_survey(&secret, &id, &path, tree.root(), choices, answer)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "proof task failed".to_owned())?
@@ -424,19 +369,13 @@ pub(crate) async fn survey_proof(
 
 /// Sends a survey answer for `nullifier` with `proof`, which may be someone else's (an injection). A busy
 /// server is asked again, as the voter application does.
-pub(crate) async fn answer_survey(
+pub(crate) async fn answer_survey<P: Run>(
     c: &Ctx,
-    nullifier: Nullifier,
+    nullifier: P::Nullifier,
     answer: SurveyAnswer,
     proof: Vec<u8>,
 ) -> Result<SurveyOutcome, String> {
-    let request = SurveyRequest {
-        v: API_VERSION,
-        election_id: c.election,
-        nullifier,
-        answer,
-        proof: ProofBytes(proof),
-    };
+    let request = P::survey_request(c.election, nullifier, answer, ProofBytes(proof));
     let mut tries = 0;
     let a = loop {
         let a = c.send(Target::Voting, "/v1/survey", &request).await?;
@@ -463,70 +402,49 @@ pub(crate) async fn answer_survey(
 /// The status endpoint answers per N_e, not per ballot: when the rival counted, the status shows the
 /// rival's receipt, and this ballot is reported as the refused duplicate it is. Without a rival, a
 /// receipt for another vote is an error.
-async fn cast(
+async fn cast<P: Run>(
     c: &Ctx,
-    nullifier: Nullifier,
+    nullifier: P::Nullifier,
     vote: Vote,
     proof: Vec<u8>,
     rival: Option<Vote>,
 ) -> Result<BallotOutcome, String> {
     let id = c.election;
     c.timings.size(Size::BallotProof, proof.len());
-    let item = BallotProofItem {
-        v: API_VERSION,
-        election_id: id,
-        nullifier,
-        vote,
-        proof: ProofBytes(proof.clone()),
-    };
-    let item_sha256: [u8; 32] = Sha256::digest(item.to_bytes()).into();
+    let item_sha256: [u8; 32] =
+        Sha256::digest(P::ballot_item(id, nullifier, vote, proof.clone())).into();
     let started = Instant::now();
-    let answer = c
-        .send(
-            Target::Voting,
-            "/v1/ballots",
-            &BallotRequest {
-                v: API_VERSION,
-                election_id: id,
-                nullifier,
-                vote,
-                proof: ProofBytes(proof),
-            },
-        )
-        .await?;
+    let request = P::ballot_request(id, nullifier, vote, ProofBytes(proof));
+    let answer = c.send(Target::Voting, "/v1/ballots", &request).await?;
     if !answer.ok() {
         return Ok(BallotOutcome::Refused(answer.code()));
     }
-    let mut response: BallotResponse = answer.json()?;
-    while response.state == BallotState::Pending {
+    let mut response: P::BallotResponse = answer.json()?;
+    while P::ballot_state(&response).0 == BallotState::Pending {
         if started.elapsed() > DECISION_TIMEOUT {
             return Err("ballot: no decision in time".into());
         }
         tokio::time::sleep(POLL).await;
+        let request = P::ballot_status_request(id, nullifier);
         let answer = c
-            .send(
-                Target::Voting,
-                "/v1/ballots/status",
-                &BallotStatusRequest {
-                    v: API_VERSION,
-                    election_id: id,
-                    nullifier,
-                },
-            )
+            .send(Target::Voting, "/v1/ballots/status", &request)
             .await?;
         if !answer.ok() {
             return Ok(BallotOutcome::Refused(answer.code()));
         }
         response = answer.json()?;
     }
-    match response.state {
+    let (state, receipt) = P::ballot_state(&response);
+    match state {
         BallotState::Rejected(r) => Ok(BallotOutcome::Refused(r.as_str().to_owned())),
         s if s.is_counted() => {
-            match verify_receipt(&response, &c.server_key, &id, &nullifier, vote) {
+            match P::verify_receipt(&response, &c.server_key, &id, &nullifier, vote) {
                 Ok(()) => {
                     c.timings.add(Stage::BallotDecision, started.elapsed());
-                    if let Some(receipt) = &response.receipt {
-                        let _ = c.receipt.set(receipt.clone()); // only the first one is kept
+                    if let Some(receipt) = receipt
+                        && let Ok(json) = serde_json::to_string_pretty(receipt)
+                    {
+                        let _ = c.receipt.set(json); // only the first one is kept
                     }
                     Ok(BallotOutcome::Counted { item_sha256 })
                 }
@@ -534,7 +452,7 @@ async fn cast(
                 // this one lost the race.
                 Err(_)
                     if rival.is_some_and(|r| {
-                        verify_receipt(&response, &c.server_key, &id, &nullifier, r).is_ok()
+                        P::verify_receipt(&response, &c.server_key, &id, &nullifier, r).is_ok()
                     }) =>
                 {
                     Ok(BallotOutcome::Refused("duplicate".into()))
@@ -548,48 +466,51 @@ async fn cast(
 
 /// The voter's ballot(s) by `plan`; returns the outcome of each ballot sent, in order. `other_root`
 /// is a tree whose root is not the election's (for [`BallotPlan::WrongRoot`]).
-pub async fn vote(
+pub async fn vote<P: Run>(
     c: &Ctx,
     v: &Voter,
-    tree: &Arc<MerkleTree>,
-    other_root: &Arc<MerkleTree>,
+    tree: &Arc<MerkleTree<P::Digest>>,
+    other_root: &Arc<MerkleTree<P::Digest>>,
     plan: BallotPlan,
 ) -> Result<Vec<BallotOutcome>, String> {
-    let nullifier = v.secret.nullifier(&c.election);
+    let nullifier = P::nullifier(&v.secret, &c.election);
     match plan {
         BallotPlan::Honest(vote) => {
-            let proof = ballot_proof(c, v, tree, vote).await?;
-            Ok(vec![cast(c, nullifier, vote, proof, None).await?])
+            let proof = ballot_proof::<P>(c, v, tree, vote).await?;
+            Ok(vec![cast::<P>(c, nullifier, vote, proof, None).await?])
         }
         // A refused ballot does not use N_e up: the device then sends a correct one, which counts.
         BallotPlan::InvalidProof { proved, sent } => {
-            let proof = ballot_proof(c, v, tree, proved).await?;
-            let bad = cast(c, nullifier, sent, proof, None).await?;
-            let proof = ballot_proof(c, v, tree, proved).await?;
-            Ok(vec![bad, cast(c, nullifier, proved, proof, None).await?])
+            let proof = ballot_proof::<P>(c, v, tree, proved).await?;
+            let bad = cast::<P>(c, nullifier, sent, proof, None).await?;
+            let proof = ballot_proof::<P>(c, v, tree, proved).await?;
+            Ok(vec![
+                bad,
+                cast::<P>(c, nullifier, proved, proof, None).await?,
+            ])
         }
         BallotPlan::WrongRoot(vote) => {
-            let proof = ballot_proof(c, v, other_root, vote).await?;
-            let bad = cast(c, nullifier, vote, proof, None).await?;
-            let proof = ballot_proof(c, v, tree, vote).await?;
-            Ok(vec![bad, cast(c, nullifier, vote, proof, None).await?])
+            let proof = ballot_proof::<P>(c, v, other_root, vote).await?;
+            let bad = cast::<P>(c, nullifier, vote, proof, None).await?;
+            let proof = ballot_proof::<P>(c, v, tree, vote).await?;
+            Ok(vec![bad, cast::<P>(c, nullifier, vote, proof, None).await?])
         }
         // Sequential: the second ballot is sent after the first was decided, so it meets the 409.
         BallotPlan::Double { first, second } => {
-            let proof = ballot_proof(c, v, tree, first).await?;
-            let a = cast(c, nullifier, first, proof, None).await?;
-            let proof = ballot_proof(c, v, tree, second).await?;
-            let b = cast(c, nullifier, second, proof, None).await?;
+            let proof = ballot_proof::<P>(c, v, tree, first).await?;
+            let a = cast::<P>(c, nullifier, first, proof, None).await?;
+            let proof = ballot_proof::<P>(c, v, tree, second).await?;
+            let b = cast::<P>(c, nullifier, second, proof, None).await?;
             Ok(vec![a, b])
         }
         // Concurrent: both proofs first, then both ballots at once, each after its own random wait, so
         // both can be pending together and either can reach the server first.
         BallotPlan::Race { a, b } => {
-            let proof_a = ballot_proof(c, v, tree, a).await?;
-            let proof_b = ballot_proof(c, v, tree, b).await?;
+            let proof_a = ballot_proof::<P>(c, v, tree, a).await?;
+            let proof_b = ballot_proof::<P>(c, v, tree, b).await?;
             let send = |vote: Vote, proof: Vec<u8>, rival: Vote| async move {
                 jitter(RACE_SPREAD).await;
-                cast(c, nullifier, vote, proof, Some(rival)).await
+                cast::<P>(c, nullifier, vote, proof, Some(rival)).await
             };
             let (oa, ob) = tokio::join!(send(a, proof_a, b), send(b, proof_b, a));
             Ok(vec![oa?, ob?])

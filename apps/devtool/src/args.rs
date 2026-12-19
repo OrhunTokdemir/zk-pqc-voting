@@ -24,7 +24,10 @@ pub const USAGE: &str = "usage:
                                Arweave profile of the election (turbo-dev: the owner's own runs only)
       --distribution W,W,..    vote shares per choice, candidates then the blank vote (default even)
       --candidates C           number of candidates, 1-8 (default 2; a blank vote is always offered)
-      --group-size G           the manifest's ballots per group proof, 2-32 (default 32)
+      --profile babybear4|babybear8
+                               the election's proof profile (default babybear4; with --panel, the profile
+                               the panel's election must have)
+      --group-size G           the manifest's ballots per group proof, 2-32 (default 32; babybear4 only)
       --invalid P              share of voters who send a ballot whose proof is for another vote
       --double P               share of voters who send a second ballot after the first counted
       --race P                 share of voters who send two different ballots at the same time
@@ -87,7 +90,9 @@ pub struct Scenario {
     pub distribution: Option<Vec<f64>>,
     /// Candidates, 1 to 8; the blank vote comes on top.
     pub candidates: usize,
-    /// The manifest's ballots per group proof: a power of two, 2 to 32.
+    /// The election's proof profile (docs/decisions.md, "Faz 11b").
+    pub profile: Profile,
+    /// The manifest's ballots per group proof: a power of two, 2 to 32 (BabyBear⁴ only).
     pub group_size: u16,
     pub injections: Injections,
     /// Random wait of up to this many seconds before each device request (0 = none, development only).
@@ -103,6 +108,16 @@ pub struct Scenario {
     pub panel: bool,
     /// Run folder; `None` = `data/devtool/runs/<election hex>`.
     pub out: Option<PathBuf>,
+}
+
+/// `--profile`: the proof profile of the run's election.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Profile {
+    /// BabyBear⁴ ballot proofs, aggregated in groups.
+    #[default]
+    BabyBear4,
+    /// BabyBear⁸ ballot proofs, each verified on its own at the count.
+    BabyBear8,
 }
 
 /// Shares of fake voters who misbehave, each in one way (docs/TESTS.md, devtool).
@@ -189,6 +204,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
         arweave: None,
         distribution: None,
         candidates: 2,
+        profile: Profile::BabyBear4,
         group_size: 32,
         injections: Injections::default(),
         jitter_secs: 0.0,
@@ -199,6 +215,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     };
     // An option that says what the election is like; with `--panel` the person decides that.
     let mut shaped = None;
+    let mut group_size_given = false;
     let mut it = args.into_iter();
     while let Some(flag) = it.next() {
         match flag {
@@ -223,7 +240,15 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
             "--arweave" => s.arweave = Some(arweave_profile(value)?),
             "--distribution" => s.distribution = Some(distribution(value)?),
             "--candidates" => s.candidates = number(flag, value, 1, 8)?,
+            "--profile" => {
+                s.profile = match value {
+                    "babybear4" => Profile::BabyBear4,
+                    "babybear8" => Profile::BabyBear8,
+                    _ => return Err("--profile: babybear4 or babybear8".into()),
+                }
+            }
             "--group-size" => {
+                group_size_given = true;
                 let g = number(flag, value, 2, 32)?;
                 if !g.is_power_of_two() {
                     return Err("--group-size: a power of two from 2 to 32".into());
@@ -250,6 +275,9 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     }
     if s.voters == 0 {
         return Err("--voters is required".into());
+    }
+    if group_size_given && s.profile == Profile::BabyBear8 {
+        return Err("--group-size: a BabyBear⁸ election aggregates nothing".into());
     }
     if let (true, Some(flag)) = (s.panel, shaped) {
         return Err(format!("{flag} does not go with --panel"));
@@ -426,6 +454,9 @@ mod tests {
         assert!(by_hand.panel && by_hand.guest_secs.is_some());
         assert!(scenario("--voters 8 --panel --double 1%").unwrap().panel);
         assert_eq!(s.out, Some(PathBuf::from("x")));
+        assert_eq!(s.profile, Profile::BabyBear4);
+        let wide = scenario("--voters 8 --profile babybear8 --panel").unwrap();
+        assert_eq!((wide.profile, wide.panel), (Profile::BabyBear8, true));
         assert_eq!(
             parse(&args("report data/x")).unwrap(),
             Command::Report {
@@ -455,6 +486,9 @@ mod tests {
             "--voters 8 --guest 60 --register 10",
             "--voters 8 --register 60",
             "--voters 8 --guest 60 --register 60 --panel",
+            "--voters 8 --profile babybear16",
+            "--voters 8 --profile BabyBear8",
+            "--voters 8 --profile babybear8 --group-size 4",
         ] {
             assert!(scenario(bad).is_err(), "{bad}");
         }

@@ -19,6 +19,7 @@ use zkv_core::merkle::MerkleTree;
 
 use crate::device::{self, Ctx, SurveyOutcome, Voter};
 use crate::net::Net;
+use crate::profile::Run;
 
 /// Which answer the `k`-th counted fake voter gives.
 fn planned(k: usize) -> SurveyAnswer {
@@ -38,10 +39,10 @@ fn other(answer: SurveyAnswer) -> SurveyAnswer {
 
 /// Runs the survey for `voters` (the fake voters whose ballot counted) and returns the end check: whether it
 /// held, and what was seen.
-pub async fn run(
+pub async fn run<P: Run>(
     c: &Ctx,
     voters: &[Arc<Voter>],
-    tree: &Arc<MerkleTree>,
+    tree: &Arc<MerkleTree<P::Digest>>,
     guest: bool,
 ) -> Result<(bool, String), String> {
     let mut ok = true;
@@ -49,28 +50,28 @@ pub async fn run(
     let mut refused = 0;
     // The attempts first: none of them may leave anything behind.
     if let [a, b, ..] = voters {
-        let mine = a.secret.nullifier(&c.election);
+        let mine = P::nullifier(&a.secret, &c.election);
         let tries = [
             // Somebody who knows only a's N_e (public after the result) answers with their own proof.
             (
                 SurveyAnswer::Confirm,
-                device::survey_proof(c, b, tree, SurveyAnswer::Confirm).await?,
+                device::survey_proof::<P>(c, b, tree, SurveyAnswer::Confirm).await?,
             ),
             // a's proof for one answer, the other answer in the request.
             (
                 SurveyAnswer::Dispute,
-                device::survey_proof(c, a, tree, SurveyAnswer::Confirm).await?,
+                device::survey_proof::<P>(c, a, tree, SurveyAnswer::Confirm).await?,
             ),
             // a's ballot proof, as it is published on Arweave.
             (
                 SurveyAnswer::Confirm,
-                device::ballot_proof(c, a, tree, Vote(0)).await?,
+                device::ballot_proof::<P>(c, a, tree, Vote(0)).await?,
             ),
         ];
         for (answer, proof) in tries {
             attempts += 1;
             if matches!(
-                device::answer_survey(c, mine, answer, proof).await?,
+                device::answer_survey::<P>(c, mine, answer, proof).await?,
                 SurveyOutcome::Refused(_)
             ) {
                 refused += 1;
@@ -85,9 +86,9 @@ pub async fn run(
         let (c, v, tree) = (c.clone(), v.clone(), tree.clone());
         tasks.spawn(async move {
             let answer = planned(k);
-            let proof = device::survey_proof(&c, &v, &tree, answer).await?;
-            let outcome =
-                device::answer_survey(&c, v.secret.nullifier(&c.election), answer, proof).await?;
+            let proof = device::survey_proof::<P>(&c, &v, &tree, answer).await?;
+            let nullifier = P::nullifier(&v.secret, &c.election);
+            let outcome = device::answer_survey::<P>(&c, nullifier, answer, proof).await?;
             Ok::<_, String>((answer, outcome))
         });
     }
@@ -116,9 +117,9 @@ pub async fn run(
     let mut again = "";
     if let Some(a) = voters.first() {
         let answer = other(planned(0));
-        let proof = device::survey_proof(c, a, tree, answer).await?;
-        let outcome =
-            device::answer_survey(c, a.secret.nullifier(&c.election), answer, proof).await?;
+        let proof = device::survey_proof::<P>(c, a, tree, answer).await?;
+        let nullifier = P::nullifier(&a.secret, &c.election);
+        let outcome = device::answer_survey::<P>(c, nullifier, answer, proof).await?;
         let stood = outcome
             == SurveyOutcome::Stands {
                 answer: planned(0),

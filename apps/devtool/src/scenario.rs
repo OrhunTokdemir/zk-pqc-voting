@@ -24,6 +24,11 @@
 //! opens the account and waits for the registration; the ballot is the one in the published list that is
 //! no fake voter's, compared with the receipt the browser test saved.
 //!
+//! With `--profile babybear8` the election is of the BabyBear⁸ proof profile (docs/decisions.md, "Faz 11b"):
+//! wide values, BabyBear⁸ proofs, two-bucket requests, no aggregation (the count verifies every ballot
+//! proof), and checks 3 and 4 use the wide ballot list and receipt commitment. Everything after the
+//! accounts is written once, generic over the profile ([`crate::profile::Run`]).
+//!
 //! Tests and measurements use fake voters; the system is for real voters. Proofs, requests and checks
 //! are the voter application's; only the accounts and the administration's keys are development ones.
 
@@ -37,34 +42,29 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use zk_pqc_voting_aggregator::chain_cmd::{self, Command as ChainCommand, Paths};
-use zk_pqc_voting_aggregator::worker::layer_item;
 use zk_pqc_voting_edevlet_mock::accounts::{Argon2Cost, TestAccount, create_test_account};
-use zkv_api::edevlet::{EligibilityTree, verify_eligibility_tree};
-use zkv_api::publication::{BallotEntry, BallotList, Kind, Part};
-use zkv_api::voting::{ElectionPhase, VotingTree, verify_voting_tree};
+use zkv_api::publication::{Kind, Part};
+use zkv_api::voting::ElectionPhase;
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::{Chain, Contracts, Settings};
-use zkv_circuits::merge::layers;
-use zkv_circuits::publish::{ELECTION, ElectionFile};
-use zkv_circuits::receipts::{Receipts, receipt_commitment};
-use zkv_circuits::stark::{PermitInput, prove_permit};
 use zkv_config::Config;
 use zkv_core::codec::to_canonical_bytes;
-use zkv_core::field::Digest;
 use zkv_core::manifest::{EthAddress, Manifest, NamedAddress, Schedule, SolanaAddress};
 use zkv_core::merkle::MerkleTree;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
-use zkv_core::{Commitment, ElectionId, Secret, Vote};
+use zkv_core::suite::SuiteDigest as _;
+use zkv_core::{ElectionId, Secret, Vote};
 use zkv_db::Database;
 
 use crate::admin::{self, Keys, ManifestSpec};
-use crate::args::{Injections, Scenario};
+use crate::args::{Injections, Profile, Scenario};
 use crate::arweave::ItemKey;
 use crate::device::{self, BallotOutcome, BallotPlan, CommitOutcome, Ctx, Size, Timings, Voter};
 use crate::guest::{self, Guest};
 use crate::limits;
 use crate::net::Net;
 use crate::panel;
+use crate::profile::{Narrow, Run, Wide};
 use crate::stats::{self, Stage};
 use crate::store::{self, StoredVoter};
 
@@ -88,6 +88,10 @@ pub struct RunSummary {
     pub eth: String,
     pub arweave: String,
     pub candidates: usize,
+    /// The proof profile's name (`BabyBear⁴`, `BabyBear⁸`); runs from before the second profile have none.
+    #[serde(default)]
+    pub proof_profile: String,
+    /// Ballots per group proof; 0 in BabyBear⁸ (no aggregation).
     pub group_size: u16,
     pub tree_depth: u8,
     pub machine: Machine,
@@ -292,6 +296,7 @@ pub fn tree_depth(n: usize) -> u8 {
 fn describe(summary: &mut RunSummary, m: &Manifest, plan: &Assignment) {
     summary.election_id = m.election_id.to_hex();
     summary.candidates = m.candidates.len();
+    summary.proof_profile = m.proof_profile.name().to_owned();
     summary.group_size = m.group_size().unwrap_or(0);
     summary.tree_depth = m.tree_depth;
     summary.choices = m.candidates.iter().map(|c| c.name.clone()).collect();
@@ -486,17 +491,17 @@ fn random_password() -> Result<String, String> {
 }
 
 /// A tree whose root is not the election's but in which `own` still has a path: the leaves with one
-/// fresh leaf added (or, if the tree is full, one other leaf replaced).
-fn other_tree(
-    leaves: &[Digest],
-    own: &Digest,
+/// fresh leaf added (or, if the tree is full, one other leaf replaced). In the election's profile `P`.
+fn other_tree<P: Run>(
+    leaves: &[P::Digest],
+    own: &P::Digest,
     depth: u8,
     id: &ElectionId,
-) -> Result<MerkleTree, String> {
-    let fresh = *Secret::random()
-        .map_err(|e| e.to_string())?
-        .commitment(id)
-        .digest();
+) -> Result<MerkleTree<P::Digest>, String> {
+    let fresh = P::commitment_digest(&P::commitment(
+        &Secret::random().map_err(|e| e.to_string())?,
+        id,
+    ));
     let mut l = leaves.to_vec();
     if l.len() < 1 << depth {
         l.push(fresh);
@@ -507,23 +512,23 @@ fn other_tree(
     MerkleTree::build_sorted(l, usize::from(depth)).map_err(|e| e.to_string())
 }
 
-/// The receipt commitment of `entries` (ascending N_e) in groups of `2^group_depth`.
-fn rebuilt_receipt_commitment(
-    entries: &[(zkv_core::Nullifier, Vote)],
-    group_depth: usize,
-) -> Result<Digest, String> {
-    let slots = 1usize << group_depth;
-    let roots = entries
-        .chunks(slots)
-        .map(|g| Receipts::padded(g, slots).map(|r| r.root()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    Ok(receipt_commitment(&roots))
-}
-
 /// Runs `scenario full`. Returns the summary (also written to the run folder) whether or not every
 /// check passed; `Err` when the run could not go on.
 pub async fn full(
+    config: &Config,
+    root: &Path,
+    s: &Scenario,
+    eth: EthProfile,
+    arweave: ArweaveProfile,
+) -> Result<(RunSummary, PathBuf), String> {
+    match s.profile {
+        Profile::BabyBear4 => full_as::<Narrow>(config, root, s, eth, arweave).await,
+        Profile::BabyBear8 => full_as::<Wide>(config, root, s, eth, arweave).await,
+    }
+}
+
+/// [`full`] in the proof profile `P`.
+async fn full_as<P: Run>(
     config: &Config,
     root: &Path,
     s: &Scenario,
@@ -727,20 +732,15 @@ pub async fn full(
     // of the election's depth, timed. The windows then fit this machine (a slow machine gets more time).
     let proof_secs = {
         let probe = Secret::random().map_err(|e| e.to_string())?;
-        let leaf = *probe.registration_key().eligibility_leaf(&id).digest();
+        let leaf = P::eligibility_leaf(&probe, &id);
         let tree =
             MerkleTree::build_sorted(vec![leaf], usize::from(depth)).map_err(|e| e.to_string())?;
         let started = Instant::now();
         tokio::task::spawn_blocking(move || {
             let path = tree.path(0).map_err(|e| e.to_string())?;
-            prove_permit(&PermitInput {
-                secret: &probe,
-                election_id: &id,
-                path: &path,
-                eligibility_root: tree.root(),
-            })
-            .map(drop)
-            .map_err(|e| e.to_string())
+            P::prove_permit(&probe, &id, &path, tree.root())
+                .map(drop)
+                .map_err(|e| e.to_string())
         })
         .await
         .map_err(|_| "probe proof failed")??;
@@ -757,6 +757,10 @@ pub async fn full(
             province: PROVINCE,
             preparation: prep_secs,
             voting: vote_secs,
+            wide: matches!(
+                P::proof_profile(0),
+                zkv_core::manifest::ProofProfile::BabyBear8
+            ),
         };
         panel::wait_for_election(&net, keys.admin.public_key(), &need).await?
     } else {
@@ -785,7 +789,7 @@ pub async fn full(
                 id,
                 candidates: s.candidates,
                 tree_depth: depth,
-                group_size: s.group_size,
+                proof_profile: P::proof_profile(s.group_size),
                 schedule,
                 contracts: contracts
                     .named()
@@ -814,6 +818,13 @@ pub async fn full(
         signed.manifest.schedule,
     );
     let hex = id.to_hex();
+    if !P::is_profile_of(signed.manifest.proof_profile) {
+        return Err(format!(
+            "the election is of the {} profile, the run's devices prove in {}",
+            signed.manifest.proof_profile.name(),
+            P::KEY
+        ));
+    }
     let choices = signed.manifest.choice_count();
     let weights = s
         .distribution
@@ -847,16 +858,14 @@ pub async fn full(
     if !a.ok() {
         return Err(format!("eligibility tree: {}", a.code()));
     }
-    let eligibility: EligibilityTree = a.json()?;
-    verify_eligibility_tree(&eligibility, &keys.edevlet, &id, depth)
+    let eligibility: P::EligibilityTree = a.json()?;
+    let eligibility_leaves = P::verify_eligibility_tree(&eligibility, &keys.edevlet, &id, depth)
         .map_err(|e| format!("eligibility tree refused: {e}"))?;
     let eligibility_bytes = to_canonical_bytes(&eligibility).map_err(|e| e.to_string())?;
+    let eligible = eligibility_leaves.len() as u32;
     let eligibility_tree = Arc::new(
-        MerkleTree::build_sorted(
-            eligibility.leaves.iter().map(|l| *l.digest()).collect(),
-            usize::from(depth),
-        )
-        .map_err(|e| e.to_string())?,
+        MerkleTree::build_sorted(eligibility_leaves, usize::from(depth))
+            .map_err(|e| e.to_string())?,
     );
     // What every device task shares: the clients, the keys, the timing records, and two limits (proofs
     // at once, requests at once) that keep one machine from overloading itself or the relay.
@@ -870,12 +879,13 @@ pub async fn full(
         provers: Arc::new(Semaphore::new(provers)),
         requests: Arc::new(Semaphore::new(limits::MAX_IN_FLIGHT)),
         jitter_secs: s.jitter_secs,
+        buckets: P::REQUEST_BUCKETS,
         receipt: Arc::default(),
     };
     // All devices at once (bounded by the limits in `ctx`): permit proof → permit from e-Devlet →
     // commitment to the voting server → wait for its decision. An `unsigned` voter sends its commitment
     // with a forged permit, which must be refused; any other refusal stops the run.
-    let mut accepted: Vec<Commitment> = Vec::new();
+    let mut accepted: Vec<P::Commitment> = Vec::new();
     let mut unsigned_accepted = 0usize;
     {
         let mut tasks = JoinSet::new();
@@ -883,8 +893,8 @@ pub async fn full(
             let (ctx, v, tree) = (ctx.clone(), v.clone(), eligibility_tree.clone());
             let unsigned = plan.unsigned.contains(&i);
             tasks.spawn(async move {
-                let outcome = device::commit(&ctx, &v, &tree, unsigned).await;
-                (v.secret.commitment(&ctx.election), unsigned, outcome)
+                let outcome = device::commit::<P>(&ctx, &v, &tree, unsigned).await;
+                (P::commitment(&v.secret, &ctx.election), unsigned, outcome)
             });
         }
         while let Some(r) = tasks.join_next().await {
@@ -909,7 +919,7 @@ pub async fn full(
         format!("{} gönderildi, {refused} reddedildi", plan.unsigned.len()),
     );
     // The administration checks the voting tree against these (sorted like the tree's leaves).
-    accepted.sort_by(|a, b| a.digest().cmp(b.digest()));
+    accepted.sort_by_key(|c| P::commitment_digest(c));
 
     // The administration signs the frozen voting tree; voting opens.
     //
@@ -924,11 +934,14 @@ pub async fn full(
             accepted.len()
         );
     } else {
+        let accepted: Vec<Vec<u8>> = accepted
+            .iter()
+            .map(|c| P::commitment_digest(c).to_byte_vec())
+            .collect();
         admin::sign_voting_root(
             &net,
             &keys,
-            &id,
-            depth,
+            &signed.manifest,
             &accepted,
             until(schedule.preparation_end),
         )
@@ -945,19 +958,15 @@ pub async fn full(
     if !a.ok() {
         return Err(format!("voting tree: {}", a.code()));
     }
-    let voting: VotingTree = a.json()?;
-    verify_voting_tree(&voting, keys.admin.public_key(), &id, depth, &keys.edevlet)
-        .map_err(|e| format!("voting tree refused: {e}"))?;
+    let voting: P::VotingTree = a.json()?;
+    let voting_leaves =
+        P::verify_voting_tree(&voting, keys.admin.public_key(), &id, depth, &keys.edevlet)
+            .map_err(|e| format!("voting tree refused: {e}"))?;
     let voting_bytes = to_canonical_bytes(&voting).map_err(|e| e.to_string())?;
-    let voting_leaves: Vec<Digest> = voting
-        .leaves
-        .iter()
-        .map(|l| *l.commitment.digest())
-        .collect();
     // No accepted commitment may be left out, whoever signed the root.
     let missing = accepted
         .iter()
-        .filter(|c| !voting_leaves.contains(c.digest()))
+        .filter(|c| !voting_leaves.contains(&P::commitment_digest(c)))
         .count();
     if missing > 0 {
         return Err(format!(
@@ -977,7 +986,7 @@ pub async fn full(
     // voter still has a path). `counted` keeps (N_e, vote, SHA-256 of the ballot's Arweave item) of each
     // counted ballot, for the end checks.
     clock.phase("oylar");
-    let mut counted: Vec<(zkv_core::Nullifier, Vote, [u8; 32])> = Vec::new();
+    let mut counted: Vec<(P::Nullifier, Vote, [u8; 32])> = Vec::new();
     let mut injected_counted = 0usize;
     // The expected tally, with each race counted by the ballot that won it (see `Assignment::expected`),
     // and how many races each ballot (a, b) won.
@@ -988,14 +997,18 @@ pub async fn full(
         for &(i, ballot_plan) in &plan.ballots {
             let (ctx, v, tree) = (ctx.clone(), voters[i].clone(), voting_tree.clone());
             let other = if matches!(ballot_plan, BallotPlan::WrongRoot(_)) {
-                let own = *v.secret.commitment(&id).digest();
-                Arc::new(other_tree(&voting_leaves, &own, depth, &id)?)
+                let own = P::commitment_digest(&P::commitment(&v.secret, &id));
+                Arc::new(other_tree::<P>(&voting_leaves, &own, depth, &id)?)
             } else {
                 voting_tree.clone()
             };
             tasks.spawn(async move {
-                let outcomes = device::vote(&ctx, &v, &tree, &other, ballot_plan).await;
-                (v.secret.nullifier(&ctx.election), ballot_plan, outcomes)
+                let outcomes = device::vote::<P>(&ctx, &v, &tree, &other, ballot_plan).await;
+                (
+                    P::nullifier(&v.secret, &ctx.election),
+                    ballot_plan,
+                    outcomes,
+                )
             });
         }
         while let Some(r) = tasks.join_next().await {
@@ -1087,8 +1100,7 @@ pub async fn full(
     // And one fake voter's receipt, as the voter application saves it. It holds an N_e with its vote, so it
     // stays in the private run folder.
     if let Some(receipt) = ctx.receipt.get() {
-        let file = serde_json::to_vec_pretty(receipt).map_err(|e| e.to_string())?;
-        store::private_file(&dir.join("receipt.json"), &file)?;
+        store::private_file(&dir.join("receipt.json"), receipt.as_bytes())?;
     }
     // Ascending N_e: the order of the published ballot list and of the receipt groups.
     counted.sort_by_key(|c| c.0);
@@ -1114,7 +1126,6 @@ pub async fn full(
     let folder = results_dir.join(&hex);
     // Only a guard against a hang: the Arweave upload of every ballot proof comes first, and the
     // aggregation of 1,024 ballots alone takes about 40 minutes on 8 cores (docs/METRICS.md).
-    let eligible = eligibility.leaves.len() as u32;
     let (signed_result, verifier_lines) = if s.panel {
         eprintln!(
             "devtool: oylar verildi; oylama kapanıp ispatlar birleşince sonucu panelde imzalayın"
@@ -1139,6 +1150,8 @@ pub async fn full(
         )
         .await?
     };
+    let signed_result =
+        P::signed_result(signed_result).ok_or("the signed result is of another proof profile")?;
     summary.verifier = verifier_lines;
     clock.phase("Ethereum ve Arweave yayını");
     admin::wait_for(&net, &id, ElectionPhase::Final, Duration::from_secs(1800)).await?;
@@ -1149,10 +1162,11 @@ pub async fn full(
     let counted_nullifiers: HashSet<_> = counted.iter().map(|c| c.0).collect();
     let answering: Vec<Arc<Voter>> = voters
         .iter()
-        .filter(|v| counted_nullifiers.contains(&v.secret.nullifier(&id)))
+        .filter(|v| counted_nullifiers.contains(&P::nullifier(&v.secret, &id)))
         .cloned()
         .collect();
-    let (ok, detail) = crate::survey::run(&ctx, &answering, &voting_tree, guest.is_some()).await?;
+    let (ok, detail) =
+        crate::survey::run::<P>(&ctx, &answering, &voting_tree, guest.is_some()).await?;
     summary.check(
         "ankete yalnızca oyun sahibi yanıt verebildi, ilk yanıt geçerli",
         ok,
@@ -1161,8 +1175,8 @@ pub async fn full(
 
     // End checks (module documentation, 1–5). Each one is a row of summary.json and of the report.
     clock.phase("son denetimler");
-    let result = &signed_result.statement;
-    summary.proven_tally = result.tally.clone();
+    let result = P::result_view(&signed_result.statement);
+    summary.proven_tally = result.tally.to_vec();
     let digest = |b: &[u8]| -> [u8; 32] { Sha256::digest(b).into() };
     let items = match arweave {
         ArweaveProfile::Arlocal => {
@@ -1177,25 +1191,25 @@ pub async fn full(
         let items = items.as_ref().and_then(|i| i.as_ref().ok());
         let published = items
             .and_then(|i| i.get(&(Kind::BallotList, Part::Only)))
-            .and_then(|b| BallotList::from_bytes(b).ok())
+            .and_then(|b| P::read_ballot_list(b, &id).ok())
             .ok_or("the published ballot list could not be read")?;
         let found = guest::find_ballot(&published, &counted)?;
-        let (ok, detail) = guest::compare(found.as_ref(), &dir, &keys.server, &id)?;
+        let (ok, detail) = guest::compare::<P>(found.as_ref(), &dir, &keys.server, &id)?;
         summary.check(
             "misafirin oyu yayımlanan listede, fişindeki gibi",
             ok,
             detail,
         );
-        if let Some(entry) = found {
-            let key = (Kind::BallotProof, Part::Ballot(entry.nullifier));
+        if let Some((nullifier, vote)) = found {
+            let key = (Kind::BallotProof, P::ballot_part(&nullifier));
             let item = items
                 .and_then(|i| i.get(&key))
                 .ok_or("the guest's ballot proof is not on ArLocal")?;
             *expected
-                .get_mut(entry.vote.0 as usize)
+                .get_mut(vote.0 as usize)
                 .ok_or("the guest's vote is not a choice")? += 1;
-            guest_nullifier = Some(entry.nullifier.0.to_hex());
-            counted.push((entry.nullifier, entry.vote, digest(item)));
+            guest_nullifier = Some(P::nullifier_hex(&nullifier));
+            counted.push((nullifier, vote, digest(item)));
             counted.sort_by_key(|c| c.0);
             summary.ballots_counted = counted.len();
             summary.expected_tally = expected.clone();
@@ -1203,12 +1217,12 @@ pub async fn full(
     }
     summary.check(
         "ispatlanan sayım beklenen sayıma eşit",
-        result.tally == expected,
+        result.tally == expected.as_slice(),
         format!("beklenen {:?}, ispatlanan {:?}", expected, result.tally),
     );
     summary.check(
         "sonuçtaki sayılar ağaçlara ve sayılan oylara eşit",
-        result.eligible as usize == eligibility.leaves.len()
+        result.eligible == eligible
             && result.commitments as usize == voting_leaves.len()
             && result.valid_ballots as usize == counted.len(),
         format!(
@@ -1241,10 +1255,7 @@ pub async fn full(
         chain_packet == packet,
         format!("{} bayt", packet.len()),
     );
-    // Sizes for the report, and the folder's group depth (needed to rebuild the receipt commitment).
-    let election_file: ElectionFile =
-        serde_json::from_slice(&std::fs::read(folder.join(ELECTION)).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
+    // Sizes for the report.
     summary
         .sizes
         .insert("aggregate_packet".into(), packet.len().to_string());
@@ -1263,14 +1274,8 @@ pub async fn full(
     }
 
     // The (N_e, vote) list this run expects to find published: the counted ballots, sorted by N_e.
-    let list = BallotList::new(
-        id,
-        counted
-            .iter()
-            .map(|&(nullifier, vote, _)| BallotEntry { nullifier, vote })
-            .collect(),
-    )
-    .map_err(|e| e.to_string())?;
+    let entries: Vec<(P::Nullifier, Vote)> = counted.iter().map(|&(n, v, _)| (n, v)).collect();
+    let list = P::ballot_list(id, &entries)?;
     // 3. Arweave: every item the publisher posted for this election, found on ArLocal by owner and tags,
     //    its chunks joined and digest-checked (arweave.rs). Compared by SHA-256 with what the run expects:
     //    the manifest, both trees as downloaded, each counted ballot's proof item, the ballot list and the
@@ -1292,15 +1297,13 @@ pub async fn full(
                     digest(&eligibility_bytes),
                 );
                 expected.insert((Kind::VotingTree, Part::Only), digest(&voting_bytes));
-                expected.insert((Kind::BallotList, Part::Only), digest(&list.to_bytes()));
+                expected.insert((Kind::BallotList, Part::Only), digest(&list));
+                // The packet the chain holds: the aggregate proof's in BabyBear⁴, the signed result
+                // alone in BabyBear⁸.
                 expected.insert((Kind::AggregateProof, Part::Only), digest(&packet));
-                // Every proof below the final one, as the aggregator's folder holds it.
-                if election_file.groups > 1 {
-                    for place in layers(election_file.groups) {
-                        let item = layer_item(&folder, &id, place)?;
-                        let part = Part::Layer(item.layer);
-                        expected.insert((Kind::LayerProof, part), digest(&item.to_bytes()));
-                    }
+                // Every proof below the final one, as the aggregator's folder holds it (BabyBear⁴).
+                for (key, item) in P::layer_items(&folder, &id)? {
+                    expected.insert(key, digest(&item));
                 }
                 // The order to end the preparation early, if the person at the panel gave one.
                 if let Some(order) = admin::info(&net, &id).await?.preparation_end {
@@ -1308,7 +1311,7 @@ pub async fn full(
                     expected.insert((Kind::PreparationEnd, Part::Only), digest(&order));
                 }
                 for (n, _, item) in &counted {
-                    expected.insert((Kind::BallotProof, Part::Ballot(*n)), *item);
+                    expected.insert((Kind::BallotProof, P::ballot_part(n)), *item);
                 }
                 let got: BTreeMap<_, [u8; 32]> =
                     items.iter().map(|(k, b)| (*k, digest(b))).collect();
@@ -1327,28 +1330,22 @@ pub async fn full(
                 );
                 match items
                     .get(&(Kind::BallotList, Part::Only))
-                    .map(|b| BallotList::from_bytes(b))
+                    .map(|b| P::read_ballot_list(b, &id))
                 {
                     Some(Ok(published)) => {
-                        // 4. Anyone can rebuild the receipt commitment from the published list: the
-                        //    ballots in groups of 2^group_depth, each group's receipt root, folded.
-                        let rebuilt = rebuilt_receipt_commitment(
-                            &published.pairs(),
-                            election_file.group_depth,
-                        )?;
+                        // 4. Anyone can rebuild the receipt commitment from the published list
+                        //    (BabyBear⁴: in groups of 2^group_depth, each group's receipt root, folded;
+                        //    BabyBear⁸: every receipt leaf folded).
+                        let (rebuilt, note) = P::rebuilt_receipt_commitment(&published, &folder)?;
                         summary.check(
                             "listeden kurulan fiş taahhüdü imzalı sonuçtakiyle aynı",
-                            rebuilt == result.receipt_commitment,
-                            format!(
-                                "{} oy, {} grup",
-                                published.entries.len(),
-                                election_file.groups
-                            ),
+                            rebuilt == *result.receipt_commitment,
+                            note,
                         );
                         // 5. Each fake voter finds their own (N_e, vote) in the published list.
                         let missing = counted
                             .iter()
-                            .filter(|(n, v, _)| published.vote_of(n) != Some(*v))
+                            .filter(|(n, v, _)| !published.contains(&(*n, *v)))
                             .count();
                         summary.check(
                             "her sahte seçmenin oyu yayımlanan listede",
@@ -1368,10 +1365,10 @@ pub async fn full(
     } else {
         // turbo-dev items are read through an ar.io gateway (TLS), which devtool does not do yet: the
         // receipt commitment is checked against this run's own list instead.
-        let rebuilt = rebuilt_receipt_commitment(&list.pairs(), election_file.group_depth)?;
+        let (rebuilt, _) = P::rebuilt_receipt_commitment(&entries, &folder)?;
         summary.check(
             "fiş taahhüdü (bu koşunun listesinden) imzalı sonuçtakiyle aynı",
-            rebuilt == result.receipt_commitment,
+            rebuilt == *result.receipt_commitment,
             "turbo-dev: Arweave'den geri okuma yapılmadı",
         );
     }
@@ -1405,12 +1402,16 @@ pub async fn full(
         "localhost".to_owned(),
         root.display().to_string(),
     ];
+    // Both profiles' values: every device registered both K.
     for v in &voters {
         needles.extend([
             hex::encode(v.secret.expose_bytes()),
             v.secret.registration_key().to_hex(),
             v.secret.nullifier(&id).to_hex(),
             v.secret.commitment(&id).to_hex(),
+            v.secret.registration_key_wide().to_hex(),
+            v.secret.nullifier_wide(&id).to_hex(),
+            v.secret.commitment_wide(&id).to_hex(),
             v.identity.clone(),
             v.password.clone(),
         ]);
