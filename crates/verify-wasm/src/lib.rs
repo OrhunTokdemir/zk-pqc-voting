@@ -8,18 +8,22 @@
 //! receipt file. Both are looked up here, in the downloaded list; no request contains them.
 //!
 //! The final aggregate proof is not checked here: deriving its key needs gigabytes of memory. The page
-//! recounts every ballot's own proof instead; `verifier-cli` checks the final proof too.
+//! recounts every ballot's own proof instead; `verifier-cli` checks the final proof too. A BabyBear⁸ election
+//! has no aggregate proof at all: the recount is its only check of the ballots, and its verdict waits for it
+//! (`Report::verdict`).
 
 use std::cell::RefCell;
 
 use js_sys::{Function, Uint8Array};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
-use zkv_core::statement::ElectionResult;
-use zkv_core::{ElectionId, Nullifier, Vote};
+use zkv_core::{ElectionId, Vote};
 use zkv_pq_crypto::hash::sha256;
 use zkv_pq_crypto::mldsa::PublicKey;
-use zkv_verify::{Check, CheckId, Event, Own, Problem, Report, Transport, Verdict, Verification};
+use zkv_verify::{
+    Check, CheckId, Event, Outcome, Own, Problem, Report, Status, Transport, Verdict, Verification,
+    ballot_item_bytes,
+};
 
 #[wasm_bindgen]
 extern "C" {
@@ -87,6 +91,13 @@ struct ElectionView<'a> {
     ethereum: String,
     chain_id: u64,
     arweave: String,
+    /// The proof profile's name (docs/proof-profiles.md): "BabyBear⁴" or "BabyBear⁸".
+    profile: &'static str,
+    /// Whether one aggregate proof covers every ballot (BabyBear⁴). Without one (BabyBear⁸) the recount is
+    /// the only check of the ballots.
+    aggregated: bool,
+    /// About how many bytes one ballot's published proof is: what a recount downloads per ballot.
+    ballot_bytes: usize,
 }
 
 #[derive(Serialize)]
@@ -96,9 +107,12 @@ struct ReportView<'a> {
     /// Set once the manifest is trusted.
     election: Option<ElectionView<'a>>,
     /// Set once the signed result was found to equal the published records.
-    result: Option<&'a ElectionResult>,
+    result: Option<&'a Outcome>,
     /// How many ballot proofs a recount downloads.
     ballots: Option<usize>,
+    /// The verdict waits for the recount alone: the profile has no aggregate proof and every other check
+    /// passed or is still to run.
+    needs_recount: bool,
 }
 
 /// What the published list says about the voter's ballot.
@@ -203,16 +217,24 @@ impl Verifier {
                 ethereum: m.ethereum.profile.to_string(),
                 chain_id: m.ethereum.chain_id,
                 arweave: m.arweave.profile.to_string(),
+                profile: m.proof_profile.name(),
+                aggregated: m.proof_profile.group_size().is_some(),
+                ballot_bytes: ballot_item_bytes(m.proof_profile),
             }),
             result: report.result.as_ref(),
             ballots: self.inner.ballots(),
+            needs_recount: report.lacks_recount()
+                && report.checks.iter().all(|c| c.status == Status::Passed),
         })
     }
 
-    /// What the list says about the N_e of the voter's link.
+    /// What the list says about the N_e of the voter's link: 64 hex digits in a BabyBear⁴ election, 120 in a
+    /// BabyBear⁸ one; the other length is a link of another election.
     pub fn own(&self, nullifier: &str) -> Js<String> {
-        let nullifier = Nullifier::from_hex(nullifier).map_err(|_| JsError::new("bad_link"))?;
-        let own = self.inner.own_ballot(&nullifier);
+        let own = self
+            .inner
+            .own_ballot_hex(nullifier)
+            .map_err(|_| JsError::new("bad_link"))?;
         json(&own.map_or(OwnView::Unknown, OwnView::from))
     }
 

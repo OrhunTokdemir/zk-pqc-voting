@@ -5,11 +5,13 @@
 // administration's key built into the page, the trees, the list of counted ballots, the institution's record
 // on Ethereum, and (in a small election at once, in a large one on request) every counted ballot's proof.
 // A voter's own ballot is looked up in the downloaded list; their N_e and their receipt never leave the page.
+// A BabyBear⁸ election (docs/proof-profiles.md) has no aggregate proof: its result is verified only by the
+// recount, so until it runs the page says that the recount is still needed.
 
 import { useEffect, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { Code, ErrorNotice, Field, Notice, Screen } from '../../../voter-web/src/ui/parts.jsx';
-import { BALLOT_PROOF_BYTES } from '../core/config.mjs';
+import { recountBytes } from '../core/config.mjs';
 import { parseInput } from '../core/link.mjs';
 import { linkOnce, startWorker } from './session.mjs';
 
@@ -31,10 +33,17 @@ function apply(checks, event) {
 function summary(run) {
   if (run.error) return null;
   if (!run.report || run.recount === 'running') return 'running';
-  const { verdict, checks } = run.report;
+  const { verdict, checks, needs_recount: needsRecount } = run.report;
+  // BabyBear⁸: everything else passed, and only the recount can verify the ballots.
+  if (verdict === 'incomplete' && needsRecount) return 'not_recounted';
   if (verdict !== 'valid') return verdict;
   // Without the ballots' own proofs the records agree, but the count itself was not checked.
   return checks.some((c) => c.id === 'recount') ? 'valid' : 'not_recounted';
+}
+
+/** The text under a summary: an election without an aggregate proof has its own for a missing recount. */
+function summaryText(state, election) {
+  return state === 'not_recounted' && election && !election.aggregated ? 'not_recounted_required_text' : `${state}_text`;
 }
 
 export function Verify() {
@@ -78,7 +87,7 @@ export function Verify() {
       const own = target.nullifier ? await worker.call('own', { nullifier: target.nullifier }).catch((e) => ({ error: e.message })) : null;
       if (!current(gen)) return;
       setRun((r) => ({ ...r, report, own }));
-      if (report.ballots !== null && report.ballots * BALLOT_PROOF_BYTES <= found.recountBytes) await recount(worker, gen);
+      if (report.ballots !== null && recountBytes(report) <= found.recountBytes) await recount(worker, gen);
     } catch (e) {
       if (current(gen)) setRun((r) => ({ ...r, error: e.message }));
     }
@@ -176,10 +185,15 @@ function Run({ run, onRecount, onReceipt }) {
           {t('election_id')} <Code>{run.target.election}</Code>
         </p>
       )}
+      {election && (
+        <p data-profile={election.profile}>
+          {t('profile')} <strong>{election.profile}</strong>: {t(election.aggregated ? 'profile_aggregated' : 'profile_recount')}
+        </p>
+      )}
       <ErrorNotice code={run.error} />
       {state && (
         <Notice kind={{ valid: 'success', invalid: 'danger', incomplete: 'warning', not_recounted: 'warning', running: 'info' }[state]} title={said(state)}>
-          {said(`${state}_text`)}
+          {said(summaryText(state, election))}
         </Notice>
       )}
       {run.own && <OwnNotice own={run.own} name={name} from="link" />}
@@ -190,7 +204,7 @@ function Run({ run, onRecount, onReceipt }) {
       <Checks checks={run.checks} />
       {ballots !== null && ballots !== undefined && run.recount === 'idle' && !run.report.checks.some((c) => c.id === 'recount') && (
         <button type="button" onClick={onRecount}>
-          {t('recount', { megabytes: Math.max(1, Math.ceil((ballots * BALLOT_PROOF_BYTES) / 1e6)), ballots })}
+          {t('recount', { megabytes: Math.max(1, Math.ceil(recountBytes(run.report) / 1e6)), ballots })}
         </button>
       )}
 
@@ -202,8 +216,17 @@ function Run({ run, onRecount, onReceipt }) {
 
       {run.target && (
         <>
-          <h3>{t('final_proof')}</h3>
-          <p>{t('final_proof_text')}</p>
+          {election?.aggregated === false ? (
+            <>
+              <h3>{t('command_line')}</h3>
+              <p>{t('no_final_proof_text')}</p>
+            </>
+          ) : (
+            <>
+              <h3>{t('final_proof')}</h3>
+              <p>{t('final_proof_text')}</p>
+            </>
+          )}
           <pre className="command">{`verifier-cli election ${run.target.election} --admin-key <${t('admin_key_file')}>`}</pre>
         </>
       )}

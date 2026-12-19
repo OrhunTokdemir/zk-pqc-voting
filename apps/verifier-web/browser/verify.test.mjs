@@ -4,7 +4,8 @@
 // records alone (records_fixture.rs): no service of the election exists. An honest election passes; one
 // with somebody else's records beside it passes as well; a changed list, a broken proof and a foreign
 // publisher do not; a node that does not answer leaves the result "not fully checked". A voter's N_e and
-// receipt are in no request, and the N_e leaves the address bar as soon as the page has read it.
+// receipt are in no request, and the N_e leaves the address bar as soon as the page has read it. A BabyBear⁸
+// election has no aggregate proof: it is valid only once its recount passed.
 //
 // SCREENSHOTS=<folder> also saves a picture of each result.
 
@@ -69,7 +70,7 @@ function nothingLeft() {
   const allowed = [page_.origin, small.origin, records.addresses.gateway, records.addresses.node].map((o) => new URL(o).origin);
   for (const r of requests) {
     assert.ok(allowed.includes(new URL(r.url).origin), r.url);
-    for (const n of records.ballots) {
+    for (const n of [...records.ballots, ...records.wide.ballots]) {
       for (const part of [r.url, r.body, r.headers]) assert.ok(!part.includes(n), `an N_e in a request to ${r.url}`);
     }
   }
@@ -193,4 +194,45 @@ test('a link that names no election is refused without a request to the records'
   await page.getByRole('button', { name: tr.verify.check }).click();
   await page.getByText(tr.errors.bad_link).waitFor();
   assert.deepEqual(requests.filter((r) => !r.url.startsWith(page_.origin)), []);
+});
+
+/** The link of the BabyBear⁸ election, with its first listed ballot's wide N_e (120 hex digits). */
+const wideLink = (site = page_) => `${site.origin}/verify#e=${records.wide.election}&n=${records.wide.ballots[0]}`;
+
+test('a BabyBear⁸ election has no aggregate proof: it is valid only after its recount', async () => {
+  await records.publish('babybear8');
+  // A page whose recount waits for a click: the result must not look verified before it.
+  await open(wideLink(small));
+  await summary(tr, 'not_recounted');
+  await page.getByText(tr.summary.not_recounted_required_text).waitFor();
+  await page.locator('[data-profile="BabyBear⁸"]').waitFor();
+  await page.getByText(tr.verify.profile_recount, { exact: false }).waitFor();
+  assert.equal(await page.locator('[data-check="final-proof"]').count(), 0);
+  await page.getByText(tr.verify.no_final_proof_text).waitFor();
+  for (const id of ['manifest', 'eligibility-tree', 'voting-tree', 'ballot-list', 'ethereum-packet', 'result', 'ethereum-nullifiers']) {
+    assert.equal(await state(id), 'passed', id);
+  }
+  // The voter's ballot, from the wide N_e of the link and from the server's wide receipt.
+  await page.getByText(text(tr.own.counted_link, { choice: choice(tr, records.wide.vote) })).waitFor();
+  await upload(records.wide.receipt);
+  await page.getByText(text(tr.own.counted_receipt, { choice: choice(tr, records.wide.vote) })).waitFor();
+  await picture('babybear8-not-recounted');
+  await page.getByRole('button', { name: /yeniden sayım/ }).click();
+  await summary(tr, 'valid');
+  assert.equal(await state('recount'), 'passed');
+  const votes = await page.locator('tbody td:nth-child(2)').allTextContents();
+  assert.deepEqual(votes.map(Number), records.wide.tally);
+  await picture('babybear8-valid');
+  nothingLeft();
+  assert.deepEqual(problems, []);
+});
+
+test('a BabyBear⁸ election with a broken ballot proof fails its recount (English)', async () => {
+  await records.publish('babybear8-broken-proof');
+  // Small enough to be recounted at once.
+  await open(wideLink(), 'en-GB');
+  await summary(en, 'invalid');
+  assert.equal(await state('recount'), 'failed');
+  await page.getByText(en.verify.profile_recount, { exact: false }).waitFor();
+  nothingLeft();
 });
