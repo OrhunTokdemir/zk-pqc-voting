@@ -187,9 +187,15 @@ pub fn manifest(lang: Lang, m: &Manifest, images: &[CandidateImage]) -> Vec<Line
         },
     ));
     out.push(Line::field(
-        lang.pick("Grup ispatı başına oy", "Ballots per group proof"),
-        m.group_size.to_string(),
+        lang.pick("İspat profili", "Proof profile"),
+        m.proof_profile.name().to_owned(),
     ));
+    if let Some(group_size) = m.group_size() {
+        out.push(Line::field(
+            lang.pick("Grup ispatı başına oy", "Ballots per group proof"),
+            group_size.to_string(),
+        ));
+    }
     out.push(Line::field(
         "Ethereum",
         format!(

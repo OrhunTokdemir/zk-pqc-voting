@@ -20,7 +20,7 @@ use zkv_chain::profile::AddressOverrides;
 use zkv_core::ElectionId;
 use zkv_core::manifest::{
     ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, ImageDigest,
-    Manifest, ManifestKeys, NamedAddress,
+    Manifest, ManifestKeys, NamedAddress, ProofProfile,
 };
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_db::audit::{self, Action};
@@ -115,7 +115,11 @@ async fn complete(state: &AppState, request: &DraftRequest) -> AppResult<Manifes
         voter_criteria: request.voter_criteria.clone(),
         schedule: request.schedule,
         tree_depth: request.tree_depth,
-        group_size: t.group_size,
+        // The proof profile of drafts made here; choosing BabyBear⁸ comes with the panel's profile choice
+        // (docs/decisions.md, "Faz 11b").
+        proof_profile: ProofProfile::BabyBear4 {
+            group_size: t.group_size,
+        },
         ethereum: EthereumSettings {
             profile: t.eth_profile,
             chain_id: t.chain_id,

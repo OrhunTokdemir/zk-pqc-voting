@@ -257,7 +257,9 @@ pub fn verify_result(
         &mut r,
         log,
         "group size within the manifest's",
-        1usize << e.group_depth <= usize::from(manifest.group_size),
+        manifest
+            .group_size()
+            .is_some_and(|g| 1usize << e.group_depth <= usize::from(g)),
         format!("{} slots", 1 << e.group_depth),
     );
     let groups = (0..e.groups)

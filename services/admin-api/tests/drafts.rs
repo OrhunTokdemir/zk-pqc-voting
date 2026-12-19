@@ -78,7 +78,7 @@ async fn a_draft_becomes_a_valid_unsigned_manifest() {
         INSTITUTION.to_lowercase()
     );
     assert_eq!(m.arweave.publisher.to_string(), publisher());
-    assert_eq!(m.group_size, 4);
+    assert_eq!(m.group_size(), Some(4));
     assert_eq!(&m.keys.admin, h.admin.public_key());
     assert_eq!(&m.keys.e_devlet, key(1).public_key());
     assert_eq!(&m.keys.server, key(3).public_key());

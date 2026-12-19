@@ -7,7 +7,8 @@
 //!
 //! Answers to the phase 2 questions: receipts are signed, so `keys.server` is required (S2.1); the
 //! blank vote is chosen per election with `blank_vote` (S2.3); elections use trees of depth at most
-//! [`MAX_ELECTION_DEPTH`] (S2.4).
+//! [`MAX_ELECTION_DEPTH`] (S2.4). Format 3 names the election's proof profile ([`ProofProfile`];
+//! docs/proof-profiles.md, docs/decisions.md "Faz 11b").
 
 use core::fmt;
 use core::str::FromStr;
@@ -22,8 +23,9 @@ use crate::merkle::{MAX_ELECTION_DEPTH, MIN_DEPTH};
 use crate::profile::{ArweaveProfile, EthProfile};
 
 /// Current manifest format, the only one this code reads. Version 2 added [`Candidate::image`]
-/// (docs/decisions.md, "Faz 10"). Below 128, so that it is the first byte of the canonical bytes.
-pub const FORMAT_VERSION: u16 = 2;
+/// (docs/decisions.md, "Faz 10"); version 3 replaced the group size by [`Manifest::proof_profile`]
+/// ("Faz 11b"). Below 128, so that it is the first byte of the canonical bytes.
+pub const FORMAT_VERSION: u16 = 3;
 /// Largest number of candidates.
 pub const MAX_CANDIDATES: usize = 255;
 /// Largest group of ballots in one group proof (2^5, `MAX_GROUP_DEPTH` in the source repository).
@@ -47,11 +49,46 @@ pub struct Manifest {
     pub schedule: Schedule,
     /// Depth of the eligibility and voting trees (2^depth voters at most).
     pub tree_depth: u8,
-    /// Ballots per group proof.
-    pub group_size: u16,
+    /// How the election's ballots are proven and counted.
+    pub proof_profile: ProofProfile,
     pub ethereum: EthereumSettings,
     pub arweave: ArweaveSettings,
     pub keys: ManifestKeys,
+}
+
+/// The proof profile of an election (docs/proof-profiles.md; docs/decisions.md, "Faz 11b"). The voters' proofs,
+/// the values their devices derive (K, C_e, N_e), how the result is counted and what goes on Ethereum all
+/// follow from it, so it is part of what the administration signs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProofProfile {
+    /// BabyBear⁴ ballot proofs over the narrow hash suite (width-16 Poseidon2, 8-element digests), aggregated
+    /// in groups of `group_size` ballots (a power of two, at most [`MAX_GROUP_SIZE`]) into one proof that goes
+    /// to Ethereum with the signed result.
+    #[serde(rename = "babybear4")]
+    BabyBear4 { group_size: u16 },
+    /// BabyBear⁸ ballot proofs over the wide hash suite (width-32 Poseidon2, 15-element digests), 128 proven
+    /// bits. No aggregation: the count verifies every ballot proof on its own; Ethereum gets the nullifier
+    /// record and the signed result without a proof.
+    #[serde(rename = "babybear8")]
+    BabyBear8,
+}
+
+impl ProofProfile {
+    /// Ballots per group proof, for the profile that aggregates.
+    pub const fn group_size(self) -> Option<u16> {
+        match self {
+            Self::BabyBear4 { group_size } => Some(group_size),
+            Self::BabyBear8 => None,
+        }
+    }
+
+    /// The technical name shown with the election (the panel and the verifier add a description).
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BabyBear4 { .. } => "BabyBear⁴",
+            Self::BabyBear8 => "BabyBear⁸",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +177,11 @@ impl Manifest {
         vote.0 < self.choice_count()
     }
 
+    /// Ballots per group proof, if the election's profile aggregates ([`ProofProfile::BabyBear4`]).
+    pub fn group_size(&self) -> Option<u16> {
+        self.proof_profile.group_size()
+    }
+
     pub fn blank_vote_index(&self) -> Option<Vote> {
         self.blank_vote
             .then_some(Vote(self.candidates.len() as u32))
@@ -196,7 +238,9 @@ impl Manifest {
         if !(MIN_DEPTH..=MAX_ELECTION_DEPTH).contains(&(self.tree_depth as usize)) {
             return bad("tree_depth must be between 1 and 10");
         }
-        if !self.group_size.is_power_of_two() || self.group_size > MAX_GROUP_SIZE {
+        if let ProofProfile::BabyBear4 { group_size } = self.proof_profile
+            && (!group_size.is_power_of_two() || group_size > MAX_GROUP_SIZE)
+        {
             return bad("group_size must be a power of two, at most 32");
         }
 
@@ -524,7 +568,7 @@ pub(crate) mod tests {
                 voting_end: 1_800_172_800,
             },
             tree_depth: 10,
-            group_size: 32,
+            proof_profile: ProofProfile::BabyBear4 { group_size: 32 },
             ethereum: EthereumSettings {
                 profile: EthProfile::Anvil,
                 chain_id: 31_337,
@@ -572,6 +616,23 @@ pub(crate) mod tests {
         assert!(
             json.contains("\"institution_address\":\"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266\"")
         );
+        assert!(json.contains("\"proof_profile\":{\"babybear4\":{\"group_size\":32}}"));
+
+        // The BabyBear⁸ profile: no group size; signed, encoded and read back like any manifest.
+        let mut bb8 = sample(&admin);
+        bb8.proof_profile = ProofProfile::BabyBear8;
+        let signed = bb8.sign(&admin).unwrap();
+        assert!(
+            serde_json::to_string(&signed.manifest)
+                .unwrap()
+                .contains("\"proof_profile\":\"babybear8\"")
+        );
+        let back =
+            SignedManifest::from_canonical_bytes(&signed.to_canonical_bytes().unwrap()).unwrap();
+        back.verify(admin.public_key()).unwrap();
+        assert_eq!(back.manifest.proof_profile, ProofProfile::BabyBear8);
+        assert_eq!(back.manifest.group_size(), None);
+        assert_eq!(ProofProfile::BabyBear8.name(), "BabyBear⁸");
     }
 
     #[test]
@@ -637,7 +698,7 @@ pub(crate) mod tests {
             f(&mut m);
             m.validate()
         };
-        for other in [0, 1, 3] {
+        for other in [0, 1, 2, 4] {
             assert!(check(&|m| m.format_version = other).is_err());
         }
         assert!(check(&|m| m.name = " ".into()).is_err());
@@ -662,8 +723,9 @@ pub(crate) mod tests {
         assert!(check(&|m| m.tree_depth = 0).is_err());
         assert!(check(&|m| m.tree_depth = 1).is_ok());
         assert!(check(&|m| m.tree_depth = 11).is_err());
-        assert!(check(&|m| m.group_size = 24).is_err());
-        assert!(check(&|m| m.group_size = 64).is_err());
+        assert!(check(&|m| m.proof_profile = ProofProfile::BabyBear4 { group_size: 24 }).is_err());
+        assert!(check(&|m| m.proof_profile = ProofProfile::BabyBear4 { group_size: 64 }).is_err());
+        assert!(check(&|m| m.proof_profile = ProofProfile::BabyBear8).is_ok());
         assert!(check(&|m| m.ethereum.chain_id = 1).is_err());
         assert!(check(&|m| m.ethereum.contracts.reverse()).is_err());
         assert!(check(&|m| m.ethereum.contracts[0].name = "Proof Registry".into()).is_err());
@@ -725,7 +787,8 @@ pub(crate) mod tests {
         assert!("0OIl".parse::<SolanaAddress>().is_err());
     }
 
-    /// Format 1 had no picture field: its bytes are refused by their first byte, not misread.
+    /// Formats 1 (no picture field) and 2 (a group size instead of the proof profile): their bytes are refused
+    /// by their first byte, not misread.
     #[test]
     fn other_formats_are_refused_before_decoding() {
         let refused = Error::Codec("unsupported manifest format version");
@@ -733,7 +796,7 @@ pub(crate) mod tests {
         let signed = sample(&admin).sign(&admin).unwrap();
         let mut bin = signed.to_canonical_bytes().unwrap();
         assert_eq!(u16::from(bin[0]), FORMAT_VERSION);
-        for other in [0, 1, 3, 0x82] {
+        for other in [0, 1, 2, 4, 0x82] {
             bin[0] = other;
             assert_eq!(
                 SignedManifest::from_canonical_bytes(&bin),

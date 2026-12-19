@@ -41,4 +41,4 @@ pub use derive::{Commitment, EligibilityLeaf, Nullifier, RegistrationKey, Secret
 pub use election::{ElectionId, Vote};
 pub use error::Error;
 pub use field::{Digest, F, WideDigest};
-pub use packet::{CHAIN_PACKET_VERSION, ChainPacket};
+pub use packet::{CHAIN_PACKET_VERSION, ChainPacket, RESULT_PACKET_VERSION, ResultPacket};

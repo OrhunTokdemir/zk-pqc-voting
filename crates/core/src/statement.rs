@@ -3,6 +3,10 @@
 //! Signed protocol statements. Each is signed with ML-DSA-65 over its canonical postcard bytes under
 //! its own domain ([`crate::domains`]), so a signature for one statement never verifies for another.
 //! The election manifest has its own type ([`crate::manifest::SignedManifest`]).
+//!
+//! The statements here carry the BabyBear⁴ profile's (narrow) values; [`wide`] has the BabyBear⁸ profile's,
+//! with the wide values and their own domains. Which one an election uses follows from its manifest's
+//! proof profile.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -210,6 +214,119 @@ impl Statement for PreparationEnd {
     const DOMAIN: &'static str = domains::PREPARATION_END;
 }
 
+/// The BabyBear⁸ profile's statements (docs/decisions.md, "Faz 11b"): the same messages as the narrow ones,
+/// over the wide hash suite's values (60-byte digests), each signed under its own `BB8_*` domain. Types of
+/// their own: a narrow statement can never be taken for a wide one, nor a signature carried across.
+pub mod wide {
+    use serde::{Deserialize, Serialize};
+
+    use super::Statement;
+    use crate::derive::wide::{Commitment, Nullifier, RegistrationKey, receipt_leaf};
+    use crate::domains;
+    use crate::election::{ElectionId, Vote};
+    use crate::field::WideDigest;
+
+    /// e-Devlet's acknowledgement that the wide K is registered. Carries no identity.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct RegistrationAck {
+        pub registration_key: RegistrationKey,
+    }
+
+    /// Root of a BabyBear⁸ election's eligibility tree (over wide leaves), signed by e-Devlet.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct EligibilityRoot {
+        pub election_id: ElectionId,
+        pub root: WideDigest,
+        /// Real (non-padding) leaves.
+        pub leaf_count: u32,
+        pub tree_depth: u8,
+    }
+
+    /// Permit: e-Devlet's signature on a wide C_e after it verified the BabyBear⁸ eligibility proof.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct Permit {
+        pub election_id: ElectionId,
+        pub commitment: Commitment,
+    }
+
+    /// Root of a BabyBear⁸ election's frozen voting tree, signed by the administration.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct VotingRoot {
+        pub election_id: ElectionId,
+        pub root: WideDigest,
+        pub leaf_count: u32,
+        pub tree_depth: u8,
+    }
+
+    /// Ballot receipt of a BabyBear⁸ election, signed by the voting server.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct Receipt {
+        pub election_id: ElectionId,
+        pub nullifier: Nullifier,
+        pub vote: Vote,
+        /// H₃₂(N_e ‖ 0⁷ ‖ vote ‖ 0⁸ ‖ RECEIPT), the leaf the result's receipt commitment covers.
+        pub receipt_leaf: WideDigest,
+    }
+
+    impl Receipt {
+        pub fn new(election_id: ElectionId, nullifier: Nullifier, vote: Vote) -> Self {
+            Self {
+                election_id,
+                nullifier,
+                vote,
+                receipt_leaf: receipt_leaf(&nullifier, vote),
+            }
+        }
+
+        /// The leaf matches N_e and the vote.
+        pub fn is_consistent(&self) -> bool {
+            self.receipt_leaf == receipt_leaf(&self.nullifier, self.vote)
+        }
+    }
+
+    /// Result of a BabyBear⁸ election, signed by the administration after the count, which verifies every
+    /// ballot proof (there is no aggregate proof).
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct ElectionResult {
+        pub election_id: ElectionId,
+        /// Votes per choice, in manifest order (the blank vote last, if allowed).
+        pub tally: Vec<u32>,
+        pub eligible: u32,
+        pub commitments: u32,
+        pub valid_ballots: u32,
+        /// Commitment to every receipt leaf, computed by the count.
+        pub receipt_commitment: WideDigest,
+    }
+
+    impl ElectionResult {
+        /// Whether this is the result of an election without a counted ballot.
+        pub fn is_empty(&self) -> bool {
+            self.valid_ballots == 0
+                && self.tally.iter().all(|&n| n == 0)
+                && self.receipt_commitment == WideDigest::ZERO
+        }
+    }
+
+    impl Statement for RegistrationAck {
+        const DOMAIN: &'static str = domains::BB8_REGISTRATION;
+    }
+    impl Statement for EligibilityRoot {
+        const DOMAIN: &'static str = domains::BB8_ELIGIBILITY_ROOT;
+    }
+    impl Statement for Permit {
+        const DOMAIN: &'static str = domains::BB8_PERMIT;
+    }
+    impl Statement for VotingRoot {
+        const DOMAIN: &'static str = domains::BB8_VOTING_ROOT;
+    }
+    impl Statement for Receipt {
+        const DOMAIN: &'static str = domains::BB8_RECEIPT;
+    }
+    impl Statement for ElectionResult {
+        const DOMAIN: &'static str = domains::BB8_RESULT;
+    }
+}
+
 /// A statement and its signature.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(bound(deserialize = "T: DeserializeOwned"))]
@@ -289,6 +406,74 @@ mod tests {
         let json = serde_json::to_string(&permit).unwrap();
         let back: Signed<Permit> = serde_json::from_str(&json).unwrap();
         back.verify(k.public_key()).unwrap();
+    }
+
+    /// The BabyBear⁸ profile's statements: signed under their own domains, so neither a narrow statement's
+    /// signature nor another wide statement's carries over.
+    #[test]
+    fn wide_statements_have_their_own_domains() {
+        let k = SigningKey::from_seed(&Seed::from_bytes([4; 32])).unwrap();
+        let e = ElectionId::random().unwrap();
+        let s = Secret::from_bytes([1; 32]);
+
+        let permit = Signed::sign(
+            wide::Permit {
+                election_id: e,
+                commitment: s.commitment_wide(&e),
+            },
+            &k,
+        )
+        .unwrap();
+        permit.verify(k.public_key()).unwrap();
+        let json = serde_json::to_string(&permit).unwrap();
+        let back: Signed<wide::Permit> = serde_json::from_str(&json).unwrap();
+        back.verify(k.public_key()).unwrap();
+
+        // Same bytes as a wide voting root: another domain.
+        let as_root = Signed {
+            statement: wide::VotingRoot {
+                election_id: e,
+                root: s.commitment_wide(&e).0,
+                leaf_count: 0,
+                tree_depth: 0,
+            },
+            signature: permit.signature.clone(),
+        };
+        assert_eq!(as_root.verify(k.public_key()), Err(Error::BadSignature));
+
+        // A narrow permit's signature is not a wide permit's (and the other way round).
+        let narrow = Signed::sign(
+            Permit {
+                election_id: e,
+                commitment: s.commitment(&e),
+            },
+            &k,
+        )
+        .unwrap();
+        assert_ne!(
+            <Permit as Statement>::DOMAIN,
+            <wide::Permit as Statement>::DOMAIN
+        );
+        let crossed = Signed {
+            statement: permit.statement.clone(),
+            signature: narrow.signature.clone(),
+        };
+        assert_eq!(crossed.verify(k.public_key()), Err(Error::BadSignature));
+
+        // Receipts bind the wide N_e and the vote; an empty result has the zero commitment.
+        let mut r = wide::Receipt::new(e, s.nullifier_wide(&e), Vote(1));
+        assert!(r.is_consistent());
+        r.vote = Vote(0);
+        assert!(!r.is_consistent());
+        let empty = wide::ElectionResult {
+            election_id: e,
+            tally: vec![0, 0],
+            eligible: 3,
+            commitments: 0,
+            valid_ballots: 0,
+            receipt_commitment: crate::field::WideDigest::ZERO,
+        };
+        assert!(empty.is_empty());
     }
 
     #[test]

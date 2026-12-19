@@ -512,7 +512,7 @@ pub fn manifest(n: u8) -> Manifest {
         },
         schedule: schedule(),
         tree_depth: 3,
-        group_size: 4,
+        proof_profile: zkv_core::manifest::ProofProfile::BabyBear4 { group_size: 4 },
         ethereum: EthereumSettings {
             profile: EthProfile::Anvil,
             chain_id: 31_337,
