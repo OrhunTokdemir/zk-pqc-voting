@@ -1,0 +1,16 @@
+{"runtime":"chromium 160.0.8195.19","build":"wasm32","profile":"babybear4","proof":"ballot","depth":10,"runs":11,"prove_ms":538.7,"verify_ms":7.4,"size_bytes_median":121205,"linear_memory_mib":9.4}
+{"runtime":"chromium 160.0.8195.19","build":"wasm32","profile":"babybear4","proof":"permit","depth":10,"runs":11,"prove_ms":530,"verify_ms":7.5,"size_bytes_median":121677,"linear_memory_mib":14.7}
+{"runtime":"chromium 160.0.8195.19","build":"wasm32","profile":"babybear8","proof":"ballot","depth":10,"runs":11,"prove_ms":270.6,"verify_ms":8.3,"size_bytes_median":402982,"linear_memory_mib":16.7}
+{"runtime":"chromium 160.0.8195.19","build":"wasm32","profile":"babybear8","proof":"permit","depth":10,"runs":11,"prove_ms":301.5,"verify_ms":7.9,"size_bytes_median":401878,"linear_memory_mib":16.7}
+{"runtime":"chromium 160.0.8195.19","build":"wasm32+simd128","profile":"babybear4","proof":"ballot","depth":10,"runs":11,"prove_ms":869.2,"verify_ms":12.8,"size_bytes_median":121717,"linear_memory_mib":14.6}
+{"runtime":"chromium 160.0.8195.19","build":"wasm32+simd128","profile":"babybear4","proof":"permit","depth":10,"runs":11,"prove_ms":963.6,"verify_ms":12.9,"size_bytes_median":121453,"linear_memory_mib":9.4}
+{"runtime":"chromium 160.0.8195.19","build":"wasm32+simd128","profile":"babybear8","proof":"ballot","depth":10,"runs":11,"prove_ms":204.1,"verify_ms":8.8,"size_bytes_median":401606,"linear_memory_mib":26.9}
+{"runtime":"chromium 160.0.8195.19","build":"wasm32+simd128","profile":"babybear8","proof":"permit","depth":10,"runs":11,"prove_ms":205.9,"verify_ms":8.6,"size_bytes_median":402166,"linear_memory_mib":26.9}
+{"runtime":"firefox 162.0","build":"wasm32","profile":"babybear4","proof":"ballot","depth":10,"runs":11,"prove_ms":660,"verify_ms":10,"size_bytes_median":121045,"linear_memory_mib":9.4}
+{"runtime":"firefox 162.0","build":"wasm32","profile":"babybear4","proof":"permit","depth":10,"runs":11,"prove_ms":660,"verify_ms":10,"size_bytes_median":121229,"linear_memory_mib":9.4}
+{"runtime":"firefox 162.0","build":"wasm32","profile":"babybear8","proof":"ballot","depth":10,"runs":11,"prove_ms":338,"verify_ms":11,"size_bytes_median":401958,"linear_memory_mib":26.9}
+{"runtime":"firefox 162.0","build":"wasm32","profile":"babybear8","proof":"permit","depth":10,"runs":11,"prove_ms":310,"verify_ms":9,"size_bytes_median":401782,"linear_memory_mib":16.7}
+{"runtime":"firefox 162.0","build":"wasm32+simd128","profile":"babybear4","proof":"ballot","depth":10,"runs":11,"prove_ms":862,"verify_ms":13,"size_bytes_median":120981,"linear_memory_mib":14.6}
+{"runtime":"firefox 162.0","build":"wasm32+simd128","profile":"babybear4","proof":"permit","depth":10,"runs":11,"prove_ms":802,"verify_ms":12,"size_bytes_median":120845,"linear_memory_mib":9.4}
+{"runtime":"firefox 162.0","build":"wasm32+simd128","profile":"babybear8","proof":"ballot","depth":10,"runs":11,"prove_ms":194,"verify_ms":9,"size_bytes_median":402278,"linear_memory_mib":26.9}
+{"runtime":"firefox 162.0","build":"wasm32+simd128","profile":"babybear8","proof":"permit","depth":10,"runs":11,"prove_ms":228,"verify_ms":9,"size_bytes_median":402006,"linear_memory_mib":16.7}

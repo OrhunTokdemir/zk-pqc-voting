@@ -1,0 +1,8 @@
+{"runtime":"node v24.21.0","build":"wasm32","profile":"babybear4","proof":"ballot","depth":10,"runs":11,"prove_ms":467.1,"verify_ms":7.5,"size_bytes_median":120661,"linear_memory_mib":9.4}
+{"runtime":"node v24.21.0","build":"wasm32","profile":"babybear4","proof":"permit","depth":10,"runs":11,"prove_ms":526.8,"verify_ms":7.5,"size_bytes_median":121869,"linear_memory_mib":9.4}
+{"runtime":"node v24.21.0","build":"wasm32","profile":"babybear8","proof":"ballot","depth":10,"runs":11,"prove_ms":270.4,"verify_ms":8.3,"size_bytes_median":401830,"linear_memory_mib":16.7}
+{"runtime":"node v24.21.0","build":"wasm32","profile":"babybear8","proof":"permit","depth":10,"runs":11,"prove_ms":284.4,"verify_ms":8.3,"size_bytes_median":402326,"linear_memory_mib":16.7}
+{"runtime":"node v24.21.0","build":"wasm32+simd128","profile":"babybear4","proof":"ballot","depth":10,"runs":11,"prove_ms":912.8,"verify_ms":13.3,"size_bytes_median":121589,"linear_memory_mib":9.4}
+{"runtime":"node v24.21.0","build":"wasm32+simd128","profile":"babybear4","proof":"permit","depth":10,"runs":11,"prove_ms":890.4,"verify_ms":12.9,"size_bytes_median":121229,"linear_memory_mib":9.4}
+{"runtime":"node v24.21.0","build":"wasm32+simd128","profile":"babybear8","proof":"ballot","depth":10,"runs":11,"prove_ms":203.7,"verify_ms":8.7,"size_bytes_median":402502,"linear_memory_mib":26.9}
+{"runtime":"node v24.21.0","build":"wasm32+simd128","profile":"babybear8","proof":"permit","depth":10,"runs":11,"prove_ms":203.1,"verify_ms":8.6,"size_bytes_median":402486,"linear_memory_mib":16.7}
