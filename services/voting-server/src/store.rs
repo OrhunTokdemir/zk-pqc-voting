@@ -4,16 +4,21 @@
 //!
 //! Signed values are stored as their canonical postcard bytes (`zkv_core::codec`), written by this
 //! service after it checked them; one that does not decode is an internal error, not the client's.
+//!
+//! The eligibility and voting roots, and the leaves, are of the election's proof profile: the narrow
+//! statements and 32-byte digests, or the BabyBear⁸ ones (60 bytes; docs/decisions.md, "Faz 11b"). They are
+//! kept as bytes here and decoded where they are used, as the type of the election's profile.
 
 use std::collections::HashMap;
 
+use serde::de::DeserializeOwned;
 use sqlx::PgExecutor;
-use zkv_api::voting::{ElectionPhase, ListedElection, VotingLeaf};
+use zkv_api::voting::{ElectionPhase, ListedElection};
+use zkv_core::ElectionId;
 use zkv_core::codec::from_canonical_bytes;
-use zkv_core::field::Digest;
 use zkv_core::manifest::{Manifest, SignedManifest};
-use zkv_core::statement::{EligibilityRoot, Permit, PreparationEnd, Signed, VotingRoot};
-use zkv_core::{Commitment, ElectionId};
+use zkv_core::statement::{PreparationEnd, Signed, Statement};
+use zkv_core::suite::SuiteDigest;
 
 use crate::error::{AppError, AppResult};
 
@@ -22,15 +27,22 @@ pub struct Election {
     pub id: ElectionId,
     pub signed: SignedManifest,
     pub phase: ElectionPhase,
-    /// e-Devlet's signed eligibility root, once the tree was fetched and checked.
-    pub eligibility_root: Option<Signed<EligibilityRoot>>,
-    /// The administration's signed voting root, once it was handed in.
-    pub voting_root: Option<Signed<VotingRoot>>,
+    /// e-Devlet's signed eligibility root (canonical bytes, of the election's profile), once the tree was
+    /// fetched and checked.
+    pub eligibility_root: Option<Vec<u8>>,
+    /// The administration's signed voting root (canonical bytes, of the election's profile), once it was
+    /// handed in.
+    pub voting_root: Option<Vec<u8>>,
     /// The administration's order to end the preparation early, if it gave one.
     pub preparation_end: Option<Signed<PreparationEnd>>,
 }
 
 impl Election {
+    /// Whether the election is of the BabyBear⁸ profile (wide values, BabyBear⁸ proofs and statements).
+    pub fn is_wide(&self) -> bool {
+        self.manifest().proof_profile == zkv_core::manifest::ProofProfile::BabyBear8
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.signed.manifest
     }
@@ -47,6 +59,21 @@ impl Election {
     pub fn key(&self) -> Vec<u8> {
         self.id.to_bytes().to_vec()
     }
+
+    /// The signed voting root, as `T`: `VotingRoot` or `wide::VotingRoot`, the election's profile.
+    pub fn voting_root_as<T: Statement + DeserializeOwned>(&self) -> AppResult<Option<Signed<T>>> {
+        decoded(self.voting_root.as_deref())
+    }
+}
+
+/// Stored canonical bytes of a signed statement, decoded.
+pub fn decoded<T: Statement + DeserializeOwned>(
+    bytes: Option<&[u8]>,
+) -> AppResult<Option<Signed<T>>> {
+    bytes
+        .map(from_canonical_bytes)
+        .transpose()
+        .map_err(|_| AppError::internal())
 }
 
 /// `manifest, phase, eligibility_root, voting_root, preparation_end_signed` of an `elections` row.
@@ -101,14 +128,8 @@ pub async fn load<'e>(
         signed: SignedManifest::from_canonical_bytes(&manifest)
             .map_err(|_| AppError::internal())?,
         phase: ElectionPhase::from_name(&phase).ok_or_else(AppError::internal)?,
-        eligibility_root: eligibility_root
-            .map(|b| from_canonical_bytes(&b))
-            .transpose()
-            .map_err(|_| AppError::internal())?,
-        voting_root: voting_root
-            .map(|b| from_canonical_bytes(&b))
-            .transpose()
-            .map_err(|_| AppError::internal())?,
+        eligibility_root,
+        voting_root,
         preparation_end: preparation_end
             .map(|b| from_canonical_bytes(&b))
             .transpose()
@@ -170,28 +191,41 @@ pub fn db_error(_: zkv_db::Error) -> AppError {
     AppError::internal()
 }
 
-/// The 32-byte digests of a stored leaf list (sorted, no padding); `None` if the bytes are not one.
-pub fn digests(bytes: &[u8]) -> Option<Vec<Digest>> {
-    let (chunks, rest) = bytes.as_chunks::<32>();
-    if !rest.is_empty() {
+/// The digests of a stored leaf list (sorted, no padding), of one profile; `None` if the bytes are not one.
+pub fn digests<D: SuiteDigest>(bytes: &[u8]) -> Option<Vec<D>> {
+    let size = 4 * D::LEN;
+    if !bytes.len().is_multiple_of(size) {
         return None;
     }
-    chunks.iter().map(|c| Digest::from_bytes(c).ok()).collect()
+    bytes
+        .chunks_exact(size)
+        .map(|c| {
+            let elements = c
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| zkv_core::field::felt_from_canonical(u32::from_le_bytes(*b)))
+                .collect::<Option<Vec<_>>>()?;
+            Some(D::from_slice(&elements))
+        })
+        .collect()
 }
 
-/// The leaf list as stored: each digest's 32 bytes, in order.
-pub fn digest_bytes(digests: &[Digest]) -> Vec<u8> {
-    digests.iter().flat_map(|d| d.to_bytes()).collect()
+/// The leaf list as stored: each digest's canonical bytes, in order.
+pub fn digest_bytes<D: SuiteDigest>(digests: &[D]) -> Vec<u8> {
+    digests.iter().flat_map(SuiteDigest::to_byte_vec).collect()
 }
 
 /// The voting tree's leaves with e-Devlet's permit for each: the accepted commitments of the election,
-/// in the order of the frozen tree (`stored`, sorted by digest). Accepted commitments that are not in
-/// the stored leaves, or the other way round, mean the tables disagree: an internal error.
-pub async fn leaves_with_permits<'e>(
+/// in the order of the frozen tree (`stored`, sorted by digest), as (digest, the permit's stored bytes).
+/// Accepted commitments that are not in the stored leaves, or the other way round, mean the tables
+/// disagree: an internal error. `leaf` makes one leaf of the election's profile.
+pub async fn leaves_with_permits<'e, D: SuiteDigest, L>(
     executor: impl PgExecutor<'e>,
     election: &[u8],
     stored: &[u8],
-) -> AppResult<Vec<VotingLeaf>> {
+    leaf: impl Fn(D, &[u8]) -> AppResult<L>,
+) -> AppResult<Vec<L>> {
     let rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
         "SELECT commitment, permit FROM commitments WHERE election_id = $1 AND state = 'accepted'",
     )
@@ -201,7 +235,7 @@ pub async fn leaves_with_permits<'e>(
     // The database orders bytea byte by byte, which is not the digest order of the tree: match by
     // value and keep the stored order.
     let mut permits: HashMap<Vec<u8>, Vec<u8>> = rows.into_iter().collect();
-    let leaves = digests(stored).ok_or_else(AppError::internal)?;
+    let leaves: Vec<D> = digests(stored).ok_or_else(AppError::internal)?;
     if leaves.len() != permits.len() {
         return Err(AppError::internal());
     }
@@ -209,13 +243,25 @@ pub async fn leaves_with_permits<'e>(
         .into_iter()
         .map(|d| {
             let permit = permits
-                .remove(d.to_bytes().as_slice())
+                .remove(d.to_byte_vec().as_slice())
                 .ok_or_else(AppError::internal)?;
-            Ok(VotingLeaf {
-                commitment: Commitment(d),
-                permit: from_canonical_bytes::<Signed<Permit>>(&permit)
-                    .map_err(|_| AppError::internal())?,
-            })
+            leaf(d, &permit)
         })
         .collect()
+}
+
+/// A narrow voting leaf from its digest and stored permit.
+pub fn narrow_leaf(d: zkv_core::Digest, permit: &[u8]) -> AppResult<zkv_api::voting::VotingLeaf> {
+    Ok(zkv_api::voting::VotingLeaf {
+        commitment: zkv_core::Commitment(d),
+        permit: from_canonical_bytes(permit).map_err(|_| AppError::internal())?,
+    })
+}
+
+/// A BabyBear⁸ voting leaf from its digest and stored permit.
+pub fn wide_leaf(d: zkv_core::WideDigest, permit: &[u8]) -> AppResult<zkv_api::wide::VotingLeaf> {
+    Ok(zkv_api::wide::VotingLeaf {
+        commitment: zkv_core::derive::wide::Commitment(d),
+        permit: from_canonical_bytes(permit).map_err(|_| AppError::internal())?,
+    })
 }

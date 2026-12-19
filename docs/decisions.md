@@ -2198,3 +2198,30 @@ servis yolu (`faz-11b-servisler`). Faz altı PR'dır; PR 4 ve 5 aynen kalır.
   kendi alan etiketiyle imzalanır (`zk-pqc-voting/v1/bb8/<amaç>`). Dar iletiler ve etiketleri değişmedi.
 - **Zincir paketi sürüm 2** (`ResultPacket`): yalnızca imzalı geniş sonuç (~3,4 KB). Her profilin okuyucusu ötekinin paketini ilk
   bayttan reddeder.
+
+### Servisler — teknik (PR 3b)
+- **API:** BabyBear⁸ gövdeleri `zkv_api::wide`'dadır. Bir uç iki profilin gövdesini `Profiled<dar, geniş>` ile okur (serde
+  `untagged`); 64 ve 120 karakterlik hex aynı alana uymadığından bir gövde iki türe birden uymaz. Uç, oylamanın bildirgesindeki profile
+  bakar; öteki profilin gövdesi `400` ve "the request is not of this election's proof profile" ile reddedilir (taahhüt, durum, oy, anket,
+  oylama kökü, e-Devlet izni).
+- **Kayıt:** istek iki K taşır (`registration_key`, `registration_key_wide`); e-Devlet ikisini saklar (geniş K da tekil) ve iki imzalı
+  onay döner; cihaz ikisini de denetler. Geniş K'si olmayan eski kayıt (yalnızca geliştirme verisi) BabyBear⁸ ağacına girmez.
+- **Veritabanı:** `voting/0008` ve `edevlet/0004` göçleri özet sütunlarını 32 ya da 60 bayta, yaprak dizilerini 32'nin ya da 60'ın katına
+  açar. Arweave'de oy ispatının `Proof-Id`'si 120 hex karakterlik geniş N_e'dir.
+- **Fiş taahhüdü (BabyBear⁸):** `acc = 0`, N_e'ye göre artan sırayla her (N_e, oy) için `acc = compress₃₂(acc, fiş_yaprağı₃₂(N_e, oy))`;
+  dar profilinkiyle aynı yapı (`zkv_circuits::receipts::wide_receipt_commitment`).
+- **Sayım (birleştirici):** BabyBear⁸ oylamasında `aggregate` işi birleştirme yerine **yeniden sayım** yapar: saklanan her oy ispatı
+  `stark_bb8` ile tek tek doğrulanır (biri tutmazsa iş `invalid_ballot` ile durur, hiçbir şey yazılmaz), sayım ve fiş taahhüdü
+  hesaplanır, yeniden kurulan liste Arweave'deki `ballot-list` öğesiyle (SHA-256) karşılaştırılır. Sonuç klasörü: `manifest.bin`,
+  `voting-root.bin`, `ballot-list.bin` ve oy varsa `nullifiers.bin` (her N_e'nin SHA-256'sı, artan); ispat yoktur.
+- **Zincir yazımı:** klasördeki imzalı sonuç listeninkiyle (sayım, oy sayısı, fiş taahhüdü) ve `nullifiers.bin` listenin SHA-256
+  kaydıyla aynı değilse hiçbir şey gönderilmez. Paket `ResultPacket` (sürüm 2); aynı sözleşmeler. Zincir okuyucusu iki sürümü de çözer
+  (`AnyPacket`, ilk bayta göre). Paket Arweave'e yine `aggregate-proof` türüyle girer (tür adı korundu; bu profilde içinde ispat yoktur).
+- **OHTTP kovası:** ölçülen oy ispatı ~400 KB (SHA-256 iç katmanı), JSON'da base64 ile ~535 KB; izinle bir kovayı (320 KiB) aşar.
+  BabyBear⁸ oylamasında cihaz **her** isteği (durum sorgusu dahil) **2 kovaya** (640 KiB) dolgular (`BABYBEAR8_REQUEST_BUCKETS`,
+  `encode_request_padded`): profil içinde bütün istekler yine aynı boydadır. Aktarıcı profili öğrenir; profil imzalı bildirgede zaten
+  açıktır. Yaklaşık 485 KB'a kadar ispat iki kovaya sığar (test 450 KB ile denetler); `MAX_PROOF_BYTES` (512 KiB) sınırına yakın bir
+  ispat üç kova alır ve kabul edilir, ama boyu ayırt edilir. Cihazların bu dolguyu kullanması PR 4'tedir.
+- **PR 4'e kalanlar:** devtool `scenario full --profile babybear8`, `make e2e`'nin profil seçeneği ve `e2e.yml` işi, cihazın BabyBear⁸
+  ispatı ve dolgusu, yönetimin geniş kökleri imzalaması (admin-cli), doğrulayıcıların BabyBear⁸ yolu. Plan bunların bir kısmını PR 3'e
+  koymuştu; cihaz ve yönetim aracı olmadan senaryo kurulamadığından taşındı.

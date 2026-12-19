@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Reading back, with nothing taken on trust: the packet's bytes must have the registered length and
-//! SHA-256 and decode as a canonical [`ChainPacket`] of the asked election; a nullifier list must give the
+//! SHA-256 and decode as a canonical packet of the asked election ([`AnyPacket`]: the BabyBear⁴ profile's
+//! `ChainPacket` or the BabyBear⁸ profile's `ResultPacket`, by its version byte); a nullifier list must give the
 //! registered count and SHA-256 chain. Only the given writer's records are read (the institution's address
 //! from the signed manifest), so records others wrote under the same election id are never mixed in.
 
@@ -9,7 +10,7 @@ use alloy::primitives::{Address, B256, FixedBytes};
 use alloy::providers::Provider;
 use alloy::rpc::types::Filter;
 use alloy::sol_types::SolEvent;
-use zkv_core::{ChainPacket, ElectionId};
+use zkv_core::{AnyPacket, ElectionId};
 
 use crate::Error;
 use crate::client::Chain;
@@ -22,7 +23,8 @@ use crate::writer::{
 /// A packet read back and checked.
 #[derive(Clone, Debug)]
 pub struct PacketRead {
-    pub packet: ChainPacket,
+    /// Either profile's packet (docs/decisions.md, "Faz 11b", "Zincir").
+    pub packet: AnyPacket,
     pub bytes: Vec<u8>,
     pub record: IProofRegistry::Record,
 }
@@ -76,7 +78,7 @@ pub async fn read_packet(
             "SHA-256 differs from the registered one".into(),
         ));
     }
-    let packet = ChainPacket::from_bytes(&bytes)
+    let packet = AnyPacket::from_bytes(&bytes)
         .map_err(|e| Error::Mismatch(format!("the packet does not decode: {e}")))?;
     if packet.election_id() != election {
         return Err(Error::Mismatch("the packet names another election".into()));

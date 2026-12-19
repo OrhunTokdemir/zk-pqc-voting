@@ -188,6 +188,54 @@ fn the_largest_real_request_fits_one_bucket() {
     }
 }
 
+/// A BabyBear⁸ election (docs/decisions.md, "Faz 11b"): the wide permit and C_e, a proof at an upper bound of
+/// 450 KB (measured: about 400 KB, reports/2026-12-18-babybear8-ic-katman.md) fit the two buckets its
+/// requests are padded to.
+#[test]
+fn the_largest_real_babybear8_request_fits_two_buckets() {
+    let signer = admin();
+    let election = ElectionId::random().unwrap();
+    let secret = Secret::from_bytes([3; 32]);
+    let permit = Signed::sign(
+        zkv_core::statement::wide::Permit {
+            election_id: election,
+            commitment: secret.commitment_wide(&election),
+        },
+        &signer,
+    )
+    .unwrap();
+    let proof = ProofBytes(vec![0xa5; 450_000]);
+    let commitment = serde_json::to_vec(&zkv_api::wide::CommitmentRequest {
+        v: 1,
+        permit,
+        proof: proof.clone(),
+    })
+    .unwrap();
+    let ballot = serde_json::to_vec(&zkv_api::wide::BallotRequest {
+        v: 1,
+        election_id: election,
+        nullifier: secret.nullifier_wide(&election),
+        vote: Vote(1),
+        proof,
+    })
+    .unwrap();
+    for (path, body) in [("/v1/commitments", commitment), ("/v1/ballots", ballot)] {
+        let padded = padding::encode_request_padded(
+            "voting",
+            path,
+            &body,
+            padding::BABYBEAR8_REQUEST_BUCKETS,
+        )
+        .unwrap();
+        assert_eq!(
+            padded.len(),
+            2 * REQUEST_BUCKET,
+            "{path}: {} bytes",
+            body.len()
+        );
+    }
+}
+
 #[tokio::test]
 async fn the_gateway_forwards_only_the_voter_endpoints() {
     let net = Net::start(Options::default()).await;

@@ -11,7 +11,9 @@
 //!   the preparation before the announced time; permits stop at its time.
 //! - At the cutoff, [`build_due_trees`] takes every active K whose (fake) birth date and province meet
 //!   the manifest's criteria, computes the leaves H(K, election id), sorts them, builds the tree and
-//!   signs (election id, root, leaf count, depth). Age is the age on the cutoff date (UTC).
+//!   signs (election id, root, leaf count, depth). Age is the age on the cutoff date (UTC). A BabyBear⁸
+//!   election's tree is built from the wide K with the wide hash and its root signed as a BabyBear⁸
+//!   statement (docs/decisions.md, "Faz 11b"); a registration without a wide K is left out of it.
 //! - The counts break eligible voters down by province and age band only. Permits are counted in total:
 //!   e-Devlet does not know whose C_e a permit is for, and must not.
 //!
@@ -30,10 +32,11 @@ use zkv_api::edevlet::{EligibilityCounts, EligibilityRequest, MIN_PUBLISHED_COUN
 use zkv_api::voting::{PreparationEndRequest, verify_preparation_end};
 use zkv_api::{API_VERSION, Ack, ClientCheckError, ErrorCode};
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
-use zkv_core::field::Digest;
-use zkv_core::manifest::{Manifest, SignedManifest};
+use zkv_core::field::{Digest, WideDigest};
+use zkv_core::manifest::{Manifest, ProofProfile, SignedManifest};
 use zkv_core::merkle::MerkleTree;
-use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed};
+use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed, Statement};
+use zkv_core::suite::SuiteDigest;
 use zkv_core::{ElectionId, RegistrationKey};
 
 use crate::counters::Counters;
@@ -265,9 +268,10 @@ async fn build_tree(state: &AppState, election_id: &[u8]) -> Result<bool, sqlx::
     };
     let manifest = &signed.manifest;
 
-    // Active registrations with the voter's age on the cutoff date (UTC) and province.
-    let rows: Vec<(Vec<u8>, i32, i16)> = sqlx::query_as(
-        "SELECT r.registration_key, \
+    // Active registrations, with both keys, the voter's age on the cutoff date (UTC) and province.
+    type Registration = (Vec<u8>, Option<Vec<u8>>, i32, i16);
+    let rows: Vec<Registration> = sqlx::query_as(
+        "SELECT r.registration_key, r.registration_key_wide, \
                 date_part('year', age((to_timestamp($1) AT TIME ZONE 'UTC')::date, c.birth_date))::int, \
                 c.province \
          FROM registrations r JOIN credentials c USING (identity) WHERE NOT r.revoked",
@@ -276,57 +280,65 @@ async fn build_tree(state: &AppState, election_id: &[u8]) -> Result<bool, sqlx::
     .fetch_all(&mut *tx)
     .await?;
 
-    let mut leaves = Vec::new();
+    let wide = manifest.proof_profile == ProofProfile::BabyBear8;
+    let (mut narrow_leaves, mut wide_leaves) = (Vec::new(), Vec::new());
     let mut by_province: BTreeMap<String, u32> = BTreeMap::new();
     let mut by_age_band: BTreeMap<String, u32> = BTreeMap::new();
-    for (key_bytes, age, province) in rows {
+    for (key_bytes, key_wide_bytes, age, province) in rows {
         if !eligible(manifest, age, province) {
             continue;
         }
-        let Ok(digest) = Digest::from_bytes(&key_bytes) else {
-            continue;
-        };
-        leaves.push(
-            *RegistrationKey(digest)
-                .eligibility_leaf(&manifest.election_id)
-                .digest(),
-        );
+        // The leaf of the election's profile: H(K ‖ election id ‖ ELIGIBILITY) with that profile's K and hash.
+        if wide {
+            let Some(Ok(digest)) = key_wide_bytes.map(|b| WideDigest::from_bytes(&b)) else {
+                continue; // a registration from before the BabyBear⁸ profile
+            };
+            wide_leaves.push(
+                *zkv_core::derive::wide::RegistrationKey(digest)
+                    .eligibility_leaf(&manifest.election_id)
+                    .digest(),
+            );
+        } else {
+            let Ok(digest) = Digest::from_bytes(&key_bytes) else {
+                continue;
+            };
+            narrow_leaves.push(
+                *RegistrationKey(digest)
+                    .eligibility_leaf(&manifest.election_id)
+                    .digest(),
+            );
+        }
         *by_province.entry(province.to_string()).or_default() += 1;
         *by_age_band.entry(age_band(age).to_owned()).or_default() += 1;
     }
 
-    let leaf_count = leaves.len();
     let depth = usize::from(manifest.tree_depth);
-    let tree = match MerkleTree::build_sorted(leaves, depth) {
-        Ok(tree) => tree,
-        Err(_) => {
-            report_once(
-                election_id,
-                "eligibility tree cannot be built (more eligible voters than the depth allows)",
-            );
+    let built = if wide {
+        signed_tree(wide_leaves, depth, state, |root, leaf_count| {
+            zkv_core::statement::wide::EligibilityRoot {
+                election_id: manifest.election_id,
+                root,
+                leaf_count,
+                tree_depth: manifest.tree_depth,
+            }
+        })
+    } else {
+        signed_tree(narrow_leaves, depth, state, |root, leaf_count| {
+            EligibilityRoot {
+                election_id: manifest.election_id,
+                root,
+                leaf_count,
+                tree_depth: manifest.tree_depth,
+            }
+        })
+    };
+    let (root_bytes, leaf_bytes, leaf_count) = match built {
+        Ok(built) => built,
+        Err(why) => {
+            report_once(election_id, why);
             return Ok(false);
         }
     };
-    let signed_root = Signed::sign(
-        EligibilityRoot {
-            election_id: manifest.election_id,
-            root: tree.root(),
-            leaf_count: leaf_count as u32,
-            tree_depth: manifest.tree_depth,
-        },
-        &state.signer,
-    )
-    .and_then(|r| zkv_core::codec::to_canonical_bytes(&r));
-    let Ok(root_bytes) = signed_root else {
-        report_once(election_id, "eligibility root could not be signed");
-        return Ok(false);
-    };
-
-    // The real leaves, sorted, without the padding.
-    let leaf_bytes: Vec<u8> = tree.leaves()[..leaf_count]
-        .iter()
-        .flat_map(|d| d.to_bytes())
-        .collect();
     sqlx::query(
         "INSERT INTO eligibility_trees (election_id, signed_root, leaf_count, tree_depth, leaves) \
          VALUES ($1, $2, $3, $4, $5)",
@@ -349,6 +361,32 @@ async fn build_tree(state: &AppState, election_id: &[u8]) -> Result<bool, sqlx::
         .await?;
     tx.commit().await?;
     Ok(true)
+}
+
+/// The tree over `leaves` (sorted, padded to `depth`), the canonical bytes of its signed root, the real leaves'
+/// bytes (sorted, without the padding) and their count; or why it cannot be built.
+fn signed_tree<D, R>(
+    leaves: Vec<D>,
+    depth: usize,
+    state: &AppState,
+    root: impl FnOnce(D, u32) -> R,
+) -> Result<(Vec<u8>, Vec<u8>, usize), &'static str>
+where
+    D: SuiteDigest,
+    R: Statement,
+{
+    let leaf_count = leaves.len();
+    let tree = MerkleTree::build_sorted(leaves, depth).map_err(
+        |_| "eligibility tree cannot be built (more eligible voters than the depth allows)",
+    )?;
+    let root_bytes = Signed::sign(root(tree.root(), leaf_count as u32), &state.signer)
+        .and_then(|r| zkv_core::codec::to_canonical_bytes(&r))
+        .map_err(|_| "eligibility root could not be signed")?;
+    let leaf_bytes = tree.leaves()[..leaf_count]
+        .iter()
+        .flat_map(SuiteDigest::to_byte_vec)
+        .collect();
+    Ok((root_bytes, leaf_bytes, leaf_count))
 }
 
 /// Runs [`build_due_trees`] every [`CUTOFF_POLL`] until the process ends. Database errors are retried

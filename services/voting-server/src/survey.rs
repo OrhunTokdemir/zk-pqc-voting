@@ -20,8 +20,11 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use zkv_api::voting::{ElectionPhase, SurveyAnswer, SurveyRequest, SurveyResponse, SurveyTotals};
+use zkv_api::wide::{self, Profiled};
 use zkv_api::{API_VERSION, ErrorCode};
 use zkv_circuits::stark::{self, SurveyPublic};
+use zkv_circuits::stark_bb8;
+use zkv_core::statement::{Signed, VotingRoot};
 
 use crate::error::{AppError, AppResult};
 use crate::store::{self, Lock, db_error, parse_election_id};
@@ -42,23 +45,41 @@ fn circuit_answer(answer: SurveyAnswer) -> stark::SurveyAnswer {
     }
 }
 
-/// `POST /v1/survey`.
+/// `POST /v1/survey`. A BabyBear⁸ election takes the wide body (wide N_e, BabyBear⁸ survey proof).
 pub async fn answer(
     State(state): State<Arc<AppState>>,
     body: Bytes,
 ) -> AppResult<Json<SurveyResponse>> {
-    let request: SurveyRequest =
-        parse_body(&body, |r: &SurveyRequest| r.v).map_err(|e| state.refuse(e))?;
-    let election = store::require(&state.pool, &request.election_id, Lock::None).await?;
+    type AnyRequest = Profiled<SurveyRequest, wide::SurveyRequest>;
+    let request: AnyRequest = parse_body(&body, |r: &AnyRequest| match r {
+        Profiled::Narrow(r) => r.v,
+        Profiled::Wide(r) => r.v,
+    })
+    .map_err(|e| state.refuse(e))?;
+    let (election_id, n, given) = match &request {
+        Profiled::Narrow(r) => (
+            r.election_id,
+            r.nullifier.digest().to_bytes().to_vec(),
+            r.answer,
+        ),
+        Profiled::Wide(r) => (
+            r.election_id,
+            r.nullifier.digest().to_bytes().to_vec(),
+            r.answer,
+        ),
+    };
+    let election = store::require(&state.pool, &election_id, Lock::None).await?;
+    if request.is_wide() != election.is_wide() {
+        return Err(state.refuse(AppError::bad_request(crate::commitments::OTHER_PROFILE)));
+    }
     let Some(root) = election
         .voting_root
-        .as_ref()
+        .as_deref()
         .filter(|_| election.phase == ElectionPhase::Final)
     else {
         return Err(state.refuse(AppError::wrong_phase(NOT_FINAL)));
     };
     let key = election.key();
-    let n = request.nullifier.digest().to_bytes().to_vec();
     // Counted: the N_e is in the final result. Which N_e are is public, so saying it costs nothing.
     let counted: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ballots WHERE election_id = $1 AND nullifier = $2 \
@@ -74,8 +95,35 @@ pub async fn answer(
             "only the owner of a counted ballot can answer",
         )));
     }
-    let Some(proof) = stark::decode_canonical(&request.proof.0) else {
-        return Err(state.refuse(AppError::bad_request("proof is not valid")));
+    let m = election.manifest();
+    let (depth, choices) = (usize::from(m.tree_depth), m.choice_count());
+    let invalid = || state.refuse(AppError::bad_request("proof is not valid"));
+    // The proof of the election's profile, decoded here and verified below off the request threads.
+    let check: Box<dyn FnOnce() -> bool + Send> = match request {
+        Profiled::Narrow(r) => {
+            let proof = stark::decode_canonical(&r.proof.0).ok_or_else(invalid)?;
+            let root: Signed<VotingRoot> =
+                store::decoded(Some(root))?.ok_or_else(AppError::internal)?;
+            let public = SurveyPublic {
+                voting_root: root.statement.root,
+                election_id: r.election_id,
+                nullifier: r.nullifier,
+                answer: circuit_answer(r.answer),
+            };
+            Box::new(move || stark::verify_survey(&proof, &public, depth, choices).is_ok())
+        }
+        Profiled::Wide(r) => {
+            let proof = stark_bb8::decode_canonical(&r.proof.0).ok_or_else(invalid)?;
+            let root: Signed<zkv_core::statement::wide::VotingRoot> =
+                store::decoded(Some(root))?.ok_or_else(AppError::internal)?;
+            let public = stark_bb8::SurveyPublic {
+                voting_root: root.statement.root,
+                election_id: r.election_id,
+                nullifier: r.nullifier,
+                answer: circuit_answer(r.answer),
+            };
+            Box::new(move || stark_bb8::verify_survey(&proof, &public, depth, choices).is_ok())
+        }
     };
 
     // The proof, off the request threads and bounded.
@@ -83,21 +131,11 @@ pub async fn answer(
     else {
         return Err(state.refuse(AppError::unavailable()));
     };
-    let m = election.manifest();
-    let public = SurveyPublic {
-        voting_root: root.statement.root,
-        election_id: request.election_id,
-        nullifier: request.nullifier,
-        answer: circuit_answer(request.answer),
-    };
-    let (depth, choices) = (usize::from(m.tree_depth), m.choice_count());
-    let valid = tokio::task::spawn_blocking(move || {
-        stark::verify_survey(&proof, &public, depth, choices).is_ok()
-    })
-    .await
-    .map_err(|_| AppError::internal())?;
+    let valid = tokio::task::spawn_blocking(check)
+        .await
+        .map_err(|_| AppError::internal())?;
     if !valid {
-        return Err(state.refuse(AppError::bad_request("proof is not valid")));
+        return Err(invalid());
     }
 
     // The first valid answer stays; a later one learns which.
@@ -107,7 +145,7 @@ pub async fn answer(
     )
     .bind(&key)
     .bind(&n)
-    .bind(request.answer.as_str())
+    .bind(given.as_str())
     .fetch_optional(&state.pool)
     .await?;
     let (stands, first) = match inserted {

@@ -28,13 +28,14 @@ use zkv_api::voting::{
     Publication, ResultDraft, ResultRequest, ResultResponse, VotingRootRequest, VotingTree,
     VotingTreeDraft, verify_preparation_end,
 };
+use zkv_api::wide::{self, Profiled};
 use zkv_api::{API_VERSION, Ack, ClientCheckError, ErrorCode, ImageBytes};
 use zkv_core::ElectionId;
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
 use zkv_core::manifest::SignedManifest;
 use zkv_core::statement::VotingRoot;
 use zkv_db::audit::{self, Action};
-use zkv_db::voting::stored_result;
+use zkv_db::voting::{stored_result, stored_result_wide};
 
 use crate::arweave;
 use crate::error::{AppError, AppResult};
@@ -291,37 +292,53 @@ pub async fn preparation_end(
     Ok(Json(Ack::default()))
 }
 
-/// The frozen tree of an election: the unsigned root and the leaves (32 bytes each, tree order).
-async fn frozen(state: &AppState, key: &[u8]) -> AppResult<Option<(VotingRoot, Vec<u8>)>> {
-    let row: Option<(Vec<u8>, Vec<u8>)> =
+/// The frozen tree of an election: the unsigned root's canonical bytes and the leaves (tree order), both of
+/// the election's profile.
+async fn frozen<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    key: &[u8],
+) -> AppResult<Option<(Vec<u8>, Vec<u8>)>> {
+    Ok(
         sqlx::query_as("SELECT draft, leaves FROM voting_trees WHERE election_id = $1")
             .bind(key)
-            .fetch_optional(&state.pool)
-            .await?;
-    row.map(|(draft, leaves)| {
-        let draft = from_canonical_bytes(&draft).map_err(|_| AppError::internal())?;
-        Ok((draft, leaves))
-    })
-    .transpose()
+            .fetch_optional(executor)
+            .await?,
+    )
+}
+
+fn decode<T: serde::de::DeserializeOwned + serde::Serialize>(bytes: &[u8]) -> AppResult<T> {
+    from_canonical_bytes(bytes).map_err(|_| AppError::internal())
 }
 
 /// `GET /v1/elections/{election_id}/voting-tree/draft`: what the administration checks
-/// (`zkv_api::voting::check_voting_tree`) and signs.
+/// (`zkv_api::voting::check_voting_tree`, or its BabyBear⁸ twin) and signs.
 pub async fn draft(
     State(state): State<Arc<AppState>>,
     Path(election_id): Path<String>,
-) -> AppResult<Json<VotingTreeDraft>> {
+) -> AppResult<Response> {
     let id = parse_election_id(&election_id)?;
     let election = store::require(&state.pool, &id, Lock::None).await?;
-    let Some((root, leaves)) = frozen(&state, &election.key()).await? else {
+    let key = election.key();
+    let Some((root, leaves)) = frozen(&state.pool, &key).await? else {
         return Err(AppError::wrong_phase("the voting tree is not frozen yet"));
     };
-    let leaves = store::leaves_with_permits(&state.pool, &election.key(), &leaves).await?;
-    Ok(Json(VotingTreeDraft {
-        v: API_VERSION,
-        root,
-        leaves,
-    }))
+    Ok(if election.is_wide() {
+        Json(wide::VotingTreeDraft {
+            v: API_VERSION,
+            root: decode(&root)?,
+            leaves: store::leaves_with_permits(&state.pool, &key, &leaves, store::wide_leaf)
+                .await?,
+        })
+        .into_response()
+    } else {
+        Json(VotingTreeDraft {
+            v: API_VERSION,
+            root: decode(&root)?,
+            leaves: store::leaves_with_permits(&state.pool, &key, &leaves, store::narrow_leaf)
+                .await?,
+        })
+        .into_response()
+    })
 }
 
 /// `POST /v1/elections/{election_id}/voting-root`: the administration's signature on exactly the
@@ -331,31 +348,57 @@ pub async fn voting_root(
     Path(election_id): Path<String>,
     body: Bytes,
 ) -> AppResult<Json<Ack>> {
+    type AnyRequest = Profiled<VotingRootRequest, wide::VotingRootRequest>;
     let id = parse_election_id(&election_id)?;
-    let request: VotingRootRequest =
-        parse_body(&body, |r: &VotingRootRequest| r.v).map_err(|e| state.refuse(e))?;
-    let root = request.root.verify(&state.admin_key).map_err(|_| {
+    let request: AnyRequest = parse_body(&body, |r: &AnyRequest| match r {
+        Profiled::Narrow(r) => r.v,
+        Profiled::Wide(r) => r.v,
+    })
+    .map_err(|e| state.refuse(e))?;
+    let forbidden = || {
         state.refuse(AppError::new(
             ErrorCode::Forbidden,
             "voting root is not signed by the administration",
         ))
-    })?;
-    if root.election_id != id {
+    };
+    // The signed root's election, and its canonical bytes.
+    let (root_election, bytes) = match &request {
+        Profiled::Narrow(r) => (
+            r.root
+                .verify(&state.admin_key)
+                .map_err(|_| forbidden())?
+                .election_id,
+            to_canonical_bytes(&r.root),
+        ),
+        Profiled::Wide(r) => (
+            r.root
+                .verify(&state.admin_key)
+                .map_err(|_| forbidden())?
+                .election_id,
+            to_canonical_bytes(&r.root),
+        ),
+    };
+    let bytes = bytes.map_err(|_| AppError::internal())?;
+    if root_election != id {
         return Err(state.refuse(AppError::bad_request("voting root is for another election")));
     }
 
     let mut tx = state.pool.begin().await?;
     let election = store::require(&mut *tx, &id, Lock::Update).await?;
-    let frozen: Option<(Vec<u8>, Vec<u8>)> =
-        sqlx::query_as("SELECT draft, leaves FROM voting_trees WHERE election_id = $1")
-            .bind(election.key())
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some((draft, stored_leaves)) = frozen else {
+    if request.is_wide() != election.is_wide() {
+        return Err(state.refuse(AppError::bad_request(crate::commitments::OTHER_PROFILE)));
+    }
+    let Some((draft, stored_leaves)) = frozen(&mut *tx, &election.key()).await? else {
         return Err(state.refuse(AppError::wrong_phase("the voting tree is not frozen yet")));
     };
-    let draft: VotingRoot = from_canonical_bytes(&draft).map_err(|_| AppError::internal())?;
-    if &draft != root {
+    // The administration signed exactly the frozen draft.
+    let same = match &request {
+        Profiled::Narrow(r) => decode::<VotingRoot>(&draft)? == r.root.statement,
+        Profiled::Wide(r) => {
+            decode::<zkv_core::statement::wide::VotingRoot>(&draft)? == r.root.statement
+        }
+    };
+    if !same {
         return Err(state.refuse(AppError::new(
             ErrorCode::Conflict,
             "voting root differs from the frozen voting tree",
@@ -365,20 +408,28 @@ pub async fn voting_root(
         // Already handed in; it signed the same draft, so this is a repeat.
         return Ok(Json(Ack::default()));
     }
-    let bytes = to_canonical_bytes(&request.root).map_err(|_| AppError::internal())?;
     sqlx::query("UPDATE elections SET voting_root = $2 WHERE election_id = $1")
         .bind(election.key())
         .bind(&bytes)
         .execute(&mut *tx)
         .await?;
     // The signed tree, exactly as devices get it from GET .../voting-tree: every C_e with its permit.
-    let leaves = store::leaves_with_permits(&mut *tx, &election.key(), &stored_leaves).await?;
-    let tree = VotingTree {
-        v: API_VERSION,
-        root: request.root,
-        leaves,
-    };
-    let tree_bytes = to_canonical_bytes(&tree).map_err(|_| AppError::internal())?;
+    let key = election.key();
+    let tree_bytes = match request {
+        Profiled::Narrow(r) => to_canonical_bytes(&VotingTree {
+            v: API_VERSION,
+            root: r.root,
+            leaves: store::leaves_with_permits(&mut *tx, &key, &stored_leaves, store::narrow_leaf)
+                .await?,
+        }),
+        Profiled::Wide(r) => to_canonical_bytes(&wide::VotingTree {
+            v: API_VERSION,
+            root: r.root,
+            leaves: store::leaves_with_permits(&mut *tx, &key, &stored_leaves, store::wide_leaf)
+                .await?,
+        }),
+    }
+    .map_err(|_| AppError::internal())?;
     arweave::publish(&mut tx, &id, Kind::VotingTree, Part::Only, &tree_bytes)
         .await
         .map_err(db_error)?;
@@ -389,8 +440,8 @@ pub async fn voting_root(
 }
 
 /// `GET /v1/elections/{election_id}/voting-tree`: the signed root with every leaf and its permit.
-/// Devices check it with `zkv_api::voting::verify_voting_tree` and prove against it. Fixed once
-/// signed, so caches (and the relay) may keep it.
+/// Devices check it with `zkv_api::voting::verify_voting_tree` (or its BabyBear⁸ twin) and prove against
+/// it. Fixed once signed, so caches (and the relay) may keep it.
 pub async fn voting_tree(
     State(state): State<Arc<AppState>>,
     Path(election_id): Path<String>,
@@ -398,49 +449,91 @@ pub async fn voting_tree(
     let id = parse_election_id(&election_id)?;
     let election = store::require(&state.pool, &id, Lock::None).await?;
     let key = election.key();
-    let (Some(root), Some((_, leaves))) = (election.voting_root, frozen(&state, &key).await?)
+    let (Some(root), Some((_, leaves))) = (&election.voting_root, frozen(&state.pool, &key).await?)
     else {
         return Err(AppError::wrong_phase("the voting tree is not signed yet"));
     };
-    let leaves = store::leaves_with_permits(&state.pool, &key, &leaves).await?;
-    Ok(immutable(VotingTree {
-        v: API_VERSION,
-        root,
-        leaves,
-    }))
+    Ok(if election.is_wide() {
+        immutable(wide::VotingTree {
+            v: API_VERSION,
+            root: decode(root)?,
+            leaves: store::leaves_with_permits(&state.pool, &key, &leaves, store::wide_leaf)
+                .await?,
+        })
+    } else {
+        immutable(VotingTree {
+            v: API_VERSION,
+            root: decode(root)?,
+            leaves: store::leaves_with_permits(&state.pool, &key, &leaves, store::narrow_leaf)
+                .await?,
+        })
+    })
 }
 
-/// `GET /v1/elections/{election_id}/result/draft`: what the administration checks (with verifier-cli,
-/// on the aggregator's result folder) and signs.
+/// `GET /v1/elections/{election_id}/result/draft`: what the administration checks (with verifier-cli, on
+/// the result folder) and signs.
 pub async fn result_draft(
     State(state): State<Arc<AppState>>,
     Path(election_id): Path<String>,
-) -> AppResult<Json<ResultDraft>> {
+) -> AppResult<Response> {
     let id = parse_election_id(&election_id)?;
-    store::require(&state.pool, &id, Lock::None).await?;
-    let Some((result, _)) = stored_result(&state.pool, &id).await.map_err(db_error)? else {
-        return Err(AppError::wrong_phase("the election is not aggregated yet"));
-    };
-    Ok(Json(ResultDraft {
-        v: API_VERSION,
-        result,
-    }))
+    let election = store::require(&state.pool, &id, Lock::None).await?;
+    const NOT_YET: &str = "the election is not aggregated yet";
+    Ok(if election.is_wide() {
+        let Some((result, _)) = stored_result_wide(&state.pool, &id)
+            .await
+            .map_err(db_error)?
+        else {
+            return Err(AppError::wrong_phase(NOT_YET));
+        };
+        Json(wide::ResultDraft {
+            v: API_VERSION,
+            result,
+        })
+        .into_response()
+    } else {
+        let Some((result, _)) = stored_result(&state.pool, &id).await.map_err(db_error)? else {
+            return Err(AppError::wrong_phase(NOT_YET));
+        };
+        Json(ResultDraft {
+            v: API_VERSION,
+            result,
+        })
+        .into_response()
+    })
 }
 
 /// `GET /v1/elections/{election_id}/result`: the result once the administration signed it.
 pub async fn signed_result(
     State(state): State<Arc<AppState>>,
     Path(election_id): Path<String>,
-) -> AppResult<Json<ResultResponse>> {
+) -> AppResult<Response> {
     let id = parse_election_id(&election_id)?;
-    store::require(&state.pool, &id, Lock::None).await?;
-    let Some((_, Some(result))) = stored_result(&state.pool, &id).await.map_err(db_error)? else {
-        return Err(AppError::wrong_phase("the result is not signed yet"));
-    };
-    Ok(Json(ResultResponse {
-        v: API_VERSION,
-        result,
-    }))
+    let election = store::require(&state.pool, &id, Lock::None).await?;
+    const NOT_YET: &str = "the result is not signed yet";
+    Ok(if election.is_wide() {
+        let Some((_, Some(result))) = stored_result_wide(&state.pool, &id)
+            .await
+            .map_err(db_error)?
+        else {
+            return Err(AppError::wrong_phase(NOT_YET));
+        };
+        Json(wide::ResultResponse {
+            v: API_VERSION,
+            result,
+        })
+        .into_response()
+    } else {
+        let Some((_, Some(result))) = stored_result(&state.pool, &id).await.map_err(db_error)?
+        else {
+            return Err(AppError::wrong_phase(NOT_YET));
+        };
+        Json(ResultResponse {
+            v: API_VERSION,
+            result,
+        })
+        .into_response()
+    })
 }
 
 /// `GET /v1/elections/{election_id}/publication`: which of the election's items are on Arweave (and
@@ -466,35 +559,80 @@ pub async fn result(
     Path(election_id): Path<String>,
     body: Bytes,
 ) -> AppResult<Json<Ack>> {
+    type AnyRequest = Profiled<ResultRequest, wide::ResultRequest>;
     let id = parse_election_id(&election_id)?;
-    let request: ResultRequest =
-        parse_body(&body, |r: &ResultRequest| r.v).map_err(|e| state.refuse(e))?;
-    let signed = request.result.verify(&state.admin_key).map_err(|_| {
+    let request: AnyRequest = parse_body(&body, |r: &AnyRequest| match r {
+        Profiled::Narrow(r) => r.v,
+        Profiled::Wide(r) => r.v,
+    })
+    .map_err(|e| state.refuse(e))?;
+    let forbidden = || {
         state.refuse(AppError::new(
             ErrorCode::Forbidden,
             "result is not signed by the administration",
         ))
-    })?;
-    if signed.election_id != id {
+    };
+    let result_election = match &request {
+        Profiled::Narrow(r) => {
+            r.result
+                .verify(&state.admin_key)
+                .map_err(|_| forbidden())?
+                .election_id
+        }
+        Profiled::Wide(r) => {
+            r.result
+                .verify(&state.admin_key)
+                .map_err(|_| forbidden())?
+                .election_id
+        }
+    };
+    if result_election != id {
         return Err(state.refuse(AppError::bad_request("result is for another election")));
     }
 
     let mut tx = state.pool.begin().await?;
-    store::require(&mut *tx, &id, Lock::Update).await?;
-    let Some((draft, stored)) = stored_result(&mut *tx, &id).await.map_err(db_error)? else {
-        return Err(state.refuse(AppError::wrong_phase("the election is not aggregated yet")));
+    let election = store::require(&mut *tx, &id, Lock::Update).await?;
+    if request.is_wide() != election.is_wide() {
+        return Err(state.refuse(AppError::bad_request(crate::commitments::OTHER_PROFILE)));
+    }
+    const NOT_YET: &str = "the election is not aggregated yet";
+    // The administration signed exactly the stored draft; `stored` is whether it already did.
+    let (same, stored, bytes) = match &request {
+        Profiled::Narrow(r) => {
+            let Some((draft, stored)) = stored_result(&mut *tx, &id).await.map_err(db_error)?
+            else {
+                return Err(state.refuse(AppError::wrong_phase(NOT_YET)));
+            };
+            (
+                draft == r.result.statement,
+                stored.is_some(),
+                to_canonical_bytes(&r.result),
+            )
+        }
+        Profiled::Wide(r) => {
+            let Some((draft, stored)) =
+                stored_result_wide(&mut *tx, &id).await.map_err(db_error)?
+            else {
+                return Err(state.refuse(AppError::wrong_phase(NOT_YET)));
+            };
+            (
+                draft == r.result.statement,
+                stored.is_some(),
+                to_canonical_bytes(&r.result),
+            )
+        }
     };
-    if &draft != signed {
+    if !same {
         return Err(state.refuse(AppError::new(
             ErrorCode::Conflict,
             "result differs from the aggregated result",
         )));
     }
-    if stored.is_some() {
+    if stored {
         // Already handed in; it signed the same draft, so this is a repeat.
         return Ok(Json(Ack::default()));
     }
-    let bytes = to_canonical_bytes(&request.result).map_err(|_| AppError::internal())?;
+    let bytes = bytes.map_err(|_| AppError::internal())?;
     sqlx::query("UPDATE results SET signed_result = $2 WHERE election_id = $1")
         .bind(id.to_bytes().as_slice())
         .bind(&bytes)

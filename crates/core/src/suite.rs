@@ -68,6 +68,8 @@ pub trait SuiteDigest: Copy + Eq + Ord + Hash + fmt::Debug + Send + Sync + 'stat
     fn as_slice(&self) -> &[F];
     /// The digest with these elements. Panics if `elements.len() != LEN` (a bug, not bad input).
     fn from_slice(elements: &[F]) -> Self;
+    /// The canonical bytes (`4 × LEN`: each element's canonical value, little-endian).
+    fn to_byte_vec(&self) -> Vec<u8>;
     /// The Merkle node over `left` and `right`, with this digest's suite.
     fn compress(left: &Self, right: &Self) -> Self;
 }
@@ -103,6 +105,10 @@ impl SuiteDigest for Digest {
 
     fn from_slice(elements: &[F]) -> Self {
         Self(elements.try_into().expect("a narrow digest has 8 elements"))
+    }
+
+    fn to_byte_vec(&self) -> Vec<u8> {
+        self.to_bytes().to_vec()
     }
 
     fn compress(left: &Self, right: &Self) -> Self {
@@ -141,6 +147,10 @@ impl SuiteDigest for WideDigest {
 
     fn from_slice(elements: &[F]) -> Self {
         Self(elements.try_into().expect("a wide digest has 15 elements"))
+    }
+
+    fn to_byte_vec(&self) -> Vec<u8> {
+        self.to_bytes().to_vec()
     }
 
     fn compress(left: &Self, right: &Self) -> Self {

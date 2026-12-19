@@ -73,7 +73,7 @@ altındadır: eklenen, silinen ya da değişen özet imzayı bozar. İspat profi
 imzanın altındadır. *İş:* Rust. *Karar:* Faz 11b, "Bildirge sürüm 3".
 
 ### `crates/core/src/packet.rs`
-**Özet:** Zincir paketi gidip dönüyor ve imzası doğrulanıyor; başka sürüm, fazla bayt ve kesik paket reddediliyor; sayım değişince imza tutmuyor; BabyBear⁸'in ispatsız paketi (sürüm 2) ile öteki profilin paketi birbirinin yerine okunmuyor.
+**Özet:** Zincir paketi gidip dönüyor ve imzası doğrulanıyor; başka sürüm, fazla bayt ve kesik paket reddediliyor; sayım değişince imza tutmuyor; BabyBear⁸'in ispatsız paketi (sürüm 2) ile öteki profilin paketi birbirinin yerine okunmuyor; zincir okuyucusunun iki sürümlü paketi ilk bayta göre doğru türü seçiyor, bilinmeyen sürümü reddediyor.
 
 Paket, doğrulayıcının sonucu zincirden okuyup denetlediği tek kaynaktır. *İş:* Rust. *Karar:* Faz 7,
 "Zincir paketi".
@@ -152,7 +152,7 @@ reddi denetlenir. *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (kriptog
 *İş:* Rust. *Karar:* "Önceden alınmış kararlar" (admin girişi); Faz 10, "Yönetim API'si".
 
 ### `crates/api/src/edevlet.rs`
-**Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay, izin ve uygunluk ağacı denetimleri.
+**Özet:** e-Devlet istekleri: bilinmeyen alan ve büyük harfli hex reddi, parola basılmıyor, istemcinin onay, izin ve uygunluk ağacı denetimleri; kayıt iki profilin K'sini taşıyor ve iki onay da denetleniyor.
 
 İstemci, sunucunun döndürdüğü kayıt onayını ve izni kendisi doğrular (`verify_registration_ack`,
 `verify_permit`); ağdaki bir bit çevirme böyle yakalanır. Uygunluk ağacı denetimi
@@ -174,8 +174,15 @@ süresi geçmiş ya da iki KEM içeren yapılandırma reddedilir. *İş:* Rust. 
 anahtar yapılandırması".
 
 
+### `crates/api/src/wide.rs`
+**Özet:** BabyBear⁸ gövdeleri: iki profilin gövdesi uzunluğundan ayırt ediliyor; geniş uygunluk ağacı, izin, oylama ağacı ve fiş denetimleri başka imzayı, oylamayı, derinliği ve oynanmış, eksik ya da yeri değişmiş yaprağı yakalıyor; geniş (N_e, oy) listesi gidip dönüyor, sırasız, tekrarlı ya da fazla baytlı liste reddediliyor.
+
+Bir uç iki profilin gövdesini aynı JSON'dan okur (`Profiled`); 64 ve 120 karakterlik hex aynı alana
+sığmaz, bu yüzden bir gövde iki türe birden uymaz. *İş:* Rust (`--features aws-lc`). *Karar:* Faz 11b,
+"Servisler — teknik (PR 3b)".
+
 ### `crates/api/src/publication.rs`
-**Özet:** Arweave öğeleri: (N_e, oy) listesi kesin artan ve tekrarsız, kanonik olmayan bayt reddediliyor; index alanları birbiriyle tutarlı; etiket adları Node yazıcısıyla aynı.
+**Özet:** Arweave öğeleri: (N_e, oy) listesi kesin artan ve tekrarsız, kanonik olmayan bayt reddediliyor; index alanları birbiriyle tutarlı; etiket adları Node yazıcısıyla aynı; `Proof-Id` 64 hex (BabyBear⁴) ya da 120 hex (BabyBear⁸) okunuyor, başka uzunluk ve büyük harf reddediliyor.
 
 Liste imzasızdır ve kendi kendini doğrular; bu yüzden sırası ve kanonikliği okurken denetlenir. Index'te
 boyutlar toplanmalı, parça 100.000 baytı aşmamalı, `Proof-Id` yalnızca oy ispatında, `Layer` yalnızca ara
@@ -224,7 +231,7 @@ Hangi ara ispatların yayımlanacağı ve indirileceği bu plandan çıkar. *İ�
 ispatları".
 
 ### `crates/circuits/src/receipts.rs`
-**Özet:** Fiş taahhüdü (commitment) sırayla katlanıyor; her fiş doğrulanıyor, oynanmış fiş reddediliyor.
+**Özet:** Fiş taahhüdü (commitment) sırayla katlanıyor; her fiş doğrulanıyor, oynanmış fiş reddediliyor; BabyBear⁸'in geniş fiş taahhüdü elle katlananla aynı, sıra ya da oy değişince değişiyor.
 
 Seçmen, oyunun sayıldığını kendi fişiyle denetler. *İş:* Rust. *Karar:* Faz 1, "Kapanış soruları".
 
@@ -452,7 +459,7 @@ Liste yönetimin imzaladığı içeriktir; tek bir okuması olmalı. *İş:* Rus
 anahtar yapılandırması".
 
 ### `crates/ohttp/src/padding.rs`
-**Özet:** İstek ve yanıtlar sabit kova boyutuna dolguluyor; dolgu yalnızca sıfır; aktarıcının kabul ettiği boyutlar doğru.
+**Özet:** İstek ve yanıtlar sabit kova boyutuna dolguluyor; dolgu yalnızca sıfır; aktarıcının kabul ettiği boyutlar doğru; BabyBear⁸ oylamasının küçük ve büyük isteği aynı iki kovayı alıyor.
 
 Durum sorgusu ile oy aynı boyutta görünür. Bilinmeyen uzunluklu biçim (indeterminate-length) ve kova
 dışı boyut reddedilir. *İş:* Rust. *Karar:* Faz 6, "Dolgu, hız sınırı, zamanlama".
@@ -501,12 +508,12 @@ Adres kovasının kendisi `crates/net/src/http/limiter.rs`'de sınanır.
 *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
 ### `services/edevlet-mock/tests/registration.rs`
-**Özet:** Kayıt ucu: yalnızca TEST kimlikleri, tek etkin K ve K'nin bir daha kullanılamaması, hız sınırı, CSRF, sıkı ayrıştırma, bit çevirme.
+**Özet:** Kayıt ucu: yalnızca TEST kimlikleri, tek etkin K ve K'nin bir daha kullanılamaması, hız sınırı, CSRF, sıkı ayrıştırma, bit çevirme; her kayıt iki profilin K'sini birlikte taşıyor ve iki onay alıyor.
 
 Yanlış parola ile bilinmeyen kimlik dışarıdan ayırt edilemez. *İş:* PostgreSQL. *Karar:* Faz 4, "Tehdit modeli".
 
 ### `services/edevlet-mock/tests/permits.rs`
-**Özet:** Oylama yolu: uygunluk talebi, kesimde ağaç, kimliksiz uç kuralları, izinler ve sayılar, bit çevrilmiş izin istekleri; hazırlığın yönetim imzasıyla erken bitmesi.
+**Özet:** Oylama yolu: uygunluk talebi, kesimde ağaç, kimliksiz uç kuralları, izinler ve sayılar, bit çevrilmiş izin istekleri; hazırlığın yönetim imzasıyla erken bitmesi; BabyBear⁸ oylamasında geniş ağaç ve geniş izin, öteki profilin izin isteğinin reddi.
 
 Kimliksiz uç Cookie/Authorization başlığı kabul etmez; bir izin isteğinin hiçbir biti bozulmuşken izin
 verilmez. Erken bitirmede başka imza, geçmiş ya da ilan edilen aralığın dışındaki an, başka oylama ve farklı ikinci
@@ -582,6 +589,11 @@ Reddedilen hiçbir istek veritabanına girmez; tablo yalnızca (oylama, N_e, yan
 öncesi adımlar `result.rs`'te sınandığı için oylama `final`'e SQL ile getirilir. *İş:* PostgreSQL.
 *Karar:* Faz 11, "Anket — teknik".
 
+### `services/voting-server/tests/babybear8.rs`
+**Özet:** Bir BabyBear⁸ oylaması kesimden kapanışa: geniş uygunluk ağacı alınıyor (dar ağaç alınmıyor), geniş izinli taahhütler ve BabyBear⁸ ispatları kabul ediliyor, başka seçmenin ispatı reddediliyor, geniş oylama ağacı imzalanıp açılıyor, oylar BabyBear⁸ fişi alıyor, kapanışta her oy 60 baytlık N_e'siyle ve geniş liste Arweave kuyruğuna giriyor; öteki profilin gövdesi her uçta reddediliyor.
+
+İspatlar gerçektir (stark_bb8). *İş:* PostgreSQL. *Karar:* Faz 11b, "Servisler — teknik (PR 3b)".
+
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
 
@@ -645,7 +657,8 @@ Cihaz kendi geri döngü adresinden (127.0.0.7) bağlanır ve `X-Forwarded-For`,
 `User-Agent` ile bir işaret başlığı gönderir; saplama (stub) hedef bunların hiçbirini görmez, eş adresi
 ağ geçidinindir. Aktarıcıdan geçen baytlarda isteğin ve yanıtın düz metindeki işaretleri yoktur. İzin,
 taahhüt, oy ve durum istekleri ile 40–5.000 baytlık yanıtlar tel üzerinde aynı uzunluktadır; gerçek en
-büyük istek (200 KB ispat ve imzalı izin) tek kovaya sığar. KEM ML-KEM-768'e geçince eski yapılandırmayla
+büyük istek (200 KB ispat ve imzalı izin) tek kovaya, BabyBear⁸'in en büyük isteği (450 KB ispat ve geniş
+izin) iki kovaya sığar. KEM ML-KEM-768'e geçince eski yapılandırmayla
 gelen istek reddedilir, yenisiyle geçer. Ağ geçidi imzasız, süresi geçmiş ya da başka anahtar için
 yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
 
@@ -658,7 +671,8 @@ yapılandırmayla açılmaz. *İş:* Rust. *Karar:* Faz 6.
 
 Ortak fikstür (`crates/api/fixtures/publication.json`) iki tarafın sabitlerini bağlar. Bir parçada çevrilen
 bit, yer değiştirmiş ya da eksik parça, değiştirilmiş bütün özeti birleştirmede reddedilir. `Proof-Id`
-yalnızca oy ispatındadır. *İş:* Node. *Karar:* Faz 8, "Öğe biçimi", "Etiketler ve Kind değerleri".
+yalnızca oy ispatındadır; N_e 64 (BabyBear⁴) ya da 120 (BabyBear⁸) küçük harfli hex olabilir. *İş:* Node.
+*Karar:* Faz 8, "Öğe biçimi", "Etiketler ve Kind değerleri"; Faz 11b.
 
 ### `services/arweave-writer/test/config.test.mjs`
 **Özet:** Profil uçları sabit; başka ağ geçidi, döngü dışı ArLocal ve CI/e2e'de arlocal dışı profil reddediliyor; sır dosyası 600 olmalı; ana ağ koruması ve komut satırı.
@@ -762,12 +776,13 @@ Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gi
 "Birleştirici döngüsü".
 
 ### `services/aggregator/tests/worker.rs`
-**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor, paket ve iki grubun ispatı Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve anvil dışı ağ reddediliyor.
+**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor, paket ve iki grubun ispatı Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve anvil dışı ağ reddediliyor; bir BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor, ispatı tutmayan oy sayımı durduruyor, listeyle uyuşmayan imzalı sonuç zincire gitmiyor, ispatsız paket ve SHA-256(N_e) kaydı Anvil'e yazılıp geri okunuyor.
 
 Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
 tohumları (seed) kullanılır. Birleştirici yazdığı hesabın adresini yönetim API'si için bildirir. Loglarda hiçbir N_e görünmez. Sıfır oyda N_e kaydı zincire yazılmaz
 (sözleşme boş listeyi kabul etmez); paket 0 grupludur ve içinde ispat yoktur. *İş:* Birleştirici
-(`make test-aggregator`, release). *Karar:* Faz 8, "Birleştirici döngüsü"; Faz 10, "Sıfır oy".
+(`make test-aggregator`, release). *Karar:* Faz 8, "Birleştirici döngüsü"; Faz 10, "Sıfır oy"; Faz 11b,
+"Servisler — teknik (PR 3b)".
 
 ---
 

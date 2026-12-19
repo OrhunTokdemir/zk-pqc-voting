@@ -9,6 +9,9 @@
 //!   preparation window, C_e already permitted (then the stored permit is returned unchanged), proof
 //!   bytes canonical, proof 1 valid for (eligibility root, election id, C_e) at the manifest's depth.
 //!   Only then is C_e signed and stored.
+//! - Both follow the election's proof profile (docs/decisions.md, "Faz 11b"): a BabyBear⁸ election's tree
+//!   has wide leaves under a wide signed root, and its permits are for wide C_e, checked with the BabyBear⁸
+//!   permit proof and signed under their own domain. A request of the other profile is refused.
 
 use std::sync::Arc;
 
@@ -19,11 +22,13 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use zkv_api::API_VERSION;
 use zkv_api::edevlet::{EligibilityTree, PermitRequest, PermitResponse};
+use zkv_api::wide::{self, Profiled};
 use zkv_circuits::permit::PermitPublic;
 use zkv_core::EligibilityLeaf;
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
-use zkv_core::field::Digest;
-use zkv_core::manifest::SignedManifest;
+use zkv_core::field::{Digest, WideDigest};
+use zkv_core::manifest::{ProofProfile, SignedManifest};
+use zkv_core::statement::wide as wide_statement;
 use zkv_core::statement::{EligibilityRoot, Permit, PreparationEnd, Signed};
 
 use crate::counters::Counters;
@@ -31,40 +36,65 @@ use crate::elections::parse_election_id;
 use crate::error::{AppError, AppResult};
 use crate::{AppState, SLOT_WAIT, parse_body};
 
-/// `GET /v1/elections/{election_id}/eligibility`.
+/// A stored election's manifest profile, from its signed manifest (stored by this service after verification).
+fn profile_of(manifest_bytes: &[u8]) -> AppResult<ProofProfile> {
+    Ok(SignedManifest::from_canonical_bytes(manifest_bytes)
+        .map_err(|_| AppError::internal())?
+        .manifest
+        .proof_profile)
+}
+
+/// The concatenated leaves, `N` bytes each (the database checks the length matches the leaf count).
+fn split_leaves<const N: usize, D>(
+    bytes: &[u8],
+    decode: impl Fn(&[u8]) -> Result<D, zkv_core::Error>,
+) -> AppResult<Vec<D>> {
+    let (chunks, rest) = bytes.as_chunks::<N>();
+    if !rest.is_empty() {
+        return Err(AppError::internal());
+    }
+    chunks
+        .iter()
+        .map(|c| decode(c))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| AppError::internal())
+}
+
+/// `GET /v1/elections/{election_id}/eligibility`: the tree of the election's profile.
 pub async fn eligibility_tree(
     State(state): State<Arc<AppState>>,
     Path(election_id): Path<String>,
 ) -> AppResult<Response> {
     let id = parse_election_id(&election_id)?.to_bytes().to_vec();
-    let row: Option<(Vec<u8>, Vec<u8>)> =
-        sqlx::query_as("SELECT signed_root, leaves FROM eligibility_trees WHERE election_id = $1")
-            .bind(&id)
-            .fetch_optional(&state.pool)
-            .await?;
-    let Some((root_bytes, leaf_bytes)) = row else {
+    let row: Option<(Vec<u8>, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT e.signed_manifest, t.signed_root, t.leaves \
+         FROM eligibility_trees t JOIN elections e USING (election_id) WHERE election_id = $1",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((manifest_bytes, root_bytes, leaf_bytes)) = row else {
         return Err(AppError::not_found());
     };
-    let root: Signed<EligibilityRoot> =
-        from_canonical_bytes(&root_bytes).map_err(|_| AppError::internal())?;
-    // 32 bytes per leaf (the database checks the length matches the leaf count).
-    let (chunks, rest) = leaf_bytes.as_chunks::<32>();
-    if !rest.is_empty() {
-        return Err(AppError::internal());
-    }
-    let leaves = chunks
-        .iter()
-        .map(|c| Digest::from_bytes(c).map(EligibilityLeaf))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| AppError::internal())?;
+    let mut response = match profile_of(&manifest_bytes)? {
+        ProofProfile::BabyBear4 { .. } => Json(EligibilityTree {
+            v: API_VERSION,
+            root: from_canonical_bytes(&root_bytes).map_err(|_| AppError::internal())?,
+            leaves: split_leaves::<32, _>(&leaf_bytes, |c| {
+                Digest::from_bytes(c).map(EligibilityLeaf)
+            })?,
+        })
+        .into_response(),
+        ProofProfile::BabyBear8 => Json(wide::EligibilityTree {
+            v: API_VERSION,
+            root: from_canonical_bytes(&root_bytes).map_err(|_| AppError::internal())?,
+            leaves: split_leaves::<60, _>(&leaf_bytes, |c| {
+                WideDigest::from_bytes(c).map(zkv_core::derive::wide::EligibilityLeaf)
+            })?,
+        })
+        .into_response(),
+    };
     Counters::bump(&state.counters.trees_served);
-
-    let mut response = Json(EligibilityTree {
-        v: API_VERSION,
-        root,
-        leaves,
-    })
-    .into_response();
     // Built once and never changed: caches (and the relay) may keep it.
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -73,18 +103,47 @@ pub async fn eligibility_tree(
     Ok(response)
 }
 
+/// A permit request of either profile.
+type AnyPermitRequest = Profiled<PermitRequest, wide::PermitRequest>;
+/// A permit answer of either profile.
+type AnyPermitResponse = Profiled<PermitResponse, wide::PermitResponse>;
+
+/// The answer for a stored permit, of the request's profile.
+fn answer<T: zkv_core::statement::Statement>(
+    bytes: &[u8],
+    make: impl FnOnce(Signed<T>) -> AnyPermitResponse,
+) -> AppResult<Json<AnyPermitResponse>> {
+    let permit: Signed<T> = from_canonical_bytes(bytes).map_err(|_| AppError::internal())?;
+    Ok(Json(make(permit)))
+}
+
 /// `POST /v1/permits`.
 pub async fn permit(
     State(state): State<Arc<AppState>>,
     body: Bytes,
-) -> AppResult<Json<PermitResponse>> {
+) -> AppResult<Json<AnyPermitResponse>> {
     let refused = |e: AppError| {
         Counters::bump(&state.counters.permits_refused);
         e
     };
-    let request: PermitRequest = parse_body(&body, |r: &PermitRequest| r.v).map_err(refused)?;
-    let election_id = request.election_id.to_bytes().to_vec();
-    let commitment = request.commitment.digest().to_bytes().to_vec();
+    let request: AnyPermitRequest = parse_body(&body, |r: &AnyPermitRequest| match r {
+        Profiled::Narrow(r) => r.v,
+        Profiled::Wide(r) => r.v,
+    })
+    .map_err(refused)?;
+    let (election, commitment, proof_bytes) = match &request {
+        Profiled::Narrow(r) => (
+            r.election_id,
+            r.commitment.digest().to_bytes().to_vec(),
+            &r.proof.0,
+        ),
+        Profiled::Wide(r) => (
+            r.election_id,
+            r.commitment.digest().to_bytes().to_vec(),
+            &r.proof.0,
+        ),
+    };
+    let election_id = election.to_bytes().to_vec();
 
     // The signed manifest, the signed eligibility root and, if there is one, the signed early end.
     type Row = (Vec<u8>, Vec<u8>, Option<Vec<u8>>);
@@ -103,6 +162,12 @@ pub async fn permit(
     let manifest = SignedManifest::from_canonical_bytes(&manifest_bytes)
         .map_err(|_| AppError::internal())?
         .manifest;
+    // The body must be of the election's profile: a BabyBear⁸ election takes only wide C_e.
+    if request.is_wide() != (manifest.proof_profile == ProofProfile::BabyBear8) {
+        return Err(refused(AppError::bad_request(
+            "the request is not of this election's proof profile",
+        )));
+    }
     let now = state.now();
     // The announced end, or the earlier one the administration signed (checked when it arrived).
     let ends_at = match early_end {
@@ -128,32 +193,53 @@ pub async fn permit(
     .fetch_optional(&state.pool)
     .await?;
     if let Some(bytes) = stored {
-        let permit: Signed<Permit> =
-            from_canonical_bytes(&bytes).map_err(|_| AppError::internal())?;
         Counters::bump(&state.counters.permits_repeated);
-        return Ok(Json(PermitResponse {
-            v: API_VERSION,
-            permit,
-        }));
+        return if request.is_wide() {
+            answer(&bytes, |permit| {
+                Profiled::Wide(wide::PermitResponse {
+                    v: API_VERSION,
+                    permit,
+                })
+            })
+        } else {
+            answer(&bytes, |permit| {
+                Profiled::Narrow(PermitResponse {
+                    v: API_VERSION,
+                    permit,
+                })
+            })
+        };
     }
 
-    // Proof bytes must be exactly the canonical encoding of a proof (no trailing bytes, no other
-    // spelling), and within the size limit.
-    let proof_bytes = request.proof.0;
-    if proof_bytes.len() > zkv_circuits::stark::MAX_PROOF_BYTES {
-        return Err(refused(AppError::bad_request("proof is too large")));
-    }
-    let proof = zkv_circuits::stark::decode_canonical(&proof_bytes)
-        .ok_or_else(|| refused(AppError::bad_request("proof is not valid")))?;
-
-    let root: Signed<EligibilityRoot> =
-        from_canonical_bytes(&root_bytes).map_err(|_| AppError::internal())?;
-    let public = PermitPublic {
-        eligibility_root: root.statement.root,
-        election_id: request.election_id,
-        commitment: request.commitment,
-    };
+    // Proof bytes must be exactly the canonical encoding of a proof of the election's profile (no trailing
+    // bytes, no other spelling), and within its size limit.
     let depth = usize::from(manifest.tree_depth);
+    let check: Box<dyn FnOnce() -> bool + Send> = match &request {
+        Profiled::Narrow(r) => {
+            let proof = zkv_circuits::stark::decode_canonical(proof_bytes)
+                .ok_or_else(|| refused(AppError::bad_request("proof is not valid")))?;
+            let root: Signed<EligibilityRoot> =
+                from_canonical_bytes(&root_bytes).map_err(|_| AppError::internal())?;
+            let public = PermitPublic {
+                eligibility_root: root.statement.root,
+                election_id: r.election_id,
+                commitment: r.commitment,
+            };
+            Box::new(move || zkv_circuits::stark::verify_permit(&proof, &public, depth).is_ok())
+        }
+        Profiled::Wide(r) => {
+            let proof = zkv_circuits::stark_bb8::decode_canonical(proof_bytes)
+                .ok_or_else(|| refused(AppError::bad_request("proof is not valid")))?;
+            let root: Signed<wide_statement::EligibilityRoot> =
+                from_canonical_bytes(&root_bytes).map_err(|_| AppError::internal())?;
+            let public = zkv_circuits::stark_bb8::PermitPublic {
+                eligibility_root: root.statement.root,
+                election_id: r.election_id,
+                commitment: r.commitment,
+            };
+            Box::new(move || zkv_circuits::stark_bb8::verify_permit(&proof, &public, depth).is_ok())
+        }
+    };
 
     // Proof verification is CPU bound: a bounded number at once, on blocking threads.
     let slot = tokio::time::timeout(SLOT_WAIT, state.proof_slots.clone().acquire_owned())
@@ -162,7 +248,7 @@ pub async fn permit(
         .map_err(|_| AppError::unavailable())?;
     let valid = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        zkv_circuits::stark::verify_permit(&proof, &public, depth).is_ok()
+        check()
     })
     .await
     .map_err(|_| AppError::internal())?;
@@ -170,15 +256,25 @@ pub async fn permit(
         return Err(refused(AppError::bad_request("proof is not valid")));
     }
 
-    let permit = Signed::sign(
-        Permit {
-            election_id: request.election_id,
-            commitment: request.commitment,
-        },
-        &state.signer,
-    )
+    let permit_bytes = match &request {
+        Profiled::Narrow(r) => Signed::sign(
+            Permit {
+                election_id: r.election_id,
+                commitment: r.commitment,
+            },
+            &state.signer,
+        )
+        .and_then(|p| to_canonical_bytes(&p)),
+        Profiled::Wide(r) => Signed::sign(
+            wide_statement::Permit {
+                election_id: r.election_id,
+                commitment: r.commitment,
+            },
+            &state.signer,
+        )
+        .and_then(|p| to_canonical_bytes(&p)),
+    }
     .map_err(|_| AppError::internal())?;
-    let permit_bytes = to_canonical_bytes(&permit).map_err(|_| AppError::internal())?;
     // Two identical requests at once: the first insert wins and both answer with the stored permit.
     sqlx::query(
         "INSERT INTO approvals (election_id, commitment, permit) VALUES ($1, $2, $3) \
@@ -196,10 +292,20 @@ pub async fn permit(
     .bind(&commitment)
     .fetch_one(&state.pool)
     .await?;
-    let permit: Signed<Permit> = from_canonical_bytes(&stored).map_err(|_| AppError::internal())?;
     Counters::bump(&state.counters.permits_issued);
-    Ok(Json(PermitResponse {
-        v: API_VERSION,
-        permit,
-    }))
+    if request.is_wide() {
+        answer(&stored, |permit| {
+            Profiled::Wide(wide::PermitResponse {
+                v: API_VERSION,
+                permit,
+            })
+        })
+    } else {
+        answer(&stored, |permit| {
+            Profiled::Narrow(PermitResponse {
+                v: API_VERSION,
+                permit,
+            })
+        })
+    }
 }

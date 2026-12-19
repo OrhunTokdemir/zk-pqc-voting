@@ -54,6 +54,7 @@ pub async fn publish(
     let (proof_id, layer) = match part {
         Part::Only => (None, None),
         Part::Ballot(n) => (Some(n.0.to_bytes().to_vec()), None),
+        Part::BallotWide(n) => (Some(n.0.to_bytes().to_vec()), None),
         Part::Layer(l) => (None, Some(l.to_string())),
     };
     let id: Option<i64> = sqlx::query_scalar(

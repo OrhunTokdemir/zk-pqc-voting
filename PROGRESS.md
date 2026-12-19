@@ -29,7 +29,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
-| 11b | BabyBear⁸ ispat profili (birleştirmesiz) | sürüyor (dal `faz-11b-kararlar`) |
+| 11b | BabyBear⁸ ispat profili (birleştirmesiz) | sürüyor (dal `faz-11b-servisler`) |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
@@ -429,10 +429,17 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] Bildirge sürüm 3: `proof_profile` (`BabyBear4 { group_size }` ya da `BabyBear8`); sürüm 2 reddediliyor.
 - [x] BabyBear⁸'in imzalı iletileri kendi alan etiketleriyle; zincir paketi sürüm 2 (ispatsız imzalı sonuç).
 
-**3b. PR: servisler** — iki K'li kayıt, göçler, e-Devlet, oylama sunucusu, doğrulama işçisi, OHTTP kovası, birleştiricide
-yeniden sayım işi, zincire SHA-256(N_e) ve ispatsız paket, devtool ve `make e2e` profil seçeneği.
+**3b. PR: servisler** (bitti; PR #33)
+
+- [x] Kayıt iki K taşıyor; e-Devlet ikisini saklıyor, iki onay dönüyor, uygunluk ağacını ve izni oylamanın profiline göre kuruyor.
+- [x] Göçler (32 ya da 60 baytlık özetler); API'de BabyBear⁸ gövdeleri, öteki profilin gövdesi her uçta reddediliyor.
+- [x] Oylama sunucusu ve doğrulama işçisi: geniş taahhüt, oy, fiş, ağaçlar, sonuç, anket ve Arweave öğeleri (60 baytlık N_e).
+- [x] OHTTP: BabyBear⁸ oylamasının her isteği 2 kova (640 KiB).
+- [x] Birleştirici: BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor; zincire ispatsız paket ve SHA-256(N_e)
+      kaydı (Anvil'de sınandı); zincir okuyucusu iki paketi de çözüyor.
 
 **4. PR: doğrulayıcılar ve arayüzler** — `crates/verify`, verifier-cli ve web, imza öncesi tam yeniden sayım (iki profilde), seçmen
-uygulaması, panelde profil seçimi ve açıklaması.
+uygulaması ve cihazın BabyBear⁸ ispatı ve dolgusu, yönetimin geniş kökleri imzalaması, panelde profil seçimi ve açıklaması, devtool
+`--profile babybear8` ve `make e2e`'nin profil seçeneği.
 
 **5. PR: ölçüm ve kapanış** — `docs/METRICS.md` (native, AVX2, WASM, tarayıcı, 1.024 oyluk yeniden sayım), README güvenlik tablosu.

@@ -842,3 +842,272 @@ async fn an_election_without_a_ballot_reaches_the_chain() {
     std::fs::remove_dir_all(&root).unwrap();
     db.cleanup().await.unwrap();
 }
+
+/// A BabyBear⁸ election's rows (docs/decisions.md, "Faz 11b"): wide roots and leaves, the manifest of that
+/// profile. Inserted like [`Election`]'s.
+struct WideElection {
+    id: ElectionId,
+    voters: Vec<Secret>,
+    voting: MerkleTree<zkv_core::field::WideDigest>,
+    manifest: Vec<u8>,
+    eligibility_root: Vec<u8>,
+    eligibility_leaves: Vec<u8>,
+    voting_root: Vec<u8>,
+    admin: SigningKey,
+}
+
+impl WideElection {
+    fn new(n: u8, contracts: Option<&Contracts>) -> Self {
+        use zkv_core::statement::wide;
+        let id = ElectionId::random().unwrap();
+        let admin = key(2);
+        let voters: Vec<Secret> = (0..n).map(|i| Secret::from_bytes([60 + i; 32])).collect();
+        let leaves: Vec<_> = voters
+            .iter()
+            .map(|s| s.registration_key_wide().eligibility_leaf(&id).0)
+            .collect();
+        let eligibility = MerkleTree::build_sorted(leaves.clone(), DEPTH.into()).unwrap();
+        let commitments = voters.iter().map(|s| s.commitment_wide(&id).0).collect();
+        let voting = MerkleTree::build_sorted(commitments, DEPTH.into()).unwrap();
+        let mut m = manifest(id, &admin, 4, contracts);
+        m.proof_profile = zkv_core::manifest::ProofProfile::BabyBear8;
+        let eligibility_root = Signed::sign(
+            wide::EligibilityRoot {
+                election_id: id,
+                root: eligibility.root(),
+                leaf_count: n.into(),
+                tree_depth: DEPTH,
+            },
+            &key(1),
+        )
+        .unwrap();
+        let voting_root = Signed::sign(
+            wide::VotingRoot {
+                election_id: id,
+                root: voting.root(),
+                leaf_count: n.into(),
+                tree_depth: DEPTH,
+            },
+            &admin,
+        )
+        .unwrap();
+        Self {
+            id,
+            voters,
+            voting,
+            manifest: m.sign(&admin).unwrap().to_canonical_bytes().unwrap(),
+            eligibility_root: to_canonical_bytes(&eligibility_root).unwrap(),
+            eligibility_leaves: leaves.iter().flat_map(|d| d.to_bytes()).collect(),
+            voting_root: to_canonical_bytes(&voting_root).unwrap(),
+            admin,
+        }
+    }
+
+    /// Voter `i`'s BabyBear⁸ ballot for `vote`: (wide N_e, proof bytes).
+    fn ballot(&self, i: usize, vote: Vote) -> (zkv_core::derive::wide::Nullifier, Vec<u8>) {
+        use zkv_circuits::stark_bb8;
+        let s = &self.voters[i];
+        let path = self
+            .voting
+            .path(
+                self.voting
+                    .position(&s.commitment_wide(&self.id).0)
+                    .unwrap(),
+            )
+            .unwrap();
+        let (proof, public) = stark_bb8::prove_ballot(&stark_bb8::BallotInput {
+            secret: s,
+            election_id: &self.id,
+            path: &path,
+            voting_root: self.voting.root(),
+            vote,
+            choices: CHOICES,
+        })
+        .unwrap();
+        (public.nullifier, stark_bb8::serialize(&proof))
+    }
+
+    /// The same rows as [`Election::insert`].
+    fn as_narrow_shell(&self) -> Election {
+        Election {
+            id: self.id,
+            voters: Vec::new(),
+            voting: MerkleTree::build_sorted(Vec::new(), 1).unwrap(),
+            manifest: self.manifest.clone(),
+            eligibility_root: self.eligibility_root.clone(),
+            eligibility_leaves: self.eligibility_leaves.clone(),
+            voting_root: self.voting_root.clone(),
+            admin: key(2),
+        }
+    }
+}
+
+/// The wide ballot list the voting server publishes at closing.
+async fn publish_wide_list(
+    pool: &PgPool,
+    id: ElectionId,
+    entries: &[zkv_api::wide::BallotEntry],
+) -> Vec<u8> {
+    let bytes = zkv_api::wide::BallotList::new(id, entries.to_vec())
+        .unwrap()
+        .to_bytes();
+    let mut conn = pool.acquire().await.unwrap();
+    zkv_db::arweave::publish(&mut conn, &id, Kind::BallotList, Part::Only, &bytes)
+        .await
+        .unwrap();
+    bytes
+}
+
+/// A BabyBear⁸ election: the `aggregate` job counts it by verifying every ballot proof (no aggregation), the
+/// result folder holds the ballot list and the SHA-256 record of the N_e, and `chain_write` sends the
+/// proofless packet with that record to Anvil and queues the packet for Arweave. A ballot whose proof does
+/// not verify stops the count.
+#[tokio::test]
+#[ignore = "needs PostgreSQL, anvil and forge build (make test-aggregator)"]
+async fn a_babybear8_election_is_counted_and_reaches_the_chain() {
+    use zk_pqc_voting_aggregator::recount::nullifier_record;
+    use zkv_api::wide::BallotEntry as WideEntry;
+    use zkv_circuits::receipts::wide_receipt_commitment;
+
+    let db = TestDb::new(Database::Voting).await.unwrap();
+    let root = scratch("bb8");
+    let chain = chain_env(&root).await;
+    let (w, lines) = worker(
+        &db.pool,
+        chain.settings.clone(),
+        chain.paths.clone(),
+        &root,
+        EthProfile::Anvil,
+    );
+
+    // A ballot whose proof is for another vote: the count stops, nothing is stored.
+    let bad = WideElection::new(2, Some(&chain.contracts));
+    bad.as_narrow_shell().insert(&db.pool, "counting").await;
+    let (n, proof) = bad.ballot(0, Vote(1));
+    insert_ballot(
+        &db.pool,
+        &bad.as_narrow_shell(),
+        &n.0.to_bytes(),
+        2,
+        &proof,
+        "stored",
+    )
+    .await;
+    publish_wide_list(
+        &db.pool,
+        bad.id,
+        &[WideEntry {
+            nullifier: n,
+            vote: Vote(2),
+        }],
+    )
+    .await;
+    enqueue(&db.pool, JobKind::Aggregate, &bad.as_narrow_shell()).await;
+    assert_eq!(run_one(&w).await.as_deref(), Some("invalid_ballot"));
+    let results: i64 = sqlx::query_scalar("SELECT count(*) FROM results")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(results, 0);
+
+    // Two ballots of three voters.
+    let e = WideElection::new(3, Some(&chain.contracts));
+    let shell = e.as_narrow_shell();
+    shell.insert(&db.pool, "counting").await;
+    let mut entries = Vec::new();
+    for (i, vote) in [(0usize, Vote(1)), (1, Vote(0))] {
+        let (n, proof) = e.ballot(i, vote);
+        insert_ballot(&db.pool, &shell, &n.0.to_bytes(), vote.0, &proof, "stored").await;
+        entries.push(WideEntry { nullifier: n, vote });
+    }
+    let list = publish_wide_list(&db.pool, e.id, &entries).await;
+    enqueue(&db.pool, JobKind::Aggregate, &shell).await;
+    assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+
+    // The result is the ballots': tally, counts and the receipt commitment over the list.
+    entries.sort_by_key(|e| e.nullifier);
+    let pairs: Vec<_> = entries.iter().map(|e| (e.nullifier, e.vote)).collect();
+    let commitment = wide_receipt_commitment(&pairs);
+    type Row = (Vec<i32>, i32, i32, i32, Vec<u8>);
+    let row: Row = sqlx::query_as(
+        "SELECT tally, eligible, commitments, valid_ballots, receipt_commitment FROM results \
+         WHERE election_id = $1",
+    )
+    .bind(shell.key())
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (vec![1, 1, 0], 3, 3, 2, commitment.to_bytes().to_vec())
+    );
+    let dir = root.join("results").join(e.id.to_hex());
+    assert_eq!(std::fs::read(dir.join(BALLOT_LIST)).unwrap(), list);
+    let nullifiers: Vec<_> = pairs.iter().map(|p| p.0).collect();
+    let record = nullifier_record(&nullifiers);
+    assert_eq!(
+        std::fs::read(dir.join(NULLIFIERS)).unwrap(),
+        record.concat()
+    );
+
+    // The administration signs it; a result that is not the list's does not go with the folder.
+    let (draft, _) = zkv_db::voting::stored_result_wide(&db.pool, &e.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut wrong = draft.clone();
+    wrong.tally = vec![2, 0, 0];
+    std::fs::write(
+        dir.join(SIGNED_RESULT),
+        to_canonical_bytes(&Signed::sign(wrong, &e.admin).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert!(chain_cmd::load_folder(&dir).is_err());
+    let signed = to_canonical_bytes(&Signed::sign(draft, &e.admin).unwrap()).unwrap();
+    sqlx::query("UPDATE results SET signed_result = $1 WHERE election_id = $2")
+        .bind(&signed)
+        .bind(shell.key())
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    enqueue(&db.pool, JobKind::ChainWrite, &shell).await;
+    assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+
+    // On the chain: the proofless packet and the SHA-256 record; on Arweave: the packet, no layer proof.
+    let folder = chain_cmd::load_folder(&dir).unwrap();
+    assert_eq!(folder.nullifiers.as_deref(), Some(&record[..]));
+    let packet = zkv_core::ResultPacket::from_bytes(&folder.packet).unwrap();
+    assert_eq!(to_canonical_bytes(&packet.result).unwrap(), signed);
+    assert!(ChainPacket::from_bytes(&folder.packet).is_err());
+    let file = root.join("bb8-packet.bin");
+    let mut out = Vec::new();
+    chain_cmd::run(
+        Command::Read {
+            network: EthProfile::Anvil,
+            writer: institution().to_hex(),
+            election: e.id.to_hex(),
+            out: Some(file.clone()),
+        },
+        &chain.settings,
+        &chain.paths,
+        &mut NoTerminal,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), folder.packet);
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("nullifiers: 2 recorded, closed: true"),
+        "{out}"
+    );
+    let items: Vec<String> =
+        sqlx::query_scalar("SELECT kind FROM arweave_items WHERE election_id = $1 ORDER BY kind")
+            .bind(shell.key())
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(items, ["aggregate-proof", "ballot-list"]);
+    std::fs::remove_dir_all(&root).unwrap();
+    db.cleanup().await.unwrap();
+}

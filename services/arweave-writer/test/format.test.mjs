@@ -71,6 +71,14 @@ test('index: a proof id exactly for ballot proofs, a layer exactly for layer pro
   ];
   for (const b of bad) assert.throws(() => checkIndex(b));
 
+  // A ballot proof's N_e: 64 hex characters, or 120 in a BabyBear⁸ election; nothing else.
+  const ballot = buildIndex({ kind: 'ballot-proof', electionId: ELECTION, proofId: NE, bytes, chunks, ids: fakeIds(1) });
+  assert.doesNotThrow(() => checkIndex(ballot));
+  assert.doesNotThrow(() => checkIndex({ ...ballot, proof_id: '0b'.repeat(60) }));
+  for (const id of ['0b'.repeat(40), '0b'.repeat(61), 'AB'.repeat(60), '']) {
+    assert.throws(() => checkIndex({ ...ballot, proof_id: id }), id);
+  }
+
   const layer = buildIndex({ kind: 'layer-proof', electionId: ELECTION, layer: '3-12', bytes, chunks, ids: fakeIds(1) });
   assert.deepEqual(Object.keys(layer), ['format', 'kind', 'election_id', 'layer', 'size', 'sha256', 'chunks']);
   assert.doesNotThrow(() => checkIndex(layer));

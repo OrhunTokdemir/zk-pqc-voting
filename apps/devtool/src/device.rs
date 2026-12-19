@@ -224,11 +224,13 @@ pub async fn register(
     t: &Timings,
 ) -> Result<(), String> {
     let k = v.secret.registration_key();
+    let kw = v.secret.registration_key_wide();
     let request = RegisterRequest {
         v: API_VERSION,
         identity: v.identity.clone(),
         password: Password::new(v.password.clone()),
         registration_key: k,
+        registration_key_wide: kw,
     };
     let started = Instant::now();
     let answer = net
@@ -239,7 +241,7 @@ pub async fn register(
         return Err(format!("registration refused: {}", answer.code()));
     }
     let response: RegisterResponse = answer.json()?;
-    verify_registration_ack(&response, edevlet_key, &k)
+    verify_registration_ack(&response, edevlet_key, &k, &kw)
         .map_err(|e| format!("registration acknowledgement: {e}"))
 }
 

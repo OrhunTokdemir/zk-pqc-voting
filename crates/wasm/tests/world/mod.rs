@@ -396,6 +396,13 @@ impl World {
                         &self.edevlet,
                     )
                     .unwrap(),
+                    acknowledgement_wide: Signed::sign(
+                        zkv_core::statement::wide::RegistrationAck {
+                            registration_key: r.registration_key_wide,
+                        },
+                        &self.edevlet,
+                    )
+                    .unwrap(),
                 }))
             }
             ("POST", "/v1/registration/status") => {
@@ -406,6 +413,7 @@ impl World {
                 Ok(ok(&StatusResponse {
                     v: API_VERSION,
                     registration_key: self.registered,
+                    registration_key_wide: None,
                     fingerprint: self.registered.map(|k| k.fingerprint()),
                 }))
             }

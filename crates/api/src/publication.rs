@@ -18,6 +18,11 @@
 //! | `layer-proof` | [`LayerProofItem`], one per proof between the ballots and the final proof | after the result is signed |
 //! | `aggregate-proof` | `zkv_core::ChainPacket`, the bytes written on Ethereum | after the result is signed |
 //!
+//! A BabyBear⁸ election (docs/decisions.md, "Faz 11b") publishes the same kinds with its own bodies: the
+//! eligibility and voting trees of `crate::wide`, ballot proofs and the ballot list as
+//! [`crate::wide::BallotProofItem`] and [`crate::wide::BallotList`] (named by the 60-byte N_e), and, under
+//! `aggregate-proof`, the proofless `zkv_core::ResultPacket` (it has no aggregate or layer proof).
+//!
 //! The layer proofs exist only in elections of more than one group (docs/decisions.md, "Faz 11", "Ara katman
 //! ispatları"): without them the final proof on Ethereum cannot be checked, because each merge circuit's
 //! verifier key is built from two proofs of the level below. They say nothing that the ballot list does not.
@@ -175,6 +180,8 @@ pub enum Part {
     Only,
     /// The proof of this N_e's ballot (`ballot-proof`).
     Ballot(Nullifier),
+    /// The proof of this BabyBear⁸ N_e's ballot (`ballot-proof` of a BabyBear⁸ election).
+    BallotWide(zkv_core::derive::wide::Nullifier),
     /// The proof at this place of the aggregation (`layer-proof`).
     Layer(LayerId),
 }
@@ -184,7 +191,7 @@ impl Part {
     pub const fn fits(&self, kind: Kind) -> bool {
         match self {
             Self::Only => !kind.has_proof_id() && !kind.has_layer(),
-            Self::Ballot(_) => kind.has_proof_id(),
+            Self::Ballot(_) | Self::BallotWide(_) => kind.has_proof_id(),
             Self::Layer(_) => kind.has_layer(),
         }
     }
@@ -194,10 +201,13 @@ impl Part {
     pub fn read(kind: Kind, proof_id: Option<&str>, layer: Option<&str>) -> Option<Self> {
         let part = match (proof_id, layer) {
             (None, None) => Self::Only,
-            // One spelling only: lowercase hex, as it is published.
-            (Some(n), None) if is_sha256_hex(n) => {
+            // One spelling only: lowercase hex, as it is published. Its length tells the profile.
+            (Some(n), None) if is_lower_hex(n, 64) => {
                 Self::Ballot(Nullifier(Digest::from_hex(n).ok()?))
             }
+            (Some(n), None) if is_lower_hex(n, 120) => Self::BallotWide(
+                zkv_core::derive::wide::Nullifier(zkv_core::field::WideDigest::from_hex(n).ok()?),
+            ),
             (None, Some(l)) => Self::Layer(LayerId::parse(l)?),
             _ => return None,
         };
@@ -412,7 +422,12 @@ pub struct ItemIndex {
 
 /// 64 lowercase hex characters.
 fn is_sha256_hex(s: &str) -> bool {
-    s.len() == 64
+    is_lower_hex(s, 64)
+}
+
+/// `len` lowercase hex characters.
+fn is_lower_hex(s: &str, len: usize) -> bool {
+    s.len() == len
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
@@ -528,6 +543,15 @@ mod tests {
         assert_eq!(read(Kind::BallotProof, Some(&hex), Some("3-12")), None);
         assert_eq!(read(Kind::AggregateProof, None, Some("3-12")), None);
         assert_eq!(read(Kind::BallotProof, Some(&"AB".repeat(32)), None), None);
+        // A BabyBear⁸ N_e (120 hex characters) names a BabyBear⁸ ballot proof; other lengths nothing.
+        let wide = zkv_core::derive::Secret::from_bytes([1; 32])
+            .nullifier_wide(&ElectionId::from_bytes(&[2; 28]).unwrap());
+        assert_eq!(
+            read(Kind::BallotProof, Some(&wide.to_hex()), None),
+            Some(Part::BallotWide(wide))
+        );
+        assert_eq!(read(Kind::LayerProof, Some(&wide.to_hex()), None), None);
+        assert_eq!(read(Kind::BallotProof, Some(&"ab".repeat(40)), None), None);
     }
 
     #[test]

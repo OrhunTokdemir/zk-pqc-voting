@@ -110,6 +110,33 @@ impl ResultPacket {
     }
 }
 
+/// A packet read from the chain, of either profile: the version byte says which.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnyPacket {
+    /// [`ChainPacket`]: a BabyBear⁴ election's result and aggregate proof.
+    Aggregated(ChainPacket),
+    /// [`ResultPacket`]: a BabyBear⁸ election's result, without a proof.
+    Result(ResultPacket),
+}
+
+impl AnyPacket {
+    /// Decodes either version; any other is refused before the rest is read.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        match bytes.first() {
+            Some(&RESULT_PACKET_VERSION) => ResultPacket::from_bytes(bytes).map(Self::Result),
+            _ => ChainPacket::from_bytes(bytes).map(Self::Aggregated),
+        }
+    }
+
+    /// The election the packet belongs to.
+    pub fn election_id(&self) -> &ElectionId {
+        match self {
+            Self::Aggregated(p) => p.election_id(),
+            Self::Result(p) => p.election_id(),
+        }
+    }
+}
+
 #[cfg(all(test, feature = "aws-lc"))]
 mod tests {
     use super::*;
@@ -202,6 +229,17 @@ mod tests {
         let mut trailing = bytes.clone();
         trailing.push(0);
         assert!(ResultPacket::from_bytes(&trailing).is_err());
+
+        // A reader of either profile: the version byte picks the packet.
+        assert_eq!(AnyPacket::from_bytes(&bytes), Ok(AnyPacket::Result(p)));
+        let narrow_bytes = narrow.to_bytes().unwrap();
+        assert_eq!(
+            AnyPacket::from_bytes(&narrow_bytes),
+            Ok(AnyPacket::Aggregated(narrow))
+        );
+        let mut unknown = narrow_bytes;
+        unknown[0] = 3;
+        assert!(AnyPacket::from_bytes(&unknown).is_err());
     }
 
     #[test]
