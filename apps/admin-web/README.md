@@ -16,7 +16,9 @@ make demo
 ```
 
 Tarayıcıda sahte oylama sayfası açılır. "Ben yapacağım"ı seçip başlatın, "Yönetici olarak aç" ile panele geçin ve yeni bir oylama kurun
-(takvimde "Hızlı deneme"). Aynı sayfadan seçmen olarak da katılabilirsiniz. "Durdur" her şeyi kapatır.
+(takvimde "Hızlı deneme"). Sihirbaz ispat profilini de sorar (BabyBear⁴ ya da BabyBear⁸,
+[`docs/proof-profiles.md`](../../docs/proof-profiles.md)); sahte seçmenler sayfada seçilen profildeki oylamaya katılır. Aynı sayfadan
+seçmen olarak da katılabilirsiniz. "Durdur" her şeyi kapatır.
 
 ## Kullanmak
 

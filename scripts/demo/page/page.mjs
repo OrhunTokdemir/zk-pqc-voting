@@ -13,11 +13,13 @@ const t = (key) => TEXTS[language][key];
 const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString(language, { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' });
 
 /** The sentence for an election's phase and when it ends. */
-function phase({ phase: name, schedule }) {
+function phase({ phase: name, schedule, wide }) {
   const now = Date.now() / 1000;
   const over = name === 'preparation' && now >= schedule.preparation_end;
   const end = { registration: 'registration_cutoff', preparation: over ? 'voting_start' : 'preparation_end', voting: 'voting_end' }[name];
-  return t(`phase_${over ? 'before_voting' : name}`).replace('{time}', end ? clock(schedule[end]) : '');
+  // A BabyBear⁸ election has no aggregation: its count checks every ballot proof.
+  const key = over ? 'before_voting' : name === 'counting' && wide ? 'counting_recount' : name;
+  return t(`phase_${key}`).replace('{time}', end ? clock(schedule[end]) : '');
 }
 
 function status({ state, voter, elections, signing }) {
@@ -32,15 +34,20 @@ function render() {
   document.title = t('title');
   for (const e of document.querySelectorAll('[data-text]')) e.textContent = t(e.dataset.text);
   for (const b of document.querySelectorAll('[data-language]')) b.setAttribute('aria-pressed', b.dataset.language === language);
-  $('length-part').hidden = new FormData($('setup')).get('signing') === 'panel';
+  const byHand = new FormData($('setup')).get('signing') === 'panel';
+  $('length-part').hidden = byHand;
+  $('profile-panel').hidden = !byHand;
   if (!last) return;
-  const { state, voter, elections, checks, lines, panel, signing } = last;
+  const { state, voter, elections, checks, lines, panel, signing, refused } = last;
   const up = state === 'running' || state === 'finished';
   $('setup').hidden = state !== 'idle';
   $('running').hidden = state === 'idle';
   if (state === 'idle') return;
   $('status').textContent = status(last);
   $('status').className = `status ${state}`;
+  // devtool's own reason is in Turkish, as all its lines are.
+  $('refused').hidden = !refused;
+  $('refused').textContent = refused ? `${t('refused')} ${refused}` : '';
   $('elections').replaceChildren(...elections.flatMap((e) => [row('strong', e.name), row('p', phase(e))]));
   $('doors').hidden = !up;
   const finished = state === 'finished';
@@ -90,6 +97,7 @@ $('setup').addEventListener('submit', (event) => {
     signing: new FormData($('setup')).get('signing'),
     length: $('length').value,
     cheating: $('cheating').checked,
+    profile: new FormData($('setup')).get('profile'),
     lang: language,
   });
 });

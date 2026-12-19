@@ -19,22 +19,31 @@ export const LENGTHS = {
 export const VOTERS = { least: 2, most: 64 };
 /** One of eight fake voters for each way to cheat; every attempt has to be refused. */
 const CHEATING = ['--invalid', '12.5%', '--double', '12.5%', '--race', '12.5%', '--wrong-root', '12.5%', '--unsigned', '12.5%'];
+/** The proof profiles a run may prove in (docs/proof-profiles.md); the first is devtool's default. */
+export const PROFILES = ['babybear4', 'babybear8'];
+/** devtool's lines when its fake voters cannot take part in an election from the panel, and when they can. */
+const REFUSED = 'devtool: sahte seçmenler bu oylamaya katılamaz: ';
+const ACCEPTED = 'devtool: sahte seçmenler bu oylamaya katılıyor: ';
 /** Longest wait for a new login link of the panel. */
 const LINK_WAIT = 10_000;
 /** Lines of output kept for the page when something fails. */
 const KEPT = 30;
 
 /** The options of scripts/e2e for what the page asked for, or an `Error` whose message is the reason. */
-export function options({ voters, length, signing, cheating } = {}) {
+export function options({ voters, length, signing, cheating, profile } = {}) {
   if (!Number.isInteger(voters) || voters < VOTERS.least || voters > VOTERS.most) throw new Error('voters');
   if (signing !== 'panel' && signing !== 'automatic') throw new Error('signing');
   if (typeof cheating !== 'boolean' || (cheating && voters < 8)) throw new Error('cheating');
-  const out = ['--demo', '--voters', String(voters), ...(cheating ? CHEATING : [])];
-  // In the panel the person decides what the election is like, its schedule included.
+  if (!PROFILES.includes(profile)) throw new Error('profile');
+  const wide = profile === 'babybear8';
+  const out = ['--demo', '--voters', String(voters), ...(cheating ? CHEATING : []), '--profile', profile];
+  // In the panel the person decides what the election is like, its schedule included. The fake voters
+  // prove in `profile`: they take part in an election of that profile only.
   if (signing === 'panel') return [...out, '--guest', '10', '--panel'];
   if (!Object.hasOwn(LENGTHS, length)) throw new Error('length');
   const { register, extra } = LENGTHS[length];
-  return [...out, '--guest', String(extra), '--register', String(register), '--candidates', '3', '--group-size', '8'];
+  // A BabyBear⁸ election aggregates nothing, so it has no group size.
+  return [...out, '--guest', String(extra), '--register', String(register), '--candidates', '3', ...(wide ? [] : ['--group-size', '8'])];
 }
 
 /** The JSON of `file` if it was written after `since` (milliseconds); an earlier run left the other ones. */
@@ -59,6 +68,8 @@ export class Demo {
     this.signing = null;
     this.startedAt = 0;
     this.lines = [];
+    /** Why devtool's fake voters cannot take part in the last election from the panel; `null` if they can. */
+    this.refused = null;
     this.services = null;
     this.panel = null;
     /** The functions waiting for the panel's next link. */
@@ -103,6 +114,8 @@ export class Demo {
   /** One line of the script or of devtool. */
   heard(line) {
     this.lines = [...this.lines, line].slice(-KEPT);
+    if (line.startsWith(REFUSED)) this.refused = line.slice(REFUSED.length);
+    if (line.startsWith(ACCEPTED)) this.refused = null;
     if (this.state === 'starting' && line === 'e2e: the mock election runs') {
       this.state = 'running';
       this.openPanel();
@@ -184,6 +197,8 @@ export class Demo {
       return elections.map(({ manifest: { manifest }, phase, preparation_end: early }) => ({
         id: manifest.election_id,
         name: manifest.name,
+        // A BabyBear⁸ election is counted by checking every ballot proof, without aggregation.
+        wide: manifest.proof_profile === 'babybear8',
         phase,
         schedule: { ...manifest.schedule, preparation_end: early?.statement.ends_at ?? manifest.schedule.preparation_end },
       }));
@@ -212,6 +227,7 @@ export class Demo {
       elections: up ? await this.elections() : [],
       checks: summary?.checks.map(({ name, ok, detail }) => ({ name, ok, detail })) ?? [],
       lines: this.state === 'failed' ? this.lines : [],
+      refused: this.state === 'running' ? this.refused : null,
     };
   }
 }

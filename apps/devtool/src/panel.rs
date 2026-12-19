@@ -147,7 +147,14 @@ pub async fn wait_for_election(
                 .verify(admin)
                 .map_err(|e| format!("the published manifest: {e}"))?;
             match need.misfit(manifest, crate::net::now()) {
-                None => return Ok(e.manifest.clone()),
+                None => {
+                    // `make demo` reads this line: the refusal it showed for an earlier election is over.
+                    eprintln!(
+                        "devtool: sahte seçmenler bu oylamaya katılıyor: {}",
+                        manifest.name
+                    );
+                    return Ok(e.manifest.clone());
+                }
                 Some(why) => eprintln!(
                     "devtool: sahte seçmenler bu oylamaya katılamaz: {why}. Yeni bir oylama hazırlayın."
                 ),
