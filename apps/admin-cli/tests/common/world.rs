@@ -30,11 +30,11 @@ use zk_pqc_voting_edevlet_mock as edevlet;
 use zk_pqc_voting_voting_server as voting;
 use zkv_api::API_VERSION;
 use zkv_api::ImageBytes;
-use zkv_api::admin::{DraftCandidate, DraftCreated, DraftRequest};
+use zkv_api::admin::{DraftCandidate, DraftCreated, DraftProfile, DraftRequest};
 use zkv_api::publication::BallotList;
 use zkv_chain::profile::{AddressOverrides, Fork, Target};
 use zkv_chain::secret::Secret as NodeUrl;
-use zkv_circuits::publish::save_empty;
+use zkv_circuits::publish::{MANIFEST, VOTING_ROOT, save_ballots, save_empty};
 use zkv_core::ElectionId;
 use zkv_core::codec::to_canonical_bytes;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
@@ -146,10 +146,19 @@ pub struct World {
     pub clock: Arc<AtomicU64>,
     pub folder: Folder,
     pub key_file: PathBuf,
+    /// The proof profile of the election this world prepares (docs/decisions.md, "Faz 11b").
+    pub profile: DraftProfile,
 }
 
 impl World {
+    /// The world of a BabyBear⁴ election.
     pub async fn new() -> Self {
+        Self::with_profile(DraftProfile::BabyBear4).await
+    }
+
+    /// The world of an election of `profile`: its draft asks for it, its voters' values and its result
+    /// folder are of it.
+    pub async fn with_profile(profile: DraftProfile) -> Self {
         let voting_db = TestDb::new(Database::Voting).await.expect(NEEDS_DB);
         let edevlet_db = TestDb::new(Database::Edevlet).await.expect(NEEDS_DB);
         let folder = Folder::new();
@@ -224,7 +233,12 @@ impl World {
             clock: time,
             folder,
             key_file,
+            profile,
         }
+    }
+
+    fn wide(&self) -> bool {
+        self.profile == DraftProfile::BabyBear8
     }
 
     /// The tool's signing, as its program sets it up.
@@ -277,7 +291,7 @@ impl World {
             .unwrap()
     }
 
-    /// Three registered voters, all of age.
+    /// Three registered voters, all of age, each with both profiles' K (as a device registers).
     pub async fn register_voters(&self) {
         for b in 1..=3u8 {
             let identity = format!("TEST-{b:04}");
@@ -293,30 +307,51 @@ impl World {
             )
             .await
             .unwrap();
-            sqlx::query("INSERT INTO registrations (identity, registration_key) VALUES ($1, $2)")
-                .bind(identity)
-                .bind(voter(b).registration_key().0.to_bytes().as_slice())
-                .execute(&self.edevlet_db.pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO registrations (identity, registration_key, registration_key_wide) \
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(identity)
+            .bind(voter(b).registration_key().0.to_bytes().as_slice())
+            .bind(voter(b).registration_key_wide().0.to_bytes().as_slice())
+            .execute(&self.edevlet_db.pool)
+            .await
+            .unwrap();
         }
     }
 
     /// Voter `b` prepared: the commitment with e-Devlet's permit, as the voting server stores it once the
     /// proof was checked.
+    /// In a BabyBear⁸ election the wide C_e with e-Devlet's wide permit.
     pub async fn prepare_voter(&self, id: &ElectionId, b: u8) {
-        let commitment = voter(b).commitment(id);
-        let permit = Permit {
-            election_id: *id,
-            commitment,
+        let (commitment, permit) = if self.wide() {
+            let commitment = voter(b).commitment_wide(id);
+            let permit = zkv_core::statement::wide::Permit {
+                election_id: *id,
+                commitment,
+            };
+            (
+                commitment.digest().to_bytes().to_vec(),
+                to_canonical_bytes(&Signed::sign(permit, &key(1)).unwrap()).unwrap(),
+            )
+        } else {
+            let commitment = voter(b).commitment(id);
+            let permit = Permit {
+                election_id: *id,
+                commitment,
+            };
+            (
+                commitment.digest().to_bytes().to_vec(),
+                to_canonical_bytes(&Signed::sign(permit, &key(1)).unwrap()).unwrap(),
+            )
         };
         sqlx::query(
             "INSERT INTO commitments (election_id, commitment, permit, state) \
              VALUES ($1, $2, $3, 'accepted')",
         )
         .bind(id.to_bytes().as_slice())
-        .bind(commitment.digest().to_bytes().as_slice())
-        .bind(to_canonical_bytes(&Signed::sign(permit, &key(1)).unwrap()).unwrap())
+        .bind(commitment)
+        .bind(permit)
         .execute(&self.voting_db.pool)
         .await
         .unwrap();
@@ -326,7 +361,11 @@ impl World {
     pub async fn store_draft(&self) -> ElectionId {
         let panel = self.admin_api.client().with_origin(PANEL).unwrap();
         let session = Session::open(&panel, &admin()).await.unwrap();
-        let body = serde_json::to_vec(&draft_request()).unwrap().into();
+        let request = DraftRequest {
+            proof_profile: self.profile,
+            ..draft_request()
+        };
+        let body = serde_json::to_vec(&request).unwrap().into();
         let (status, body) = session
             .forward("/v1/admin/drafts", Some(body), false)
             .await
@@ -338,21 +377,37 @@ impl World {
             .election_id
     }
 
-    /// The aggregator's work for an election nobody voted in: the folder and the unsigned result.
+    /// The aggregator's work for an election nobody voted in: the folder and the unsigned result. In a
+    /// BabyBear⁸ election the count's folder (services/aggregator/src/recount.rs): the manifest, the voting
+    /// root and the wide ballot list, no ballot and no nullifier record; the receipt commitment of no
+    /// receipts is the wide zero digest.
     pub async fn aggregate(&self, id: &ElectionId) {
         let (manifest, root): (Vec<u8>, Vec<u8>) =
             sqlx::query_as("SELECT manifest, voting_root FROM elections")
                 .fetch_one(&self.voting_db.pool)
                 .await
                 .unwrap();
-        let empty = BallotList::new(*id, vec![]).unwrap().to_bytes();
-        save_empty(&self.result_folder(id), &manifest, &root, &empty).unwrap();
+        let folder = self.result_folder(id);
+        let receipt_commitment = if self.wide() {
+            let empty = zkv_api::wide::BallotList::new(*id, vec![])
+                .unwrap()
+                .to_bytes();
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(MANIFEST), &manifest).unwrap();
+            std::fs::write(folder.join(VOTING_ROOT), &root).unwrap();
+            save_ballots(&folder, &empty, &[]).unwrap();
+            vec![0u8; 60]
+        } else {
+            let empty = BallotList::new(*id, vec![]).unwrap().to_bytes();
+            save_empty(&folder, &manifest, &root, &empty).unwrap();
+            vec![0u8; 32]
+        };
         sqlx::query(
             "INSERT INTO results (election_id, tally, eligible, commitments, valid_ballots, \
                                   receipt_commitment) VALUES ($1, '{0,0,0}', 3, 2, 0, $2)",
         )
         .bind(id.to_bytes().as_slice())
-        .bind([0u8; 32].as_slice())
+        .bind(receipt_commitment)
         .execute(&self.voting_db.pool)
         .await
         .unwrap();
@@ -426,6 +481,7 @@ pub fn draft_request() -> DraftRequest {
         voter_criteria: m.voter_criteria,
         schedule: m.schedule,
         tree_depth: m.tree_depth,
+        proof_profile: DraftProfile::BabyBear4,
     }
 }
 

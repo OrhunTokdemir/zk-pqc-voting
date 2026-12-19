@@ -3,7 +3,9 @@
 //! The administration's tool against the real services, through recorders that keep every byte it sends.
 //!
 //! One election goes from a stored draft to the signed result with the terminal commands: manifest, early end
-//! of the preparation, voting root, result. The services and the recorders are common/world.rs.
+//! of the preparation, voting root, result. A second one does the same in the BabyBear⁸ profile (wide
+//! commitments, wide voting root, the count's folder and a wide result). The services and the recorders are
+//! common/world.rs.
 //!
 //! Needs the PostgreSQL of `make db-up`; `make test-db` runs it.
 
@@ -219,6 +221,81 @@ async fn an_election_signed_by_the_tool_alone_and_no_secret_sent() {
         spellings(&key[100..140]).iter().any(|s| contains(&sent, s)),
         "a part of a sent value is found"
     );
+    w.cleanup().await;
+}
+
+/// A **BabyBear⁸** election (docs/decisions.md, "Faz 11b") with the real services: the panel's draft asks for
+/// the profile, the voting root signed is the wide one (every leaf a wide C_e with e-Devlet's wide permit), and
+/// the result is signed only as the count's folder shows it, under the wide result's own signature domain.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn a_babybear8_election_is_signed_with_its_wide_root_and_result() {
+    use zkv_api::admin::DraftProfile;
+    use zkv_core::codec::from_canonical_bytes;
+    use zkv_core::statement::Signed;
+    use zkv_core::statement::wide::{ElectionResult, VotingRoot};
+
+    let w = World::with_profile(DraftProfile::BabyBear8).await;
+    let id = w.store_draft().await;
+    let mut t = Scripted::new();
+    w.app(&mut t).sign_election(&id).await.unwrap();
+    t.shows("BabyBear⁸");
+
+    w.register_voters().await;
+    let s = schedule();
+    w.set_time(s.preparation_start);
+    w.tick().await;
+    for b in [1, 2] {
+        w.prepare_voter(&id, b).await;
+    }
+    w.set_time(s.preparation_end);
+    w.tick().await;
+    let mut t = Scripted::refusing();
+    assert!(w.app(&mut t).sign_voting_root(&id).await.is_err());
+    t.shows("Hazırlanan seçmen: 2 / 3 uygun seçmen");
+    let mut t = Scripted::new();
+    w.app(&mut t).sign_voting_root(&id).await.unwrap();
+    w.set_time(s.voting_start);
+    w.tick().await;
+    assert_eq!(w.phase().await, "voting");
+    // What the voting server keeps is the wide root, of two leaves, under the administration's key.
+    let root: Vec<u8> = sqlx::query_scalar("SELECT voting_root FROM elections")
+        .fetch_one(&w.voting_db.pool)
+        .await
+        .unwrap();
+    let root: Signed<VotingRoot> = from_canonical_bytes(&root).unwrap();
+    let root = root.verify(&trust().admin).unwrap();
+    assert_eq!((root.election_id, root.leaf_count), (id, 2));
+
+    // Nobody votes; the count's folder holds no ballot. A claimed vote is refused before anything is asked.
+    w.set_time(s.voting_end);
+    w.tick().await;
+    w.aggregate(&id).await;
+    sqlx::query("UPDATE results SET tally = '{1,0,0}', valid_ballots = 1")
+        .execute(&w.voting_db.pool)
+        .await
+        .unwrap();
+    let mut t = Scripted::new();
+    let e = w.app(&mut t).sign_result(&id).await.unwrap_err();
+    assert!(e.contains("not the result folder's"), "{e}");
+    assert!(t.asked.is_empty() && !w.result_is_signed().await);
+    sqlx::query("UPDATE results SET tally = '{0,0,0}', valid_ballots = 0")
+        .execute(&w.voting_db.pool)
+        .await
+        .unwrap();
+    let mut t = Scripted::new();
+    w.app(&mut t).sign_result(&id).await.unwrap();
+    t.shows("Bu oylamada geçerli oy kullanılmadı");
+    let signed: Vec<u8> = sqlx::query_scalar("SELECT signed_result FROM results")
+        .fetch_one(&w.voting_db.pool)
+        .await
+        .unwrap();
+    let signed: Signed<ElectionResult> = from_canonical_bytes(&signed).unwrap();
+    let result = signed.verify(&trust().admin).unwrap();
+    assert!(result.is_empty());
+    assert_eq!((result.eligible, result.commitments), (3, 2));
+
+    assert_no_secret(&w, "what was sent", &w.sent());
     w.cleanup().await;
 }
 

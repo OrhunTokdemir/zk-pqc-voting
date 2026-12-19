@@ -438,7 +438,8 @@ impl Voter {
 
     // --- Result ------------------------------------------------------------------------------------------------------
 
-    /// The signed result (JSON, `zkv_core::statement::ElectionResult`), after the checks.
+    /// The signed result (JSON: the fields of `zkv_core::statement::ElectionResult`, or of its BabyBear⁸
+    /// twin, whose receipt commitment is 120 hex characters), after the checks.
     #[wasm_bindgen(js_name = acceptResult)]
     pub fn accept_result(&self, election: &str, status: u16, body: &[u8]) -> Js<String> {
         json(&self.device.accept_result(&id(election)?, status, body)?)

@@ -13,6 +13,7 @@ pub mod admin;
 pub mod edevlet;
 pub mod images;
 pub mod ohttp;
+pub mod profile;
 pub mod publication;
 pub mod voting;
 pub mod wide;

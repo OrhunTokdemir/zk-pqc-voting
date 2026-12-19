@@ -167,6 +167,72 @@ async fn sign_result(h: &Harness, id: &ElectionId) {
         .unwrap();
 }
 
+/// A **BabyBear⁸** election (docs/decisions.md, "Faz 11b"): e-Devlet's root and the signed result are the
+/// wide statements, and the panel gets them as such (the result's receipt commitment is 120 hex characters).
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn a_babybear8_election_shows_its_wide_root_and_result() {
+    use zkv_core::field::WideDigest;
+    use zkv_core::statement::wide;
+
+    let h = Harness::new().await;
+    let s = h.session().await;
+    let mut m = manifest(6);
+    m.proof_profile = zkv_core::manifest::ProofProfile::BabyBear8;
+    let id = m.election_id;
+    h.insert_election(&m, "registration").await;
+    let eligibility = Signed::sign(
+        wide::EligibilityRoot {
+            election_id: id,
+            root: WideDigest::ZERO,
+            leaf_count: 4,
+            tree_depth: 3,
+        },
+        &common::key(1),
+    )
+    .unwrap();
+    sqlx::query(
+        "UPDATE elections SET phase = 'counting', eligibility_root = $2, eligibility_leaves = '' \
+         WHERE election_id = $1",
+    )
+    .bind(id.to_bytes().as_slice())
+    .bind(to_canonical_bytes(&eligibility).unwrap())
+    .execute(&h.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(detail(&h, &s, &id).await.eligible, Some(4));
+
+    let result = wide::ElectionResult {
+        election_id: id,
+        tally: vec![0, 0, 0],
+        eligible: 4,
+        commitments: 2,
+        valid_ballots: 0,
+        receipt_commitment: WideDigest::ZERO,
+    };
+    sqlx::query(
+        "INSERT INTO results (election_id, tally, eligible, commitments, valid_ballots, \
+                              receipt_commitment, signed_result) VALUES ($1, '{0,0,0}', 4, 2, 0, $2, $3)",
+    )
+    .bind(id.to_bytes().as_slice())
+    .bind([0u8; 60].as_slice())
+    .bind(to_canonical_bytes(&Signed::sign(result.clone(), &h.admin).unwrap()).unwrap())
+    .execute(&h.db.pool)
+    .await
+    .unwrap();
+    let a = h
+        .get(&format!("{ELECTIONS}/{}/tally", id.to_hex()), Some(&s))
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    assert!(a.text().contains(&"0".repeat(120)));
+    let t: TallyResponse = a.json();
+    let Some(zkv_api::wide::Profiled::Wide(signed)) = t.signed else {
+        panic!("a BabyBear⁸ election's result: {:?}", t.signed);
+    };
+    assert_eq!(signed.statement, result);
+    h.cleanup().await;
+}
+
 #[tokio::test]
 #[ignore = "needs PostgreSQL: make test-db"]
 async fn numbers_per_candidate_are_closed_until_the_election_is() {
@@ -221,7 +287,10 @@ async fn numbers_per_candidate_are_closed_until_the_election_is() {
     insert_result(&h, &id, None).await;
     sign_result(&h, &id).await;
     let t: TallyResponse = h.get(&closed[0], Some(&s)).await.json();
-    assert_eq!(t.signed.unwrap().statement, result(&id));
+    let Some(zkv_api::wide::Profiled::Narrow(signed)) = t.signed else {
+        panic!("a BabyBear⁴ election's result: {:?}", t.signed);
+    };
+    assert_eq!(signed.statement, result(&id));
 
     let files: ResultFiles = h.get(&closed[1], Some(&s)).await.json();
     let names: Vec<_> = files

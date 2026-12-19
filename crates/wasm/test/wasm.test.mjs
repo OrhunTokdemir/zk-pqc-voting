@@ -90,7 +90,10 @@ test('an altered record does not open: header, nonce, ciphertext, tag', async ()
   for (const i of places) {
     const bad = Uint8Array.from(record);
     bad[i] ^= 1;
-    await assert.rejects(wasm.openRecord(bad, PIN), /^Error: (wrong_pin|bad_record)$/, `byte ${i}`);
+    // Byte 0 is the version, read before anything else: 3 becomes 2, a record of an older version, refused with
+    // its own message. Every message ends the same way: nothing opens, and the 24 words restore the device.
+    const refused = i === 0 ? /^Error: old_record$/ : /^Error: (wrong_pin|bad_record)$/;
+    await assert.rejects(wasm.openRecord(bad, PIN), refused, `byte ${i}`);
   }
   for (const bad of [new Uint8Array(), record.slice(0, -1), new Uint8Array([...record, 0])]) {
     await assert.rejects(wasm.openRecord(bad, PIN), { message: 'bad_record' });

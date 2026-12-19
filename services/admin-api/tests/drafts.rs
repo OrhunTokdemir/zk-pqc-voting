@@ -7,10 +7,12 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{Harness, INSTITUTION, START, key, manifest, publisher, schedule};
-use zkv_api::admin::{Draft, DraftCandidate, DraftCreated, DraftList, DraftRequest, EmptyRequest};
+use zkv_api::admin::{
+    Draft, DraftCandidate, DraftCreated, DraftList, DraftProfile, DraftRequest, EmptyRequest,
+};
 use zkv_api::images::check_images;
 use zkv_api::{API_VERSION, ImageBytes};
-use zkv_core::manifest::{ImageDigest, VoterCriteria};
+use zkv_core::manifest::{ImageDigest, ProofProfile, VoterCriteria};
 
 /// The smallest bytes that count as a JPEG here: the type is told by the first bytes only.
 fn picture(n: u8) -> ImageBytes {
@@ -41,6 +43,7 @@ fn request() -> DraftRequest {
         },
         schedule: schedule(),
         tree_depth: 10,
+        proof_profile: DraftProfile::BabyBear4,
     }
 }
 
@@ -99,6 +102,57 @@ async fn a_draft_becomes_a_valid_unsigned_manifest() {
         .await
         .unwrap();
     assert_eq!(published, 0);
+    h.cleanup().await;
+}
+
+/// The manifest signs the profile the request asks for (docs/decisions.md, "Faz 11b"); a request without one
+/// (an older panel) gets BabyBear⁴, with the server's group size.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn a_draft_has_the_proof_profile_it_asks_for() {
+    let h = Harness::new().await;
+    h.prepare_network().await;
+    let s = h.session().await;
+    let profile_of = |body: serde_json::Value| {
+        let h = &h;
+        let s = &s;
+        async move {
+            let a = h.post(DRAFTS, Some(s), &body).await;
+            assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+            let id = a.json::<DraftCreated>().election_id;
+            let draft: Draft = h
+                .get(&format!("{DRAFTS}/{}", id.to_hex()), Some(s))
+                .await
+                .json();
+            draft.manifest.validate().unwrap();
+            draft.manifest.proof_profile
+        }
+    };
+    let mut wide = request();
+    wide.proof_profile = DraftProfile::BabyBear8;
+    assert_eq!(
+        profile_of(serde_json::to_value(&wide).unwrap()).await,
+        ProofProfile::BabyBear8
+    );
+    let mut older = serde_json::to_value(request()).unwrap();
+    older.as_object_mut().unwrap().remove("proof_profile");
+    assert_eq!(
+        profile_of(older).await,
+        ProofProfile::BabyBear4 { group_size: 4 }
+    );
+
+    // A profile nobody knows, or a group size the panel has no say in: refused, nothing stored.
+    for profile in [
+        serde_json::json!("babybear16"),
+        serde_json::json!({"babybear4": {"group_size": 2}}),
+    ] {
+        let mut body = serde_json::to_value(request()).unwrap();
+        body["proof_profile"] = profile;
+        let a = h.post(DRAFTS, Some(&s), &body).await;
+        assert!(a.status.is_client_error(), "{}", a.text());
+    }
+    let list: DraftList = h.get(DRAFTS, Some(&s)).await.json();
+    assert_eq!(list.drafts.len(), 2);
     h.cleanup().await;
 }
 

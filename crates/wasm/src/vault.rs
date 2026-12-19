@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The encrypted record the browser stores (IndexedDB): local format, version 2 (the manifests inside are
-//! format 2; an older record is refused, the voter restores from the 24 words).
+//! The encrypted record the browser stores (IndexedDB): local format, version 3 (docs/decisions.md, "Cihazın
+//! yerel kaydı, sürüm 3"). Inside are manifests of format 3, and each election's permit and receipt are tagged
+//! with its proof profile (BabyBear⁴ or BabyBear⁸). An older record is refused with its own error
+//! ([`Error::OldRecord`]): the voter restores from the 24 words, which give s back, and the device finds its
+//! receipts again by N_e.
 //!
 //! ```text
 //! Record (canonical postcard) = Header { version, memory_kib, iterations, parallelism, salt[16] }
@@ -25,8 +28,9 @@ use zkv_pq_crypto::kdf::{Argon2Params, KEY_LEN, derive_key};
 use crate::error::{Error, Result};
 use crate::pin;
 
-/// Format version of the record.
-pub const VERSION: u16 = 2;
+/// Format version of the record: 1 (Faz 9), 2 (manifest format 2, Faz 10), 3 (profile-tagged permits and
+/// receipts, Faz 11b).
+pub const VERSION: u16 = 3;
 pub const SALT_LEN: usize = 16;
 pub const NONCE_LEN: usize = 12;
 /// GCM's authentication tag, at the end of the ciphertext.
@@ -96,8 +100,13 @@ impl Record {
         to_canonical_bytes(self).map_err(|_| Error::BadRecord)
     }
 
+    /// The stored record: of this version, or [`Error::OldRecord`] for an older one (its header has the same
+    /// layout in every version, so the version is read before anything else is believed).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let record: Self = from_canonical_bytes(bytes).map_err(|_| Error::BadRecord)?;
+        if (1..VERSION).contains(&record.header.version) {
+            return Err(Error::OldRecord);
+        }
         if record.header.version != VERSION || record.ciphertext.len() < TAG_LEN {
             return Err(Error::BadRecord);
         }
@@ -136,13 +145,24 @@ mod tests {
         ] {
             assert_eq!(Record::from_bytes(bad), Err(Error::BadRecord));
         }
-        // Another version, or a ciphertext too short to carry a tag.
-        let mut other = r.clone();
-        other.header.version = VERSION + 1;
-        assert_eq!(
-            Record::from_bytes(&other.to_bytes().unwrap()),
-            Err(Error::BadRecord)
-        );
+        // A later version (or none), or a ciphertext too short to carry a tag.
+        for version in [VERSION + 1, 0] {
+            let mut other = r.clone();
+            other.header.version = version;
+            assert_eq!(
+                Record::from_bytes(&other.to_bytes().unwrap()),
+                Err(Error::BadRecord)
+            );
+        }
+        // An older version has its own error: the voter is told to restore, not that the record is damaged.
+        for version in 1..VERSION {
+            let mut old = r.clone();
+            old.header.version = version;
+            assert_eq!(
+                Record::from_bytes(&old.to_bytes().unwrap()),
+                Err(Error::OldRecord)
+            );
+        }
         let mut short = r;
         short.ciphertext.truncate(TAG_LEN - 1);
         assert_eq!(

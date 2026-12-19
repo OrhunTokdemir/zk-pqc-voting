@@ -252,6 +252,7 @@
     "network_failed": "The server could not be reached. Check your connection and try again.",
     "no_record": "There is no record on this device.",
     "bad_record": "The record on this device is damaged. Restore it with your 24 words.",
+    "old_record": "The record on this device is from an older version of the application. Restore it with your 24 words: your registration and receipts come back.",
     "secret_exists": "This device already has a secret.",
     "locked": "You are logged out. Enter your PIN.",
     "wrong_pin": "Wrong PIN.",

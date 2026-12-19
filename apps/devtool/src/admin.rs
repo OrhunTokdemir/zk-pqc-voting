@@ -7,28 +7,36 @@
 //!
 //! - **voting root:** the draft tree's leaves are sorted, carry e-Devlet's permits and rebuild the root;
 //!   here also: every commitment this run saw accepted is a leaf;
-//! - **result:** verifier-cli accepts the aggregator's result folder from scratch, and the draft is
-//!   exactly what it shows (tally, receipt commitment, counts).
+//! - **result:** verifier-cli accepts the aggregator's result folder from scratch (in BabyBear⁸ the count's
+//!   folder, every ballot proof verified again), and the draft is exactly what it shows (tally, receipt
+//!   commitment, counts).
+//!
+//! In a BabyBear⁸ election the root and the result are the wide statements (docs/decisions.md, "Faz 11b"):
+//! the manifest's profile decides which drafts are read, checked and signed.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use zk_pqc_voting_admin_cli::sign::{AnyResult, check_result, check_voting_root};
-use zkv_api::admin::PublishElectionRequest;
+use zk_pqc_voting_admin_cli::sign::{
+    AnyResult, check_result, check_voting_root, check_voting_root_wide,
+};
+use zkv_api::admin::{PublishElectionRequest, SignedResult};
 use zkv_api::edevlet::EligibilityRequest;
 use zkv_api::images::CandidateImage;
 use zkv_api::voting::{
     ElectionInfo, ElectionPhase, ResultDraft, ResultRequest, VotingRootRequest, VotingTreeDraft,
 };
+use zkv_api::wide;
 use zkv_api::{API_VERSION, ImageBytes};
 use zkv_config::Config;
+use zkv_core::ElectionId;
 use zkv_core::manifest::{
     ArweaveSettings, Candidate, EthAddress, EthereumSettings, FORMAT_VERSION, ImageDigest,
-    Manifest, ManifestKeys, NamedAddress, Schedule, SignedManifest, SolanaAddress, VoterCriteria,
+    Manifest, ManifestKeys, NamedAddress, ProofProfile, Schedule, SignedManifest, SolanaAddress,
+    VoterCriteria,
 };
 use zkv_core::profile::{ArweaveProfile, EthProfile};
-use zkv_core::statement::{ElectionResult, Signed};
-use zkv_core::{Commitment, ElectionId};
+use zkv_core::statement::Signed;
 use zkv_net::settings::signing_key;
 use zkv_pq_crypto::mldsa::{PublicKey, SigningKey};
 
@@ -64,7 +72,8 @@ pub struct ManifestSpec {
     pub id: ElectionId,
     pub candidates: usize,
     pub tree_depth: u8,
-    pub group_size: u16,
+    /// BabyBear⁴ with its group size, or BabyBear⁸.
+    pub proof_profile: ProofProfile,
     pub schedule: Schedule,
     pub contracts: Vec<NamedAddress>,
     pub institution: EthAddress,
@@ -119,9 +128,7 @@ pub fn manifest(spec: &ManifestSpec, keys: &Keys) -> Result<SignedManifest, Stri
         },
         schedule: spec.schedule,
         tree_depth: spec.tree_depth,
-        proof_profile: zkv_core::manifest::ProofProfile::BabyBear4 {
-            group_size: spec.group_size,
-        },
+        proof_profile: spec.proof_profile,
         ethereum: EthereumSettings {
             profile: EthProfile::Anvil,
             chain_id: 31_337,
@@ -246,15 +253,17 @@ pub async fn poll(net: &Net, path: &str, limit: Duration) -> Result<crate::net::
     }
 }
 
-/// Checks the frozen voting tree and signs its root.
+/// Checks the frozen voting tree and signs its root. `accepted` are the canonical bytes of the C_e this run
+/// saw accepted (32 or 60 bytes, the election's profile's): each must be a leaf.
 pub async fn sign_voting_root(
     net: &Net,
     keys: &Keys,
-    id: &ElectionId,
-    depth: u8,
-    accepted: &[Commitment],
+    manifest: &Manifest,
+    accepted: &[Vec<u8>],
     limit: Duration,
 ) -> Result<(), String> {
+    let id = &manifest.election_id;
+    let depth = manifest.tree_depth;
     let hex = id.to_hex();
     let a = poll(
         net,
@@ -262,33 +271,49 @@ pub async fn sign_voting_root(
         limit,
     )
     .await?;
-    let draft: VotingTreeDraft = a.json()?;
-    check_voting_root(&draft, id, depth, &keys.edevlet)?;
-    // No accepted commitment may be left out (the leaves are sorted, so a binary search finds each).
-    let missing = accepted
-        .iter()
-        .filter(|c| {
-            draft
-                .leaves
-                .binary_search_by(|l| l.commitment.digest().cmp(c.digest()))
-                .is_err()
-        })
-        .count();
+    // The draft's leaves as bytes, checked with the profile's own rules first; the signed body is the
+    // profile's request with the administration's signature on exactly the drafted root.
+    let (leaves, body) = if manifest.proof_profile == ProofProfile::BabyBear8 {
+        let draft: wide::VotingTreeDraft = a.json()?;
+        check_voting_root_wide(&draft, id, depth, &keys.edevlet)?;
+        let leaves: Vec<Vec<u8>> = draft
+            .leaves
+            .iter()
+            .map(|l| l.commitment.digest().to_bytes().to_vec())
+            .collect();
+        let root = Signed::sign(draft.root, &keys.admin).map_err(|e| e.to_string())?;
+        let body = serde_json::to_value(wide::VotingRootRequest {
+            v: API_VERSION,
+            root,
+        });
+        (leaves, body)
+    } else {
+        let draft: VotingTreeDraft = a.json()?;
+        check_voting_root(&draft, id, depth, &keys.edevlet)?;
+        let leaves: Vec<Vec<u8>> = draft
+            .leaves
+            .iter()
+            .map(|l| l.commitment.digest().to_bytes().to_vec())
+            .collect();
+        let root = Signed::sign(draft.root, &keys.admin).map_err(|e| e.to_string())?;
+        let body = serde_json::to_value(VotingRootRequest {
+            v: API_VERSION,
+            root,
+        });
+        (leaves, body)
+    };
+    let body = body.map_err(|e| e.to_string())?;
+    let missing = accepted.iter().filter(|c| !leaves.contains(c)).count();
     if missing > 0 {
         return Err(format!(
             "{missing} accepted commitment(s) missing from the voting tree"
         ));
     }
-    // Only now the root is signed and sent back; the server checks the signature and opens voting.
-    let root = Signed::sign(draft.root.clone(), &keys.admin).map_err(|e| e.to_string())?;
     let a = net
         .direct_post(
             &net.voting,
             &format!("/v1/elections/{hex}/voting-root"),
-            &VotingRootRequest {
-                v: API_VERSION,
-                root,
-            },
+            &body,
         )
         .await?;
     if !a.ok() {
@@ -298,7 +323,8 @@ pub async fn sign_voting_root(
 }
 
 /// Checks the aggregator's folder and the draft against it, then signs the result. `eligible` is the number
-/// of leaves of e-Devlet's signed tree. Returns the signed result and the verifier's check lines.
+/// of leaves of e-Devlet's signed tree. Returns the signed result (of the manifest's profile) and the
+/// verifier's check lines.
 pub async fn sign_result(
     net: &Net,
     keys: &Keys,
@@ -306,31 +332,41 @@ pub async fn sign_result(
     folder: &Path,
     eligible: u32,
     limit: Duration,
-) -> Result<(Signed<ElectionResult>, Vec<String>), String> {
+) -> Result<(SignedResult, Vec<String>), String> {
     let hex = manifest.election_id.to_hex();
     let a = poll(net, &format!("/v1/elections/{hex}/result/draft"), limit).await?;
-    let draft: ResultDraft = a.json()?;
-    // Seconds of CPU work (every proof in the folder is verified), so it runs off the async threads.
-    let (dir, checked_manifest, result) = (
-        folder.to_path_buf(),
-        manifest.clone(),
-        AnyResult::Narrow(draft.result.clone()),
-    );
+    let draft = if manifest.proof_profile == ProofProfile::BabyBear8 {
+        AnyResult::Wide(a.json::<wide::ResultDraft>()?.result)
+    } else {
+        AnyResult::Narrow(a.json::<ResultDraft>()?.result)
+    };
+    let (dir, checked_manifest, result) = (folder.to_path_buf(), manifest.clone(), draft.clone());
     let lines = tokio::task::spawn_blocking(move || {
         check_result(&dir, &checked_manifest, &result, eligible, &mut |_| {})
     })
     .await
     .map_err(|_| "verifier task failed")??;
-    let signed = Signed::sign(draft.result.clone(), &keys.admin).map_err(|e| e.to_string())?;
-    let a = net
-        .direct_post(
-            &net.voting,
-            &format!("/v1/elections/{hex}/result"),
-            &ResultRequest {
+    let (signed, body) = match draft {
+        AnyResult::Narrow(r) => {
+            let signed = Signed::sign(r, &keys.admin).map_err(|e| e.to_string())?;
+            let body = serde_json::to_value(ResultRequest {
                 v: API_VERSION,
                 result: signed.clone(),
-            },
-        )
+            });
+            (SignedResult::Narrow(signed), body)
+        }
+        AnyResult::Wide(r) => {
+            let signed = Signed::sign(r, &keys.admin).map_err(|e| e.to_string())?;
+            let body = serde_json::to_value(wide::ResultRequest {
+                v: API_VERSION,
+                result: signed.clone(),
+            });
+            (SignedResult::Wide(signed), body)
+        }
+    };
+    let body = body.map_err(|e| e.to_string())?;
+    let a = net
+        .direct_post(&net.voting, &format!("/v1/elections/{hex}/result"), &body)
         .await?;
     if !a.ok() {
         return Err(format!("result signature refused: {}", a.code()));

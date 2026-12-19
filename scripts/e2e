@@ -5,7 +5,9 @@
 # voters; tests and measurements use fake voters from one machine).
 #
 #   ZKV_CONFIG=e2e scripts/e2e [devtool options]   make e2e: Anvil + ArLocal, the committed public settings
-#                                                  of .env.e2e (no secret; .env is never opened)
+#                                                  of .env.e2e (no secret; .env is never opened).
+#                                                  E2E_PROFILE=babybear8 (make e2e PROFILE=babybear8): an
+#                                                  election of the BabyBear⁸ proof profile
 #   ZKV_CONFIG=e2e scripts/e2e --web [--manual] [devtool options]
 #                                                  make e2e-web: the same system with the voter application
 #                                                  (127.0.0.1:VOTER_WEB_PORT) and one more voter, the guest,
@@ -342,10 +344,19 @@ echo "e2e: every service is up; logs in $logs/"
 run="data/e2e/run"
 rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html" \
   "$run/guest.json" "$run/guest-receipt.json" "$run/receipt.json"
+# The proof profile (docs/decisions.md, "Faz 11b"): devtool's own default (BabyBear⁴) unless E2E_PROFILE names
+# one. A BabyBear⁸ election aggregates nothing, so it has no group size.
+profile="${E2E_PROFILE:-}"
+case "$profile" in
+  "" | babybear4 | babybear8) ;;
+  *) die "PROFILE: babybear4 or babybear8" ;;
+esac
 args=("$@")
 if (( ! ${#args[@]} )); then
-  args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5% --group-size 2)
+  args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
+  if [[ "$profile" != babybear8 ]]; then args+=(--group-size 2); fi
 fi
+if [[ -n "$profile" ]]; then args+=(--profile "$profile"); fi
 if (( web && ! demo )); then
   # Four candidates: all but the second have a test picture.
   args=(--candidates 4 "${args[@]}")

@@ -2,8 +2,8 @@
 #
 # Heavy tests: recursive aggregation of ballot proofs, merging, the independent verifier and the
 # BabyBear⁵ trial canary (`make test-heavy`, release); and the end-to-end election (`make e2e`): devtool's
-# 8 fake voters through the relay on Anvil + ArLocal, with the aggregator's loop and the Arweave writer
-# tested first. Uses no secrets (only Anvil's public test key and keys made on the runner); see
+# 8 fake voters through the relay on Anvil + ArLocal, in both proof profiles (BabyBear⁴, then BabyBear⁸), with
+# the aggregator's loop and the Arweave writer tested first. Uses no secrets (only Anvil's public test key and keys made on the runner); see
 # docs/decisions.md for the workflow rules, enforced by scripts/check-workflows.mjs in guard.yml.
 name: e2e
 
@@ -134,13 +134,23 @@ jobs:
       - name: End-to-end summary
         if: ${{ !cancelled() }}
         run: node scripts/test-summary.mjs --title "End-to-end election (make e2e)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
-      # The same system once more with a voter in Chromium. Its report replaces the first one in reports/e2e/,
-      # so the first is kept under its own name.
+      # The same election in the BabyBear⁸ proof profile (wide values, two-bucket requests, no aggregation: the
+      # count verifies every ballot proof). The same release build; each run's report is kept under its name.
+      - name: End-to-end election, BabyBear⁸ profile
+        id: wide
+        run: |
+          mv reports/e2e reports/e2e-fake-voters
+          make e2e PROFILE=babybear8
+      - name: End-to-end BabyBear⁸ summary
+        if: ${{ !cancelled() && steps.wide.outcome != 'skipped' }}
+        run: node scripts/test-summary.mjs --title "End-to-end election, BabyBear⁸ (make e2e PROFILE=babybear8)" devtool reports/e2e/summary.json >> "$GITHUB_STEP_SUMMARY"
+      # The same system once more with a voter in Chromium. Its report replaces the last one in reports/e2e/,
+      # so that one is kept under its own name.
       - name: Install pinned wasm-bindgen and Playwright's Chromium
         run: |
           INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools wasm-bindgen
           npx --no playwright install --with-deps chromium
-          mv reports/e2e reports/e2e-fake-voters
+          mv reports/e2e reports/e2e-babybear8
       - name: End-to-end election with a voter in a browser
         id: web
         run: make e2e-web NODE_TEST_REPORT="$RUNNER_TEMP/e2e-web.jsonl"
@@ -169,6 +179,7 @@ jobs:
           path: |
             reports/e2e/
             reports/e2e-fake-voters/
+            reports/e2e-babybear8/
             reports/e2e-web/
           if-no-files-found: warn
           retention-days: 30

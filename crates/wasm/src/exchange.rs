@@ -3,8 +3,8 @@
 //! One anonymous request through the relay: padded, encrypted to the gateway's checked key, and the
 //! answer decrypted (RFC 9458, `crates/ohttp`).
 //!
-//! The relay sees the device's address and a request of fixed size; the gateway sees the request and the
-//! relay's address. An [`Exchange`] is used once: a retry is a new encryption, so two tries of the same
+//! The relay sees the device's address and a request of fixed size (one bucket in a BabyBear⁴ election, two in a
+//! BabyBear⁸ one, whatever the request is); the gateway sees the request and the relay's address. An [`Exchange`] is used once: a retry is a new encryption, so two tries of the same
 //! request look unrelated to the relay.
 
 use zkv_ohttp::{ClientResponse, KeyConfig, SymmetricSuite, encapsulate, padding};
@@ -27,11 +27,16 @@ pub struct Answer {
 }
 
 impl Exchange {
-    /// Encrypts `request` to `gateway`, which the device checked under the administration's signature.
+    /// Encrypts `request` to `gateway`, which the device checked under the administration's signature,
+    /// padded to the buckets of its election's profile.
     pub fn seal(gateway: &KeyConfig, request: &Outgoing) -> Result<Self> {
-        let padded =
-            padding::encode_request(request.target.authority(), request.path, &request.json)
-                .map_err(|_| Error::Ohttp)?;
+        let padded = padding::encode_request_padded(
+            request.target.authority(),
+            request.path,
+            &request.json,
+            request.buckets,
+        )
+        .map_err(|_| Error::Ohttp)?;
         let (body, response) =
             encapsulate(gateway, SymmetricSuite::DEFAULT, &padded).map_err(|_| Error::Ohttp)?;
         Ok(Self {

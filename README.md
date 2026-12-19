@@ -1,5 +1,11 @@
 # zk-pqc-voting
 
+[![ci](https://github.com/OrhunTokdemir/zk-pqc-voting/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/OrhunTokdemir/zk-pqc-voting/actions/workflows/ci.yml)
+[![e2e](https://github.com/OrhunTokdemir/zk-pqc-voting/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/OrhunTokdemir/zk-pqc-voting/actions/workflows/e2e.yml)
+[![guard](https://github.com/OrhunTokdemir/zk-pqc-voting/actions/workflows/guard.yml/badge.svg?branch=main)](https://github.com/OrhunTokdemir/zk-pqc-voting/actions/workflows/guard.yml)
+[![Lisans: MIT OR Apache-2.0](https://img.shields.io/badge/lisans-MIT%20OR%20Apache--2.0-blue.svg)](#lisans)
+[![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)](rust-toolchain.toml)
+
 **Blok Zincir Tabanlı Kuantum Sonrası Sıfır Bilgi İspatlı Elektronik Oylama Sistemi**
 
 > ⚠️ **Denetlenmemiş araştırma kodudur. Gerçek bir seçimde kullanılmamalıdır.**

@@ -9,14 +9,14 @@ use axum::Json;
 use axum::extract::{Path, State};
 use sqlx::PgPool;
 use zkv_api::admin::{
-    ElectionDetail, ElectionSummaries, ElectionSummary, Gates, SignatureGate, SubmissionCounts,
-    SurveyCounts, TallyResponse,
+    ElectionDetail, ElectionSummaries, ElectionSummary, Gates, SignatureGate, SignedResult,
+    SubmissionCounts, SurveyCounts, TallyResponse,
 };
 use zkv_api::voting::ElectionPhase;
 use zkv_api::{API_VERSION, ErrorCode};
 use zkv_core::ElectionId;
 use zkv_core::codec::from_canonical_bytes;
-use zkv_core::manifest::{Manifest, SignedManifest};
+use zkv_core::manifest::{Manifest, ProofProfile, SignedManifest};
 use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed};
 use zkv_db::voting::{self, Counts};
 use zkv_net::http::error::{AppError, AppResult};
@@ -72,17 +72,27 @@ impl Row {
             (true, false) => SignatureGate::Waiting,
             (false, false) => SignatureGate::NotReady,
         };
+        let manifest = SignedManifest::from_canonical_bytes(&self.manifest)
+            .map_err(bad)?
+            .manifest;
+        // e-Devlet's root is of the election's profile: its leaf count is all the panel needs.
+        let leaf_count = |b: &[u8]| match manifest.proof_profile {
+            ProofProfile::BabyBear4 { .. } => {
+                from_canonical_bytes::<Signed<EligibilityRoot>>(b).map(|r| r.statement.leaf_count)
+            }
+            ProofProfile::BabyBear8 => {
+                from_canonical_bytes::<Signed<zkv_core::statement::wide::EligibilityRoot>>(b)
+                    .map(|r| r.statement.leaf_count)
+            }
+        };
         Ok(Election {
-            manifest: SignedManifest::from_canonical_bytes(&self.manifest)
-                .map_err(bad)?
-                .manifest,
             phase: ElectionPhase::from_name(&self.phase).ok_or_else(AppError::internal)?,
             eligible: self
                 .eligibility_root
-                .map(|b| from_canonical_bytes::<Signed<EligibilityRoot>>(&b))
+                .map(|b| leaf_count(&b))
                 .transpose()
-                .map_err(bad)?
-                .map(|r| r.statement.leaf_count),
+                .map_err(bad)?,
+            manifest,
             preparation_end: self
                 .preparation_end_signed
                 .map(|b| from_canonical_bytes::<Signed<PreparationEnd>>(&b))
@@ -209,10 +219,18 @@ pub async fn tally(
     .into_iter()
     .map(|n| u64::try_from(n).unwrap_or(0))
     .collect();
-    let signed = voting::stored_result(&state.pool, &id)
-        .await
-        .map_err(bad)?
-        .and_then(|(_, signed)| signed);
+    let signed = match e.manifest.proof_profile {
+        ProofProfile::BabyBear4 { .. } => voting::stored_result(&state.pool, &id)
+            .await
+            .map_err(bad)?
+            .and_then(|(_, signed)| signed)
+            .map(SignedResult::Narrow),
+        ProofProfile::BabyBear8 => voting::stored_result_wide(&state.pool, &id)
+            .await
+            .map_err(bad)?
+            .and_then(|(_, signed)| signed)
+            .map(SignedResult::Wide),
+    };
     let survey = voting::survey_totals(&state.pool, &id.to_bytes())
         .await
         .map_err(bad)?

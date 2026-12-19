@@ -428,9 +428,15 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
     );
     let _ = write!(
         h,
-        "<h1>devtool koşu raporu</h1><p class=\"sub\">Oylama <code>{}</code> · {} sahte seçmen · Ethereum {} · Arweave {} · {} · \
+        "<h1>devtool koşu raporu</h1><p class=\"sub\">Oylama <code>{}</code> · ispat profili {} · {} sahte seçmen · Ethereum {} · Arweave {} · {} · \
          Testler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir.</p>",
         esc(&s.election_id),
+        // Runs from before the second profile were all BabyBear⁴ (their summary has no name).
+        if s.proof_profile.is_empty() {
+            "BabyBear⁴".to_owned()
+        } else {
+            esc(&s.proof_profile)
+        },
         s.voters,
         esc(&s.eth),
         esc(&s.arweave),
@@ -633,7 +639,12 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
         m.requests_in_flight,
         s.peak_rss_mib.map_or("–".into(), |x| num(x, 0)),
         s.tree_depth,
-        s.group_size
+        // BabyBear⁸ aggregates nothing: no group size.
+        if s.group_size == 0 {
+            "–".to_owned()
+        } else {
+            s.group_size.to_string()
+        }
     );
 
     if !s.verifier.is_empty() {
@@ -659,6 +670,7 @@ mod tests {
             .collect();
         let mut s = RunSummary {
             election_id: "ab".repeat(28),
+            proof_profile: "BabyBear⁸".into(),
             voters: 8,
             choices: vec!["Aday 1".into(), "Aday 2".into(), "Boş oy".into()],
             expected_tally: vec![3, 2, 2],
@@ -699,6 +711,7 @@ mod tests {
         );
         assert!(page.contains("oylar &lt;&amp;&gt;"));
         assert!(page.contains("sahte seçmen"));
+        assert!(page.contains("ispat profili BabyBear⁸"));
         // Every chart has its table: the tally, the phases, the percentiles.
         assert!(page.matches("<svg").count() >= 4);
         assert!(page.matches("<table").count() >= 5);

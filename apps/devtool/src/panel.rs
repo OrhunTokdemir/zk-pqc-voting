@@ -12,10 +12,11 @@ use std::time::Duration;
 
 use zk_pqc_voting_admin_cli::sign::{AnyResult, check_result};
 use zk_pqc_voting_admin_cli::text::time;
+use zkv_api::admin::SignedResult;
 use zkv_api::voting::{ElectionList, ResultResponse, verify_result};
+use zkv_api::wide;
 use zkv_core::ElectionId;
-use zkv_core::manifest::{Manifest, SignedManifest};
-use zkv_core::statement::{ElectionResult, Signed};
+use zkv_core::manifest::{Manifest, ProofProfile, SignedManifest};
 use zkv_pq_crypto::mldsa::PublicKey;
 
 use crate::admin::{self, Keys};
@@ -39,6 +40,8 @@ pub struct Need {
     /// Seconds their preparation and their ballots take on this machine, with room to spare.
     pub preparation: u64,
     pub voting: u64,
+    /// The proof profile the run's devices prove in (`--profile`): BabyBear⁸ or not.
+    pub wide: bool,
 }
 
 impl Need {
@@ -47,6 +50,13 @@ impl Need {
         let (s, c) = (&m.schedule, &m.voter_criteria);
         if s.registration_cutoff <= now {
             return Some("kayıt kesimi geçmiş".into());
+        }
+        if (m.proof_profile == ProofProfile::BabyBear8) != self.wide {
+            return Some(format!(
+                "ispat profili {} (bu koşu --profile {} ile başladı)",
+                m.proof_profile.name(),
+                if self.wide { "babybear8" } else { "babybear4" }
+            ));
         }
         if !c.provinces.is_empty() && !c.provinces.contains(&self.province) {
             return Some(format!(
@@ -146,8 +156,9 @@ pub async fn wait_for_election(
     }
 }
 
-/// Waits until the result is signed in the panel, and checks it as devtool checks what it signs itself: the
-/// signature, and the aggregator's folder from scratch. Returns it with the verifier's lines.
+/// Waits for the result the person signed in the panel, checks the signature, and verifies the result
+/// folder and the signed result against each other with the administration's own checks (admin-cli's
+/// `check_result`), in the manifest's profile. Returns the signed result and the verifier's lines.
 pub async fn wait_for_result(
     net: &Net,
     keys: &Keys,
@@ -155,17 +166,26 @@ pub async fn wait_for_result(
     folder: &Path,
     eligible: u32,
     limit: Duration,
-) -> Result<(Signed<ElectionResult>, Vec<String>), String> {
+) -> Result<(SignedResult, Vec<String>), String> {
     let path = format!("/v1/elections/{}/result", manifest.election_id.to_hex());
-    let answer: ResultResponse = admin::poll(net, &path, limit).await?.json()?;
-    verify_result(&answer, keys.admin.public_key(), manifest)
-        .map_err(|e| format!("the signed result: {e}"))?;
-    let signed = answer.result;
-    let (dir, manifest, result) = (
-        folder.to_path_buf(),
-        manifest.clone(),
-        AnyResult::Narrow(signed.statement.clone()),
-    );
+    let answer = admin::poll(net, &path, limit).await?;
+    let admin_key = keys.admin.public_key();
+    let signed = if manifest.proof_profile == ProofProfile::BabyBear8 {
+        let answer: wide::ResultResponse = answer.json()?;
+        wide::verify_result(&answer, admin_key, manifest)
+            .map_err(|e| format!("the signed result: {e}"))?;
+        SignedResult::Wide(answer.result)
+    } else {
+        let answer: ResultResponse = answer.json()?;
+        verify_result(&answer, admin_key, manifest)
+            .map_err(|e| format!("the signed result: {e}"))?;
+        SignedResult::Narrow(answer.result)
+    };
+    let result = match &signed {
+        SignedResult::Narrow(s) => AnyResult::Narrow(s.statement.clone()),
+        SignedResult::Wide(s) => AnyResult::Wide(s.statement.clone()),
+    };
+    let (dir, manifest) = (folder.to_path_buf(), manifest.clone());
     let lines = tokio::task::spawn_blocking(move || {
         check_result(&dir, &manifest, &result, eligible, &mut |_| {})
     })
@@ -189,6 +209,7 @@ mod tests {
         province: 6,
         preparation: 40,
         voting: 50,
+        wide: false,
     };
 
     /// The election of the proposed schedule, as the wizard would make it.
@@ -204,7 +225,7 @@ mod tests {
             id: ElectionId::from_bytes(&[7; 28]).unwrap(),
             candidates: 2,
             tree_depth: 3,
-            group_size: 4,
+            proof_profile: zkv_core::manifest::ProofProfile::BabyBear4 { group_size: 4 },
             schedule: Schedule {
                 registration_cutoff: cutoff,
                 preparation_start: start,
@@ -245,6 +266,10 @@ mod tests {
             (|m| m.voter_criteria.min_age = 65, "yaş"),
             (|m| m.voter_criteria.max_age = Some(30), "yaş"),
             (|m| m.tree_depth = 2, "sayısı"),
+            (
+                |m| m.proof_profile = ProofProfile::BabyBear8,
+                "ispat profili",
+            ),
             (
                 |m| m.schedule.preparation_end = m.schedule.preparation_start + 39,
                 "hazırlık",

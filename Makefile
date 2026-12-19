@@ -122,8 +122,8 @@ test-arweave: ## Arweave writer on Postgres + its own ArLocal: byte-identical re
 # relay, with one voter of each injection. Public settings of .env.e2e only (.env is never opened); the
 # database work happens in the `e2e` schemas. Release build; the report goes to reports/e2e/. Pass devtool
 # options with ARGS, e.g. ARGS="--voters 64 --group-size 32".
-e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + ArLocal; checks + reports/e2e/report.html
-	ZKV_CONFIG=e2e scripts/e2e $(ARGS)
+e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + ArLocal; checks + reports/e2e/report.html (PROFILE=babybear8: the BabyBear⁸ profile)
+	ZKV_CONFIG=e2e E2E_PROFILE="$(PROFILE)" scripts/e2e $(ARGS)
 
 # The same system, and one more voter who uses the voter application in a browser (the guest). ARGS=--manual
 # leaves the browser to you: registration, preparation, ballot and result by hand.

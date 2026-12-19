@@ -121,7 +121,7 @@ pub struct SessionInfo {
 
 /// `POST /v1/admin/drafts`: what the administration decides about a new election (the panel's wizard). The
 /// server adds the rest of the manifest from its settings: a random election id, the networks, contracts
-/// and accounts, the group size and the three public keys.
+/// and accounts, BabyBear⁴'s group size and the three public keys.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DraftRequest {
@@ -134,6 +134,24 @@ pub struct DraftRequest {
     pub schedule: Schedule,
     /// Depth of the two trees: 2^depth voters at most.
     pub tree_depth: u8,
+    /// The proof profile the manifest will sign. Left out, BabyBear⁴ (what every draft was before the
+    /// second profile).
+    #[serde(default)]
+    pub proof_profile: DraftProfile,
+}
+
+/// The proof profile a draft asks for (docs/decisions.md, "Faz 11b"). Only the kind: BabyBear⁴'s group size
+/// is the server's setting, the one its aggregator runs with, so a panel cannot ask for a size nobody
+/// aggregates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DraftProfile {
+    /// BabyBear⁴ ballot proofs, aggregated in groups.
+    #[default]
+    #[serde(rename = "babybear4")]
+    BabyBear4,
+    /// BabyBear⁸ ballot proofs, each verified on its own at the count.
+    #[serde(rename = "babybear8")]
+    BabyBear8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,11 +268,19 @@ pub struct TallyResponse {
     /// Counted from the database, per choice in manifest order (the blank vote last, if offered). Unofficial:
     /// no proof and no signature stands behind these numbers.
     pub unofficial: Vec<u64>,
-    /// The official result: proven by the aggregate proof and signed by the administration.
-    pub signed: Option<Signed<ElectionResult>>,
+    /// The official result, signed by the administration after its checks: proven by the aggregate proof in
+    /// BabyBear⁴, recounted ballot by ballot in BabyBear⁸ (the same JSON fields; the receipt commitment is 64
+    /// or 120 hex characters).
+    pub signed: Option<SignedResult>,
     /// The survey's totals, once the result is final. The voting server's word: not part of the result.
     pub survey: Option<SurveyCounts>,
 }
+
+/// A signed result of either proof profile, as the panel gets it.
+pub type SignedResult = crate::wide::Profiled<
+    Signed<ElectionResult>,
+    Signed<zkv_core::statement::wide::ElectionResult>,
+>;
 
 /// How many owners of counted ballots confirmed or disputed them (`crate::voting::SurveyRequest`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
