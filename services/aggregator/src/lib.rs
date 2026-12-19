@@ -9,4 +9,5 @@
 //!   (write, read back, preview); the loop calls the same code.
 
 pub mod chain_cmd;
+pub mod recount;
 pub mod worker;

@@ -81,6 +81,20 @@ pub fn receipt_commitment(group_roots: &[Digest]) -> Digest {
         .fold(Digest::ZERO, |acc, root| compress(&acc, root))
 }
 
+/// The **BabyBear⁸ profile's** receipt commitment (docs/decisions.md, "Faz 11b"): there are no groups, so the
+/// receipt leaves themselves are folded, in the ballot list's order (ascending N_e):
+/// `acc₀ = 0`, `accᵢ₊₁ = H₃₂(accᵢ ‖ leafᵢ)`, with `leafᵢ = H₃₂(N_e ‖ 0⁷ ‖ vote ‖ 0⁸ ‖ RECEIPT)`. Computed by
+/// the count and by every verifier from the published list; no ballot gives the zero digest.
+pub fn wide_receipt_commitment(
+    entries: &[(zkv_core::derive::wide::Nullifier, Vote)],
+) -> zkv_core::field::WideDigest {
+    entries
+        .iter()
+        .fold(zkv_core::field::WideDigest::ZERO, |acc, (n, v)| {
+            zkv_core::poseidon2_wide::compress(&acc, &zkv_core::derive::wide::receipt_leaf(n, *v))
+        })
+}
+
 /// Voter side: is `(nullifier, vote)` in group `group` (via `path`), and do the published
 /// `group_roots` fold to the proven `commitment`?
 pub fn verify_receipt_in(
@@ -98,6 +112,31 @@ pub fn verify_receipt_in(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wide_commitment_folds_every_receipt_in_order() {
+        use zkv_core::derive::Secret;
+        use zkv_core::election::ElectionId;
+        let e = ElectionId::from_bytes(&[3; 28]).unwrap();
+        let n = |b: u8| Secret::from_bytes([b; 32]).nullifier_wide(&e);
+        let (a, b) = ((n(1), Vote(0)), (n(2), Vote(1)));
+        assert_eq!(
+            super::wide_receipt_commitment(&[]),
+            zkv_core::field::WideDigest::ZERO
+        );
+        let ab = super::wide_receipt_commitment(&[a, b]);
+        assert_ne!(ab, super::wide_receipt_commitment(&[b, a]), "order matters");
+        assert_ne!(
+            ab,
+            super::wide_receipt_commitment(&[a, (n(2), Vote(0))]),
+            "votes matter"
+        );
+        let one = zkv_core::poseidon2_wide::compress(
+            &zkv_core::field::WideDigest::ZERO,
+            &zkv_core::derive::wide::receipt_leaf(&a.0, a.1),
+        );
+        assert_eq!(super::wide_receipt_commitment(&[a]), one);
+    }
+
     use super::*;
     use zkv_core::derive::Secret;
     use zkv_core::election::ElectionId;

@@ -17,6 +17,12 @@
 //! manifest's election, `final.json` is `election.json`'s statement, and the manifest's chain id,
 //! contract addresses and institution address are the network's, the deployment's and the signer's: the
 //! verifier reads exactly that account's records in exactly those contracts.
+//!
+//! A **BabyBear⁸** election's folder (docs/decisions.md, "Faz 11b"; written by [`crate::recount`]) has no
+//! proof: `manifest.bin`, `voting-root.bin`, `ballot-list.bin`, `result.bin` (the signed BabyBear⁸ result)
+//! and, if a ballot was counted, `nullifiers.bin` (the SHA-256 of each N_e). Its packet is the proofless
+//! `zkv_core::ResultPacket`. Before anything is sent, the signed result must be the ballot list's (tally,
+//! count, receipt commitment) and `nullifiers.bin` the list's SHA-256 record.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -32,7 +38,9 @@ use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::{Manifest, SignedManifest};
 use zkv_core::profile::EthProfile;
 use zkv_core::statement::{ElectionResult, Signed};
-use zkv_core::{CHAIN_PACKET_VERSION, ChainPacket, ElectionId};
+use zkv_core::{
+    CHAIN_PACKET_VERSION, ChainPacket, ElectionId, RESULT_PACKET_VERSION, ResultPacket,
+};
 
 /// The election's nullifiers, 32 bytes each, in any order.
 pub const NULLIFIERS: &str = "nullifiers.bin";
@@ -153,6 +161,9 @@ pub fn load_folder(dir: &Path) -> Result<Folder, String> {
         .verify(&admin)
         .map_err(|e| format!("{MANIFEST}: {e}"))?
         .clone();
+    if manifest.proof_profile == zkv_core::manifest::ProofProfile::BabyBear8 {
+        return load_wide_folder(dir, manifest);
+    }
     let result: Signed<ElectionResult> = from_canonical_bytes(&read(dir, SIGNED_RESULT)?)
         .map_err(|e| format!("{SIGNED_RESULT}: {e}"))?;
     result
@@ -216,6 +227,73 @@ pub fn load_folder(dir: &Path) -> Result<Folder, String> {
             "{NULLIFIERS}: an election without a ballot has no list"
         ));
     }
+    Ok(Folder {
+        election: manifest.election_id,
+        manifest,
+        packet,
+        nullifiers,
+    })
+}
+
+/// A BabyBear⁸ election's folder (module docs): checked against its own ballot list, then the proofless
+/// packet and the SHA-256 record of the N_e.
+fn load_wide_folder(dir: &Path, manifest: Manifest) -> Result<Folder, String> {
+    use zkv_circuits::publish::BALLOT_LIST;
+    let result: Signed<zkv_core::statement::wide::ElectionResult> =
+        from_canonical_bytes(&read(dir, SIGNED_RESULT)?)
+            .map_err(|e| format!("{SIGNED_RESULT}: {e}"))?;
+    result
+        .verify(&manifest.keys.admin)
+        .map_err(|_| format!("{SIGNED_RESULT}: not signed by the manifest's admin key"))?;
+    let r = &result.statement;
+    if r.election_id != manifest.election_id {
+        return Err(format!(
+            "{SIGNED_RESULT}: names another election than the manifest"
+        ));
+    }
+    let list = zkv_api::wide::BallotList::from_bytes(&read(dir, BALLOT_LIST)?)
+        .map_err(|e| format!("{BALLOT_LIST}: {e}"))?;
+    if list.election_id != manifest.election_id {
+        return Err(format!(
+            "{BALLOT_LIST}: names another election than the manifest"
+        ));
+    }
+    // The signed result is the list's: one count per choice, the counts add up, the receipt commitment.
+    let mut tally = vec![0u32; manifest.choice_count() as usize];
+    for e in &list.entries {
+        *tally
+            .get_mut(e.vote.0 as usize)
+            .ok_or_else(|| format!("{BALLOT_LIST}: a vote outside the choices"))? += 1;
+    }
+    let pairs: Vec<_> = list.entries.iter().map(|e| (e.nullifier, e.vote)).collect();
+    if r.tally != tally
+        || usize::try_from(r.valid_ballots).ok() != Some(pairs.len())
+        || r.receipt_commitment != zkv_circuits::receipts::wide_receipt_commitment(&pairs)
+    {
+        return Err(format!("{SIGNED_RESULT} is not {BALLOT_LIST}'s result"));
+    }
+    // The Ethereum record is the SHA-256 of each listed N_e, ascending.
+    let nullifiers: Vec<_> = pairs.iter().map(|p| p.0).collect();
+    let record = crate::recount::nullifier_record(&nullifiers);
+    let nullifiers = match std::fs::read(dir.join(NULLIFIERS)) {
+        Ok(b) if b == record.concat() && !record.is_empty() => Some(record),
+        Ok(_) => {
+            return Err(format!(
+                "{NULLIFIERS} is not {BALLOT_LIST}'s SHA-256 record"
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && record.is_empty() => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("{NULLIFIERS}: missing"));
+        }
+        Err(e) => return Err(format!("{NULLIFIERS}: {e}")),
+    };
+    let packet = ResultPacket {
+        version: RESULT_PACKET_VERSION,
+        result,
+    }
+    .to_bytes()
+    .map_err(|e| format!("packet: {e}"))?;
     Ok(Folder {
         election: manifest.election_id,
         manifest,

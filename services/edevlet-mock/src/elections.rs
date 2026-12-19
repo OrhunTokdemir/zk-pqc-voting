@@ -269,7 +269,8 @@ async fn build_tree(state: &AppState, election_id: &[u8]) -> Result<bool, sqlx::
     let manifest = &signed.manifest;
 
     // Active registrations, with both keys, the voter's age on the cutoff date (UTC) and province.
-    let rows: Vec<(Vec<u8>, Option<Vec<u8>>, i32, i16)> = sqlx::query_as(
+    type Registration = (Vec<u8>, Option<Vec<u8>>, i32, i16);
+    let rows: Vec<Registration> = sqlx::query_as(
         "SELECT r.registration_key, r.registration_key_wide, \
                 date_part('year', age((to_timestamp($1) AT TIME ZONE 'UTC')::date, c.birth_date))::int, \
                 c.province \

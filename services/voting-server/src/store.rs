@@ -194,7 +194,7 @@ pub fn db_error(_: zkv_db::Error) -> AppError {
 /// The digests of a stored leaf list (sorted, no padding), of one profile; `None` if the bytes are not one.
 pub fn digests<D: SuiteDigest>(bytes: &[u8]) -> Option<Vec<D>> {
     let size = 4 * D::LEN;
-    if bytes.len() % size != 0 {
+    if !bytes.len().is_multiple_of(size) {
         return None;
     }
     bytes

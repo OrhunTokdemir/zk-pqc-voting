@@ -20,7 +20,6 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use serde::de::DeserializeOwned;
 use zkv_api::API_VERSION;
 use zkv_api::edevlet::{EligibilityTree, PermitRequest, PermitResponse};
 use zkv_api::wide::{self, Profiled};
@@ -110,13 +109,10 @@ type AnyPermitRequest = Profiled<PermitRequest, wide::PermitRequest>;
 type AnyPermitResponse = Profiled<PermitResponse, wide::PermitResponse>;
 
 /// The answer for a stored permit, of the request's profile.
-fn answer<T: DeserializeOwned>(
+fn answer<T: zkv_core::statement::Statement>(
     bytes: &[u8],
     make: impl FnOnce(Signed<T>) -> AnyPermitResponse,
-) -> AppResult<Json<AnyPermitResponse>>
-where
-    T: zkv_core::statement::Statement,
-{
+) -> AppResult<Json<AnyPermitResponse>> {
     let permit: Signed<T> = from_canonical_bytes(bytes).map_err(|_| AppError::internal())?;
     Ok(Json(make(permit)))
 }

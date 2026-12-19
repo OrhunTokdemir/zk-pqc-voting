@@ -11,7 +11,8 @@
 //!   [`zkv_circuits::publish`] plus `nullifiers.bin`), records the unsigned result in `results` and
 //!   marks the ballots `grouped`. If no valid ballot was counted there is nothing to prove: the folder then
 //!   holds the empty ballot list and no proof, and the result is all zeros. The administration then checks the folder (verifier-cli) and signs the
-//!   result through the voting server.
+//!   result through the voting server. An election of the **BabyBear⁸ profile** is not aggregated: the
+//!   same job counts it by verifying every ballot proof on its own ([`crate::recount`]).
 //! - **`chain_write {"election_id": hex}`**, queued when the administration's signature arrives. It writes
 //!   the signed result as `result.bin` into the folder, sends the folder to Ethereum with exactly the code
 //!   of `aggregator chain write` ([`crate::chain_cmd`]: every check, then read back and compare), queues
@@ -127,7 +128,7 @@ pub fn stderr_log() -> Arc<dyn Fn(&str) + Send + Sync> {
 
 /// Why a job did not finish: a fixed word for `jobs.last_error`.
 #[derive(Debug)]
-struct Failure(&'static str);
+pub(crate) struct Failure(pub(crate) &'static str);
 
 impl From<sqlx::Error> for Failure {
     fn from(_: sqlx::Error) -> Self {
@@ -264,13 +265,16 @@ pub fn plan_options(
     Ok((plan, options))
 }
 
-fn hex_dir(worker: &Worker, id: &ElectionId) -> PathBuf {
+pub(crate) fn hex_dir(worker: &Worker, id: &ElectionId) -> PathBuf {
     worker.results_dir.join(id.to_hex())
 }
 
 /// Replaces `dir` by a folder that `fill` writes under a temporary name first: a crash leaves either
 /// the old folder or the new one, never half of one.
-fn write_folder(dir: &Path, fill: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+pub(crate) fn write_folder(
+    dir: &Path,
+    fill: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     let parent = dir.parent().ok_or("results folder has no parent")?;
     let name = dir
         .file_name()
@@ -289,7 +293,7 @@ fn write_folder(dir: &Path, fill: impl FnOnce(&Path) -> Result<(), String>) -> R
 }
 
 /// Writes `bytes` to `path` through a temporary file and a rename.
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
@@ -327,10 +331,6 @@ async fn aggregate(
     let manifest = SignedManifest::from_canonical_bytes(&manifest_bytes)
         .map_err(|_| Failure("bad_row"))?
         .manifest;
-    let eligibility: Signed<EligibilityRoot> =
-        from_canonical_bytes(&eligibility_bytes).map_err(|_| Failure("bad_row"))?;
-    let voting_root: Signed<VotingRoot> =
-        from_canonical_bytes(&voting_root_bytes).map_err(|_| Failure("bad_row"))?;
 
     // Every counted ballot must be on Arweave (the scheduler queues this job only then).
     let pending: i64 = sqlx::query_scalar(
@@ -342,6 +342,25 @@ async fn aggregate(
     if pending > 0 {
         return Err(Failure("not_uploaded"));
     }
+    // A BabyBear⁸ election is counted, not aggregated (docs/decisions.md, "Faz 11b").
+    if manifest.proof_profile == zkv_core::manifest::ProofProfile::BabyBear8 {
+        return crate::recount::recount(
+            worker,
+            conn,
+            crate::recount::Election {
+                id,
+                manifest: &manifest,
+                manifest_bytes: &manifest_bytes,
+                eligibility_bytes: &eligibility_bytes,
+                voting_root_bytes: &voting_root_bytes,
+            },
+        )
+        .await;
+    }
+    let eligibility: Signed<EligibilityRoot> =
+        from_canonical_bytes(&eligibility_bytes).map_err(|_| Failure("bad_row"))?;
+    let voting_root: Signed<VotingRoot> =
+        from_canonical_bytes(&voting_root_bytes).map_err(|_| Failure("bad_row"))?;
     let rows: Vec<(Vec<u8>, i32, Option<Vec<u8>>)> = sqlx::query_as(
         "SELECT nullifier, vote, proof FROM ballots WHERE election_id = $1 AND state = 'stored'",
     )
@@ -371,7 +390,7 @@ async fn aggregate(
                 &voting_root.statement.leaf_count,
                 &0,
             ],
-            &zkv_core::Digest::ZERO,
+            &zkv_core::Digest::ZERO.to_bytes(),
         )
         .await?;
         (worker.log)(&format!(
@@ -444,7 +463,7 @@ async fn aggregate(
             &voting_root.statement.leaf_count,
             &u32::try_from(turnout).map_err(|_| Failure("bad_count"))?,
         ],
-        &agg.statement.receipt_commitment(),
+        &agg.statement.receipt_commitment().to_bytes(),
     )
     .await?;
     sqlx::query("UPDATE ballots SET state = 'grouped' WHERE election_id = $1 AND state = 'stored'")
@@ -460,13 +479,14 @@ async fn aggregate(
     Ok(())
 }
 
-/// Stores the unsigned result. `counts`: eligible voters, commitments, valid ballots.
-async fn insert_result(
+/// Stores the unsigned result. `counts`: eligible voters, commitments, valid ballots. `receipt_commitment`:
+/// its canonical bytes (32, or 60 in a BabyBear⁸ election).
+pub(crate) async fn insert_result(
     conn: &mut PgConnection,
     election: &[u8],
     tally: &[u32],
     counts: [&u32; 3],
-    receipt_commitment: &zkv_core::Digest,
+    receipt_commitment: &[u8],
 ) -> Result<(), Failure> {
     let int = |n: &u32| i32::try_from(*n).map_err(|_| Failure("bad_count"));
     let tally: Vec<i32> = tally.iter().map(int).collect::<Result<_, _>>()?;
@@ -480,7 +500,7 @@ async fn insert_result(
     .bind(int(eligible)?)
     .bind(int(commitments)?)
     .bind(int(valid)?)
-    .bind(receipt_commitment.to_bytes().as_slice())
+    .bind(receipt_commitment)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -586,11 +606,16 @@ async fn chain_write(
     }
 
     // The packet the chain now holds is the aggregate-proof item on Arweave. The proofs below it go there
-    // too, for whoever checks it: too large for the chain (docs/decisions.md, "Faz 11").
+    // too, for whoever checks it: too large for the chain (docs/decisions.md, "Faz 11"). A BabyBear⁸
+    // election's packet is the signed result alone: no proof below it.
     let folder = chain_cmd::load_folder(&dir).map_err(|_| Failure("result_folder"))?;
-    let groups = ChainPacket::from_bytes(&folder.packet)
-        .map_err(|_| Failure("result_folder"))?
-        .groups as usize;
+    let groups = if folder.manifest.proof_profile == zkv_core::manifest::ProofProfile::BabyBear8 {
+        0
+    } else {
+        ChainPacket::from_bytes(&folder.packet)
+            .map_err(|_| Failure("result_folder"))?
+            .groups as usize
+    };
     if groups > 1 {
         for place in layers(groups) {
             // One proof at a time: an election's layers together can be large.

@@ -537,7 +537,7 @@ mod tests {
                 .unwrap(),
             })
             .collect();
-        leaves.sort_by(|a, b| a.commitment.cmp(&b.commitment));
+        leaves.sort_by_key(|l| l.commitment);
         let tree = zkv_core::merkle::MerkleTree::build_sorted(
             leaves.iter().map(|l| l.commitment.0).collect(),
             2,
