@@ -56,6 +56,11 @@ async fn register(h: &Harness, identity: &str, key: &RegistrationKey) {
 /// Accounts: 1 and 2 eligible (province 6, adults), 3 in another province, 4 too young, 5 eligible but
 /// never registered. Returns the harness after the election was requested, before the cutoff.
 async fn election_ready() -> Harness {
+    election_ready_with(None).await
+}
+
+/// [`election_ready`], with the manifest's proof profile replaced if `profile` is given.
+async fn election_ready_with(profile: Option<zkv_core::manifest::ProofProfile>) -> Harness {
     let h = Harness::new().await;
     h.add_account("TEST-0001", "1990-01-01", 6).await;
     h.add_account("TEST-0002", "2008-01-15", 6).await; // 19 on the cutoff date
@@ -68,7 +73,11 @@ async fn election_ready() -> Harness {
     {
         register(&h, id, &secret(i as u8 + 1).registration_key()).await;
     }
-    let m = signed_manifest(manifest(election(), &h.admin, &h.edevlet_public), &h.admin);
+    let mut unsigned = manifest(election(), &h.admin, &h.edevlet_public);
+    if let Some(p) = profile {
+        unsigned.proof_profile = p;
+    }
+    let m = signed_manifest(unsigned, &h.admin);
     let a = send(
         &h.identified,
         post("/v1/elections", eligibility_body(&m)),
@@ -487,5 +496,151 @@ async fn bit_flipped_permit_requests_are_refused() {
     assert_eq!(a.status, StatusCode::OK);
     let permit: PermitResponse = a.json();
     assert!(verify_permit(&permit, &h.edevlet_public, &election(), &commitment).is_ok());
+    h.cleanup().await;
+}
+
+/// A BabyBear⁸ election (docs/decisions.md, "Faz 11b"): the tree is built from the wide K with the wide hash
+/// and signed as a BabyBear⁸ statement; permits are for wide C_e, checked with the BabyBear⁸ permit proof and
+/// signed under their own domain; a request of the other profile is refused before any proof is read.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn babybear8_tree_and_permits() {
+    use zkv_api::wide;
+    use zkv_circuits::stark_bb8;
+    use zkv_core::field::WideDigest;
+
+    let h = election_ready_with(Some(zkv_core::manifest::ProofProfile::BabyBear8)).await;
+    h.set_time(CUTOFF);
+    assert_eq!(build_due_trees(&h.state, CUTOFF).await.unwrap(), 1);
+    let (a, _) = (
+        send(
+            &h.anonymous,
+            get(&format!(
+                "/v1/elections/{}/eligibility",
+                election().to_hex()
+            )),
+            peer(1),
+        )
+        .await,
+        (),
+    );
+    assert_eq!(a.status, StatusCode::OK);
+    assert!(
+        serde_json::from_slice::<EligibilityTree>(&a.body).is_err(),
+        "not a narrow tree"
+    );
+    let t: wide::EligibilityTree = a.json();
+    assert_eq!(t.leaves.len(), 2);
+    assert_eq!(
+        wide::verify_eligibility_tree(
+            &t,
+            &h.edevlet_public,
+            &election(),
+            t.root.statement.tree_depth
+        ),
+        Ok(())
+    );
+    // The leaves are the eligible voters' wide leaves.
+    let mut expected: Vec<_> = [1u8, 2]
+        .iter()
+        .map(|&b| {
+            secret(b)
+                .registration_key_wide()
+                .eligibility_leaf(&election())
+        })
+        .collect();
+    expected.sort();
+    assert_eq!(t.leaves, expected);
+
+    // What a device does for the BabyBear⁸ proof 1.
+    let permit_body = |s: &Secret| {
+        let leaf = s.registration_key_wide().eligibility_leaf(&election());
+        let digests: Vec<WideDigest> = t.leaves.iter().map(|l| *l.digest()).collect();
+        let tree =
+            MerkleTree::build_sorted(digests, usize::from(t.root.statement.tree_depth)).unwrap();
+        let path = tree.path(tree.position(leaf.digest()).unwrap()).unwrap();
+        let (proof, public) = stark_bb8::prove_permit(&stark_bb8::PermitInput {
+            secret: s,
+            election_id: &election(),
+            path: &path,
+            eligibility_root: t.root.statement.root,
+        })
+        .unwrap();
+        let body = json!({
+            "v": 1,
+            "election_id": election().to_hex(),
+            "commitment": public.commitment.to_hex(),
+            "proof": base64_encode(&stark_bb8::serialize(&proof)),
+        });
+        (body, public.commitment)
+    };
+
+    let (body, commitment) = permit_body(&secret(1));
+    let a = send(&h.anonymous, post("/v1/permits", body.to_string()), peer(1)).await;
+    assert_eq!(
+        a.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&a.body)
+    );
+    assert!(
+        serde_json::from_slice::<PermitResponse>(&a.body).is_err(),
+        "not a narrow permit"
+    );
+    let permit: wide::PermitResponse = a.json();
+    assert_eq!(
+        wide::verify_permit(&permit, &h.edevlet_public, &election(), &commitment),
+        Ok(())
+    );
+    let again = send(&h.anonymous, post("/v1/permits", body.to_string()), peer(2)).await;
+    assert_eq!(again.body, a.body, "the same C_e, the same permit");
+
+    // Voter 1's proof with voter 2's wide C_e: refused, nothing stored.
+    let mut swapped = body.clone();
+    swapped["commitment"] = secret(2).commitment_wide(&election()).to_hex().into();
+    let a = send(
+        &h.anonymous,
+        post("/v1/permits", swapped.to_string()),
+        peer(1),
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::BAD_REQUEST);
+
+    // A narrow request for this election: refused before its proof is read.
+    let narrow = json!({
+        "v": 1,
+        "election_id": election().to_hex(),
+        "commitment": secret(2).commitment(&election()).to_hex(),
+        "proof": base64_encode(&[0u8; 16]),
+    });
+    let a = send(
+        &h.anonymous,
+        post("/v1/permits", narrow.to_string()),
+        peer(1),
+    )
+    .await;
+    assert_eq!(a.status, StatusCode::BAD_REQUEST);
+    assert!(String::from_utf8_lossy(&a.body).contains("proof profile"));
+    assert_eq!(h.count("SELECT count(*) FROM approvals").await, 1);
+    h.cleanup().await;
+}
+
+/// A BabyBear⁴ election refuses a wide request the same way.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn a_wide_request_for_a_babybear4_election_is_refused() {
+    let h = election_ready().await;
+    h.set_time(CUTOFF);
+    assert_eq!(build_due_trees(&h.state, CUTOFF).await.unwrap(), 1);
+    let wide = json!({
+        "v": 1,
+        "election_id": election().to_hex(),
+        "commitment": secret(1).commitment_wide(&election()).to_hex(),
+        "proof": base64_encode(&[0u8; 16]),
+    });
+    let a = send(&h.anonymous, post("/v1/permits", wide.to_string()), peer(1)).await;
+    assert_eq!(a.status, StatusCode::BAD_REQUEST);
+    assert!(String::from_utf8_lossy(&a.body).contains("proof profile"));
+    assert_eq!(h.count("SELECT count(*) FROM approvals").await, 0);
     h.cleanup().await;
 }

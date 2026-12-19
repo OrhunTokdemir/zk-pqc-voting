@@ -355,13 +355,17 @@ async fn bit_flipped_registrations_are_refused_or_detected() {
     }
     assert_eq!(refused + detected, body.len() * 8);
     assert!(refused > 0);
-    // No flipped request registered the original K.
-    let original: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM registrations WHERE registration_key = $1")
-            .bind(mine.digest().to_bytes().to_vec())
-            .fetch_one(&h.db.pool)
-            .await
-            .unwrap();
+    // No flipped request registered the original pair of keys. (A flip inside the wide K can register the
+    // original K with another wide K: the device's check of the acknowledgements catches it, counted above.)
+    let original: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM registrations \
+         WHERE registration_key = $1 AND registration_key_wide = $2",
+    )
+    .bind(mine.digest().to_bytes().to_vec())
+    .bind(wide_of(&mine).digest().to_bytes().to_vec())
+    .fetch_one(&h.db.pool)
+    .await
+    .unwrap();
     assert_eq!(original, 0);
     h.cleanup().await;
 }
