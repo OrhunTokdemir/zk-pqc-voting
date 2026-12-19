@@ -39,7 +39,7 @@ use zkv_core::manifest::{Manifest, SignedManifest};
 use zkv_core::profile::EthProfile;
 use zkv_core::statement::{ElectionResult, Signed};
 use zkv_core::{
-    CHAIN_PACKET_VERSION, ChainPacket, ElectionId, RESULT_PACKET_VERSION, ResultPacket,
+    AnyPacket, CHAIN_PACKET_VERSION, ChainPacket, ElectionId, RESULT_PACKET_VERSION, ResultPacket,
 };
 
 /// The election's nullifiers, 32 bytes each, in any order.
@@ -508,21 +508,45 @@ pub async fn run(
             let back = reader::read_packet(&chain, &contracts, writer_address, &id)
                 .await
                 .map_err(err)?;
-            let r = &back.packet.result.statement;
+            // The same fields in both profiles; only a BabyBear⁴ packet has an aggregation shape.
+            let (id, tally, eligible, commitments, valid, shape) = match &back.packet {
+                AnyPacket::Aggregated(p) => {
+                    let r = &p.result.statement;
+                    let shape = format!("{} groups of depth {}", p.groups, p.group_depth);
+                    (
+                        r.election_id,
+                        &r.tally,
+                        r.eligible,
+                        r.commitments,
+                        r.valid_ballots,
+                        shape,
+                    )
+                }
+                AnyPacket::Result(p) => {
+                    let r = &p.result.statement;
+                    let shape = "BabyBear⁸, no proof".to_owned();
+                    (
+                        r.election_id,
+                        &r.tally,
+                        r.eligible,
+                        r.commitments,
+                        r.valid_ballots,
+                        shape,
+                    )
+                }
+            };
             writeln!(
                 out,
                 "packet: {} bytes, SHA-256 {}, registered at block {}\nelection {}: tally {:?}, eligible {}, \
-                 commitments {}, valid ballots {}; {} groups of depth {}",
+                 commitments {}, valid ballots {}; {shape}",
                 back.bytes.len(),
                 back.record.packetSha256,
                 back.record.createdAt,
-                r.election_id,
-                r.tally,
-                r.eligible,
-                r.commitments,
-                r.valid_ballots,
-                back.packet.groups,
-                back.packet.group_depth
+                id,
+                tally,
+                eligible,
+                commitments,
+                valid,
             )
             .map_err(io)?;
             let n = reader::nullifier_state(&chain, &contracts, writer_address, &id)

@@ -150,6 +150,7 @@ pub(crate) async fn recount(
     let nullifiers: Vec<Nullifier> = pairs.iter().map(|p| p.0).collect();
     let record: Vec<u8> = nullifier_record(&nullifiers).concat();
     write_folder(&hex_dir(worker, e.id), |tmp| {
+        std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
         write_file(&tmp.join(MANIFEST), e.manifest_bytes)?;
         write_file(&tmp.join(VOTING_ROOT), e.voting_root_bytes)?;
         write_file(&tmp.join(BALLOT_LIST), &list)?;
