@@ -516,6 +516,99 @@ mod tests {
         assert!(serde_json::from_value::<Either>(extra).is_err());
     }
 
+    /// The wide eligibility tree e-Devlet publishes: accepted as built, refused with another signer, election
+    /// or depth, or a leaf changed, missing or out of order.
+    #[test]
+    fn wide_eligibility_tree_is_checked_whole() {
+        let edevlet = key(1);
+        let e = ElectionId::random().unwrap();
+        let mut leaves: Vec<EligibilityLeaf> = (0..3u8)
+            .map(|i| {
+                Secret::from_bytes([20 + i; 32])
+                    .registration_key_wide()
+                    .eligibility_leaf(&e)
+            })
+            .collect();
+        leaves.sort_by_key(|l| *l.digest());
+        let tree = zkv_core::merkle::MerkleTree::build_sorted(
+            leaves.iter().map(|l| *l.digest()).collect(),
+            2,
+        )
+        .unwrap();
+        let published =
+            |signer: &SigningKey, election: ElectionId, leaves: Vec<EligibilityLeaf>| {
+                EligibilityTree {
+                    v: API_VERSION,
+                    root: Signed::sign(
+                        EligibilityRoot {
+                            election_id: election,
+                            root: tree.root(),
+                            leaf_count: leaves.len() as u32,
+                            tree_depth: 2,
+                        },
+                        signer,
+                    )
+                    .unwrap(),
+                    leaves,
+                }
+            };
+        let good = published(&edevlet, e, leaves.clone());
+        verify_eligibility_tree(&good, edevlet.public_key(), &e, 2).unwrap();
+        assert!(verify_eligibility_tree(&good, key(9).public_key(), &e, 2).is_err());
+        assert!(verify_eligibility_tree(&good, edevlet.public_key(), &e, 3).is_err());
+        let other = ElectionId::random().unwrap();
+        assert!(verify_eligibility_tree(&good, edevlet.public_key(), &other, 2).is_err());
+        let mut changed = leaves.clone();
+        changed[1] = Secret::from_bytes([99; 32])
+            .registration_key_wide()
+            .eligibility_leaf(&e);
+        changed.sort_by_key(|l| *l.digest());
+        let changed = published(&edevlet, e, changed);
+        assert!(verify_eligibility_tree(&changed, edevlet.public_key(), &e, 2).is_err());
+        let missing = published(&edevlet, e, leaves[1..].to_vec());
+        assert!(verify_eligibility_tree(&missing, edevlet.public_key(), &e, 2).is_err());
+        let mut swapped = leaves.clone();
+        swapped.swap(0, 1);
+        let swapped = published(&edevlet, e, swapped);
+        assert!(verify_eligibility_tree(&swapped, edevlet.public_key(), &e, 2).is_err());
+    }
+
+    /// The wide (N_e, vote) list: sorted on creation, round-trips, refuses a duplicate, an unsorted list and
+    /// trailing bytes.
+    #[test]
+    fn wide_ballot_list_is_sorted_and_canonical() {
+        let e = ElectionId::random().unwrap();
+        let entries: Vec<BallotEntry> = (0..4u8)
+            .map(|i| BallotEntry {
+                nullifier: Secret::from_bytes([30 + i; 32]).nullifier_wide(&e),
+                vote: Vote(u32::from(i % 2)),
+            })
+            .collect();
+        let list = BallotList::new(e, entries.clone()).unwrap();
+        assert!(
+            list.entries
+                .windows(2)
+                .all(|w| w[0].nullifier < w[1].nullifier)
+        );
+        let bytes = list.to_bytes();
+        assert_eq!(BallotList::from_bytes(&bytes).unwrap(), list);
+        assert_eq!(list.vote_of(&entries[3].nullifier), Some(Vote(1)));
+        assert_eq!(
+            list.vote_of(&Secret::from_bytes([1; 32]).nullifier_wide(&e)),
+            None
+        );
+
+        let mut twice = entries.clone();
+        twice.push(entries[0]);
+        assert!(BallotList::new(e, twice).is_err());
+        let mut unsorted = list.clone();
+        unsorted.entries.swap(0, 1);
+        assert!(BallotList::from_bytes(&unsorted.to_bytes()).is_err());
+        let mut trailing = bytes;
+        trailing.push(0);
+        assert!(BallotList::from_bytes(&trailing).is_err());
+    }
+
     #[test]
     fn wide_checks_accept_the_right_values_only() {
         let (edevlet, admin, server) = (key(1), key(2), key(3));
