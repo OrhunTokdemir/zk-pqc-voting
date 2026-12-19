@@ -31,6 +31,11 @@ pub struct Election {
 }
 
 impl Election {
+    /// Whether the election is of the BabyBear⁸ profile (wide values, BabyBear⁸ proofs and statements).
+    pub fn is_wide(&self) -> bool {
+        self.manifest().proof_profile == zkv_core::manifest::ProofProfile::BabyBear8
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.signed.manifest
     }

@@ -23,6 +23,10 @@
 //! The proof is verified before the lock is taken (it is the slow part and touches no row), so two
 //! ballots of one N_e never wait on each other's row locks.
 //!
+//! Both follow the election's proof profile (docs/decisions.md, "Faz 11b"): a BabyBear⁸ election's permits,
+//! roots and values are the wide ones and its proofs are checked with the BabyBear⁸ verifier; its receipts are
+//! signed as BabyBear⁸ statements. The decision chain is the same for both.
+//!
 //! A job's writes and its removal from the queue commit together; a crash rolls both back and the job
 //! is taken again. A database error puts the job back (`db_error`). Log lines are fixed texts: no N_e,
 //! C_e, vote, proof or row number.
@@ -36,9 +40,12 @@ use tokio::task::JoinSet;
 use zkv_circuits::ballot::BallotPublic;
 use zkv_circuits::permit::PermitPublic;
 use zkv_circuits::stark::{decode_canonical, verify_ballot, verify_permit};
+use zkv_circuits::stark_bb8;
 use zkv_core::codec::{from_canonical_bytes, to_canonical_bytes};
-use zkv_core::field::Digest;
-use zkv_core::manifest::SignedManifest;
+use zkv_core::derive::wide;
+use zkv_core::field::{Digest, WideDigest};
+use zkv_core::manifest::{ProofProfile, SignedManifest};
+use zkv_core::statement::wide as wide_statement;
 use zkv_core::statement::{EligibilityRoot, Permit, Receipt, Signed, VotingRoot};
 use zkv_core::{Commitment, ElectionId, Nullifier, Vote};
 use zkv_db::{Job, JobKind, Waiter};
@@ -171,8 +178,96 @@ fn digest(bytes: &[u8]) -> Result<Digest, Failure> {
     Digest::from_bytes(bytes).map_err(|_| Failure::Row("bad_row"))
 }
 
+fn wide_digest(bytes: &[u8]) -> Result<WideDigest, Failure> {
+    WideDigest::from_bytes(bytes).map_err(|_| Failure::Row("bad_row"))
+}
+
 fn manifest(bytes: &[u8]) -> Result<SignedManifest, Failure> {
     SignedManifest::from_canonical_bytes(bytes).map_err(|_| Failure::Row("bad_row"))
+}
+
+/// A signed statement stored by the voting server after it checked it.
+fn stored<T: zkv_core::statement::Statement>(bytes: Option<&[u8]>) -> Result<Signed<T>, Failure> {
+    bytes
+        .and_then(|b| from_canonical_bytes(b).ok())
+        .ok_or(Failure::Row("bad_row"))
+}
+
+fn is_wide(m: &SignedManifest) -> bool {
+    m.manifest.proof_profile == ProofProfile::BabyBear8
+}
+
+/// [`check_commitment`] for a BabyBear⁸ election: the wide permit and C_e, the BabyBear⁸ permit proof.
+fn check_commitment_wide(
+    permit: &[u8],
+    proof: Option<&[u8]>,
+    election: &SignedManifest,
+    root: &Signed<wide_statement::EligibilityRoot>,
+    commitment: wide::Commitment,
+) -> Option<&'static str> {
+    let m = &election.manifest;
+    let Ok(permit) = from_canonical_bytes::<Signed<wide_statement::Permit>>(permit) else {
+        return Some("bad_permit");
+    };
+    match permit.verify(&m.keys.e_devlet) {
+        Ok(p) if p.election_id == m.election_id && p.commitment == commitment => {}
+        _ => return Some("bad_permit"),
+    }
+    let Some(proof) = proof.and_then(stark_bb8::decode_canonical) else {
+        return Some("malformed");
+    };
+    let public = stark_bb8::PermitPublic {
+        eligibility_root: root.statement.root,
+        election_id: m.election_id,
+        commitment,
+    };
+    stark_bb8::verify_permit(&proof, &public, usize::from(m.tree_depth))
+        .err()
+        .map(|_| "invalid_proof")
+}
+
+/// [`check_ballot`] for a BabyBear⁸ election.
+fn check_ballot_wide(
+    proof: Option<&[u8]>,
+    election: &SignedManifest,
+    root: &Signed<wide_statement::VotingRoot>,
+    nullifier: wide::Nullifier,
+    vote: Vote,
+) -> bool {
+    let m = &election.manifest;
+    let Some(proof) = proof.and_then(stark_bb8::decode_canonical) else {
+        return false;
+    };
+    let public = stark_bb8::BallotPublic {
+        voting_root: root.statement.root,
+        election_id: m.election_id,
+        nullifier,
+        vote,
+    };
+    stark_bb8::verify_ballot(&proof, &public, usize::from(m.tree_depth), m.choice_count()).is_ok()
+}
+
+/// N_e of either profile, as the decision chain needs it: to sign the receipt of its counted ballot.
+#[derive(Clone, Copy)]
+enum ProfiledNullifier {
+    Narrow(Nullifier),
+    Wide(wide::Nullifier),
+}
+
+impl ProfiledNullifier {
+    /// The canonical bytes of the signed receipt for this N_e and `vote`.
+    fn receipt(self, election_id: ElectionId, vote: Vote, signer: &SigningKey) -> Option<Vec<u8>> {
+        match self {
+            Self::Narrow(n) => Signed::sign(Receipt::new(election_id, n, vote), signer)
+                .and_then(|r| to_canonical_bytes(&r))
+                .ok(),
+            Self::Wide(n) => {
+                Signed::sign(wide_statement::Receipt::new(election_id, n, vote), signer)
+                    .and_then(|r| to_canonical_bytes(&r))
+                    .ok()
+            }
+        }
+    }
 }
 
 /// Why a commitment is refused (database names).
@@ -231,14 +326,19 @@ async fn commitment(conn: &mut PgConnection, id: i64) -> Result<(), Failure> {
         return Ok(());
     }
     let signed = manifest(&manifest_bytes)?;
-    let root: Signed<EligibilityRoot> = root
-        .as_deref()
-        .and_then(|r| from_canonical_bytes(r).ok())
-        .ok_or(Failure::Row("bad_row"))?;
-    let commitment = Commitment(digest(&c)?);
-    let refused =
+    let refused = if is_wide(&signed) {
+        let root: Signed<wide_statement::EligibilityRoot> = stored(root.as_deref())?;
+        let commitment = wide::Commitment(wide_digest(&c)?);
+        blocking(move || {
+            check_commitment_wide(&permit, proof.as_deref(), &signed, &root, commitment)
+        })
+        .await?
+    } else {
+        let root: Signed<EligibilityRoot> = stored(root.as_deref())?;
+        let commitment = Commitment(digest(&c)?);
         blocking(move || check_commitment(&permit, proof.as_deref(), &signed, &root, commitment))
-            .await?;
+            .await?
+    };
 
     // One decision at a time per (election, C_e): two copies verified at once cannot both be accepted.
     zkv_db::locks::commitment(conn, &election, &c).await?;
@@ -324,21 +424,31 @@ async fn ballot(worker: &Worker, conn: &mut PgConnection, seq: i64) -> Result<()
         return Err(Failure::Row("wrong_server_key"));
     }
     let election_id = signed.manifest.election_id;
-    let root: Signed<VotingRoot> = root
-        .as_deref()
-        .and_then(|r| from_canonical_bytes(r).ok())
-        .ok_or(Failure::Row("bad_row"))?;
-    let nullifier = Nullifier(digest(&n)?);
     let vote = Vote(u32::try_from(vote).map_err(|_| Failure::Row("bad_row"))?);
+    let nullifier = if is_wide(&signed) {
+        ProfiledNullifier::Wide(wide::Nullifier(wide_digest(&n)?))
+    } else {
+        ProfiledNullifier::Narrow(Nullifier(digest(&n)?))
+    };
     // A counted ballot never stops counting, so this answer stays true without the lock: the chain below
     // then refuses this ballot, and verifying its proof would be wasted work.
     let valid = match known {
         Some(valid) => Some(valid),
         None if is_counted(conn, &election, &n).await? => None,
-        None => Some(
-            blocking(move || check_ballot(proof.as_deref(), &signed, &root, nullifier, vote))
-                .await?,
-        ),
+        None => Some(match nullifier {
+            ProfiledNullifier::Narrow(nullifier) => {
+                let root: Signed<VotingRoot> = stored(root.as_deref())?;
+                blocking(move || check_ballot(proof.as_deref(), &signed, &root, nullifier, vote))
+                    .await?
+            }
+            ProfiledNullifier::Wide(nullifier) => {
+                let root: Signed<wide_statement::VotingRoot> = stored(root.as_deref())?;
+                blocking(move || {
+                    check_ballot_wide(proof.as_deref(), &signed, &root, nullifier, vote)
+                })
+                .await?
+            }
+        }),
     };
 
     // Everything below happens one N_e at a time. The voting server records ballots under the same lock, so
@@ -371,7 +481,7 @@ async fn decide_chain(
     election: &[u8],
     n: &[u8],
     election_id: ElectionId,
-    nullifier: Nullifier,
+    nullifier: ProfiledNullifier,
 ) -> Result<(), Failure> {
     let pending: Vec<(i64, i32, Option<bool>)> = sqlx::query_as(
         "SELECT seq, vote, proof_valid FROM ballots \
@@ -393,10 +503,9 @@ async fn decide_chain(
             Some(true) if blocked => {}
             Some(true) => {
                 let vote = Vote(u32::try_from(vote).map_err(|_| Failure::Row("bad_row"))?);
-                let receipt =
-                    Signed::sign(Receipt::new(election_id, nullifier, vote), &worker.signer)
-                        .and_then(|r| to_canonical_bytes(&r))
-                        .map_err(|_| Failure::Row("signing_failed"))?;
+                let receipt = nullifier
+                    .receipt(election_id, vote, &worker.signer)
+                    .ok_or(Failure::Row("signing_failed"))?;
                 sqlx::query(
                     "UPDATE ballots SET state = 'verified', receipt = $2 \
                      WHERE seq = $1 AND state = 'pending'",
