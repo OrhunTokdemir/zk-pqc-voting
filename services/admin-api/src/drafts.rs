@@ -12,7 +12,9 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use sqlx::PgPool;
-use zkv_api::admin::{Draft, DraftCreated, DraftList, DraftRequest, DraftSummary, EmptyRequest};
+use zkv_api::admin::{
+    Draft, DraftCreated, DraftList, DraftProfile, DraftRequest, DraftSummary, EmptyRequest,
+};
 use zkv_api::images::{CandidateImage, check_images};
 use zkv_api::{API_VERSION, Ack, ErrorCode, ImageBytes};
 use zkv_chain::Contracts;
@@ -115,10 +117,12 @@ async fn complete(state: &AppState, request: &DraftRequest) -> AppResult<Manifes
         voter_criteria: request.voter_criteria.clone(),
         schedule: request.schedule,
         tree_depth: request.tree_depth,
-        // The proof profile of drafts made here; choosing BabyBear⁸ comes with the panel's profile choice
-        // (docs/decisions.md, "Faz 11b").
-        proof_profile: ProofProfile::BabyBear4 {
-            group_size: t.group_size,
+        // The profile the request asks for; BabyBear⁴'s group size is this server's (its aggregator's).
+        proof_profile: match request.proof_profile {
+            DraftProfile::BabyBear4 => ProofProfile::BabyBear4 {
+                group_size: t.group_size,
+            },
+            DraftProfile::BabyBear8 => ProofProfile::BabyBear8,
         },
         ethereum: EthereumSettings {
             profile: t.eth_profile,
