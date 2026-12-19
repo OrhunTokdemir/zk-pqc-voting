@@ -17,7 +17,7 @@ oradaki her dosya başlığı buradaki girdisine bağlanır ve girdinin **Özet*
   ArLocal ile yazıcı testi, `make test-arweave` (e2e.yml `e2e`); *Birleştirici* = PostgreSQL ve Anvil ile
   birleştiricinin kuyruk döngüsü, release derlemesiyle, `make test-aggregator` (e2e.yml `e2e`); *Uçtan uca* =
   `make e2e`, sahte seçmenlerle bütün bir oylama, iki ispat profilinde (e2e.yml `e2e`); `make e2e-web`, aynısı
-  tarayıcıdaki bir seçmenle (e2e.yml `e2e-web`); `make e2e-admin`, panelden kurulan bir oylama (e2e.yml
+  tarayıcıdaki bir seçmenle, iki ispat profilinde (e2e.yml `e2e-web`); `make e2e-admin`, panelden kurulan bir oylama (e2e.yml
   `e2e-admin`). Üç uçtan uca iş aynı anda, ayrı koşucularda çalışır. Rust işinde PostgreSQL ve ağır testler,
   Node işinde Arweave testi "atlandı" görünür; asıl işlerinde çalışırlar.
 - Kararlar [`docs/decisions.md`](decisions.md)'de; aşağıda ilgili bölüm adıyla anılır.
@@ -1105,15 +1105,18 @@ oy gönderildikten sonra kapanan sayfa fişi sonraki açılışta alıyor; tek s
 **Özet:** `make e2e-web`: gerçek servislerdeki bütün bir oylamaya bir seçmen tarayıcıdan katılıyor; indirdiği fiş yayımlanan listeyle aynı.
 
 Kayıt, hazırlık, oy, fiş ve imzalı sonuç ekranlardan geçilerek yapılır; 8 sahte seçmen aynı anda oy verir. İndirilen fişi
-devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e-web`).
+devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaştırır. `make e2e-web PROFILE=babybear8` aynı akışı
+BabyBear⁸ oylamasında yapar; CI'da iki profil iki ayrı işte aynı anda koşar. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e-web`).
 
 ### `apps/voter-web/browser/screens.test.mjs`
-**Özet:** Seçmen ekranlarda ilk açılıştan sonuca ve ankete kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor.
+**Özet:** Seçmen ekranlarda ilk açılıştan sonuca ve ankete kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor; BabyBear⁸ oylaması profiliyle gösteriliyor ve baştan sona geçiliyor.
 
 Derlenmiş uygulama kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Adres çubuğunun
 hiç değişmediği (oylama kimliği geçmişe yazılmaz) ve doğrulama bağlantısının biçimi de denetlenir. Değiştirilmiş resmin
-yerine uyarı çıkar, resimler hiç gelmese de oy verilir; başka adresteki bir resmi CSP engeller. `SCREENSHOTS=<klasör>`
-ekran görüntülerini kaydeder. *İş:* Tarayıcı.
+yerine uyarı çıkar, resimler hiç gelmese de oy verilir; başka adresteki bir resmi CSP engeller. BabyBear⁸ oylaması kendi test
+servisleriyle (`voter_fixture --profile babybear8`) koşar: profil adı ve açıklaması görünür, ispat sürerken BabyBear⁸ notu çıkar,
+fişteki N_e 120 hex, aktarıcıdan geçen her istek 2 kova, sonuç sayfası doğrulamanın yeniden sayımla olduğunu söyler.
+`SCREENSHOTS=<klasör>` ekran görüntülerini kaydeder. *İş:* Tarayıcı. *Karar:* Faz 11b, "Ekranlar — teknik (PR 4b-ii)".
 
 ---
 
@@ -1122,7 +1125,7 @@ ekran görüntülerini kaydeder. *İş:* Tarayıcı.
 Panelin ekranları. Yerel sunucusu ve imzalar `apps/admin-cli/tests/panel.rs`'te sınanır.
 
 ### `apps/admin-web/test/core.test.mjs`
-**Özet:** Sihirbazın sınırları Rust'takilerle aynı, her hata adıyla söyleniyor, beş tarih başlangıç ve sürelerden doğru çıkıyor, saatler her bilgisayarda Türkiye saati; sıradaki adım doğru söyleniyor; para tutarları yukarı yuvarlanmıyor; düğmeler yalnızca iş yapılabilecekken çıkıyor.
+**Özet:** Sihirbazın sınırları Rust'takilerle aynı, her hata adıyla söyleniyor, beş tarih başlangıç ve sürelerden doğru çıkıyor, saatler her bilgisayarda Türkiye saati; taslak isteği seçilen ispat profilini taşıyor (yeni formda BabyBear⁴); sıradaki adım doğru söyleniyor; para tutarları yukarı yuvarlanmıyor; düğmeler yalnızca iş yapılabilecekken çıkıyor.
 
 Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşürür. *İş:* Node.
 
@@ -1132,7 +1135,7 @@ Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşür
 Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
 
 ### `apps/admin-web/test/files.test.mjs`
-**Özet:** İndirilen tabloda hiçbir aday adı formül olarak çalışmıyor; imzalı sonuç servislerin kullandığı biçimde; kopyalanan oylama tarihler dışında her şeyi getiriyor.
+**Özet:** İndirilen tabloda hiçbir aday adı formül olarak çalışmıyor; imzalı sonuç servislerin kullandığı biçimde; kopyalanan oylama tarihler dışında her şeyi, ispat profili dahil, getiriyor.
 
 *İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
 
@@ -1142,14 +1145,15 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 *İş:* Node.
 
 ### `apps/admin-web/browser/screens.test.mjs`
-**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor.
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor.
 
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim
 sınırın altına iniyor ve dosyadaki öteki bilgiler gitmiyor; gizli sekmede yenileme duruyor; yarım kalan erken bitirme aynı saatle
 yeniden imzalanıyor; imzalı sonuçtan farklı sayım uyarı veriyor; sonuç yalnızca imzalandıktan sonra dosya oluyor; kopyalanan
-oylamanın resmi geliyor, tarihi gelmiyor. `BROWSER=firefox` ve `SCREENSHOTS=<klasör>` kullanılabilir.
-*İş:* Tarayıcı.
+oylamanın resmi geliyor, tarihi gelmiyor; BabyBear⁸ seçilen taslak isteği `proof_profile: "babybear8"` taşıyor, Ethereum'daki
+öğesi "imzalı sonuç (ispatsız)" adıyla, sonucu "her oy ispatı tek tek doğrulanarak sayıldı" diye görünüyor.
+`BROWSER=firefox` ve `SCREENSHOTS=<klasör>` kullanılabilir. *İş:* Tarayıcı. *Karar:* Faz 11b, "Ekranlar — teknik (PR 4b-ii)".
 
 ---
 
@@ -1200,7 +1204,9 @@ bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *�
 ### `scripts/test/demo.test.mjs`
 **Özet:** Sayfa yalnızca bilinen seçeneklerle yerel deneme düzenini başlatıyor, durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor.
 
-*İş:* Node. *Karar:* Faz 10, "Sahte oylama sayfası".
+Sahte seçmenler seçilen ispat profilinde ispatlar (BabyBear⁸'de grup boyu verilmez). devtool panelden gelen bir oylamayı
+reddettiğinde nedeni, sonraki oylamayı kabul edene kadar sayfada görünür.
+*İş:* Node. *Karar:* Faz 10, "Sahte oylama sayfası"; Faz 11b, "Ekranlar — teknik (PR 4b-ii)".
 
 ---
 

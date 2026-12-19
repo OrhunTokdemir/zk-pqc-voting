@@ -2368,3 +2368,46 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
     sonraki her push, `pull_request` süzgeci PR'ın bütün farkına baktığı için, bütün CI'ı yeniden başlatır.
     Sonraki PR'a açık PR'ın CI'ı yeşil olunca başlanır; main'in merge sonrası koşusu beklenmez.
 - **Bedel:** koşucu dakikası artar (repo açık olduğu için ücretsiz). Her e2e işi kendi kurulumunu yapar (~1 dk).
+- **Kabul sonucu (PR #36):** dördü de geçti; kısaltılmış takvim kalıyor.
+
+  | Koşu | Süre | Hazırlık payı | Oy payı |
+  |---|---|---|---|
+  | Yerel `make e2e-admin` | 12,8 dk (derleme dahil) | 172 s | 117 s |
+  | CI 1 (PR) | 15,4 dk | 175 s | 115 s |
+  | CI 2 (elle) | 13,2 dk | 171 s | 117 s |
+  | CI 3 (elle) | 13,2 dk | 178 s | 117 s |
+
+  "Süre", e2e iş akışının toplam süresidir; eskiden ~30 dk'ydı.
+
+### Ekranlar — teknik (PR 4b-ii, 2026-12-19)
+- **Seçmen uygulaması:**
+  - Oylamanın ayrıntısında, takvimin altında "İspat profili" satırı: ad ve tek cümlelik anlam. BabyBear⁴ için gruplar hâlinde birleşik
+    ispat, BabyBear⁸ için birleşik ispat yok, her oy ispatı tek tek.
+  - BabyBear⁸ oylamasında ispat üreten ya da gönderen adımlarda (izin ispatı, izin, oy ispatı, oy) ilerlemenin altında bir not: ispatlar
+    daha büyük, biraz daha uzun sürebilir.
+  - Sonuç sayfası BabyBear⁸'de doğrulamanın yeniden sayımla olduğunu söyler. `aggregate-proof` türündeki öğe orada ispat taşımaz, bu
+    yüzden "İmzalı sonuç (ispatsız)" adıyla görünür. Aynı adlandırma panelde de kullanılır.
+- **Panel:**
+  - Sihirbazın "Seçmenler" adımında iki seçenekli "İspat profili" alanı var; BabyBear⁴ önceden seçili, sunucunun varsayılanıyla aynı.
+    Grup boyutunu sunucu belirler (bkz. "Cihaz, panel cevapları, devtool ve uçtan uca").
+  - Ayrı bir adım açılmadı: profil oylamanın büyüklüğüyle birlikte seçilir, çünkü yeniden sayımın indirmesi oy sayısıyla büyür.
+  - İçerik görünümünde (taslak, özet, yayımlanmış oylama) "İspat profili" ve "Sayımın ispatı" satırları var: BabyBear⁴'te grup boyu
+    (özette "sunucu belirler"), BabyBear⁸'de "her oy ispatı tek tek doğrulanır".
+  - Kopyalanan oylama profilini getirir.
+  - İmzalı sonucun notu BabyBear⁸'de "her oy ispatı tek tek doğrulanarak sayıldı" der.
+- **Metinlerdeki sayılar** koddan ve ölçümlerden:
+  - "En az 128 bitlik kanıtlanabilir ispat güvenliği": "FRI parametreleri", kanıtlanabilir 129,8; altına düşmesini
+    `crates/circuits/src/security.rs`'in testi yakalar.
+  - Ayrı ispat ~120 KB ve ~400 KB, 1.024 oyun yeniden sayımı ~414 MB: 4a ölçümü, [`proof-profiles.md`](proof-profiles.md).
+  - "NIST uyumlu" ifadesi kullanılmadı (STARK ve Poseidon2 NIST standardı değil).
+- **Test servisleri:**
+  - `voter_fixture --profile babybear8` BabyBear⁸ dünyasını sunar; `GET /buckets` aktarıcıdan geçen her isteğin kova sayısını verir.
+  - Tarayıcı testi, Rust'taki cihaz testinin denetlediği 2 kovalık dolguyu WebAssembly derlemesinde de görür.
+- **Sahte oylama sayfası (`make demo`):**
+  - "İspat profili" seçimi eklendi: sahte seçmenler bu profilde ispatlar.
+  - Panel modunda sayfa, panelde de aynı profilin seçilmesini söyler.
+  - devtool, sahte seçmenlerin katılamayacağı bir oylamayı (başka profil, il, yaş, kapasite) zaten reddedip bekliyordu; bunun nedeni artık
+    sayfada da görünür. devtool bir oylamayı kabul ettiğinde bunu bir satırla bildirir.
+  - Oylama yayımlandıktan sonra devtool'u başka profille yeniden başlatmak yerine bu sade yol seçildi.
+  - devtool'un aşama adı BabyBear⁸'de "kapanış ve yeniden sayım" (birleştirme yok).
+- **CI:** `e2e-web` iki profil için bir matris: iki iş aynı anda koşar, toplam süreye eklenmez.
