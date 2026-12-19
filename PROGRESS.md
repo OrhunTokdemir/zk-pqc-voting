@@ -484,3 +484,6 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] Sahte oylama sayfası (`make demo`): sahte seçmenlerin ispat profili seçiliyor; devtool'un reddettiği oylamanın nedeni sayfada.
 
 **5. PR: ölçüm ve kapanış** — `docs/METRICS.md` (native, AVX2, WASM, tarayıcı, 1.024 oyluk yeniden sayım), README güvenlik tablosu.
+
+**Faz 12'ye devredilen:** oylama başına harcamalar (işlem başına ETH ücreti ve Turbo kredisi, toplamlarıyla) veritabanına
+kaydedilir ve oylama raporunda gösterilir (karar kaydı, "Oylama başına harcamaların kaydı").

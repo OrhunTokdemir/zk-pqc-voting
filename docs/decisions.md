@@ -2426,3 +2426,11 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   - Oylama yayımlandıktan sonra devtool'u başka profille yeniden başlatmak yerine bu sade yol seçildi.
   - devtool'un aşama adı BabyBear⁸'de "kapanış ve yeniden sayım" (birleştirme yok).
 - **CI:** `e2e-web` iki profil için bir matris: iki iş aynı anda koşar, toplam süreye eklenmez.
+
+### Oylama başına harcamaların kaydı — karar (kullanıcı, 2026-12-20)
+- **Bulgu:** zincir istemcisi her Ethereum işleminin ücretini hesaplıyor (`gas_used × effective_gas_price`, wei), Arweave yazıcısı da
+  Turbo'nun her yüklemede aldığı krediyi (winc) okuyor; ama ikisi de kaydedilmiyor. devtool raporu yalnızca işlem sayısını ve toplam
+  gas'ı yazar; panelin `wallets` tablosu yalnızca anlık bakiyeleri tutar (oylama başına maliyet değil).
+- **Karar:** Faz 12'de. Her oylamanın harcamaları veritabanına kaydedilir ("bu oylamada harcananlar": işlem başına ETH ücreti ve Turbo
+  kredisi, toplamlarıyla) ve oylama raporunda gösterilir. Gerçek tutarlar Faz 14'ün Sepolia ve turbo-dev koşularında anlam kazanır
+  (Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz).
