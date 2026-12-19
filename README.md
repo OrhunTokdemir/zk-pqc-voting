@@ -41,7 +41,7 @@ bitlerinin yarısıdır: kuantum rastgele kâhin modelinde (QROM) Fiat–Shamir 
 | Seçmen sırrı s (32 bayt) | 256 | 128 | Alan elemanlarına RFC 9380 hash_to_field ile |
 | ML-DSA-65 | kat. 3 | kat. 3 | FIPS 204 |
 | AES-256-GCM | 256 | 128 | kat. 5 |
-| SHA-256 / SHA3-256 | 128 çakışma, 256 ön görüntü | 128 | kat. 2 |
+| SHA-256 | 128 çakışma, 256 ön görüntü | 128 | kat. 2 |
 | Oturum belirteci (256 bit) | 256 | 128 | |
 | Argon2id | parolaya bağlı | parolaya bağlı | OWASP alt sınırı m=19 MiB, t=2, p=1 |
 | Oy ve izin ispatı (STARK) | **101,5 tahmini** | 50,7 (yarılanmış) | **Bilinen sınır.** Mevcut profil (BabyBear⁴); 72,9 kanıtlanabilir. 128 bitlik BabyBear⁵ ispatları sabitlenmiş Plonky3-recursion ile birleştirilemedi (Faz 2 denemesi) |
@@ -52,7 +52,29 @@ bitlerinin yarısıdır: kuantum rastgele kâhin modelinde (QROM) Fiat–Shamir 
 Bu değerler varsayılan profilin (BabyBear⁴ + birleştirme) değerleridir: oyları Ethereum'a yazılabilecek tek bir ispatta birleştirmek
 için seçildi ve bitleri bu yüzden düşüktür. İkinci profil (BabyBear⁸, Faz 11b'de yapılıyor) birleştirmesizdir ve 128 bit kanıtlanabilir
 sağlamlığı hedefler (76 sorguyla 129,8); geniş hash'ler kullanır. Ethereum'a ispat yazmaz, yalnızca N_e kaydını ve ispatsız imzalı sonucu
-yazar, çünkü bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).
+yazar, çünkü bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Bir BabyBear⁸ oy ispatı ~403 KB'tır (varsayılan profilde ~121 KB);
+1.024 oyun yeniden sayımı ~414 MB indirir. Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).
+
+### Uyulan standartlar
+
+"NIST uyumlu" yalnızca aşağıdaki NIST standartları için, adıyla söylenir ([`docs/decisions.md`](docs/decisions.md), "NIST uyumlu"
+ifadesi). Bu, **algoritma uyumudur**; FIPS 140-3 modül doğrulaması (CMVP) değildir: aws-lc-rs FIPS kipi olmadan derlenir
+(`aws-lc-sys`, `aws-lc-fips-sys` değil), sistemde FIPS kipinde doğrulanmış bir modül yoktur.
+
+| Parça | Standart | Kütüphane | Nerede |
+|---|---|---|---|
+| ML-DSA-65 imzaları | **FIPS 204** (pure, boş bağlam; mesajın başında alan etiketi) | aws-lc-rs 1.19.0 (imza ve doğrulama); tarayıcıda libcrux-ml-dsa 0.0.13 (yalnızca doğrulama) | Bütün imzalı içerik. NIST ACVP-Server (keyGen, sigGen, sigVer) ve Wycheproof vektörleriyle sınanır |
+| ML-KEM-768 | **FIPS 203**, yalnızca hibritin ML-KEM bileşeni | OHTTP'de hpke-rs 0.8.2 + libcrux; TLS'te rustls 0.23 + aws-lc-rs | OHTTP: X-Wing (ML-KEM-768 + X25519; varsayılan) ya da tek başına ML-KEM-768. TLS: X25519MLKEM768 |
+| SHA-256 | **FIPS 180-4** | `sha2` 0.11.3 | Liste ve dosya özetleri, anahtar parmak izi, SHA-256(N_e) kaydı, BabyBear⁸ STARK'ının iç katmanı (`p3-sha256`, `sha2` üstünde) |
+| AES-256-GCM | **FIPS 197 + SP 800-38D** | aws-lc-rs (dosya şifreleme), tarayıcıda WebCrypto, OHTTP'de libcrux | Anahtar ve sır dosyaları, cihaz kasası, OHTTP |
+| HPKE, HKDF-SHA256 | RFC 9180, RFC 5869 (IETF) | hpke-rs 0.8.2 | OHTTP |
+| Oblivious HTTP, Binary HTTP | RFC 9458, RFC 9292 (IETF) | kendi `crates/ohttp`'imiz, `bhttp` 0.8.0 | Seçmen istekleri |
+| TLS 1.3 | RFC 8446 (IETF); yalnızca 1.3 | rustls 0.23, aws-lc-rs sağlayıcısı | Bütün servisler |
+| Argon2id | RFC 9106 (IETF; NIST standardı değil) | `argon2` 0.6.0 | Paroladan anahtar |
+
+**Standardı olmayanlar:** STARK (Plonky3), FRI, Poseidon2 ve BabyBear için NIST standardı yoktur. İspatlar için "NIST uyumlu" değil,
+"NIST kategori 1'e denk hedef" denir. SHA3-256 (`sha3` 0.12, FIPS 202) kütüphanede vardır, ama protokolde kullanılmaz. Ethereum
+adreslerinin Keccak-256'sı FIPS 202'nin SHA-3'ü değildir. Hibritlerin X25519 bileşeni klasiktir ve tek başına güvenilmez.
 
 ## Bilinen sınırlar
 
@@ -151,6 +173,12 @@ extensions. The pinned Plonky3-recursion has an open upstream fix for its in-cir
 wide hashes, 128 provable bits with 76 queries; in progress) has no aggregation: it writes no proof to Ethereum, only the
 nullifier record and the signed result, since writing every ballot proof there would cost ~650 times more. See
 `docs/proof-profiles.md` and `docs/decisions.md`.
+
+Standards met (algorithm conformance, not FIPS 140-3 module validation: aws-lc-rs is built without its FIPS mode): ML-DSA-65
+FIPS 204 (aws-lc-rs; libcrux-ml-dsa for verification in the browser; tested with NIST ACVP vectors), the ML-KEM-768 part of
+X-Wing (OHTTP) and X25519MLKEM768 (TLS) FIPS 203, SHA-256 FIPS 180-4, AES-256-GCM FIPS 197 and SP 800-38D; IETF protocols
+OHTTP RFC 9458, BHTTP RFC 9292, HPKE RFC 9180, TLS 1.3 RFC 8446, Argon2id RFC 9106. STARKs, FRI, Poseidon2 and BabyBear have
+no NIST standard: for proofs the project states a target comparable to NIST category 1, never "NIST compliant".
 
 > ⚠️ **Unaudited research code. Do not use it in a real election.**
 

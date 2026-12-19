@@ -76,7 +76,9 @@ SHA-256, SIMD'siz WASM'da Poseidon2'den çok daha hızlıdır. Ayrıntı ve öte
 [`2026-12-18-babybear8-ic-katman.md`](../reports/2026-12-18-babybear8-ic-katman.md).
 
 **NIST ile ilişkisi:** NIST, STARK'lar ve Poseidon2 için bir standart yayımlamamıştır; bu yüzden "NIST uyumlu" ya da "onaylı" değil,
-"denk güvenlik düzeyi hedefi" denir.
+"denk güvenlik düzeyi hedefi" denir. Profilin NIST standardı olan tek parçası iç katmanın SHA-256'sıdır (FIPS 180-4, `sha2` 0.11.3
+üstünde `p3-sha256`). İspatların dışında sistemin gerçekten uyduğu standartların listesi (ML-DSA-65 FIPS 204, ML-KEM-768 FIPS 203,
+SHA-256 FIPS 180-4, AES-256-GCM FIPS 197 + SP 800-38D; IETF protokolleri): README, "Uyulan standartlar".
 - NIST'in güvenlik kategorileri simetrik ilkellere göre tanımlanır: kategori 1 AES-128 anahtar araması, kategori 2 SHA-256 çakışması,
   kategori 3 AES-192, kategori 5 AES-256.
 - BabyBear⁸ profilinin hedefi, ispatlarda **kategori 1'e denk** düzeyi (≥ 128 bit) varsayıma değil, kanıtlanabilir bite dayanarak
@@ -87,8 +89,49 @@ SHA-256, SIMD'siz WASM'da Poseidon2'den çok daha hızlıdır. Ayrıntı ve öte
 - "256 bit klasik, Grover ile 128" (AES-256, kategori 5) bu yığında mümkün değildir: ~2²⁵⁶'nın çok üstünde bir alan, 384 bitten uzun
   çıktılı ve 256 bit için analiz edilmiş bir hash gerekir. Hiçbir standart kurumu STARK sağlamlığını bir NIST kategorisine eşlemez.
 
-**Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını indirip doğrular: 1.024 oyda ~410 MB indirme
-(oy başına ~400 KB); doğrulaması tarayıcıda oy başına ~7,4 ms. 1.024 oyluk ölçüm bu fazın sonundadır.
+**Bedeli:** birleşik ispat yoktur. Sayım da bağımsız doğrulama da her oy ispatını indirip doğrular: 1.024 oyda ~414 MB indirme
+(oy başına ~403 KB; aşağıda "Ayrı ispatların boyutu"); doğrulaması tarayıcıda oy başına ~7,4 ms. 1.024 oyluk süre ölçümü bu fazın
+sonundadır.
+
+## Ayrı ispatların boyutu
+
+Her seçmen ispatı ayrı bir STARK'tır: izin ispatı (e-Devlet'e), oy ispatı (oylama sunucusuna, sonra Arweave'e) ve isteğe bağlı anket
+ispatı (oylama sunucusuna). BabyBear⁸'de birleşik ispat olmadığı için Arweave'deki oy ispatları sonucun tek ispatıdır; yeniden sayım
+onları indirir.
+
+**Ölçüm (2026-12-19):** `cargo run --release -p zk-pqc-voting-devtool --example proof_sizes 7`
+([`proof_sizes.rs`](../apps/devtool/examples/proof_sizes.rs)); her tür için 7 ispat, ağaç derinliği 10 (bir oylamanın en büyüğü), 4
+seçenek. Değerler ortanca, ayraç içinde en küçük ve en büyük; KB = 1.000 bayt. Boyutlar ispattan ispata biraz değişir, çünkü ispatın
+kodlaması (postcard) sayıları değişken uzunlukta yazar. Derinlik boyutu pek değiştirmez.
+
+| | BabyBear⁴ | BabyBear⁸ |
+|---|---|---|
+| İzin ispatı | 121,7 KB (120,8–122,2) | 402,6 KB (401,1–403,6) |
+| Oy ispatı | 121,4 KB (120,4–122,6) | 402,6 KB (401,9–404,5) |
+| Anket ispatı | 121,4 KB (120,6–122,9) | 402,6 KB (399,7–403,8) |
+| İstek gövdesi (JSON; ispat base64) | ~162 KB | ~537 KB |
+| OHTTP isteği (dolgulu Binary HTTP) | 1 kova, 320 KiB | 2 kova, 640 KiB (her istek) |
+| Arweave'deki oy öğesi | 121,4 KB, 2 parça | 402,7 KB, 5 parça |
+
+- **İstekler:** OHTTP isteği kovanın katına doldurulur (`crates/ohttp`, `padding.rs`); şifreleme buna KEM'in `enc`'ini ve etiketi
+  ekler (X-Wing: ~1,1 KB). BabyBear⁸ ispatı tek kovaya sığmaz; cihaz bu yüzden o oylamadaki **her** isteğini 2 kovaya doldurur, durum
+  sorguları da oylara benzer. Bir seçmenin izin ve oy isteği BabyBear⁸'de ~1,3 MiB, BabyBear⁴'te ~0,6 MiB'tır (ankete yanıt verirse bir
+  istek daha).
+- **Arweave:** bir öğe en çok 100.000 baytlık parçalara bölünür (`MAX_CHUNK_BYTES`); her parça ayrı bir ANS-104 veri öğesidir.
+  İzin ve anket ispatları Arweave'e yazılmaz.
+- **Ethereum:** iki profilde de seçmen ispatı zincire yazılmaz (aşağıda).
+
+**Yeniden sayımın indirdiği** (yayımlanan oy öğeleri, ölçülen en büyük öğeyle):
+
+| Oy | BabyBear⁴ | BabyBear⁸ |
+|---|---|---|
+| 64 | 7,9 MB, 128 parça | 25,9 MB, 320 parça |
+| 256 | 31,4 MB, 512 parça | 103,6 MB, 1.280 parça |
+| 1.024 | 125,7 MB, 2.048 parça | 414,3 MB, 5.120 parça |
+
+BabyBear⁴ oylaması Arweave'e bunlara ek olarak grup, birleştirme ve son ispatları da yazar (birleşik ispat 64 oyda 361 KB, 1.024 oyda
+366 KB; [`METRICS.md`](METRICS.md)); yeniden sayım onları indirmez. Doğrulayıcılar indirme tahminini bu ölçümden yapar
+(`crates/verify`, `ballot_item_bytes`).
 
 ## Ethereum: BabyBear⁸ profilinde neden ispat yok
 

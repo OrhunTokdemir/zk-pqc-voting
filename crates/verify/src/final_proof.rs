@@ -20,7 +20,7 @@ use zkv_circuits::ballot::ElectionShape;
 use zkv_circuits::merge::{Place, layers, level_places, samples, verify_final, verify_tree};
 
 use crate::arweave::Archive;
-use crate::election::{DOWNLOADS, Found, depends};
+use crate::election::{DOWNLOADS, Found, Packet, Shape, depends};
 use crate::{CheckId, Event, Fault, Observer, Problem, Transport, Verification};
 
 type Layer = (Arc<AggProof>, AggregateStatement);
@@ -32,7 +32,13 @@ fn invalid(what: impl core::fmt::Display) -> Fault {
 impl<T: Transport> Verification<'_, T> {
     /// Checks the final proof; with `all_layers` also every proof below it. Most of the work is deriving the
     /// group circuit's key: ~2.4 GB of memory and half a minute for groups of 32 (measured, without AVX2).
+    ///
+    /// A BabyBear⁸ election has no aggregate proof: then nothing is checked and no check is added (its ballots
+    /// are proven by the recount alone, which its verdict requires).
     pub async fn final_proof(&mut self, all_layers: bool, on: Observer<'_>) {
+        if self.report.recount_required() {
+            return;
+        }
         on(Event::Started(CheckId::FinalProof));
         let outcome = self.check_final(all_layers, on).await;
         self.finish(CheckId::FinalProof, outcome, on);
@@ -40,14 +46,12 @@ impl<T: Transport> Verification<'_, T> {
 
     async fn check_final(&self, all_layers: bool, on: Observer<'_>) -> Result<String, Fault> {
         let found = self.found.as_ref().ok_or_else(|| depends("the manifest"))?;
-        let packet = found
-            .packet
-            .as_ref()
-            .ok_or_else(|| depends("the signed result"))?;
-        let shape = found
-            .shape
-            .as_ref()
-            .ok_or_else(|| depends("the voting tree"))?;
+        let Some(Packet::Aggregated(packet)) = found.packet.as_ref() else {
+            return Err(depends("the signed result"));
+        };
+        let Some(Shape::Narrow(shape)) = found.shape.as_ref() else {
+            return Err(depends("the voting tree"));
+        };
         let result = &packet.result.statement;
         if result.valid_ballots == 0 {
             // Nothing to prove. That the packet and the list are then empty was checked with the result.

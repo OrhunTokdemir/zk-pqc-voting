@@ -426,6 +426,64 @@ fn proofs_of_the_other_profile_are_refused() {
     assert!(stark::decode_canonical(&bb8::serialize(&proof)).is_none());
 }
 
+/// The count of a BabyBear⁸ election ([`bb8::verify_ballots`]): every honest ballot passes, and each ballot that
+/// does not hold is named in its place (another vote, another N_e, broken bytes, a proof of another election's
+/// root).
+#[test]
+fn the_count_verifies_every_ballot_on_its_own() {
+    let e = Election::new(3, 2);
+    let shape = bb8::ElectionShape {
+        voting_root: e.voting.root(),
+        election_id: e.id,
+        tree_depth: e.depth,
+        choices: CHOICES,
+    };
+    let honest: Vec<bb8::Ballot> = e
+        .voters
+        .iter()
+        .zip([0u32, 1, 3])
+        .map(|(s, vote)| {
+            let (proof, public) = bb8::prove_ballot(&BallotInput {
+                secret: s,
+                election_id: &e.id,
+                path: &e.voting_path(s),
+                voting_root: e.voting.root(),
+                vote: Vote(vote),
+                choices: CHOICES,
+            })
+            .unwrap();
+            bb8::Ballot {
+                nullifier: public.nullifier,
+                vote: public.vote,
+                proof: bb8::serialize(&proof),
+            }
+        })
+        .collect();
+    assert!(
+        bb8::verify_ballots(&honest, &shape)
+            .iter()
+            .all(Result::is_ok)
+    );
+
+    let mut wrong = honest.clone();
+    wrong[0].vote = Vote(2); // another vote than the proof's
+    wrong[1].nullifier = honest[2].nullifier; // another voter's N_e
+    wrong[2].proof.push(0); // not the canonical bytes
+    let results = bb8::verify_ballots(&wrong, &shape);
+    assert!(results.iter().all(Result::is_err), "{results:?}");
+
+    // The same ballots against another voting root (another election's tree).
+    let other = bb8::ElectionShape {
+        voting_root: tweak(&shape.voting_root),
+        ..shape
+    };
+    assert!(
+        bb8::verify_ballots(&honest, &other)
+            .iter()
+            .all(Result::is_err)
+    );
+}
+
 /// The bytes of an honest BabyBear⁴ ballot proof.
 fn common_narrow_ballot() -> Vec<u8> {
     use zk_pqc_voting_circuits::stark::{BallotInput as NarrowInput, prove_ballot, serialize};

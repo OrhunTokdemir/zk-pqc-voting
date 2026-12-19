@@ -13,12 +13,25 @@
 //!   final.bin, final.json        the final proof (merged, or the only group) and its statement
 //!   groups/group-<i>.bin|json    every group proof and statement
 //!   merges/merge-<level>-<i>.bin|json   the merge tree (absent without merging)
+//!   ballot-list.bin              the published (N_e, vote) list (`zkv_api::publication::BallotList`)
+//!   ballots/ballot-<i>.bin       every counted ballot as published on Arweave (`ballot-proof` item), in
+//!                                the list's order, i = 0, 1, …
+//!   nullifiers.bin               the N_e for Ethereum's record
 //!   result.bin                   the administration-signed result (written once it is signed)
 //! ```
 //!
+//! `ballot-list.bin` and `ballots/` are there for the **full recount before the result is signed**
+//! (docs/decisions.md, "Faz 11b"): the administration's tool verifies every ballot's own proof and rebuilds the
+//! count from them, without relying on the aggregate proof (whose in-circuit verifier waits for an upstream fix,
+//! Plonky3-recursion PR #484).
+//!
 //! An election in which no valid ballot was counted has nothing to prove: its folder ([`save_empty`])
-//! holds no `final`, `groups` or `merges`, `election.json` says 0 groups with an empty statement, and
-//! `ballot-list.bin` is the published, empty (N_e, vote) list.
+//! holds no `final`, `groups`, `merges` or `ballots`, `election.json` says 0 groups with an empty statement,
+//! and `ballot-list.bin` is the published, empty (N_e, vote) list.
+//!
+//! A BabyBear⁸ election's folder has no proof of the aggregation at all: `manifest.bin`, `voting-root.bin`,
+//! `ballot-list.bin` (the wide list), `ballots/`, `nullifiers.bin` (SHA-256 of each N_e) and `result.bin`
+//! (written by the aggregator's count, `services/aggregator/src/recount.rs`).
 //!
 //! Proofs are postcard bytes ([`crate::aggregate::serialize_agg`]); statements are JSON arrays of
 //! canonical `u32`s ([`AggregateStatement::to_u32s`]); digests are hex.
@@ -41,8 +54,10 @@ pub const GROUPS: &str = "groups";
 pub const MERGES: &str = "merges";
 /// The administration-signed result (canonical `Signed<ElectionResult>`).
 pub const SIGNED_RESULT: &str = "result.bin";
-/// Only in the folder of an election without a counted ballot: the published, empty ballot list.
+/// The published ballot list (canonical bytes of the profile's `BallotList`).
 pub const BALLOT_LIST: &str = "ballot-list.bin";
+/// The folder of the counted ballots' `ballot-proof` items ([`ballot_path`]).
+pub const BALLOTS: &str = "ballots";
 
 /// `election.json`. Zero groups: no valid ballot was counted ([`save_empty`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +83,20 @@ pub fn group_path(dir: &Path, i: usize) -> PathBuf {
 
 pub fn merge_path(dir: &Path, level: usize, i: usize) -> PathBuf {
     proof_path(dir, MERGES, &format!("merge-{level}-{i}"))
+}
+
+/// The file of the `i`-th counted ballot (0-based, in the ballot list's order).
+pub fn ballot_path(dir: &Path, i: usize) -> PathBuf {
+    dir.join(BALLOTS).join(format!("ballot-{i}.bin"))
+}
+
+/// Writes `ballot-list.bin` and every counted ballot's published item (`items`, in the list's order).
+pub fn save_ballots(dir: &Path, ballot_list: &[u8], items: &[Vec<u8>]) -> Result<(), String> {
+    write(&dir.join(BALLOT_LIST), ballot_list)?;
+    for (i, item) in items.iter().enumerate() {
+        write(&ballot_path(dir, i), item)?;
+    }
+    Ok(())
 }
 
 /// The file of the proof at `place` ([`crate::merge::Place`]).

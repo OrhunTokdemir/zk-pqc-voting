@@ -8,8 +8,14 @@ import { failure } from './errors.mjs';
 
 /** A recount up to this many bytes starts by itself; a larger one waits for the reader's click. */
 export const RECOUNT_BYTES = 10_000_000;
-/** What one ballot proof weighs on Arweave, roughly: for the size the page shows before a recount. */
-export const BALLOT_PROOF_BYTES = 120_000;
+/**
+ * What a recount of `report`'s election downloads, roughly: its ballots times the weight of one ballot's
+ * published proof in its profile (`ballot_bytes`, from `crates/verify`; ~123 KB in BabyBear⁴, ~405 KB in
+ * BabyBear⁸, measured).
+ */
+export function recountBytes(report) {
+  return (report?.ballots ?? 0) * (report?.election?.ballot_bytes ?? 0);
+}
 
 const FIELDS = ['v', 'adminKey', 'gateway', 'node', 'recountBytes'];
 

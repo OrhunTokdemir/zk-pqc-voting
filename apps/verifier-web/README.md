@@ -11,7 +11,8 @@ Statik dosyalardan oluşur. Denetimin kendisi Rust'tır (`crates/verify`), WebAs
 
 - yönetimin imzaladığı bildirge (anahtar sayfanın ayarındadır), e-Devlet'in ve yönetimin imzaladığı ağaçlar;
 - sayılan oylar listesi, imzalı sonuç ve Ethereum'daki kayıtlar;
-- **tam yeniden sayım:** her sayılan oyun kendi ispatı. 10 MB'a kadar kendiliğinden başlar, daha büyük oylamada bir düğmeyle.
+- **tam yeniden sayım:** her sayılan oyun kendi ispatı. 10 MB'a kadar kendiliğinden başlar, daha büyük oylamada bir düğmeyle. İndirme
+  tahmini oylamanın ispat profilinden gelir (oy başına ~122 KB BabyBear⁴'te, ~403 KB BabyBear⁸'de).
 - **kendi oyunuz:** seçmen uygulamasındaki "Oyumu doğrulayıcıda denetle" bağlantısı `/verify#e=<oylama>&n=<N_e>` adresini açar. `#`
   kısmı sunucuya gitmez; sayfa onu okur okumaz adresten siler. Oyunuz indirilen listede aranır. İsteğe bağlı fiş dosyası
   (`receipt.json`) sayfada okunur. Sunucunun imzaladığı bir fiş listede yoksa ya da başka oy gösteriyorsa sayfa bunu itiraz kanıtı olarak
@@ -20,6 +21,10 @@ Statik dosyalardan oluşur. Denetimin kendisi Rust'tır (`crates/verify`), WebAs
 Ethereum'daki **birleşik ispatın** matematiğini bu sayfa denetlemez (birkaç GB bellek ister); onu `verifier-cli` denetler. Sayfanın
 sonucu bu yüzden birleşik ispata değil, oy ispatlarının yeniden sayımına dayanır; birleşik ispatın devre içi doğrulayıcısındaki açık
 upstream düzeltmesinden (Plonky3-recursion PR #484) etkilenmez ([`docs/proof-profiles.md`](../../docs/proof-profiles.md)).
+
+Sayfa oylamanın **ispat profilini** adıyla ve kısa açıklamasıyla gösterir. **BabyBear⁸** oylamasında birleşik ispat yoktur: oyların
+geçerliliğini yalnızca yeniden sayım gösterir. Yeniden sayım çalışmadan sayfa sonucu "doğrulandı" diye göstermez; bunun yerine yeniden
+sayımın gerektiğini söyler.
 
 Her denetimin sonucu "geçti", "kaldı" (kayıt yanlış) ya da "denetlenemedi"dir (okunamadı). Okunamayan kayıt hiçbir zaman geçerli
 sayılmaz.

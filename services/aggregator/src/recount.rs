@@ -12,7 +12,9 @@
 //!    ([`zkv_circuits::receipts::wide_receipt_commitment`]).
 //! 3. The ballot list must be exactly the one published at closing (its SHA-256 as the Arweave item's).
 //! 4. The result folder (`<AGGREGATOR_RESULTS_PATH>/<election hex>/`): `manifest.bin`, `voting-root.bin`,
-//!    `ballot-list.bin` and, if a ballot was counted, `nullifiers.bin`: the **SHA-256 of each N_e**,
+//!    `ballot-list.bin`, every counted ballot's published `ballot-proof` item (`ballots/`, for the
+//!    administration's own recount before it signs) and, if a ballot was counted, `nullifiers.bin`: the
+//!    **SHA-256 of each N_e**,
 //!    ascending, which is what goes to `NullifierRegistry` (a 60-byte N_e does not fit its `bytes32`).
 //!    `chain_write` adds `result.bin` and sends the proofless result packet with that list
 //!    ([`crate::chain_cmd::load_folder`]).
@@ -23,9 +25,11 @@
 use std::time::Instant;
 
 use sqlx::PgConnection;
-use zkv_api::wide::{BallotEntry, BallotList};
+use zkv_api::wide::{BallotEntry, BallotList, BallotProofItem};
+use zkv_api::{API_VERSION, ProofBytes};
+use zkv_circuits::publish::save_ballots;
 use zkv_circuits::receipts::wide_receipt_commitment;
-use zkv_circuits::stark_bb8::{self, BallotPublic};
+use zkv_circuits::stark_bb8::{self, Ballot, ElectionShape};
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::derive::wide::Nullifier;
 use zkv_core::field::WideDigest;
@@ -35,7 +39,9 @@ use zkv_core::statement::wide::{EligibilityRoot, VotingRoot};
 use zkv_core::{ElectionId, Vote};
 
 use crate::chain_cmd::NULLIFIERS;
-use crate::worker::{Failure, Worker, hex_dir, insert_result, write_file, write_folder};
+use crate::worker::{
+    Failure, Worker, hex_dir, insert_result, published_list, write_file, write_folder,
+};
 
 /// Names of the BabyBear⁸ result folder's files (the narrow folder's names where they mean the same).
 pub use zkv_circuits::publish::{BALLOT_LIST, MANIFEST, VOTING_ROOT};
@@ -49,14 +55,10 @@ pub(crate) struct Election<'a> {
     pub voting_root_bytes: &'a [u8],
 }
 
-/// SHA-256 of each N_e, ascending: the BabyBear⁸ election's `nullifiers.bin` and its Ethereum record.
+/// SHA-256 of each N_e, ascending: the BabyBear⁸ election's `nullifiers.bin` and its Ethereum record
+/// ([`zkv_api::wide::nullifier_record`], which the verifiers use too).
 pub fn nullifier_record(nullifiers: &[Nullifier]) -> Vec<[u8; 32]> {
-    let mut record: Vec<[u8; 32]> = nullifiers
-        .iter()
-        .map(|n| zkv_pq_crypto::hash::sha256(&n.0.to_bytes()))
-        .collect();
-    record.sort_unstable();
-    record
+    zkv_api::wide::nullifier_record(nullifiers)
 }
 
 /// Counts a BabyBear⁸ election (module docs).
@@ -89,29 +91,27 @@ pub(crate) async fn recount(
     ballots.sort_by_key(|b| b.0);
     let turnout = ballots.len();
 
-    // 1. Every ballot's proof, natively, on a blocking thread (the count's own check).
+    // 1. Every ballot's proof, natively on all cores, on a blocking thread (the count's own check).
     let started = Instant::now();
-    let (root, election_id) = (voting_root.statement.root, *e.id);
-    let (depth, choices) = (
-        usize::from(e.manifest.tree_depth),
-        e.manifest.choice_count(),
-    );
-    let checked = ballots
+    let choices = e.manifest.choice_count();
+    let shape = ElectionShape {
+        voting_root: voting_root.statement.root,
+        election_id: *e.id,
+        tree_depth: usize::from(e.manifest.tree_depth),
+        choices,
+    };
+    let checked: Vec<Ballot> = ballots
         .iter()
-        .map(|(n, v, p)| (*n, *v, p.clone()))
-        .collect::<Vec<_>>();
-    let all_valid = tokio::task::spawn_blocking(move || {
-        checked.iter().all(|(nullifier, vote, proof)| {
-            stark_bb8::decode_canonical(proof).is_some_and(|proof| {
-                let public = BallotPublic {
-                    voting_root: root,
-                    election_id,
-                    nullifier: *nullifier,
-                    vote: *vote,
-                };
-                stark_bb8::verify_ballot(&proof, &public, depth, choices).is_ok()
-            })
+        .map(|(nullifier, vote, proof)| Ballot {
+            nullifier: *nullifier,
+            vote: *vote,
+            proof: proof.clone(),
         })
+        .collect();
+    let all_valid = tokio::task::spawn_blocking(move || {
+        stark_bb8::verify_ballots(&checked, &shape)
+            .iter()
+            .all(Result::is_ok)
     })
     .await
     .map_err(|_| Failure("recount_panicked"))?;
@@ -136,24 +136,33 @@ pub(crate) async fn recount(
     let list = BallotList::new(*e.id, entries)
         .map_err(|_| Failure("ballot_list"))?
         .to_bytes();
-    let published: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT sha256 FROM arweave_items WHERE election_id = $1 AND kind = 'ballot-list'",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if published.as_deref() != Some(zkv_pq_crypto::hash::sha256(&list).as_slice()) {
+    if published_list(conn, &key).await?.as_deref()
+        != Some(zkv_pq_crypto::hash::sha256(&list).as_slice())
+    {
         return Err(Failure("ballot_list"));
     }
 
-    // 4. The result folder.
+    // 4. The result folder, with every ballot as published (`ballot-proof`), in the list's order.
     let nullifiers: Vec<Nullifier> = pairs.iter().map(|p| p.0).collect();
     let record: Vec<u8> = nullifier_record(&nullifiers).concat();
+    let items: Vec<Vec<u8>> = ballots
+        .iter()
+        .map(|(nullifier, vote, proof)| {
+            BallotProofItem {
+                v: API_VERSION,
+                election_id: *e.id,
+                nullifier: *nullifier,
+                vote: *vote,
+                proof: ProofBytes(proof.clone()),
+            }
+            .to_bytes()
+        })
+        .collect();
     write_folder(&hex_dir(worker, e.id), |tmp| {
         std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
         write_file(&tmp.join(MANIFEST), e.manifest_bytes)?;
         write_file(&tmp.join(VOTING_ROOT), e.voting_root_bytes)?;
-        write_file(&tmp.join(BALLOT_LIST), &list)?;
+        save_ballots(tmp, &list, &items)?;
         if turnout > 0 {
             write_file(&tmp.join(NULLIFIERS), &record)?;
         }

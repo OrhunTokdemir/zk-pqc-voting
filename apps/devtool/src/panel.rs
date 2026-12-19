@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
-use zk_pqc_voting_admin_cli::sign::check_result;
+use zk_pqc_voting_admin_cli::sign::{AnyResult, check_result};
 use zk_pqc_voting_admin_cli::text::time;
 use zkv_api::voting::{ElectionList, ResultResponse, verify_result};
 use zkv_core::ElectionId;
@@ -164,7 +164,7 @@ pub async fn wait_for_result(
     let (dir, manifest, result) = (
         folder.to_path_buf(),
         manifest.clone(),
-        signed.statement.clone(),
+        AnyResult::Narrow(signed.statement.clone()),
     );
     let lines = tokio::task::spawn_blocking(move || {
         check_result(&dir, &manifest, &result, eligible, &mut |_| {})

@@ -6,20 +6,21 @@
 //! keys only.
 //!
 //! Prints one JSON line (addresses, the administration's key, the election, one counted ballot and its
-//! receipt), then serves until its standard input ends, so it never outlives the test that started it.
-//! `POST <control>/records` with one of [`SCENARIOS`] as its body changes what is published.
+//! receipt, and the same for a BabyBear⁸ election under `wide`), then serves until its standard input ends, so
+//! it never outlives the test that started it. `POST <control>/records` with one of [`SCENARIOS`] as its body
+//! changes what is published.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
 
 use std::io::Read as _;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{Method, Response, Uri, header};
-use common::{Net, World, key, list};
+use common::{Net, WideWorld, World, key, list};
 use futures_util::FutureExt as _;
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -32,9 +33,13 @@ use zkv_core::statement::{Receipt, Signed};
 /// Voters of the election, each with one counted ballot.
 const VOTERS: u8 = 5;
 
-const SCENARIOS: [&str; 7] = [
+const SCENARIOS: [&str; 9] = [
     // Everything as published by an honest election.
     "honest",
+    // An honest election of the BabyBear⁸ profile: no aggregate proof, its result stands on the recount.
+    "babybear8",
+    // The same, with one ballot proof that does not hold what its digest says.
+    "babybear8-broken-proof",
     // The same, and somebody else's records with the same tags.
     "flooded",
     // Only somebody else's records.
@@ -72,7 +77,22 @@ fn flood(net: &mut Net, w: &World) {
     net.post(&owner, Kind::BallotList, Part::Only, empty);
 }
 
+/// The BabyBear⁸ election, proven once: its ids are fixed, and its proofs take a while in a debug build.
+fn wide() -> &'static WideWorld {
+    static WIDE: OnceLock<WideWorld> = OnceLock::new();
+    WIDE.get_or_init(|| WideWorld::new(VOTERS))
+}
+
 fn publish(scenario: &str) -> Option<Net> {
+    match scenario {
+        "babybear8" => return Some(wide().net()),
+        "babybear8-broken-proof" => {
+            let mut net = wide().net();
+            net.corrupt_chunk(Kind::BallotProof);
+            return Some(net);
+        }
+        _ => {}
+    }
     let mut w = World::new(VOTERS, 1);
     let mut net = w.net();
     match scenario {
@@ -165,6 +185,17 @@ async fn main() {
     let mine = &w.ballots[0];
     let receipt = |vote| Signed::sign(Receipt::new(w.id(), mine.nullifier, vote), &key(3)).unwrap();
     let other = zkv_core::Vote((mine.vote.0 + 1) % w.manifest.choice_count());
+    let wide = wide();
+    let wide_receipt: serde_json::Value = {
+        // `secrets` are in voter order, `ballots` in N_e order: the receipt of the first listed ballot.
+        let first = &wide.ballots[0];
+        let voter = wide
+            .secrets
+            .iter()
+            .position(|s| s.nullifier_wide(&wide.id()) == first.nullifier)
+            .unwrap();
+        serde_json::from_slice(&wide.receipt(voter, first.vote)).unwrap()
+    };
     println!(
         "{}",
         json!({
@@ -178,6 +209,13 @@ async fn main() {
             "receipt": receipt(mine.vote),
             "otherReceipt": receipt(other),
             "otherVote": other,
+            "wide": {
+                "election": wide.id().to_hex(),
+                "tally": wide.packet.result.statement.tally,
+                "ballots": wide.ballots.iter().map(|b| b.nullifier.0.to_hex()).collect::<Vec<_>>(),
+                "vote": wide.ballots[0].vote,
+                "receipt": wide_receipt,
+            },
         })
     );
     // Ends with the test process: its end of the pipe closes.

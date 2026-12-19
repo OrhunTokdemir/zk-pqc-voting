@@ -16,7 +16,7 @@ use alloy_sol_types::SolCall as _;
 use serde_json::{Value, json};
 use zk_pqc_voting_verify::Transport;
 use zk_pqc_voting_verify::arweave::owner_address;
-use zk_pqc_voting_verify::ethereum::nullifier_chain;
+use zk_pqc_voting_verify::ethereum::record_chain;
 use zkv_api::edevlet::EligibilityTree;
 use zkv_api::publication::{
     APP_NAME, BallotEntry, BallotList, BallotProofItem, ITEM_FORMAT, IndexChunk, ItemIndex, Kind,
@@ -36,7 +36,10 @@ use zkv_core::manifest::{
 use zkv_core::merkle::MerkleTree;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 use zkv_core::statement::{ElectionResult, EligibilityRoot, Permit, Signed, VotingRoot};
-use zkv_core::{CHAIN_PACKET_VERSION, ChainPacket, ElectionId, Nullifier, Secret, Vote};
+use zkv_core::{
+    CHAIN_PACKET_VERSION, ChainPacket, ElectionId, RESULT_PACKET_VERSION, ResultPacket, Secret,
+    Vote,
+};
 use zkv_pq_crypto::hash::sha256;
 use zkv_pq_crypto::mldsa::{Seed, SigningKey};
 
@@ -223,9 +226,242 @@ impl World {
         let packet = self.packet.to_bytes().unwrap();
         net.publish(Kind::AggregateProof, only, packet.clone());
         net.packet = Some(packet);
-        net.recorded = self.list.entries.iter().map(|e| e.nullifier).collect();
+        net.recorded = self
+            .list
+            .entries
+            .iter()
+            .map(|e| e.nullifier.0.to_bytes())
+            .collect();
         net
     }
+}
+
+/// A **BabyBear⁸** election (docs/decisions.md, "Faz 11b") and everything published about it: the wide trees,
+/// real BabyBear⁸ ballot proofs, the wide list, the proofless result packet, and on Ethereum the SHA-256 of
+/// each N_e.
+pub struct WideWorld {
+    pub manifest: Manifest,
+    pub eligibility: zkv_api::wide::EligibilityTree,
+    pub voting: zkv_api::wide::VotingTree,
+    /// Every counted ballot, in N_e order.
+    pub ballots: Vec<zkv_api::wide::BallotProofItem>,
+    pub list: zkv_api::wide::BallotList,
+    pub packet: ResultPacket,
+    /// The voters, for their receipts (public test values).
+    pub secrets: Vec<Secret>,
+}
+
+impl WideWorld {
+    /// `voters` voters who all voted (voter i for choice i mod 3).
+    pub fn new(voters: u8) -> Self {
+        use zkv_api::wide::{EligibilityTree, VotingLeaf, VotingTree};
+        use zkv_core::statement::wide::{EligibilityRoot, Permit, VotingRoot};
+
+        let id = ElectionId::from_bytes(&[voters + 101; 28]).unwrap();
+        let secrets: Vec<Secret> = (0..voters)
+            .map(|i| Secret::from_bytes([i + 101; 32]))
+            .collect();
+        let mut manifest = manifest(id);
+        manifest.proof_profile = zkv_core::manifest::ProofProfile::BabyBear8;
+        let depth = usize::from(DEPTH);
+
+        let mut leaves: Vec<_> = secrets
+            .iter()
+            .map(|s| s.registration_key_wide().eligibility_leaf(&id))
+            .collect();
+        leaves.sort_by_key(|l| *l.digest());
+        let tree =
+            MerkleTree::build_sorted(leaves.iter().map(|l| *l.digest()).collect(), depth).unwrap();
+        let root = EligibilityRoot {
+            election_id: id,
+            root: tree.root(),
+            tree_depth: DEPTH,
+            leaf_count: u32::from(voters),
+        };
+        let eligibility = EligibilityTree {
+            v: API_VERSION,
+            root: Signed::sign(root, &key(1)).unwrap(),
+            leaves,
+        };
+
+        let mut leaves: Vec<VotingLeaf> = secrets
+            .iter()
+            .map(|s| {
+                let commitment = s.commitment_wide(&id);
+                let permit = Permit {
+                    election_id: id,
+                    commitment,
+                };
+                VotingLeaf {
+                    commitment,
+                    permit: Signed::sign(permit, &key(1)).unwrap(),
+                }
+            })
+            .collect();
+        leaves.sort_by_key(|l| *l.commitment.digest());
+        let digests = leaves.iter().map(|l| *l.commitment.digest()).collect();
+        let tree = MerkleTree::build_sorted(digests, depth).unwrap();
+        let root = VotingRoot {
+            election_id: id,
+            root: tree.root(),
+            tree_depth: DEPTH,
+            leaf_count: u32::from(voters),
+        };
+        let voting = VotingTree {
+            v: API_VERSION,
+            root: Signed::sign(root, &key(2)).unwrap(),
+            leaves,
+        };
+
+        let ballots = prove_all_wide(voters, &id, &secrets, &tree, manifest.choice_count());
+        let list = wide_list(id, &ballots);
+        let nothing = zkv_core::statement::wide::ElectionResult {
+            election_id: id,
+            tally: vec![],
+            eligible: 0,
+            commitments: 0,
+            valid_ballots: 0,
+            receipt_commitment: zkv_core::field::WideDigest::ZERO,
+        };
+        let mut world = Self {
+            packet: ResultPacket {
+                version: RESULT_PACKET_VERSION,
+                result: Signed::sign(nothing, &key(2)).unwrap(),
+            },
+            manifest,
+            eligibility,
+            voting,
+            ballots,
+            list,
+            secrets,
+        };
+        world.count();
+        world
+    }
+
+    pub fn id(&self) -> ElectionId {
+        self.manifest.election_id
+    }
+
+    /// The honest result of the current list, signed by the administration: the receipt commitment folded over
+    /// the list (`wide_receipt_commitment`).
+    pub fn count(&mut self) {
+        let mut tally = vec![0; self.manifest.choice_count() as usize];
+        for e in &self.list.entries {
+            tally[e.vote.0 as usize] += 1;
+        }
+        let pairs: Vec<_> = self
+            .list
+            .entries
+            .iter()
+            .map(|e| (e.nullifier, e.vote))
+            .collect();
+        self.sign_result(zkv_core::statement::wide::ElectionResult {
+            election_id: self.id(),
+            tally,
+            eligible: self.eligibility.leaves.len() as u32,
+            commitments: self.voting.leaves.len() as u32,
+            valid_ballots: pairs.len() as u32,
+            receipt_commitment: zkv_circuits::receipts::wide_receipt_commitment(&pairs),
+        });
+    }
+
+    pub fn sign_result(&mut self, result: zkv_core::statement::wide::ElectionResult) {
+        self.packet.result = Signed::sign(result, &key(2)).unwrap();
+    }
+
+    /// The server's signed receipt for voter `i`'s ballot with `vote`, as the voter application saves it.
+    pub fn receipt(&self, i: usize, vote: Vote) -> Vec<u8> {
+        let n = self.secrets[i].nullifier_wide(&self.id());
+        let receipt = zkv_core::statement::wide::Receipt::new(self.id(), n, vote);
+        serde_json::to_vec(&Signed::sign(receipt, &key(3)).unwrap()).unwrap()
+    }
+
+    /// Publishes everything honestly.
+    pub fn net(&self) -> Net {
+        let only = Part::Only;
+        let mut net = Net::new(self.id());
+        let manifest = self.manifest.clone().sign(&key(2)).unwrap();
+        net.publish(Kind::Manifest, only, manifest.to_canonical_bytes().unwrap());
+        let tree = to_canonical_bytes(&self.eligibility).unwrap();
+        net.publish(Kind::EligibilityTree, only, tree);
+        let tree = to_canonical_bytes(&self.voting).unwrap();
+        net.publish(Kind::VotingTree, only, tree);
+        for b in &self.ballots {
+            net.publish(
+                Kind::BallotProof,
+                Part::BallotWide(b.nullifier),
+                b.to_bytes(),
+            );
+        }
+        net.publish(Kind::BallotList, only, self.list.to_bytes());
+        let packet = self.packet.to_bytes().unwrap();
+        net.publish(Kind::AggregateProof, only, packet.clone());
+        net.packet = Some(packet);
+        net.recorded = self.list.nullifier_record();
+        net
+    }
+}
+
+/// [`prove_all`] for a BabyBear⁸ election, proven once per number of voters and test program.
+fn prove_all_wide(
+    voters: u8,
+    id: &ElectionId,
+    secrets: &[Secret],
+    tree: &MerkleTree<zkv_core::field::WideDigest>,
+    choices: u32,
+) -> Vec<zkv_api::wide::BallotProofItem> {
+    use zkv_circuits::stark_bb8;
+    static PROVEN: Mutex<Option<HashMap<u8, Vec<zkv_api::wide::BallotProofItem>>>> =
+        Mutex::new(None);
+    let mut proven = PROVEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let prove = || {
+        let mut ballots: Vec<zkv_api::wide::BallotProofItem> = secrets
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let vote = Vote(i as u32 % choices);
+                let at = tree.position(&s.commitment_wide(id).0).unwrap();
+                let (proof, public) = stark_bb8::prove_ballot(&stark_bb8::BallotInput {
+                    secret: s,
+                    election_id: id,
+                    path: &tree.path(at).unwrap(),
+                    voting_root: tree.root(),
+                    vote,
+                    choices,
+                })
+                .unwrap();
+                zkv_api::wide::BallotProofItem {
+                    v: API_VERSION,
+                    election_id: *id,
+                    nullifier: public.nullifier,
+                    vote,
+                    proof: ProofBytes(stark_bb8::serialize(&proof)),
+                }
+            })
+            .collect();
+        ballots.sort_by_key(|b| b.nullifier);
+        ballots
+    };
+    proven
+        .get_or_insert_default()
+        .entry(voters)
+        .or_insert_with(prove)
+        .clone()
+}
+
+pub fn wide_list(
+    id: ElectionId,
+    ballots: &[zkv_api::wide::BallotProofItem],
+) -> zkv_api::wide::BallotList {
+    let entries = ballots
+        .iter()
+        .map(|b| zkv_api::wide::BallotEntry {
+            nullifier: b.nullifier,
+            vote: b.vote,
+        })
+        .collect();
+    zkv_api::wide::BallotList::new(id, entries).unwrap()
 }
 
 /// Every voter's ballot with its proof, in N_e order. Proving is slow in a debug build and a world depends
@@ -358,8 +594,9 @@ pub struct Net {
     stored: Vec<Stored>,
     /// The bytes the institution registered on Ethereum.
     pub packet: Option<Vec<u8>>,
-    /// The N_e it recorded, and whether it closed the record.
-    pub recorded: Vec<Nullifier>,
+    /// The 32-byte values it recorded (the N_e, or in a BabyBear⁸ election their SHA-256), and whether it
+    /// closed the record.
+    pub recorded: Vec<[u8; 32]>,
     pub closed: bool,
     pub chain_id: u64,
     /// Kinds the gateway finds but does not deliver.
@@ -549,7 +786,7 @@ impl Net {
                 closed: any && self.closed,
                 count: self.recorded.len() as u32,
                 last: [0; 32].into(),
-                chain: nullifier_chain(self.recorded.iter().copied()).into(),
+                chain: record_chain(self.recorded.iter().copied()).into(),
             };
             INullifierRegistry::getCall::abi_encode_returns(&record)
         } else {

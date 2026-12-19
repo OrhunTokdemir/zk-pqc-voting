@@ -8,7 +8,8 @@
 //! verifier-cli verify <result folder> [--admin-key <key file>]
 //! ```
 //!
-//! `election` reads the election from Ethereum and Arweave; `verify` checks a result folder on this disk.
+//! `election` reads the election from Ethereum and Arweave; `verify` checks a result folder on this disk, with a
+//! full recount of its ballots. Both read the election's proof profile from its signed manifest.
 //! Exit code 0 = valid, 1 = invalid, 2 = usage or input error, 3 = something could not be read, so not
 //! everything was checked. See the library docs for the checks.
 
@@ -30,8 +31,9 @@ election: checks an election from its records on Ethereum and Arweave. No servic
   --gateway <url>      Arweave gateway (default https://arweave.net)
   --receipt <file>     also look up your own ballot with the receipt you saved; nothing about it is sent
   --all-layers         check every proof below the final one, not only the few its key needs
-  --recount            recommended: also download and check every ballot's own proof (about 120 KB each);
-                       without it the result rests on the aggregate proof alone
+  --recount            recommended: also download and check every ballot's own proof (about 122 KB each);
+                       without it the result rests on the aggregate proof alone. A BabyBear⁸ election has
+                       no aggregate proof and is always recounted (about 403 KB per ballot)
   ETH_RPC_URL          environment variable: the Ethereum node (it may contain an access key, so it is not
                        an option)
 

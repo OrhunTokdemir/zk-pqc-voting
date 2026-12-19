@@ -16,7 +16,7 @@ use zk_pqc_voting_admin_cli::flow::Flow;
 use zk_pqc_voting_admin_cli::keyfile;
 use zk_pqc_voting_admin_cli::show;
 use zk_pqc_voting_admin_cli::sign::{
-    check_draft, check_eligibility, check_published, check_result, check_voting_root,
+    AnyResult, check_draft, check_eligibility, check_published, check_result, check_voting_root,
 };
 use zk_pqc_voting_admin_cli::text::Lang;
 use zkv_api::admin::Draft;
@@ -243,7 +243,16 @@ fn a_result_that_its_folder_does_not_show_is_refused() {
         receipt_commitment: Digest::ZERO,
     };
     save(&m, &root(2, &admin()));
-    let lines = check_result(folder.path(), &m, &result, 3, &mut |_| {}).unwrap();
+    let check = |r: &ElectionResult| {
+        check_result(
+            folder.path(),
+            &m,
+            &AnyResult::Narrow(r.clone()),
+            3,
+            &mut |_| {},
+        )
+    };
+    let lines = check(&result).unwrap();
     assert!(!lines.is_empty() && lines.iter().all(|l| l.starts_with("ok")));
 
     // A draft that claims something else.
@@ -270,20 +279,211 @@ fn a_result_that_its_folder_does_not_show_is_refused() {
     for (what, change) in changes {
         let mut r = result.clone();
         change(&mut r);
-        assert!(
-            check_result(folder.path(), &m, &r, 3, &mut |_| {}).is_err(),
-            "{what}"
-        );
+        assert!(check(&r).is_err(), "{what}");
     }
 
     // The folder of another manifest of the same election, and a voting root of another signer.
     let mut renamed = m.clone();
     renamed.name.push('!');
     save(&renamed, &root(2, &admin()));
-    let e = check_result(folder.path(), &m, &result, 3, &mut |_| {}).unwrap_err();
+    let e = check(&result).unwrap_err();
     assert!(e.contains("another manifest"), "{e}");
     save(&m, &root(2, &key(3)));
-    assert!(check_result(folder.path(), &m, &result, 3, &mut |_| {}).is_err());
+    assert!(check(&result).is_err());
+}
+
+/// A **BabyBear⁸** election (docs/decisions.md, "Faz 11b"): its wide voting tree, and a result that is signed
+/// only as the recount of every ballot's own BabyBear⁸ proof in its folder. Real proofs of two ballots: a few
+/// seconds.
+#[test]
+fn a_babybear8_election_is_signed_only_as_its_recount() {
+    use zk_pqc_voting_admin_cli::sign::check_voting_root_wide;
+    use zk_pqc_voting_verifier_cli::NULLIFIERS;
+    use zkv_api::ProofBytes;
+    use zkv_api::wide;
+    use zkv_circuits::publish::{MANIFEST, VOTING_ROOT, ballot_path, save_ballots};
+    use zkv_circuits::receipts::wide_receipt_commitment;
+    use zkv_circuits::stark_bb8;
+    use zkv_core::Vote;
+    use zkv_core::statement::wide::{ElectionResult, Permit, VotingRoot};
+
+    let mut m = manifest();
+    m.proof_profile = zkv_core::manifest::ProofProfile::BabyBear8;
+    let id = m.election_id;
+    let edevlet = key(1).public_key().clone();
+
+    // The wide voting tree, every C_e with e-Devlet's wide permit.
+    let tree_of = |voters: &[u8], signer: u8| {
+        let mut leaves: Vec<wide::VotingLeaf> = voters
+            .iter()
+            .map(|b| {
+                let commitment = voter(*b).commitment_wide(&id);
+                let permit = Permit {
+                    election_id: id,
+                    commitment,
+                };
+                wide::VotingLeaf {
+                    commitment,
+                    permit: Signed::sign(permit, &key(signer)).unwrap(),
+                }
+            })
+            .collect();
+        leaves.sort_by(|a, b| a.commitment.digest().cmp(b.commitment.digest()));
+        let digests = leaves.iter().map(|l| *l.commitment.digest()).collect();
+        let tree = MerkleTree::build_sorted(digests, usize::from(m.tree_depth)).unwrap();
+        (
+            wide::VotingTreeDraft {
+                v: API_VERSION,
+                root: VotingRoot {
+                    election_id: id,
+                    root: tree.root(),
+                    leaf_count: leaves.len() as u32,
+                    tree_depth: m.tree_depth,
+                },
+                leaves,
+            },
+            tree,
+        )
+    };
+    let check_root =
+        |d: &wide::VotingTreeDraft| check_voting_root_wide(d, &id, m.tree_depth, &edevlet);
+    let (draft, tree) = tree_of(&[1, 2], 1);
+    check_root(&draft).unwrap();
+    assert!(
+        check_root(&tree_of(&[1, 2], 3).0).is_err(),
+        "permits of another signer"
+    );
+    let mut short = draft.clone();
+    short.leaves.pop();
+    assert!(check_root(&short).is_err(), "a left-out voter");
+
+    // Both voters vote; the aggregator's folder: manifest, signed root, list, items, the SHA-256 N_e record.
+    let mut items: Vec<wide::BallotProofItem> = [1u8, 2]
+        .iter()
+        .map(|b| {
+            let secret = voter(*b);
+            let vote = Vote(u32::from(*b) % m.choice_count());
+            let path = tree
+                .path(tree.position(&secret.commitment_wide(&id).0).unwrap())
+                .unwrap();
+            let (proof, public) = stark_bb8::prove_ballot(&stark_bb8::BallotInput {
+                secret: &secret,
+                election_id: &id,
+                path: &path,
+                voting_root: tree.root(),
+                vote,
+                choices: m.choice_count(),
+            })
+            .unwrap();
+            wide::BallotProofItem {
+                v: API_VERSION,
+                election_id: id,
+                nullifier: public.nullifier,
+                vote,
+                proof: ProofBytes(stark_bb8::serialize(&proof)),
+            }
+        })
+        .collect();
+    items.sort_by_key(|i| i.nullifier);
+    let entries = items
+        .iter()
+        .map(|i| wide::BallotEntry {
+            nullifier: i.nullifier,
+            vote: i.vote,
+        })
+        .collect();
+    let list = wide::BallotList::new(id, entries).unwrap();
+    let folder = Folder::new();
+    let signed_root = Signed::sign(draft.root.clone(), &admin()).unwrap();
+    let write = || {
+        let d = folder.path();
+        let _ = std::fs::remove_dir_all(d);
+        std::fs::create_dir_all(d).unwrap();
+        let signed_manifest = m.clone().sign(&admin()).unwrap();
+        std::fs::write(
+            d.join(MANIFEST),
+            signed_manifest.to_canonical_bytes().unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join(VOTING_ROOT),
+            to_canonical_bytes(&signed_root).unwrap(),
+        )
+        .unwrap();
+        let bytes: Vec<Vec<u8>> = items.iter().map(wide::BallotProofItem::to_bytes).collect();
+        save_ballots(d, &list.to_bytes(), &bytes).unwrap();
+        std::fs::write(d.join(NULLIFIERS), list.nullifier_record().concat()).unwrap();
+    };
+    write();
+
+    let pairs: Vec<_> = list.entries.iter().map(|e| (e.nullifier, e.vote)).collect();
+    let mut tally = vec![0u32; m.choice_count() as usize];
+    for e in &list.entries {
+        tally[e.vote.0 as usize] += 1;
+    }
+    let result = ElectionResult {
+        election_id: id,
+        tally,
+        eligible: 3,
+        commitments: 2,
+        valid_ballots: 2,
+        receipt_commitment: wide_receipt_commitment(&pairs),
+    };
+    let check = |r: &AnyResult| check_result(folder.path(), &m, r, 3, &mut |_| {});
+    let lines = check(&AnyResult::Wide(result.clone())).unwrap();
+    assert!(
+        lines.iter().any(|l| l.contains("full recount")),
+        "{lines:?}"
+    );
+
+    // What is shown before signing names the profile.
+    let shown = printed(&show::result(
+        Lang::En,
+        &m,
+        &AnyResult::Wide(result.clone()),
+    ));
+    assert!(shown.contains("BabyBear⁸"), "{shown}");
+
+    // A draft that claims something else, or the other profile's result.
+    let changes: Vec<Change<ElectionResult>> = vec![
+        ("votes", Box::new(|r| r.tally.swap(0, 1))),
+        ("a count", Box::new(|r| r.valid_ballots = 1)),
+        ("more eligible voters", Box::new(|r| r.eligible = 4)),
+        (
+            "another receipt commitment",
+            Box::new(|r| r.receipt_commitment = wide_receipt_commitment(&pairs[..1])),
+        ),
+    ];
+    for (what, change) in changes {
+        let mut r = result.clone();
+        change(&mut r);
+        assert!(check(&AnyResult::Wide(r)).is_err(), "{what}");
+    }
+    let narrow = zkv_core::statement::ElectionResult {
+        election_id: id,
+        tally: result.tally.clone(),
+        eligible: 3,
+        commitments: 2,
+        valid_ballots: 2,
+        receipt_commitment: Digest::ZERO,
+    };
+    assert!(
+        check(&AnyResult::Narrow(narrow)).is_err(),
+        "a BabyBear⁴ result"
+    );
+
+    // A folder whose ballot proof does not verify is not signed.
+    let path = ballot_path(folder.path(), 0);
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.len() / 2;
+    bytes[at] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    assert!(
+        check(&AnyResult::Wide(result.clone())).is_err(),
+        "a broken proof"
+    );
+    write();
+    check(&AnyResult::Wide(result)).unwrap();
 }
 
 /// The lines as the terminal prints them.

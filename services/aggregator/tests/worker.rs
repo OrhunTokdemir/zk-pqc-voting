@@ -17,7 +17,8 @@ use alloy::signers::local::PrivateKeySigner;
 use sqlx::PgPool;
 use zk_pqc_voting_aggregator::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
 use zk_pqc_voting_aggregator::worker::{self, ElectionJob, Worker};
-use zk_pqc_voting_verifier_cli::verify_result;
+use zk_pqc_voting_verifier_cli::{ReceiptCommitment, verify_result};
+
 use zkv_api::publication::{BallotEntry, BallotList, Kind, LayerProofItem, Part};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::secret::Secret as ChainSecret;
@@ -25,6 +26,7 @@ use zkv_chain::{Chain, Contracts, Fork, Settings, contracts};
 use zkv_circuits::publish::{BALLOT_LIST, group_path};
 use zkv_circuits::stark::{BallotInput, prove_ballot, serialize};
 use zkv_core::ChainPacket;
+use zkv_core::Nullifier;
 use zkv_core::codec::to_canonical_bytes;
 use zkv_core::derive::Secret;
 use zkv_core::election::{ElectionId, Vote};
@@ -41,6 +43,14 @@ use zkv_db::{Database, JobKind};
 use zkv_pq_crypto::mldsa::{Seed, SigningKey};
 
 use zkv_chain::alloy;
+
+/// The receipt commitment of a BabyBear⁴ outcome.
+fn narrow(c: ReceiptCommitment) -> Digest {
+    match c {
+        ReceiptCommitment::Narrow(d) => d,
+        ReceiptCommitment::Wide(_) => panic!("a BabyBear⁴ election's outcome"),
+    }
+}
 
 /// Anvil's public test key #0 (not a secret; .env.example).
 const ANVIL_KEY: &str = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -560,12 +570,19 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     let e = Election::new(8, 4, Some(&chain.contracts));
     e.insert(&db.pool, "counting").await;
     let mut nullifiers = Vec::new();
+    let mut entries = Vec::new();
     for i in 0..8 {
         let vote = (i as u32) % CHOICES;
         let (n, proof) = e.ballot(i, Vote(vote));
         insert_ballot(&db.pool, &e, &n, vote, &proof, "stored").await;
+        entries.push(BallotEntry {
+            nullifier: Nullifier(Digest::from_bytes(&n).unwrap()),
+            vote: Vote(vote),
+        });
         nullifiers.push(n);
     }
+    // The list the voting server published at closing; the folder's must be the same.
+    publish_list(&db.pool, &e, &entries).await;
     // A rejected ballot is not counted (and has no proof any more).
     sqlx::query(
         "INSERT INTO ballots (election_id, nullifier, vote, state, reject_reason) \
@@ -610,7 +627,7 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
         (tally.clone(), eligible, commitments, valid),
         (vec![3, 3, 2], 8, 8, 8)
     );
-    assert_eq!(receipt, outcome.receipt_commitment.to_bytes());
+    assert_eq!(receipt, narrow(outcome.receipt_commitment).to_bytes());
     let grouped: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM ballots WHERE election_id = $1 AND state = 'grouped'",
     )
@@ -675,13 +692,15 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     .unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), packet);
     let items: Vec<(String, Option<String>, Vec<u8>)> = sqlx::query_as(
-        "SELECT kind, layer, payload FROM arweave_items WHERE election_id = $1 ORDER BY id",
+        "SELECT kind, layer, payload FROM arweave_items WHERE election_id = $1 \
+         AND kind <> 'ballot-list' ORDER BY id",
     )
     .bind(e.key())
     .fetch_all(&db.pool)
     .await
     .unwrap();
-    // The two groups' proofs, as the folder holds them, then the packet with the final one.
+    // The two groups' proofs, as the folder holds them, then the packet with the final one (after the ballot
+    // list of the closing).
     assert_eq!(items.len(), 3);
     for (i, (kind, layer, payload)) in items[..2].iter().enumerate() {
         let place = format!("0-{i}");
@@ -708,7 +727,7 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
         .fetch_one(&db.pool)
         .await
         .unwrap();
-    assert_eq!((uploads, done), (3, true));
+    assert_eq!((uploads, done), (4, true));
 
     // Again: nothing sent, no second item or upload job.
     enqueue(&db.pool, JobKind::ChainWrite, &e).await;
@@ -719,7 +738,7 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     .fetch_one(&db.pool)
     .await
     .unwrap();
-    assert_eq!(again, (3, 3));
+    assert_eq!(again, (4, 4));
 
     // The log never shows an N_e.
     let log = lines.lock().unwrap().join("\n");
@@ -787,7 +806,7 @@ async fn an_election_without_a_ballot_reaches_the_chain() {
             eligible: 3,
             commitments: 3,
             valid_ballots,
-            receipt_commitment: outcome.receipt_commitment,
+            receipt_commitment: narrow(outcome.receipt_commitment),
         };
         to_canonical_bytes(&Signed::sign(result, &e.admin).unwrap()).unwrap()
     };

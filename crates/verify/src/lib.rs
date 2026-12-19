@@ -21,6 +21,20 @@
 //! No request contains an N_e. Every download is of a whole election's records, and a voter's own ballot is
 //! looked up locally ([`Verification::own_ballot`]). What a gateway does see: the election id, which its
 //! records cannot be found without.
+//!
+//! # Two proof profiles
+//!
+//! The signed manifest names the election's proof profile (docs/proof-profiles.md), and every record is read
+//! as that profile's:
+//!
+//! - **BabyBear⁴ + aggregation:** the result packet on Ethereum carries one aggregate proof for all ballots
+//!   ([`CheckId::FinalProof`], native builds); the recount of every ballot's own proof is optional and
+//!   recommended (the aggregate proof's in-circuit verifier waits for an upstream fix, Plonky3-recursion
+//!   PR #484).
+//! - **BabyBear⁸:** there is no aggregate proof. Ethereum holds the signed result without a proof
+//!   (`zkv_core::ResultPacket`) and the SHA-256 of each N_e; the ballots are proven only by their own proofs on
+//!   Arweave. The recount is therefore **required**: without it the verdict is never [`Verdict::Valid`]
+//!   ([`Report::recount_required`]).
 
 pub mod arweave;
 mod election;
@@ -34,8 +48,9 @@ use core::fmt;
 use core::future::Future;
 
 use serde::Serialize;
-use zkv_core::manifest::Manifest;
-use zkv_core::statement::ElectionResult;
+use zkv_core::ElectionId;
+use zkv_core::manifest::{Manifest, ProofProfile};
+use zkv_core::statement::{ElectionResult, wide};
 
 /// The caller's HTTP. Each method answers with the body of a successful response, or with a message that says
 /// what went wrong **without the address**: an Ethereum node's URL can contain an access key.
@@ -70,9 +85,9 @@ pub enum CheckId {
     Result,
     /// The N_e recorded on Ethereum are exactly the list's.
     EthereumNullifiers,
-    /// The final aggregate proof (native builds only).
+    /// The final aggregate proof (native builds only; BabyBear⁴ elections only).
     FinalProof,
-    /// Every counted ballot's own proof.
+    /// Every counted ballot's own proof (required in a BabyBear⁸ election).
     Recount,
 }
 
@@ -209,6 +224,60 @@ pub enum Verdict {
     Incomplete,
 }
 
+/// What the administration's signed result says, in either profile: the numbers, and the receipt commitment in
+/// hex (32 bytes in a BabyBear⁴ election, 60 in a BabyBear⁸ one). In JSON it has the fields and values of the
+/// signed statement itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Outcome {
+    pub election_id: ElectionId,
+    /// Votes per choice, in manifest order (the blank vote last, if allowed).
+    pub tally: Vec<u32>,
+    pub eligible: u32,
+    pub commitments: u32,
+    pub valid_ballots: u32,
+    pub receipt_commitment: String,
+}
+
+impl From<&ElectionResult> for Outcome {
+    fn from(r: &ElectionResult) -> Self {
+        Self {
+            election_id: r.election_id,
+            tally: r.tally.clone(),
+            eligible: r.eligible,
+            commitments: r.commitments,
+            valid_ballots: r.valid_ballots,
+            receipt_commitment: r.receipt_commitment.to_hex(),
+        }
+    }
+}
+
+impl From<&wide::ElectionResult> for Outcome {
+    fn from(r: &wide::ElectionResult) -> Self {
+        Self {
+            election_id: r.election_id,
+            tally: r.tally.clone(),
+            eligible: r.eligible,
+            commitments: r.commitments,
+            valid_ballots: r.valid_ballots,
+            receipt_commitment: r.receipt_commitment.to_hex(),
+        }
+    }
+}
+
+/// About how many bytes a recount downloads per counted ballot (its published `ballot-proof` item, measured:
+/// docs/proof-profiles.md), so that a page can say how much a recount costs before it starts one.
+pub const fn ballot_item_bytes(profile: ProofProfile) -> usize {
+    match profile {
+        ProofProfile::BabyBear4 { .. } => BABYBEAR4_BALLOT_ITEM_BYTES,
+        ProofProfile::BabyBear8 => BABYBEAR8_BALLOT_ITEM_BYTES,
+    }
+}
+/// A BabyBear⁴ ballot's published item: at most 122,710 bytes measured (docs/proof-profiles.md, "Ayrı ispatların
+/// boyutu"; `apps/devtool/examples/proof_sizes.rs`).
+const BABYBEAR4_BALLOT_ITEM_BYTES: usize = 123_000;
+/// A BabyBear⁸ ballot's published item: at most 404,547 bytes measured (same).
+const BABYBEAR8_BALLOT_ITEM_BYTES: usize = 405_000;
+
 /// The checks so far and what they established.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
@@ -216,19 +285,35 @@ pub struct Report {
     /// Set once its signature verified.
     pub manifest: Option<Manifest>,
     /// Set once [`CheckId::Result`] passed.
-    pub result: Option<ElectionResult>,
+    pub result: Option<Outcome>,
 }
 
 impl Report {
+    /// Every check that ran passed, and in a BabyBear⁸ election the recount was one of them
+    /// ([`Self::recount_required`]); a recount that is still missing leaves the verdict
+    /// [`Verdict::Incomplete`].
     pub fn verdict(&self) -> Verdict {
         let any = |s| self.checks.iter().any(|c| c.status == s);
         if any(Status::Failed) {
             Verdict::Invalid
-        } else if any(Status::Unchecked) || self.checks.is_empty() {
+        } else if any(Status::Unchecked) || self.checks.is_empty() || self.lacks_recount() {
             Verdict::Incomplete
         } else {
             Verdict::Valid
         }
+    }
+
+    /// Whether the ballots of this election are proven only by the recount: a BabyBear⁸ election has no
+    /// aggregate proof, so without [`CheckId::Recount`] nothing has checked that its ballots are valid.
+    pub fn recount_required(&self) -> bool {
+        self.manifest
+            .as_ref()
+            .is_some_and(|m| m.proof_profile.group_size().is_none())
+    }
+
+    /// The recount is required and has not run (yet).
+    pub fn lacks_recount(&self) -> bool {
+        self.recount_required() && self.check(CheckId::Recount).is_none()
     }
 
     pub fn check(&self, id: CheckId) -> Option<&Check> {

@@ -8,8 +8,9 @@
 //!   closed and every counted ballot's proof and the (N_e, vote) list are on Arweave. It proves the
 //!   groups and merges them ([`zkv_circuits::election::aggregate_election`], on a blocking thread),
 //!   writes the result folder (`<AGGREGATOR_RESULTS_PATH>/<election hex>/`: the layout of
-//!   [`zkv_circuits::publish`] plus `nullifiers.bin`), records the unsigned result in `results` and
-//!   marks the ballots `grouped`. If no valid ballot was counted there is nothing to prove: the folder then
+//!   [`zkv_circuits::publish`], with the published ballot list, every counted ballot's `ballot-proof` item
+//!   for the administration's full recount, and `nullifiers.bin`), records the unsigned result in `results`
+//!   and marks the ballots `grouped`. The ballot list must be the one published at closing, byte for byte. If no valid ballot was counted there is nothing to prove: the folder then
 //!   holds the empty ballot list and no proof, and the result is all zeros. The administration then checks the folder (verifier-cli) and signs the
 //!   result through the voting server. An election of the **BabyBear⁸ profile** is not aggregated: the
 //!   same job counts it by verifying every ballot proof on its own ([`crate::recount`]).
@@ -33,7 +34,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
-use zkv_api::publication::{BallotList, Kind, LayerId, LayerProofItem, Part};
+use zkv_api::publication::{
+    BallotEntry, BallotList, BallotProofItem, Kind, LayerId, LayerProofItem, Part,
+};
 use zkv_api::{API_VERSION, ProofBytes};
 use zkv_chain::guard::NoTerminal;
 use zkv_chain::{Flags, Settings};
@@ -43,7 +46,7 @@ use zkv_circuits::election::{
     Options, Plan, aggregate_election, options_for_budget, parallel_for_budget,
 };
 use zkv_circuits::merge::{Place, layers};
-use zkv_circuits::publish::{load_proof, place_path, save_empty, save_result};
+use zkv_circuits::publish::{load_proof, place_path, save_ballots, save_empty, save_result};
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::SignedManifest;
 use zkv_core::profile::EthProfile;
@@ -435,6 +438,37 @@ async fn aggregate(
     // The N_e in ascending order, for nullifiers.bin (the chain sorts them anyway).
     let mut nullifiers: Vec<Nullifier> = ballots.iter().map(|b| b.nullifier).collect();
     nullifiers.sort();
+    // The ballot list as published at closing, byte for byte, and every ballot's published item in its order:
+    // the administration's full recount before it signs (docs/decisions.md, "Faz 11b").
+    ballots.sort_by_key(|b| b.nullifier);
+    let entries = ballots
+        .iter()
+        .map(|b| BallotEntry {
+            nullifier: b.nullifier,
+            vote: b.vote,
+        })
+        .collect();
+    let list = BallotList::new(*id, entries)
+        .map_err(|_| Failure("ballot_list"))?
+        .to_bytes();
+    if published_list(conn, &key).await?.as_deref()
+        != Some(zkv_pq_crypto::hash::sha256(&list).as_slice())
+    {
+        return Err(Failure("ballot_list"));
+    }
+    let items: Vec<Vec<u8>> = ballots
+        .iter()
+        .map(|b| {
+            BallotProofItem {
+                v: API_VERSION,
+                election_id: *id,
+                nullifier: b.nullifier,
+                vote: b.vote,
+                proof: ProofBytes(b.proof.clone()),
+            }
+            .to_bytes()
+        })
+        .collect();
     let started = Instant::now();
     let agg = tokio::task::spawn_blocking(move || {
         aggregate_election(&ballots, &shape, &options, &|_| {})
@@ -446,8 +480,9 @@ async fn aggregate(
     let dir = hex_dir(worker, id);
     write_folder(&dir, |tmp| {
         save_result(tmp, &manifest_bytes, &voting_root_bytes, &agg)?;
-        let list: Vec<u8> = nullifiers.iter().flat_map(|n| n.0.to_bytes()).collect();
-        std::fs::write(tmp.join(NULLIFIERS), list).map_err(|e| e.to_string())
+        save_ballots(tmp, &list, &items)?;
+        let record: Vec<u8> = nullifiers.iter().flat_map(|n| n.0.to_bytes()).collect();
+        std::fs::write(tmp.join(NULLIFIERS), record).map_err(|e| e.to_string())
     })
     .map_err(|e| {
         (worker.log)(&format!("result folder: {e}"));
@@ -506,6 +541,19 @@ pub(crate) async fn insert_result(
     Ok(())
 }
 
+/// SHA-256 of the ballot list published at closing (its Arweave item), if there is one.
+pub(crate) async fn published_list(
+    conn: &mut PgConnection,
+    election: &[u8],
+) -> Result<Option<Vec<u8>>, Failure> {
+    Ok(sqlx::query_scalar(
+        "SELECT sha256 FROM arweave_items WHERE election_id = $1 AND kind = 'ballot-list'",
+    )
+    .bind(election)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
 /// The result folder of an election without a counted ballot: the signed manifest and voting root, and
 /// the empty ballot list. Refused unless every ballot of the election was rejected and the list published
 /// at closing is the empty one, byte for byte.
@@ -529,13 +577,9 @@ async fn write_empty_result(
     let list = BallotList::new(*id, Vec::new())
         .map_err(|_| Failure("ballot_list"))?
         .to_bytes();
-    let published: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT sha256 FROM arweave_items WHERE election_id = $1 AND kind = 'ballot-list'",
-    )
-    .bind(&key)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if published.as_deref() != Some(zkv_pq_crypto::hash::sha256(&list).as_slice()) {
+    if published_list(conn, &key).await?.as_deref()
+        != Some(zkv_pq_crypto::hash::sha256(&list).as_slice())
+    {
         return Err(Failure("ballot_list"));
     }
     write_folder(&hex_dir(worker, id), |tmp| {

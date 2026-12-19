@@ -27,7 +27,7 @@ mod bindings {
 }
 use bindings::{INullifierRegistry, IProofRegistry};
 
-/// Largest packet read (a 32-choice election's is ~0.4 MB).
+/// Largest packet read (a 32-choice election's is ~0.4 MB; a BabyBear⁸ election's, without a proof, ~3.4 KB).
 const MAX_PACKET_BYTES: usize = 8 << 20;
 /// Most pointers followed: a packet of [`MAX_PACKET_BYTES`] in chunks of one contract's size (24 KiB).
 const MAX_POINTERS: usize = 400;
@@ -42,10 +42,16 @@ pub struct NullifierRecord {
     pub chain: [u8; 32],
 }
 
-/// The chain `NullifierRegistry` keeps, over `nullifiers` sorted as the writer records them (ascending as
-/// 32-byte numbers): acc₀ = 0, accᵢ = SHA-256(accᵢ₋₁ ‖ Nᵢ).
+/// The chain `NullifierRegistry` keeps, over a BabyBear⁴ election's `nullifiers` sorted as the writer records
+/// them (ascending as 32-byte numbers): acc₀ = 0, accᵢ = SHA-256(accᵢ₋₁ ‖ Nᵢ).
 pub fn nullifier_chain(nullifiers: impl Iterator<Item = Nullifier>) -> [u8; 32] {
-    let mut sorted: Vec<[u8; 32]> = nullifiers.map(|n| n.0.to_bytes()).collect();
+    record_chain(nullifiers.map(|n| n.0.to_bytes()))
+}
+
+/// The same chain over any 32-byte values, sorted ascending first. A BabyBear⁸ election records the SHA-256 of
+/// each N_e (`zkv_api::wide::nullifier_record`): its chain is this one over those values.
+pub fn record_chain(values: impl IntoIterator<Item = [u8; 32]>) -> [u8; 32] {
+    let mut sorted: Vec<[u8; 32]> = values.into_iter().collect();
     sorted.sort_unstable();
     sorted.iter().fold([0; 32], |acc, n| {
         let mut block = [0u8; 64];

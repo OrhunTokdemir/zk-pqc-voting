@@ -12,12 +12,13 @@ use zkv_verify::{Check, CheckId, Event, Own, Problem, Status, Transport, Verdict
 
 use crate::{NO_BALLOTS, tally_lines};
 
-/// What to check besides the signatures, the published lists, Ethereum's records and the final proof.
+/// What to check besides the signatures, the published lists, Ethereum's records and the final proof (a
+/// BabyBear⁸ election has no final proof and is always recounted).
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// Every proof below the final one, not only the few that its key needs.
     pub all_layers: bool,
-    /// Every counted ballot's own proof as well.
+    /// Every counted ballot's own proof as well (always, in a BabyBear⁸ election).
     pub recount: bool,
     /// The voter's receipt file. Read here and compared here; nothing about it is sent.
     pub receipt: Option<PathBuf>,
@@ -79,8 +80,20 @@ pub async fn verify_election<T: Transport>(
             "note  published on Ethereum \"{}\" (chain {}) and Arweave \"{}\"",
             m.ethereum.profile, m.ethereum.chain_id, m.arweave.profile
         ));
+        // A BabyBear⁸ election has no aggregate proof: the recount is its only check of the ballots, so it
+        // always runs (docs/proof-profiles.md).
+        let required = v.report.recount_required();
+        print(&format!(
+            "note  proof profile {}: {}",
+            m.proof_profile.name(),
+            if required {
+                "no aggregate proof; every ballot's own proof is checked (full recount)"
+            } else {
+                "one aggregate proof for all ballots on Ethereum"
+            }
+        ));
         v.final_proof(options.all_layers, &on).await;
-        if options.recount {
+        if options.recount || required {
             v.recount(&on).await;
         }
         // Only a result that its signature and the published records support is shown.
@@ -91,7 +104,7 @@ pub async fn verify_election<T: Transport>(
             }
             if result.valid_ballots == 0 {
                 print(&format!("note: {NO_BALLOTS}"));
-            } else if !options.recount {
+            } else if !options.recount && !required {
                 // Without the recount, the ballots behind this result were checked only through the aggregate proof,
                 // whose in-circuit verifier waits for an upstream fix (Plonky3-recursion PR #484; docs/proof-profiles.md).
                 // The recount verifies every ballot proof with the native verifier and does not depend on it.
