@@ -451,7 +451,7 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] "NIST uyumlu" kuralı ve koddan doğrulanmış standart listesi (README "Uyulan standartlar").
 - [x] Ayrı ispatların boyutu ölçüldü ve belgelendi ([`proof-profiles.md`](docs/proof-profiles.md), "Ayrı ispatların boyutu").
 
-**4b-i. PR: cihaz ve uçtan uca** (`faz-11b-cihaz`; PR 4b ikiye bölündü, karar kaydında)
+**4b-i. PR: cihaz ve uçtan uca** (bitti; PR #35. PR 4b ikiye bölündü, karar kaydında)
 
 - [x] Seçmen cihazı (`crates/wasm`): durum makinesi bir kez yazıldı, oylamanın imzalı profiline göre çalışıyor
       (`zkv_api::profile`, `zkv_circuits::voter`). BabyBear⁸'de geniş C_e ve N_e, BabyBear⁸ ispatları, geniş fiş denetimi; her istek
