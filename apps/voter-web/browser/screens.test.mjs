@@ -275,3 +275,62 @@ test('another ballot with this N_e, a changed language, a second tab', async () 
   // The language is remembered in this browser.
   await second.getByText(en.errors.another_tab).waitFor();
 });
+
+test('a BabyBear⁸ election: the profile is shown, every proof goes in two buckets, the result is checked by recount', async () => {
+  // Services and an application of their own: the election of this world is of the BabyBear⁸ profile
+  // (wide K, C_e and N_e; ~400 KB proofs; docs/proof-profiles.md).
+  const wide = await startServices({ profile: 'babybear8' });
+  const app = await serveApp({
+    v: 1, environment: 'dev', adminKey: wide.adminKey, edevletKey: wide.edevletKey, services: wide.services, maxDelayMs: 20, verifier: VERIFIER,
+  });
+  try {
+    await context?.close();
+    context = await browser.newContext({ locale: 'tr-TR', viewport: { width: 900, height: 900 } });
+    await context.clock.setFixedTime(TIMES.registration * 1000);
+    page = await context.newPage();
+    problems = [];
+    page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+    page.on('pageerror', (e) => problems.push(String(e)));
+    await page.goto(app.origin);
+    const move = async (phase) => {
+      await wide.set({ phase });
+      await context.clock.setFixedTime(TIMES[phase] * 1000);
+      await showElection(tr, phase);
+    };
+
+    await setUp(tr);
+    await move('preparation');
+    const profile = page.locator('dd[data-profile="babybear8"]');
+    await profile.getByText('BabyBear⁸').waitFor();
+    await profile.getByText(tr.election.profile_babybear8).waitFor();
+    await picture('wide-election');
+    await prepareNow(tr, 60_000);
+
+    await move('voting');
+    // While the server takes its time to decide, the running step says why it may take longer.
+    await wide.set({ slowDecisions: 1_000 });
+    await castChoice(tr, 0);
+    await text(tr.progress.wide);
+    await picture('wide-progress');
+    await wide.set({ slowDecisions: 0 });
+    await text(tr.receipt.counted_title);
+    // The receipt's N_e is the wide one: 60 bytes.
+    assert.match(await page.locator('.receipt code').first().textContent(), /^[0-9a-f]{120}$/);
+    // Every request through the relay was padded to this profile's two OHTTP buckets (640 KiB).
+    const buckets = await wide.buckets();
+    assert.ok(buckets.length > 0);
+    assert.ok(buckets.every((b) => b === 2), JSON.stringify(buckets));
+
+    await move('counting');
+    await move('final');
+    await button(tr.election.result).click();
+    await text(tr.result.signed);
+    await text(tr.result.not_verified_here_recount);
+    await picture('wide-result');
+    // The refused password is the one failed request of this path.
+    assert.deepEqual(problems.filter((p) => !/401/.test(p)), []);
+  } finally {
+    app.close();
+    wide.close();
+  }
+});

@@ -51,12 +51,15 @@ export async function serveFiles(mounts) {
   };
 }
 
-/** Starts the test services. They end when this process does, or with `close()`. */
-export async function startServices(binary = join(ROOT, 'target/debug/examples/voter_fixture')) {
+/**
+ * Starts the test services, whose election is of proof profile `profile` (`babybear4` or `babybear8`;
+ * docs/proof-profiles.md). They end when this process does, or with `close()`.
+ */
+export async function startServices({ profile = 'babybear4', binary = join(ROOT, 'target/debug/examples/voter_fixture') } = {}) {
   if (!existsSync(binary)) {
     throw new Error(`${binary} is missing: cargo build -p zk-pqc-voting-devtool --example voter_fixture`);
   }
-  const child = spawn(binary, { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(binary, ['--profile', profile], { stdio: ['pipe', 'pipe', 'inherit'] });
   const [line] = await once(createInterface({ input: child.stdout }), 'line');
   const info = JSON.parse(line);
   const { control, ...services } = info.services;
@@ -71,6 +74,8 @@ export async function startServices(binary = join(ROOT, 'target/debug/examples/v
     reset: () => ask('POST', '/reset'),
     set: (change) => ask('POST', '/set', change),
     seen: () => ask('GET', '/seen'),
+    /** The size of every request the relay forwarded, in OHTTP buckets. */
+    buckets: () => ask('GET', '/buckets'),
     close: () => child.stdin.end(),
   };
 }
