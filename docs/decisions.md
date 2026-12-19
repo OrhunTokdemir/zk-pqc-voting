@@ -2338,3 +2338,33 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   oylamanınkidir; rapor `reports/e2e-babybear8/`. Tarayıcıdaki BabyBear⁸ akışı (`make e2e-web`) 4b-ii'de.
 - **README rozetleri:** üç iş akışının (ci, e2e, guard) `main` dalındaki durumu GitHub'ın kendi rozetiyle; lisans ve Rust sürümü
   shields.io rozetiyle (yalnızca açık metin, kişisel veri yok).
+
+### CI süresi — karar (kullanıcı, 2026-12-19)
+- **Soru:** bir PR'ın CI'ı ~30 dk sürüyor ve geliştirmeyi yavaşlatıyor; testleri ve güvenliği azaltmadan ne yapılabilir?
+- **Ölçüm** (PR #34, GitHub API):
+  - `ci.yml`'nin işleri paralel, en uzunu ~6,5 dk; `heavy` 4,5 dk.
+  - Darboğaz tek `e2e` işi (29,3 dk). Adımları sırayla koşuyordu: birleştirici döngüsü 2,4, `make e2e` 6,2,
+    `make e2e-web` 5,2 ve `make e2e-admin` 13,9 dk.
+  - Panel testinin süresi çoğunlukla gerçek takvim pencerelerini beklemekti: "en kısa sürede" başlangıç 5 dk,
+    hazırlık 4, ara 1, oylama 3 dk.
+- **Seçenekler:** üç uçtan uca seçimi paralel işlere bölmek · buna ek olarak panel testinin takvimini kısaltmak ·
+  testleri main'e ya da geceye ertelemek (reddedildi: PR'da yakalanmayan hata main'e girer).
+- **Karar: bölme ve kısaltma; testlerin tutarlılığı her şeyden önce.** Kullanıcının sözü: "testlerin tutarlılığı en
+  önemlisi; gerekirse eski halinde tutacağız".
+  - **Paralel işler:** `e2e.yml`'de `e2e` (sahte seçmenler, iki profil), `e2e-web` ve `e2e-admin` ayrı koşucularda,
+    aynı anda çalışır.
+    - Üçü aynı sürüm programlarını derlediği için tek bir Rust önbelleğini paylaşır (`shared-key: x86-64-v3-e2e`).
+    - Önbelleği yalnızca en geniş derlemeyi yapan `e2e-admin` yazar. Böylece işler yazmak için yarışmaz ve
+      deponun 10 GB'lık önbellek sınırına (dolu) yeni kopya eklenmez.
+  - **Panel testinin takvimi** (`scripts/demo/demo.e2e.mjs`, yalnızca testin girdisi): kayıt seçilen bir saatte,
+    2–3 dk sonra kapanır; hazırlık 3, oylama 2 dk.
+    - Ara 1 dk kalır. Sihirbazın açıklaması kökün bu arada imzalanmasını ister, yoksa oylama geç açılır.
+    - Ürünün sabitleri ve hazır takvimleri değişmez.
+    - Test, seçmenin hazırlığı ve oyu bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar.
+  - **Kabul:** kısaltma kendi commit'indedir. Yerelde 1, CI'da 3 koşunun hepsi geçmeli ve her pencerede ~60 s pay
+    kalmalı. Bir koşu bile zamanlama yüzünden kırılır ya da pay incelirse takvim eski değerlerine döner;
+    ara bir uzatma denenmez.
+  - **Süreç:** PROGRESS.md'deki "bitti (PR #N)" ilk push'tan önce, tahmin edilen numarayla yazılır. PR açıldıktan
+    sonraki her push, `pull_request` süzgeci PR'ın bütün farkına baktığı için, bütün CI'ı yeniden başlatır.
+    Sonraki PR'a açık PR'ın CI'ı yeşil olunca başlanır; main'in merge sonrası koşusu beklenmez.
+- **Bedel:** koşucu dakikası artar (repo açık olduğu için ücretsiz). Her e2e işi kendi kurulumunu yapar (~1 dk).
