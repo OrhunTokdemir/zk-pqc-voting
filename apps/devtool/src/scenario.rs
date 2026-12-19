@@ -1112,7 +1112,12 @@ async fn full_as<P: Run>(
     // for the aggregator's result folder, verifies it with verifier-cli, compares the server's draft with
     // the proof's statement and signs the result; the aggregator then writes it to the chain and queues
     // the aggregate proof for Arweave, and the server moves the election to `final`.
-    clock.phase("kapanış ve birleştirme");
+    // A BabyBear⁸ election aggregates nothing: its count is a recount of every ballot proof.
+    clock.phase(if P::KEY == "babybear8" {
+        "kapanış ve yeniden sayım"
+    } else {
+        "kapanış ve birleştirme"
+    });
     admin::wait_for(
         &net,
         &id,

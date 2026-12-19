@@ -4,6 +4,9 @@
 //! of `crates/wasm/tests/world` behind real HTTP on loopback, one port per service, as a browser sees the
 //! real ones (other origins, preflight requests). Public test keys only; no database, no chain.
 //!
+//! `voter_fixture [--profile babybear4|babybear8]`: the test election is of that proof profile (default
+//! BabyBear⁴; docs/proof-profiles.md).
+//!
 //! Prints one JSON line with the ports and the two public keys, then serves until its standard input ends
 //! (so it never outlives the test that started it). A control port changes the world:
 //!
@@ -12,6 +15,7 @@
 //!   "rotateGateway": 6}`: every field is optional; `relayStatus` are answers the relay gives instead of
 //!   forwarding, one per request
 //! - `GET /seen`: every request as the services read it, after the OHTTP decryption
+//! - `GET /buckets`: the size of every request the relay forwarded, in OHTTP buckets
 
 #[path = "../../../crates/wasm/tests/world/mod.rs"]
 mod world;
@@ -27,8 +31,9 @@ use axum::http::{HeaderMap, Method, Response, StatusCode, Uri, header};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::net::TcpListener;
-use world::{Fault, World};
+use world::{Fault, Serve, Services};
 use zkv_api::voting::ElectionPhase;
+use zkv_core::suite::{Narrow, Wide};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Service {
@@ -39,14 +44,24 @@ enum Service {
     Control,
 }
 
-#[derive(Default)]
-struct Shared {
-    world: World,
+/// The world of one proof profile `P`, and what the relay answers on its own.
+struct Shared<P: Serve> {
+    world: Services<P>,
     /// Answers of the relay itself, taken one per request before it forwards again.
     relay_status: VecDeque<u16>,
 }
 
-type App = (Service, Arc<Mutex<Shared>>);
+// By hand: a derive would ask `P` itself for a default, and the profiles are markers without one.
+impl<P: Serve> Default for Shared<P> {
+    fn default() -> Self {
+        Self {
+            world: Services::default(),
+            relay_status: VecDeque::new(),
+        }
+    }
+}
+
+type App<P> = (Service, Arc<Mutex<Shared<P>>>);
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase", default)]
@@ -77,14 +92,14 @@ fn respond(headers: &HeaderMap, status: u16, kind: &str, body: Vec<u8>) -> Respo
     r.body(Body::from(body)).unwrap()
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+fn lock<P: Serve>(shared: &Mutex<Shared<P>>) -> MutexGuard<'_, Shared<P>> {
     shared
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-async fn serve(
-    State((service, shared)): State<App>,
+async fn serve<P: Serve + Send + Sync + 'static>(
+    State((service, shared)): State<App<P>>,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
@@ -121,13 +136,14 @@ async fn serve(
     respond(&headers, status, JSON, answer)
 }
 
-fn control(s: &mut Shared, method: &str, path: &str, body: &[u8]) -> world::Answer {
+fn control<P: Serve>(s: &mut Shared<P>, method: &str, path: &str, body: &[u8]) -> world::Answer {
     match (method, path) {
         ("POST", "/reset") => {
             *s = Shared::default();
             (200, b"{}".to_vec())
         }
         ("GET", "/seen") => (200, serde_json::to_vec(&s.world.seen).unwrap()),
+        ("GET", "/buckets") => (200, serde_json::to_vec(&s.world.relayed_buckets).unwrap()),
         ("POST", "/set") => {
             let Ok(change) = serde_json::from_slice::<Change>(body) else {
                 return (400, b"{}".to_vec());
@@ -160,7 +176,18 @@ fn control(s: &mut Shared, method: &str, path: &str, body: &[u8]) -> world::Answ
 
 #[tokio::main]
 async fn main() {
-    let shared = Arc::new(Mutex::new(Shared::default()));
+    // The one option: the test election's proof profile.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] | ["--profile", "babybear4"] => run::<Narrow>("babybear4").await,
+        ["--profile", "babybear8"] => run::<Wide>("babybear8").await,
+        _ => panic!("usage: voter_fixture [--profile babybear4|babybear8]"),
+    }
+}
+
+/// Serves the world of profile `P` (named `profile` in the first line) until standard input ends.
+async fn run<P: Serve + Send + Sync + 'static>(profile: &str) {
+    let shared = Arc::new(Mutex::new(Shared::<P>::default()));
     let mut ports = serde_json::Map::new();
     for (name, service) in [
         ("edevlet", Service::Edevlet),
@@ -173,7 +200,7 @@ async fn main() {
         let origin = format!("http://{}", listener.local_addr().unwrap());
         ports.insert(name.into(), origin.into());
         let app = Router::new()
-            .fallback(serve)
+            .fallback(serve::<P>)
             .with_state((service, shared.clone()));
         tokio::spawn(async move { axum::serve(listener, app).await });
     }
@@ -181,6 +208,7 @@ async fn main() {
     println!(
         "{}",
         json!({
+            "profile": profile,
             "adminKey": admin,
             "edevletKey": edevlet,
             "services": ports,

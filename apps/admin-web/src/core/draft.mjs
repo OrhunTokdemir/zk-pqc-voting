@@ -26,6 +26,19 @@ export const TIMES = ['registration_cutoff', 'preparation_start', 'preparation_e
 /** An empty candidate. `key` only tells React which row is which. `image` is `{ bytes, data, url }` or `null`. */
 export const emptyCandidate = () => ({ key: crypto.randomUUID(), name: '', description: '', image: null });
 
+/** The proof profiles a draft can ask for (docs/proof-profiles.md), with their names. BabyBear⁴ comes first: the default. */
+export const PROFILES = { babybear4: 'BabyBear⁴', babybear8: 'BabyBear⁸' };
+
+/**
+ * The proof profile of a manifest or a draft request: `{ key, group }`. A manifest has it as serde writes
+ * `ProofProfile` (`{ babybear4: { group_size } }` or `'babybear8'`); a draft request only names it, and the
+ * server adds BabyBear⁴'s group size (`group` is then `null`).
+ */
+export function profileOf(profile) {
+  if (profile === 'babybear8') return { key: 'babybear8', group: null };
+  return { key: 'babybear4', group: profile?.babybear4?.group_size ?? null };
+}
+
 /** A new form at `now` (Unix seconds), with a schedule that can be used as it is. */
 export function emptyForm(now) {
   const plan = emptyPlan(now);
@@ -37,6 +50,7 @@ export function emptyForm(now) {
     max_age: '',
     provinces: [],
     max_voters: '1024',
+    proof_profile: 'babybear4',
     /** How the schedule was chosen; the five times below are what counts. */
     plan,
     ...timesOf(plan, now),
@@ -63,6 +77,7 @@ export function copied(manifest, images) {
     max_age: max === null ? '' : String(max),
     provinces: [...provinces],
     max_voters: String(2 ** manifest.tree_depth),
+    proof_profile: profileOf(manifest.proof_profile).key,
     plan: blankPlan(),
     ...Object.fromEntries(TIMES.map((key) => [key, ''])),
   };
@@ -174,5 +189,6 @@ export function request(form) {
     },
     schedule: Object.fromEntries(TIMES.map((key) => [key, parseLocal(form[key])])),
     tree_depth: depthFor(whole(form.max_voters)),
+    proof_profile: form.proof_profile,
   };
 }

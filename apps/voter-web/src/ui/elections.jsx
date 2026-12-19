@@ -11,6 +11,12 @@ import { CandidateImage, ImageProblem, useCandidateImages } from './images.jsx';
 import { ActionForm, Code, ErrorNotice, Notice, saveFile, Screen, Time, useNow } from './parts.jsx';
 import { grouped, nextDate, preparation } from '../core/groups.mjs';
 
+/** The proof profiles' names (docs/proof-profiles.md), by the device's `proof_profile`. */
+export const PROFILE_NAMES = { babybear4: 'BabyBear⁴', babybear8: 'BabyBear⁸' };
+
+/** The steps that make or send a proof: in a BabyBear⁸ election they take longer (larger proofs, two buckets). */
+const PROOF_STEPS = new Set(['permit_proof', 'permit', 'ballot_proof', 'ballot']);
+
 /** The name of choice `vote`: a candidate, or the blank vote after the last one. */
 export function useChoiceName() {
   const t = useTranslations('election');
@@ -115,7 +121,7 @@ export function Election({ id, onBack, openResult }) {
         <Notice kind="danger" title={t('changed_title')}>{t('changed')}</Notice>
       ) : (
         <>
-          {running ? <Progress step={running} /> : <ErrorNotice code={error} />}
+          {running ? <Progress step={running} wide={election.proof_profile === 'babybear8'} /> : <ErrorNotice code={error} />}
           {!running && <Step election={election} />}
           {(ballot.step === 'counted' || ballot.step === 'other') && <Receipt election={election} />}
           {phase === 'final' && (
@@ -141,6 +147,13 @@ export function Election({ id, onBack, openResult }) {
           </div>
         ))}
         <div>
+          <dt>{t('proof_profile')}</dt>
+          <dd data-profile={election.proof_profile}>
+            {PROFILE_NAMES[election.proof_profile]}
+            <small>{t(`profile_${election.proof_profile}`)}</small>
+          </dd>
+        </div>
+        <div>
           <dt>{t('id')}</dt>
           <dd>
             <Code>{id}</Code>
@@ -151,12 +164,14 @@ export function Election({ id, onBack, openResult }) {
   );
 }
 
-function Progress({ step }) {
+/** A running step. `wide`: the election is of the BabyBear⁸ profile, whose proofs are larger. */
+function Progress({ step, wide }) {
   const t = useTranslations('progress');
   return (
     <div className="progress" role="status">
       <progress aria-label={t('running')} />
       <p>{t(step)}</p>
+      {wide && PROOF_STEPS.has(step) && <small>{t('wide')}</small>}
       <small>{t('keep_open')}</small>
     </div>
   );

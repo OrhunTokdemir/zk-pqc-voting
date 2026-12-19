@@ -125,6 +125,7 @@ make test-db        # PostgreSQL testleri (göçler, iş kuyruğu, erişim ayrı
 make e2e            # 8 sahte seçmenle bütün bir oylama (Anvil + ArLocal); rapor: reports/e2e/report.html
 make demo           # sahte oylama: tek sayfadan yönetici, seçmen ya da ikisi birden olun
 make e2e-web        # aynı oylama, bir seçmen de tarayıcıdaki uygulamayla (ARGS=--manual: tarayıcıyı siz kullanırsınız)
+                    # e2e ve e2e-web'de PROFILE=babybear8: oylama BabyBear⁸ profilinde
 make help           # bütün hedefler
 ```
 

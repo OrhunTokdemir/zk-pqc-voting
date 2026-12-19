@@ -41,6 +41,7 @@ test('a copy brings everything but the schedule, which has to be chosen', () => 
     name: 'Eski', candidates: [candidate(1, 'A', 'digest'), candidate(2, 'B')], blank_vote: false, tree_depth: 7,
     voter_criteria: { min_age: 18, max_age: 30, provinces: [6, 34] },
     schedule: { registration_cutoff: 1, preparation_start: 1, preparation_end: 2, voting_start: 2, voting_end: 3 },
+    proof_profile: { babybear4: { group_size: 8 } },
   };
   const images = [{ number: 1, data: 'AAAA' }];
   const form = copied(manifest, images);
@@ -53,8 +54,10 @@ test('a copy brings everything but the schedule, which has to be chosen', () => 
   assert.deepEqual(rest, {
     name: 'Eski',
     candidates: [{ name: 'A', description: 'A\nikinci satır', image: 'AAAA' }, { name: 'B', description: 'B\nikinci satır', image: null }],
-    blank_vote: false, voter_criteria: manifest.voter_criteria, tree_depth: 7,
+    blank_vote: false, voter_criteria: manifest.voter_criteria, tree_depth: 7, proof_profile: 'babybear4',
   });
+  // The profile comes along as the name a draft asks for (the server sets the group size again).
+  assert.equal(request(copied({ ...manifest, proof_profile: 'babybear8' }, images)).proof_profile, 'babybear8');
   assert.equal(form.candidates[0].image.bytes, 3);
   assert.equal(copied({ ...manifest, voter_criteria: { min_age: 0, max_age: null, provinces: [] } }, []).max_age, '');
   assert.equal(lacksPictures(manifest, images), false);

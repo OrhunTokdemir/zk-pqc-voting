@@ -15,7 +15,7 @@ import { TEXTS } from '../demo/page/texts.mjs';
 import { Demo, LENGTHS, options } from '../demo/run.mjs';
 import { serve } from '../demo/server.mjs';
 
-const ASK = { voters: 8, length: 'short', signing: 'automatic', cheating: false, lang: 'en' };
+const ASK = { voters: 8, length: 'short', signing: 'automatic', cheating: false, profile: 'babybear4', lang: 'en' };
 const TOKEN = 'ab'.repeat(32);
 const root = mkdtempSync(join(tmpdir(), 'zkv-demo-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -47,7 +47,15 @@ test('only known choices become options, and never another network', () => {
   assert.ok(!args.includes('--panel') && !args.includes('--invalid'));
   const byHand = options({ ...ASK, signing: 'panel', length: undefined, cheating: true });
   assert.ok(byHand.includes('--panel') && byHand.includes('--invalid') && !byHand.includes('--register'));
-  for (const bad of [{ voters: 1 }, { voters: 65 }, { voters: '8' }, { voters: 8.5 }, { signing: '--eth' }, { length: 'toString' }, { length: '' }, { cheating: 'x' }, { voters: 7, cheating: true }]) {
+  // The fake voters prove in the profile asked for; a BabyBear⁸ election has no group size.
+  const profileOf = (a) => a[a.indexOf('--profile') + 1];
+  assert.equal(profileOf(args), 'babybear4');
+  assert.ok(args.includes('--group-size'));
+  const wide = options({ ...ASK, profile: 'babybear8' });
+  assert.equal(profileOf(wide), 'babybear8');
+  assert.ok(!wide.includes('--group-size'));
+  assert.equal(profileOf(options({ ...ASK, signing: 'panel', profile: 'babybear8' })), 'babybear8');
+  for (const bad of [{ voters: 1 }, { voters: 65 }, { voters: '8' }, { voters: 8.5 }, { signing: '--eth' }, { length: 'toString' }, { length: '' }, { cheating: 'x' }, { voters: 7, cheating: true }, { profile: undefined }, { profile: '--eth' }, { profile: 'toString' }]) {
     assert.throws(() => options({ ...ASK, ...bad }), Error, JSON.stringify(bad));
   }
   assert.throws(() => options(), Error);
@@ -78,6 +86,14 @@ test('a run starts the services, then the panel, and gives a new login link each
   assert.equal((await demo.view()).voter, null);
   demo.startedAt = 0;
   assert.deepEqual((await demo.view()).voter, { identity: 'TEST-x-guest', password: 'pw' });
+
+  // devtool refuses an election from the panel, then takes the next one: the page shows the reason only meanwhile.
+  programs[0].stderr.write('devtool: sahte seçmenler bu oylamaya katılamaz: ispat profili BabyBear⁸ (bu koşu --profile babybear4 ile başladı). Yeni bir oylama hazırlayın.\n');
+  await until(() => demo.refused !== null);
+  assert.match((await demo.view()).refused, /^ispat profili BabyBear⁸/);
+  programs[0].stderr.write('devtool: sahte seçmenler bu oylamaya katılıyor: Deneme\n');
+  await until(() => demo.refused === null);
+  assert.equal((await demo.view()).refused, null);
 
   programs[0].stdout.write('e2e: the mock election is finished\n');
   await until(() => demo.state === 'finished');

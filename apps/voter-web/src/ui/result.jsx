@@ -72,6 +72,9 @@ export function Result({ id, onBack }) {
   }, [id]);
   if (!election) return null;
   const { ethereum, arweave, ballot } = election;
+  // In a BabyBear⁸ election the item of kind `aggregate-proof` is the signed result without a proof
+  // (docs/proof-profiles.md): it is named for what it holds.
+  const itemKind = (k) => (k === 'aggregate-proof' && election.proof_profile === 'babybear8' ? 'result-packet' : k);
   const share = (part, whole) => (whole > 0 ? format.number(part / whole, { style: 'percent', maximumFractionDigits: 1 }) : '–');
 
   return (
@@ -124,7 +127,8 @@ export function Result({ id, onBack }) {
               <dd>{share(result.valid_ballots, result.eligible)}</dd>
             </div>
           </dl>
-          <p>{t('not_verified_here')}</p>
+          {/* A BabyBear⁸ election has no aggregate proof: the count is checked ballot by ballot. */}
+          <p>{t(election.proof_profile === 'babybear8' ? 'not_verified_here_recount' : 'not_verified_here')}</p>
         </>
       )}
       {(ballot.step === 'counted' || ballot.step === 'other') && (
@@ -160,7 +164,7 @@ export function Result({ id, onBack }) {
             <dl>
               {publication.items.map((item) => (
                 <div key={`${item.kind}-${item.sha256}`}>
-                  <dt>{kind.has(item.kind) ? kind(item.kind) : item.kind}</dt>
+                  <dt>{kind.has(itemKind(item.kind)) ? kind(itemKind(item.kind)) : item.kind}</dt>
                   <dd>
                     {item.arweave_id ? <Code>{item.arweave_id}</Code> : t('not_uploaded')}
                     <small>SHA-256: <Code>{item.sha256}</Code></small>

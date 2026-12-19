@@ -23,6 +23,12 @@
           <label class="choice"><input type="radio" name="signing" value="automatic" checked> <span data-text="signing_automatic"></span></label>
           <label class="choice"><input type="radio" name="signing" value="panel"> <span data-text="signing_panel"></span></label>
         </fieldset>
+        <fieldset>
+          <legend data-text="profile"></legend>
+          <label class="choice"><input type="radio" name="profile" value="babybear4" checked> <span data-text="profile_babybear4"></span></label>
+          <label class="choice"><input type="radio" name="profile" value="babybear8"> <span data-text="profile_babybear8"></span></label>
+          <small id="profile-panel" data-text="profile_panel"></small>
+        </fieldset>
         <div id="length-part">
           <label for="length" data-text="length"></label>
           <select id="length">
@@ -37,6 +43,7 @@
 
       <section id="running" hidden aria-live="polite">
         <p id="status" class="status"></p>
+        <p id="refused" class="status failed" hidden></p>
         <div id="elections"></div>
         <div id="doors" class="doors">
           <div class="door">

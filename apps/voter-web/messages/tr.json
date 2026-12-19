@@ -143,7 +143,10 @@
     "counting": "Oylama kapandı, oylar sayılıyor. Sonuç imzalanınca burada görünür.",
     "find_text": "Aynı 24 kelimeyi taşıyan başka bir cihazdan oy verdiyseniz fişini buraya alabilirsiniz.",
     "find": "Verilmiş oyu ara",
-    "no_ballot": "Bu cihazda bu oylama için bir oy yok."
+    "no_ballot": "Bu cihazda bu oylama için bir oy yok.",
+    "proof_profile": "İspat profili",
+    "profile_babybear4": "Oylar gruplar hâlinde tek bir birleşik ispatta toplanır. Her ispat ~120 KB.",
+    "profile_babybear8": "Daha geniş özetler ve en az 128 bitlik kanıtlanabilir ispat güvenliği. Birleşik ispat yok: sayım her oyun ispatını tek tek denetler. Her ispat ~400 KB."
   },
   "progress": {
     "running": "İşlem sürüyor",
@@ -156,7 +159,8 @@
     "earlier_ballot": "Daha önce verilmiş bir oy aranıyor…",
     "voting_tree": "Oylama ağacı indiriliyor…",
     "ballot_proof": "Oyunuzun ispatı hazırlanıyor…",
-    "ballot": "Oy gönderiliyor ve fiş bekleniyor…"
+    "ballot": "Oy gönderiliyor ve fiş bekleniyor…",
+    "wide": "Bu oylamanın ispatları daha büyük (BabyBear⁸, ~400 KB): hazırlanmaları ve gönderilmeleri biraz daha uzun sürebilir."
   },
   "rejected": {
     "bad_permit": "Taahhüt reddedildi: izin geçersiz. Yeniden hazırlanın.",
@@ -215,7 +219,8 @@
     "ballot_proofs": "Oy ispatları",
     "layer_proofs": "Ara katman ispatları",
     "uploaded": "{uploaded, number} / {total, number} yüklendi",
-    "not_uploaded": "Henüz yüklenmedi"
+    "not_uploaded": "Henüz yüklenmedi",
+    "not_verified_here_recount": "Bu sayfa yalnızca imzayı denetler. Bu oylamada birleşik ispat yok: bağımsız doğrulayıcı sayımı, her oyun ispatını tek tek denetleyerek doğrular."
   },
   "kind": {
     "manifest": "Bildirge",
@@ -225,7 +230,8 @@
     "ballot-proof": "Oy ispatı",
     "ballot-list": "Sayılan oylar listesi",
     "layer-proof": "Ara katman ispatı",
-    "aggregate-proof": "Birleşik ispat"
+    "aggregate-proof": "Birleşik ispat",
+    "result-packet": "İmzalı sonuç (ispatsız)"
   },
   "settings": {
     "title": "Ayarlar",

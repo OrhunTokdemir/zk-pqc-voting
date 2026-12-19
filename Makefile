@@ -127,8 +127,8 @@ e2e: disk-check ## Whole election, 8 fake voters through the relay on Anvil + Ar
 
 # The same system, and one more voter who uses the voter application in a browser (the guest). ARGS=--manual
 # leaves the browser to you: registration, preparation, ballot and result by hand.
-e2e-web: disk-check wasm-pkg voter-web verifier-web ## make e2e plus a voter in a real browser and the verifier page (Playwright; ARGS=--manual: yourself)
-	ZKV_CONFIG=e2e E2E_WEB_REPORTERS="$(NODE_TEST_REPORTERS)" scripts/e2e --web $(ARGS)
+e2e-web: disk-check wasm-pkg voter-web verifier-web ## make e2e plus a voter in a real browser and the verifier page (Playwright; ARGS=--manual: yourself; PROFILE=babybear8)
+	ZKV_CONFIG=e2e E2E_PROFILE="$(PROFILE)" E2E_WEB_REPORTERS="$(NODE_TEST_REPORTERS)" scripts/e2e --web $(ARGS)
 
 # One page on this computer (http://127.0.0.1:3004) that runs mock elections with development keys, Anvil and
 # ArLocal, and opens the panel and the voter application of the running one. Ctrl-C stops everything.

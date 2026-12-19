@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { ErrorNotice, Field, Notice, Screen, useNow } from '../../../voter-web/src/ui/parts.jsx';
-import { STEPS, TIMES, LIMITS, copied, emptyCandidate, emptyForm, lacksPictures, planned, problems, request } from '../core/draft.mjs';
+import { PROFILES, STEPS, TIMES, LIMITS, copied, emptyCandidate, emptyForm, lacksPictures, planned, problems, request } from '../core/draft.mjs';
 import { PARTS, PRESETS, UNITS, timesOf } from '../core/plan.mjs';
 import { PROVINCES } from '../core/provinces.mjs';
 import { parseLocal } from '../core/times.mjs';
@@ -257,6 +257,17 @@ function VotersStep({ form, set }) {
         value={form.max_voters}
         onChange={(e) => set({ max_voters: e.target.value })}
       />
+      {/* The proof profile is signed with the rest: it decides the voters' proofs, how the count is proved and what
+          a verifier downloads (docs/proof-profiles.md). */}
+      <fieldset>
+        <legend>{t('proof_profile')}</legend>
+        {Object.entries(PROFILES).map(([key, name]) => (
+          <label key={key} className="check">
+            <input type="radio" name="proof_profile" checked={form.proof_profile === key} onChange={() => set({ proof_profile: key })} /> {name}
+            <small>{t(`profile_${key}`)}</small>
+          </label>
+        ))}
+      </fieldset>
       <fieldset>
         <legend>{t('provinces')}</legend>
         <p>{form.provinces.length === 0 ? t('provinces_all') : t('provinces_chosen', { count: form.provinces.length })}</p>

@@ -36,6 +36,22 @@ async fn commitment_state(h: &Harness, b: u8) -> (StatusCode, Option<CommitmentS
     (a.status, state)
 }
 
+/// The decision on voter `b`'s commitment, starting from the server's first answer `first`: while it is
+/// `pending` the status is asked again, as a device does. The server answers `pending` when its worker needs
+/// longer than a second, which happens on a busy machine; the decision itself is what the tests check.
+async fn decided(h: &Harness, b: u8, first: CommitmentState) -> Option<CommitmentState> {
+    let mut state = Some(first);
+    // At most 30 s: far longer than one permit proof takes to verify, even in a debug build.
+    for _ in 0..300 {
+        if state != Some(CommitmentState::Pending) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        state = commitment_state(h, b).await.1;
+    }
+    state
+}
+
 #[tokio::test]
 #[ignore = "needs PostgreSQL: make test-db"]
 async fn a_commitment_is_verified_and_accepted_once() {
@@ -49,15 +65,10 @@ async fn a_commitment_is_verified_and_accepted_once() {
     let answer: CommitmentResponse = a.json();
     assert_eq!(answer.commitment, voter(1).commitment(&election()));
     // The answer may still be `pending` on a slow machine; the device then asks again.
-    let mut state = Some(answer.state);
-    for _ in 0..300 {
-        if state != Some(CommitmentState::Pending) {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        state = commitment_state(&h, 1).await.1;
-    }
-    assert_eq!(state, Some(CommitmentState::Accepted));
+    assert_eq!(
+        decided(&h, 1, answer.state).await,
+        Some(CommitmentState::Accepted)
+    );
 
     // Sending it again answers `accepted` without recording anything new.
     let again: CommitmentResponse = post_json(&h, "/v1/commitments", &commitment_body(1, &proof))
@@ -163,8 +174,8 @@ async fn the_preparation_ends_early_by_signature() {
     let proof = permit_proof(1, &tree);
     let a = post_json(&h, "/v1/commitments", &commitment_body(1, &proof)).await;
     assert_eq!(
-        a.json::<CommitmentResponse>().state,
-        CommitmentState::Accepted
+        decided(&h, 1, a.json::<CommitmentResponse>().state).await,
+        Some(CommitmentState::Accepted)
     );
     assert_eq!(h.tick().await.frozen, 0);
     h.set_time(early);
@@ -239,8 +250,8 @@ async fn bad_commitments_are_refused_or_rejected() {
         .await
         .json();
     assert_eq!(
-        a.state,
-        CommitmentState::Rejected(CommitmentRejection::InvalidProof)
+        decided(&h, 1, a.state).await,
+        Some(CommitmentState::Rejected(CommitmentRejection::InvalidProof))
     );
     assert_eq!(
         commitment_state(&h, 1).await.1,
@@ -250,7 +261,10 @@ async fn bad_commitments_are_refused_or_rejected() {
     let a: CommitmentResponse = post_json(&h, "/v1/commitments", &commitment_body(1, &proof1))
         .await
         .json();
-    assert_eq!(a.state, CommitmentState::Accepted);
+    assert_eq!(
+        decided(&h, 1, a.state).await,
+        Some(CommitmentState::Accepted)
+    );
     assert_eq!(
         commitment_state(&h, 1).await.1,
         Some(CommitmentState::Accepted)

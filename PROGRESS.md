@@ -473,8 +473,14 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] Panel testinin takvimi test koşusu için kısaltıldı (kayıt 2–3 dk sonra, hazırlık 3, ara 1, oylama 2 dk); test pencere
       payını raporuna yazıyor; kabul ölçütü yerelde 1 ve CI'da 3 koşu, her pencerede ~60 s pay.
 
-**4b-ii. PR: ekranlar** (`faz-11b-ekranlar`) — seçmen uygulamasında profil adı ve açıklaması (TR + EN), BabyBear⁸ ispat süresine ve
-boyutuna uygun ilerleme metni, tarayıcıda BabyBear⁸ akışı testi (`make e2e-web` profili dahil); panel sihirbazında profil seçimi
-(BabyBear⁴ grup boyutuyla ya da BabyBear⁸, TR + EN açıklama) ve tarayıcı testi; ilgili README'ler.
+**4b-ii. PR: ekranlar** (bitti; PR #37. Karar kaydında "Ekranlar — teknik")
+
+- [x] Seçmen uygulaması: oylamanın ispat profili adıyla ve tek cümlelik anlamıyla (TR + EN); BabyBear⁸ ispatları sürerken not;
+      sonuç sayfası doğrulamanın yeniden sayımla olduğunu söylüyor. Tarayıcı testi BabyBear⁸ oylamasında 2 kovayı ve 120 hex N_e'yi
+      görüyor.
+- [x] Panel: sihirbazda BabyBear⁴ / BabyBear⁸ seçimi (açıklamalı, BabyBear⁴ önceden seçili); içerikte "İspat profili" ve "Sayımın
+      ispatı"; BabyBear⁸'in Arweave öğesi "imzalı sonuç (ispatsız)", imzalı sonucun notu yeniden sayım; kopya profili getiriyor.
+- [x] `make e2e-web PROFILE=babybear8`; CI'da `e2e-web` iki profilde aynı anda.
+- [x] Sahte oylama sayfası (`make demo`): sahte seçmenlerin ispat profili seçiliyor; devtool'un reddettiği oylamanın nedeni sayfada.
 
 **5. PR: ölçüm ve kapanış** — `docs/METRICS.md` (native, AVX2, WASM, tarayıcı, 1.024 oyluk yeniden sayım), README güvenlik tablosu.

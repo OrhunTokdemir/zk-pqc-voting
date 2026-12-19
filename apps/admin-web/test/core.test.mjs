@@ -61,7 +61,10 @@ test('a new form has a usable schedule; a finished one becomes the request', () 
     voter_criteria: { min_age: 18, max_age: 65, provinces: [6, 34] },
     schedule: Object.fromEntries(TIMES.map((k) => [k, parseLocal(form[k])])),
     tree_depth: 7,
+    // A new form asks for the default profile; the server adds BabyBear⁴'s group size.
+    proof_profile: 'babybear4',
   });
+  assert.equal(request({ ...form, proof_profile: 'babybear8' }).proof_profile, 'babybear8');
   assert.deepEqual([1, 2, 3, 4, 5, 1023, 1024].map(depthFor), [1, 1, 2, 2, 3, 10, 10]);
 });
 

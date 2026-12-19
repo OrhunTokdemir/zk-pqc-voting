@@ -534,3 +534,48 @@ test('a copied election brings its content and pictures, and no date', async () 
   await text(tr.wizard.copied_no_pictures);
   assert.deepEqual(problems.filter((p) => !/404/.test(p)), []);
 });
+
+test('a BabyBear⁸ election: the wizard asks for it, the content says it, the result rests on the recount', async () => {
+  await button(tr.elections.new).click();
+  await page.getByLabel(tr.wizard.name, { exact: true }).fill('Geniş kurul');
+  const names = page.getByLabel(tr.wizard.candidate_name, { exact: true });
+  await names.nth(0).fill('Bir');
+  await names.nth(1).fill('İki');
+  await button(tr.wizard.next).click();
+  // BabyBear⁴ unless the person chooses otherwise; each choice says what it means.
+  const profile = (name) => page.getByRole('radio', { name: new RegExp(`^${name}`) });
+  assert.equal(await profile('BabyBear⁴').isChecked(), true);
+  await text(tr.wizard.profile_babybear8);
+  await profile('BabyBear⁸').check();
+  await picture('wizard-profile');
+  await button(tr.wizard.next).click();
+  await button(tr.wizard.preset_quick).click();
+  await button(tr.wizard.next).click();
+  await text(tr.wizard.summary);
+  await text('BabyBear⁸');
+  await text(tr.manifest.count_recount);
+  await button(tr.wizard.create).click();
+  await heading('Geniş kurul');
+  await text('BabyBear⁸');
+  const [{ body }] = sent('/v1/admin/drafts').filter((r) => r.method === 'POST');
+  assert.equal(body.proof_profile, 'babybear8');
+
+  // A published one: its content, its result packet on Arweave and what its signed result rests on.
+  const w = fake.world;
+  const counted = w.elections[2];
+  counted.manifest.proof_profile = 'babybear8';
+  counted.phase = 'final';
+  counted.publication.items.push({ kind: 'aggregate-proof', sha256: '0a'.repeat(32), arweave_id: 'arweave-id-2' });
+  w.tally.signed = { statement: { tally: [4, 2, 1], eligible: 8, commitments: 8, valid_ballots: 7 }, signature: 'x' };
+  await button(tr.app.elections).click();
+  await card('Sayılan oylama').click();
+  await text(`${tr.kind['result-packet']} (Arweave)`);
+  assert.equal(await page.getByText(`${tr.kind['aggregate-proof']} (Arweave)`).count(), 0);
+  await page.getByText(tr.election.content).click();
+  await text(tr.manifest.count_recount);
+  await button(tr.election.open_result).click();
+  await text(tr.result.official_recount);
+  assert.equal(await page.getByText(tr.result.official, { exact: true }).count(), 0);
+  await picture('wide-result');
+  clean();
+});
