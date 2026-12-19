@@ -389,3 +389,63 @@ pub fn decode_canonical(bytes: &[u8]) -> Option<Proof> {
         .ok()
         .filter(|p| serialize(p) == bytes)
 }
+
+// --- Counting -------------------------------------------------------------------------------------------------
+
+/// What the BabyBear⁸ ballot proofs of one election are verified against: the administration-signed wide
+/// voting root, the election id, and the manifest's tree depth and choice count. The BabyBear⁸ counterpart of
+/// [`crate::ballot::ElectionShape`]; a separate type, so that one profile's root never stands for the other's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElectionShape {
+    pub voting_root: WideDigest,
+    pub election_id: ElectionId,
+    pub tree_depth: usize,
+    pub choices: u32,
+}
+
+impl ElectionShape {
+    /// The statement a ballot `(nullifier, vote)` of this election proves.
+    pub fn public(&self, nullifier: Nullifier, vote: Vote) -> BallotPublic {
+        BallotPublic {
+            voting_root: self.voting_root,
+            election_id: self.election_id,
+            nullifier,
+            vote,
+        }
+    }
+}
+
+/// A counted BabyBear⁸ ballot: the wide N_e, the vote and the proof bytes. Holds no identity, leaf or path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ballot {
+    pub nullifier: Nullifier,
+    pub vote: Vote,
+    pub proof: Vec<u8>,
+}
+
+impl Ballot {
+    /// Decodes the proof (only its canonical bytes, [`decode_canonical`]) and verifies it for this election.
+    /// A vote outside the choices, malformed bytes and a proof that does not verify are errors.
+    pub fn verify(&self, shape: &ElectionShape) -> Result<(), CircuitError> {
+        let proof = decode_canonical(&self.proof)
+            .ok_or_else(|| CircuitError::Verify("malformed proof".into()))?;
+        verify_ballot(
+            &proof,
+            &shape.public(self.nullifier, self.vote),
+            shape.tree_depth,
+            shape.choices,
+        )
+    }
+}
+
+/// [`Ballot::verify`] of every ballot, in order: on all cores natively, one after another in a browser (the
+/// Web Worker has one thread). The count of a BabyBear⁸ election is exactly this, for every counted ballot.
+pub fn verify_ballots(ballots: &[Ballot], shape: &ElectionShape) -> Vec<Result<(), CircuitError>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use p3_maybe_rayon::prelude::*;
+        ballots.par_iter().map(|b| b.verify(shape)).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    ballots.iter().map(|b| b.verify(shape)).collect()
+}

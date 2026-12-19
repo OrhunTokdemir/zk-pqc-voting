@@ -302,6 +302,24 @@ impl BallotList {
             .ok()
             .map(|i| self.entries[i].vote)
     }
+
+    /// The list's record on Ethereum: the SHA-256 of each N_e, ascending ([`nullifier_record`]).
+    pub fn nullifier_record(&self) -> Vec<[u8; 32]> {
+        nullifier_record(self.entries.iter().map(|e| &e.nullifier))
+    }
+}
+
+/// What a BabyBear⁸ election records in `NullifierRegistry` (docs/decisions.md, "Faz 11b", "Zincir"): a 60-byte
+/// N_e does not fit the contract's `bytes32`, so each N_e is recorded as the SHA-256 of its canonical bytes,
+/// in ascending order of these values. The aggregator writes this record (`nullifiers.bin`) and every verifier
+/// rebuilds it from the published list.
+pub fn nullifier_record<'a>(nullifiers: impl IntoIterator<Item = &'a Nullifier>) -> Vec<[u8; 32]> {
+    let mut record: Vec<[u8; 32]> = nullifiers
+        .into_iter()
+        .map(|n| zkv_pq_crypto::hash::sha256(&n.0.to_bytes()))
+        .collect();
+    record.sort_unstable();
+    record
 }
 
 // --- Checks ----------------------------------------------------------------------------------------------------
