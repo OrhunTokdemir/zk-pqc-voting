@@ -181,6 +181,12 @@ Bir uç iki profilin gövdesini aynı JSON'dan okur (`Profiled`); 64 ve 120 kara
 sığmaz, bu yüzden bir gövde iki türe birden uymaz. *İş:* Rust (`--features aws-lc`). *Karar:* Faz 11b,
 "Servisler — teknik (PR 3b)".
 
+### `crates/api/src/profile.rs`
+**Özet:** Seçmen cihazının iki profili: her profil kendi bildirgesininki ve isteklerini kendi kova sayısına dolguluyor (BabyBear⁴ 1, BabyBear⁸ 2); C_e ve N_e profilin kendi değerleri (64 ve 120 hex); geniş bir oy isteği dar gövde olarak okunmuyor.
+
+Cihazın adımları bu arayüz üzerinden bir kez yazılır (`crates/wasm/src/device.rs`, devtool); bir profilin değeri
+öteki profilin isteğine karışırsa burada yakalanır. *İş:* Rust (`--features aws-lc`). *Karar:* Faz 11b, "PR 4b'nin bölünmesi".
+
 ### `crates/api/src/publication.rs`
 **Özet:** Arweave öğeleri: (N_e, oy) listesi kesin artan ve tekrarsız, kanonik olmayan bayt reddediliyor; index alanları birbiriyle tutarlı; etiket adları Node yazıcısıyla aynı; `Proof-Id` 64 hex (BabyBear⁴) ya da 120 hex (BabyBear⁸) okunuyor, başka uzunluk ve büyük harf reddediliyor.
 
@@ -243,6 +249,12 @@ sayılarla tutarlı kalmalı. BabyBear⁸ profili için test, kanıtlanabilir sa
 çakışma sınırı, sponge ve sorgucu kapasitesi ya da tuz 128 bitin altına düşerse, ya da buradaki parametreler ispatı
 üreten yapılandırmadan (`stark_bb8`) ayrılırsa kırılır. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre
 incelemesi"; Faz 2, "Birleştirme ispatının güvenliği"; Faz 11b, "FRI parametreleri".
+
+### `crates/circuits/src/voter.rs`
+**Özet:** Seçmen ispatlarının iki profil için ortak arayüzü: izin ve oy ispatı her profilde kendi açık değerleriyle doğrulanıyor; başkasının C_e'si ya da N_e'si, başka oylama, başka oy ve bozuk bayt reddediliyor; seçenek dışı oy ispatlanmıyor.
+
+Arayüz yalnızca profilin kendi ispatlayıcısını ve doğrulayıcısını çağırır; devreler değişmez. Cihaz ve devtool ispatlarını
+buradan üretir. *İş:* Rust. *Karar:* Faz 11b, "PR 4b'nin bölünmesi".
 
 ### `crates/circuits/tests/voter_proofs.rs`
 **Özet:** İki seçmen ispatı: dürüst ispatlar doğrulanıyor; yanlış kök, oylama kimliği, C_e, N_e, seçenek dışı oy ve değiştirilmiş açık girdi reddediliyor.
@@ -635,14 +647,14 @@ saymaz. Oturum varken bile başka siteden başlatılan POST, `Origin`'i yüzünd
 *Karar:* Faz 10, "Panel oturumu".
 
 ### `services/admin-api/tests/drafts.rs`
-**Özet:** Panelin taslağı geçerli, imzasız bir bildirgeye tamamlanıyor; hatalı takvim, aday ve resim reddediliyor; taslak yayımlanana kadar silinebiliyor.
+**Özet:** Panelin taslağı geçerli, imzasız bir bildirgeye tamamlanıyor; bildirge taslağın istediği ispat profilini taşıyor (verilmezse BabyBear⁴); hatalı takvim, aday, resim ve profil reddediliyor; taslak yayımlanana kadar silinebiliyor.
 
-Oylama kimliğini, ağları, sözleşmeleri, hesapları ve üç açık anahtarı sunucu ekler; sözleşme ya da hesap
-bilinmiyorsa neyin eksik olduğunu söyler. Taslak hiçbir şey yayımlamaz. *İş:* PostgreSQL.
-*Karar:* Faz 10, "Yönetim API'si".
+Oylama kimliğini, ağları, sözleşmeleri, hesapları, BabyBear⁴'ün grup boyutunu ve üç açık anahtarı sunucu ekler;
+panel grup boyutu seçemez. Sözleşme ya da hesap bilinmiyorsa neyin eksik olduğunu söyler. Taslak hiçbir şey
+yayımlamaz. *İş:* PostgreSQL. *Karar:* Faz 10, "Yönetim API'si"; Faz 11b, "Cihaz, panel cevapları, devtool ve uçtan uca".
 
 ### `services/admin-api/tests/elections.rs`
-**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor.
+**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor.
 
 Canlı durum yalnızca toplamları söyler: N_e, oy satırının numarası ve oy hiçbir yanıtta yoktur. Sonuç
 dosyaları listeyle eşleştirilir; `..` ve kodlanmış yol ayırıcıları klasörün dışına çıkmaz. *İş:* PostgreSQL.
@@ -918,12 +930,14 @@ ve bozuk bir oy ispatı imzalanmaz; gösterilen satırlarda profil adı vardır.
 Faz 11b, "Yeniden sayımın klasörü".
 
 ### `apps/admin-cli/tests/network.rs`
-**Özet:** Bir oylama panelin taslağından imzalı sonuca yalnızca bu araçla ilerliyor; gönderilen hiçbir baytta seed, parola ya da anahtar dosyası yok; imzasız hiçbir geçit açılmıyor; bozuk sonuç klasörü imzalanmıyor.
+**Özet:** Bir oylama panelin taslağından imzalı sonuca yalnızca bu araçla ilerliyor; gönderilen hiçbir baytta seed, parola ya da anahtar dosyası yok; imzasız hiçbir geçit açılmıyor; bozuk sonuç klasörü imzalanmıyor; BabyBear⁸ oylamasında geniş oylama kökü ve geniş sonuç imzalanıyor.
 
 Gerçek servisler (admin-api, oylama sunucusu, e-Devlet mock) aynı süreçte çalışır; araç onlara gönderilen her baytı
 saklayan kaydediciler üzerinden bağlanır. Anahtar ham, hex, base64 (üç hizada) ve sayı listesi olarak aranır;
 aramanın çalıştığı, gönderildiği bilinen değerlerle gösterilir. Oylama sunucusu yanıt vermezse aynı komut işi
-tamamlar. *İş:* PostgreSQL. *Karar:* Faz 10, "Admin CLI", "Hazırlığın erken bitirilmesi".
+tamamlar. BabyBear⁸ oylamasında taslak profili ister, seçmenler geniş taahhütle hazırlanır, sonuç klasörü sayımınkidir
+(oy listesi, oy yok); sonucun iddia ettiği bir oy imzadan önce reddedilir. *İş:* PostgreSQL. *Karar:* Faz 10, "Admin CLI",
+"Hazırlığın erken bitirilmesi"; Faz 11b, "PR 4b'nin bölünmesi".
 
 ### `apps/admin-cli/tests/panel.rs`
 **Özet:** Bir oylama panelin düğmeleriyle taslaktan sonuca ilerliyor; tarayıcıya anahtar, parola ya da yönetim API'sinin çerezi gitmiyor; yalnızca gösterilen içerik, bir kez imzalanıyor.
@@ -943,7 +957,7 @@ yapılır. Sahte seçmenin cihazı, seçmen uygulamasının isteklerini, ispatla
 varsayılan olarak aktarıcı (OHTTP relay) üzerinden gider.
 
 ### `apps/devtool/src/args.rs`
-**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2), sepolia Faz 14'e kalıyor; seçenekler tam okunuyor, yazım hataları ve sınır dışı değerler reddediliyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
+**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2), sepolia Faz 14'e kalıyor; seçenekler tam okunuyor (`--profile babybear8` dahil), yazım hataları, sınır dışı değerler ve BabyBear⁸'de grup boyutu reddediliyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
 
 Kolaylıklar: aktarıcısız gönderim (`--direct`), beklemesiz istekler ve `TEST-` hesapları. Üretim
 profilleri gerçek seçmenler için tasarlanan sınırları korur. *İş:* Rust. *Karar:* Faz 8, "devtool".
@@ -975,12 +989,12 @@ sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".
 Misafirin hesap dosyası 0600'dür; hesap dosyası ve eski fiş yeni koşudan önce silinir. *İş:* Rust. *Karar:* Faz 9, "Misafir seçmen".
 
 ### `apps/devtool/src/panel.rs`
-**Özet:** Önerilen deneme takvimi sahte seçmenlere yetiyor; katılamayacakları bir oylama nedeniyle birlikte söyleniyor.
+**Özet:** Önerilen deneme takvimi sahte seçmenlere yetiyor; katılamayacakları bir oylama (koşunun profilinden başka profilli olan dahil) nedeniyle birlikte söyleniyor.
 
 Sahte oylama sayfasında (`make demo`) oylamayı bir kişi panelden yayımlayabilir. *İş:* Rust. *Karar:* Faz 10, "Elle deneme".
 
 ### `apps/devtool/src/report.rs`
-**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
+**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); oylamanın ispat profilini söylüyor; her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
 
 Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir. *İş:* Rust. *Karar:* Faz 8, "devtool".
 
@@ -1000,8 +1014,10 @@ yönetim adına verifier-cli ile denetlenip imzalanır. Yalnızca `.env.e2e`'nin
 kısa yol; bütün katmanlar, tam yeniden sayım ve bir fiş (`make e2e-web`'de tarayıcının indirdiği); Ethereum düğümü olmadan
 (çıkış kodu 3 olmalı); yanlış yönetim anahtarıyla (1 olmalı). `make e2e-web`'de doğrulayıcı sayfası da açık kalır ve
 tarayıcıda aynı oylamayı doğrular (`apps/verifier-web/browser/election.e2e.mjs`). Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
-değil; denetimleri CI özetinde bu başlık altında görünür. *İş:* Uçtan uca (`make e2e`, e2e.yml `e2e`).
-*Karar:* Faz 8, "devtool".
+değil; denetimleri CI özetinde bu başlık altında görünür. `make e2e PROFILE=babybear8` aynı oylamayı BabyBear⁸
+profilinde yapar: geniş değerler, 2 kovalık istekler, birleştirme yok (sayım her oy ispatını doğrular), Arweave'de ara
+katman yok, fiş taahhüdü oy oy kurulur; CI'da aynı işin ikinci adımıdır (`reports/e2e-babybear8/`). *İş:* Uçtan uca
+(`make e2e`, e2e.yml `e2e`). *Karar:* Faz 8, "devtool"; Faz 11b, "PR 4b'nin bölünmesi".
 
 ---
 
@@ -1021,16 +1037,23 @@ Yanlış geri yüklenen bir s, seçmenin oy hakkını kaybetmesi demektir. *İş
 *İş:* Rust. *Karar:* Faz 9, "PIN kuralları".
 
 ### `crates/wasm/src/vault.rs`
-**Özet:** Şifreli cihaz kaydının biçimi: başka sürüm, eksik ya da fazla bayt, zayıf Argon2id ayarı reddediliyor.
+**Özet:** Şifreli cihaz kaydının biçimi (sürüm 3): eski sürüm kendi hatasıyla ("24 kelimeyle geri yükleyin"), sonraki sürüm, eksik ya da fazla bayt ve zayıf Argon2id ayarı bozuk kayıt olarak reddediliyor.
 
 Anahtar PIN'e, salt'a ve maliyete bağlıdır; başlık ek doğrulanan veridir (AAD). Şifrelemenin kendisi WebCrypto'dadır ve
-`wasm.test.mjs`'te denetlenir. *İş:* Rust.
+`wasm.test.mjs`'te denetlenir. *İş:* Rust. *Karar:* Faz 11b, "Cihazın yerel kaydı, sürüm 3".
+
+### `crates/wasm/src/device.rs`
+**Özet:** Cihazın saklanan kaydında izin ve fiş bildirgenin profilinde olmalı: öteki profilin izni ya da fişi bozuk kayıt sayılıyor ve cihaz olduğu gibi kalıyor.
+
+Kayıt cihazın dışında (IndexedDB) durur; böyle bir karışımı bu cihaz yazmaz. *İş:* Rust. *Karar:* Faz 11b, "Cihazın yerel
+kaydı, sürüm 3".
 
 ### `crates/wasm/tests/device.rs`
-**Özet:** Seçmen cihazı, bellekteki servislere karşı baştan sona: sahte, değiştirilmiş ve eksik her yanıt reddediliyor.
+**Özet:** Seçmen cihazı, bellekteki servislere karşı baştan sona, iki ispat profilinde: sahte, değiştirilmiş ve eksik her yanıt reddediliyor; her istek profilin kova sayısına dolgulanıyor.
 
-Gerçek ispatlarla kayıttan sonuca bir oylama. s hiçbir istekte yok; K yalnızca kayıtta; C_e ve N_e yalnızca aktarıcıdan
-geçiyor. Reddedilenler: sahte ya da değişen bildirge, başka e-Devlet anahtarı, sahte ya da süresi geçmiş ağ geçidi anahtarı,
+Gerçek ispatlarla kayıttan sonuca bir oylama, BabyBear⁴ ve BabyBear⁸'de ayrı ayrı (ispat gerektiren testlerin hepsi iki
+profilde koşar). s hiçbir istekte yok; iki profilin K'si yalnızca kayıtta; C_e ve N_e yalnızca aktarıcıdan geçiyor; aktarıcıdan
+geçen her istek BabyBear⁴'te 1, BabyBear⁸'de 2 kova; fişteki N_e 64 ya da 120 hex. Reddedilenler: sahte ya da değişen bildirge, başka e-Devlet anahtarı, sahte ya da süresi geçmiş ağ geçidi anahtarı,
 başka K'nin onayı, sahte ağaç, seçmenin yer almadığı ağaç, sahte fiş ve sonuç. Aynı N_e ile başka bir oy sayıldıysa cihaz
 bunu fişiyle bildiriyor. Sonuçtan sonra ankete yanıt veriyor: ilk yanıt geçerli kalıyor, anket kayıtta saklanmıyor. Aday resimlerinden yalnızca özeti imzalı olan çıkıyor. Hazırlığın erken
 bitişi yalnızca yönetimin imzasıyla gösteriliyor. Servisler `crates/wasm/tests/world`'dedir ve tarayıcı testleriyle ortaktır. *İş:* Rust.

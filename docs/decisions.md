@@ -2307,3 +2307,34 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   yalnızca geliştirme kayıtlarını korurdu; iki harita adım türlerini ikiye katlardı.
 - **Bedel:** devam eden bir BabyBear⁸ oylaması, karar çıkana dek kayıtta ~403 KB'lık bir ispat tutar (izin ispatı kabul edilene,
   oy ispatı karar verilene dek); her kayıt yazımı bütün kaydı yeniden şifreler.
+
+### Cihaz, panel cevapları, devtool ve uçtan uca — teknik (PR 4b-i, 2026-12-19)
+- **Ortak arayüz:** cihazın her oylama adımı bir kez yazılır ve imzalı bildirgenin profiliyle çalışır. Değerler, gövdeler ve imza
+  denetimleri `zkv_api::profile::VoterProfile`'dan, ispatlar `zkv_circuits::voter::VoterProofs`'tan gelir; ikisi de mevcut hash
+  takımı işaretleri (`Narrow`, `Wide`) üzerinde uygulanır. `zkv_api` devrelere bağımlı olmadığı için ispat yarısı ayrı özelliktir.
+  Devreler değişmedi; arayüz yalnızca profilin kendi ispatlayıcısını ve doğrulayıcısını çağırır. Seçenek "her adımda iki kollu
+  eşleme"ydi: kodu ikiye katlardı ve bir kolun unutulması derleyicide görünmezdi.
+- **Dolgu:** cihazın her anonim isteği oylamanın profilinin kova sayısıyla dolgulanır (`Outgoing::buckets`; BabyBear⁴ 1,
+  BabyBear⁸ 2); durum sorguları da. Kayıt isteği e-Devlet'e doğrudan gider (OHTTP değil) ve iki profilin K'sini taşır; kayıt
+  yalnızca BabyBear⁴ onayını saklar, geniş K gerektiğinde s'den türetilir.
+- **Sonuç:** `acceptResult` iki profilin sonucunu aynı alanlarla döndürür (fiş taahhüdü 64 ya da 120 hex); oylama görünümünde
+  `proof_profile` (`babybear4` | `babybear8`) var; ekranlar 4b-ii'de.
+- **Taslakta ispat profili (ucuz karar):** `DraftRequest.proof_profile` yalnızca türü söyler (`babybear4` | `babybear8`), verilmezse
+  `babybear4` (eski panel aynen çalışır). BabyBear⁴'ün grup boyutu sunucunun ayarıdır (`AGGREGATOR_GROUP_SIZE`, birleştiricinin
+  çalıştığı boyut); panel kimsenin birleştirmediği bir boyut isteyemez. Grup boyutu nesnesi gönderen istek reddedilir.
+- **Panel cevapları (testin bulduğu iki eksik):** admin-api uygunluk kökünü hep dar tür olarak çözüyordu; BabyBear⁸ oylamasında
+  ayrıntı, sayım ve sonuç dosyaları uçları iç hata veriyordu. Kök artık bildirgenin profiline göre çözülür. `TallyResponse.signed`
+  iki profilin imzalı sonucunu taşır (`SignedResult`, etiketsiz); BabyBear⁴'ün JSON'u değişmedi.
+- **devtool:** sahte seçmenin cihazı, anket, misafir ve senaryo profil üzerinden geneldir; yalnızca devtool'a özgü parçalar
+  (`ballot-proof` öğesi, oy listesi, yeniden kurulan fiş taahhüdü, ara katman öğeleri, sonuç alanları) `devtool::profile::Run`'dadır.
+  - `--profile babybear8` BabyBear⁸ bildirgesi kurar; `--group-size` ile verilirse reddedilir. `--panel` ile bu, panel oylamasının
+    taşıması gereken profildir: başka profilli oylama nedeniyle birlikte atlanır.
+  - Oylama kökü ve sonuç bildirgenin profiline göre okunur, admin-cli'nin denetimleriyle (`check_voting_root_wide`,
+    `AnyResult::Wide`) denetlenip imzalanır.
+  - Gizlilik taraması iki profilin değerlerini (K, C_e, N_e) arar: her cihaz iki K'yi de kaydeder. `receipt.json` cihazın sakladığı
+    imzalı fişin JSON'udur (iki profilde).
+- **Uçtan uca:** `make e2e PROFILE=babybear8` (`scripts/e2e`'de `E2E_PROFILE`): aynı 8 sahte seçmen ve enjeksiyonlar, grup boyutu
+  yok. CI'da ayrı iş yerine `e2e` işinin ikinci adımıdır: release derlemesi ve servis kurulumu yeniden kullanılır, eklenen süre bir
+  oylamanınkidir; rapor `reports/e2e-babybear8/`. Tarayıcıdaki BabyBear⁸ akışı (`make e2e-web`) 4b-ii'de.
+- **README rozetleri:** üç iş akışının (ci, e2e, guard) `main` dalındaki durumu GitHub'ın kendi rozetiyle; lisans ve Rust sürümü
+  shields.io rozetiyle (yalnızca açık metin, kişisel veri yok).

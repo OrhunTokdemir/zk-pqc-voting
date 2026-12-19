@@ -29,7 +29,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 9 | Seçmen uygulaması | bitti (PR #17, #18) |
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
-| 11b | BabyBear⁸ ispat profili (birleştirmesiz) | sürüyor (dal `faz-11b-servisler`) |
+| 11b | BabyBear⁸ ispat profili (birleştirmesiz) | sürüyor (dal `faz-11b-cihaz`) |
 | 12 | Metrikler ve raporlama | — |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
@@ -438,7 +438,7 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] Birleştirici: BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor; zincire ispatsız paket ve SHA-256(N_e)
       kaydı (Anvil'de sınandı); zincir okuyucusu iki paketi de çözüyor.
 
-**4a. PR: doğrulayıcılar ve imza** (`faz-11b-dogrulama`; PR 4 ikiye bölündü, karar kaydında)
+**4a. PR: doğrulayıcılar ve imza** (bitti; PR #34. PR 4 ikiye bölündü, karar kaydında)
 
 - [x] Birleştirici: sonuç klasörü (iki profilde) yayımlanan oy listesini ve her oyun yayımlanan öğesini taşıyor; sayımda BabyBear⁸
       ispatları bütün çekirdeklerde doğrulanıyor.
@@ -451,7 +451,23 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] "NIST uyumlu" kuralı ve koddan doğrulanmış standart listesi (README "Uyulan standartlar").
 - [x] Ayrı ispatların boyutu ölçüldü ve belgelendi ([`proof-profiles.md`](docs/proof-profiles.md), "Ayrı ispatların boyutu").
 
-**4b. PR: arayüzler** (`faz-11b-arayuzler`) — seçmen uygulaması ve cihazın BabyBear⁸ ispatı ve 2 kovalık dolgusu, panelde ve admin-api
-taslaklarında profil seçimi ve açıklaması, devtool `--profile babybear8`, `make e2e`'nin profil seçeneği ve `e2e.yml` işi.
+**4b-i. PR: cihaz ve uçtan uca** (`faz-11b-cihaz`; PR 4b ikiye bölündü, karar kaydında)
+
+- [x] Seçmen cihazı (`crates/wasm`): durum makinesi bir kez yazıldı, oylamanın imzalı profiline göre çalışıyor
+      (`zkv_api::profile`, `zkv_circuits::voter`). BabyBear⁸'de geniş C_e ve N_e, BabyBear⁸ ispatları, geniş fiş denetimi; her istek
+      2 kovaya dolgulanıyor; fişteki N_e 120 hex.
+- [x] Yerel kayıt sürüm 3: izin ve fiş profil etiketli, bildirgeyle uyuşmayan kayıt reddediliyor; eski kayıt kendi hatasıyla
+      (`old_record`, "24 kelimeyle geri yükleyin").
+- [x] admin-api: taslakta `proof_profile` (verilmezse BabyBear⁴); panel cevapları BabyBear⁸ seçiminin uygunluk kökünü ve imzalı
+      sonucunu okuyor.
+- [x] admin-cli: gerçek servislerle BabyBear⁸ ağ testi (geniş kök, sayımın klasörü, geniş sonuç).
+- [x] devtool: cihaz, anket, misafir ve senaryo profile göre genel; `scenario full --profile babybear8`; imza öncesi denetim
+      `AnyResult::Wide` ile; raporda profil adı.
+- [x] `make e2e PROFILE=babybear8`; `e2e.yml`'de BabyBear⁸ seçimi aynı işte ikinci adım olarak.
+- [x] README'de CI ve lisans rozetleri.
+
+**4b-ii. PR: ekranlar** (`faz-11b-ekranlar`) — seçmen uygulamasında profil adı ve açıklaması (TR + EN), BabyBear⁸ ispat süresine ve
+boyutuna uygun ilerleme metni, tarayıcıda BabyBear⁸ akışı testi (`make e2e-web` profili dahil); panel sihirbazında profil seçimi
+(BabyBear⁴ grup boyutuyla ya da BabyBear⁸, TR + EN açıklama) ve tarayıcı testi; ilgili README'ler.
 
 **5. PR: ölçüm ve kapanış** — `docs/METRICS.md` (native, AVX2, WASM, tarayıcı, 1.024 oyluk yeniden sayım), README güvenlik tablosu.
