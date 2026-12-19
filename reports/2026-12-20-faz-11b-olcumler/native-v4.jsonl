@@ -1,0 +1,16 @@
+{"build":"v4","threads":1,"profile":"babybear4","proof":"ballot","depth":10,"runs":21,"prove_ms":52.4,"verify_ms":4.15,"size_bytes_median":121237,"size_bytes_min":119349,"size_bytes_max":122453}
+{"build":"v4","threads":1,"only":"babybear4-ballot","rayon_threads":"1","peak_rss_mib":13.3}
+{"build":"v4","threads":1,"profile":"babybear4","proof":"permit","depth":10,"runs":21,"prove_ms":50.5,"verify_ms":4.01,"size_bytes_median":121965,"size_bytes_min":119405,"size_bytes_max":123597}
+{"build":"v4","threads":1,"only":"babybear4-permit","rayon_threads":"1","peak_rss_mib":13.3}
+{"build":"v4","threads":1,"profile":"babybear8","proof":"ballot","depth":10,"runs":21,"prove_ms":35.9,"verify_ms":3.01,"size_bytes_median":402662,"size_bytes_min":401222,"size_bytes_max":403718}
+{"build":"v4","threads":1,"only":"babybear8-ballot","rayon_threads":"1","peak_rss_mib":20.3}
+{"build":"v4","threads":1,"profile":"babybear8","proof":"permit","depth":10,"runs":21,"prove_ms":34.4,"verify_ms":3.02,"size_bytes_median":402742,"size_bytes_min":400118,"size_bytes_max":405590}
+{"build":"v4","threads":1,"only":"babybear8-permit","rayon_threads":"1","peak_rss_mib":20.3}
+{"build":"v4","threads":8,"profile":"babybear4","proof":"ballot","depth":10,"runs":21,"prove_ms":21.6,"verify_ms":5.46,"size_bytes_median":121525,"size_bytes_min":118613,"size_bytes_max":122549}
+{"build":"v4","threads":8,"only":"babybear4-ballot","rayon_threads":"8","peak_rss_mib":14.5}
+{"build":"v4","threads":8,"profile":"babybear4","proof":"permit","depth":10,"runs":21,"prove_ms":25.2,"verify_ms":5.99,"size_bytes_median":121837,"size_bytes_min":120845,"size_bytes_max":122733}
+{"build":"v4","threads":8,"only":"babybear4-permit","rayon_threads":"8","peak_rss_mib":14.5}
+{"build":"v4","threads":8,"profile":"babybear8","proof":"ballot","depth":10,"runs":21,"prove_ms":20.8,"verify_ms":4.24,"size_bytes_median":402534,"size_bytes_min":400550,"size_bytes_max":405030}
+{"build":"v4","threads":8,"only":"babybear8-ballot","rayon_threads":"8","peak_rss_mib":22.6}
+{"build":"v4","threads":8,"profile":"babybear8","proof":"permit","depth":10,"runs":21,"prove_ms":20.8,"verify_ms":4.22,"size_bytes_median":402646,"size_bytes_min":400310,"size_bytes_max":405334}
+{"build":"v4","threads":8,"only":"babybear8-permit","rayon_threads":"8","peak_rss_mib":22.7}
