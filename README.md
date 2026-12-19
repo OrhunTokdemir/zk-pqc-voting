@@ -60,7 +60,8 @@ bitlerinin yarısıdır: kuantum rastgele kâhin modelinde (QROM) Fiat–Shamir 
 için seçildi ve bitleri bu yüzden düşüktür. İkinci profil (BabyBear⁸, tablodaki sütun) birleştirmesizdir ve 128 bit kanıtlanabilir
 sağlamlığı hedefler (76 sorguyla 129,8); geniş hash'ler kullanır. Ethereum'a ispat yazmaz, yalnızca N_e kaydını ve ispatsız imzalı sonucu
 yazar, çünkü bütün oy ispatlarını zincire yazmak ~650 kat pahalıdır. Bir BabyBear⁸ oy ispatı ~403 KB'tır (varsayılan profilde ~121 KB);
-1.024 oyun yeniden sayımı ~414 MB indirir. Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).
+1.024 oyun yeniden sayımı ~414 MB indirir; yerelde ölçülen bağımsız yeniden sayım
+(1.014 oy, ArLocal'dan) bütün denetimlerle 7,5 s sürdü ([`docs/METRICS.md`](docs/METRICS.md), "Faz 11b ölçümleri"). Ayrıntı: [`docs/proof-profiles.md`](docs/proof-profiles.md).
 
 ### Uyulan standartlar
 
@@ -178,9 +179,11 @@ random oracle model (Chiesa–Manohar–Spooner 2019). These low figures are the
 ballot into one proof small enough for Ethereum; they can rise once Plonky3-recursion supports higher
 extensions. The pinned Plonky3-recursion has an open upstream fix for its in-circuit verifier (PR #484); a full recount
 (`verifier-cli election … --recount`) does not depend on it and is the recommended check. A second profile (BabyBear⁸,
-wide hashes, 128 provable bits with 76 queries; in progress) has no aggregation: it writes no proof to Ethereum, only the
-nullifier record and the signed result, since writing every ballot proof there would cost ~650 times more. See
-`docs/proof-profiles.md` and `docs/decisions.md`.
+wide hashes, 128 provable bits with 76 queries; overall 128 bits, capped by the SHA-256 inner layer) has no aggregation: it writes no proof to Ethereum, only the
+nullifier record and the signed result, since writing every ballot proof there would cost ~650 times more.
+Its proofs are ~403 KB (BabyBear⁴: ~121 KB) and faster to make (a ballot proof takes ~270 ms in Chromium against ~540 ms); a
+local independent recount of 1,014 ballots (~411 MB) took 7.5 s.
+See `docs/proof-profiles.md`, `docs/METRICS.md` and `docs/decisions.md`.
 
 Standards met (algorithm conformance, not FIPS 140-3 module validation: aws-lc-rs is built without its FIPS mode): ML-DSA-65
 FIPS 204 (aws-lc-rs; libcrux-ml-dsa for verification in the browser; tested with NIST ACVP vectors), the ML-KEM-768 part of
