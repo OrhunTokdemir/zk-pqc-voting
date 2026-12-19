@@ -2248,3 +2248,34 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   [`proof-profiles.md`](proof-profiles.md).
 - **Gerekçe:** önceki genel yasak ("NIST uyumlu deme") imza, KEM ve hash katmanlarının gerçek uyumunu gizliyordu. Faz 11b'nin ilk
   talimatındaki "NIST uyumlu deme" satırının yerini alır.
+- **Koddan doğrulanan liste (PR 4a):** README "Uyulan standartlar". Doğrularken çıkan üç düzeltme: SHA3-256 kütüphanede var ama
+  protokolde kullanılmıyor (README tablosundan çıkarıldı); Ethereum adreslerinin Keccak-256'sı FIPS 202 değildir; aws-lc-rs FIPS kipi
+  olmadan derlenir (`aws-lc-sys`), bu yüzden FIPS 140-3 iddia edilmez.
+
+### Doğrulayıcıda BabyBear⁸ — teknik (PR 4a, 2026-12-19)
+- **`crates/verify`:** BabyBear⁸ oylamasında birleşik ispat denetimi yoktur; tam yeniden sayım zorunludur ve çalışmadan hüküm
+  "tam denetlenemedi" kalır (`Report::recount_required`, `lacks_recount`). Ethereum'daki ispatsız sonuç paketi (sürüm 2) Arweave'dekiyle,
+  imzalı geniş sonuç da listeyle karşılaştırılır (sayılar, oylar, listenin sırasıyla katlanan geniş fiş taahhüdü). N_e kaydı her geniş
+  N_e'nin SHA-256'sıdır, artan sırada. Seçmenin kendi oyu 120 hex basamaklı N_e ile ya da geniş fişle aranır; öteki profilin uzunluğu
+  "bozuk bağlantı"dır. Öteki profilin kayıtları "bozuk" sayılır.
+- **verifier-cli `election`:** BabyBear⁸'de `--recount` olmadan da yeniden sayar; profil adını yazar. `--recount` uyarısı yalnızca
+  BabyBear⁴'te çıkar.
+- **verifier-web:** profil adı ve kısa açıklaması (Türkçe ve İngilizce); yeniden sayım çalışmadan özet "kayıtlar tutarlı, oyların
+  ispatları henüz denetlenmedi"dir ve BabyBear⁸'e özgü metinle yeniden sayımın tek yol olduğunu söyler; birleşik ispat bölümü yoktur.
+  İndirme tahmini profilin oy öğesi boyutundan (`crates/verify::ballot_item_bytes`, ölçümle) hesaplanır.
+- **Gerekçe:** birleşik ispat yokken oyların geçerliliğini gösteren tek denetim yeniden sayımdır; onsuz "doğrulandı" demek yanlış olur.
+
+### Yeniden sayımın klasörü — teknik (PR 4a, 2026-12-19)
+- **Klasör:** birleştiricinin sonuç klasörü (iki profilde) yayımlanan oy listesini bayt bayt (`ballot-list.bin`; kapanışta kaydedilen
+  SHA-256'sıyla denetlenir), her oyun yayımlanan öğesini liste sırasıyla (`ballots/ballot-<i>.bin`) ve `nullifiers.bin`'i taşır.
+- **verifier-cli `verify`** (yönetimin imza öncesi denetimi) iki profilde de tam yeniden sayar: tam n öğe, her biri listedeki
+  kaydıyla aynı, ispatları doğal doğrulayıcıyla bütün çekirdeklerde doğrulanır; oylar, sayı ve fiş taahhüdü (BabyBear⁴'te
+  birleştiricinin grup boyuyla) birleşik ispatın söylediğiyle aynıdır; `nullifiers.bin` listeninkidir. BabyBear⁸ klasöründe geniş
+  oylama kökü vardır, birleştirme dosyası yoktur; sonuç yeniden sayımın kendisidir.
+- **admin-cli** oy içeren bir sonucu yalnızca yeniden sayım geçtiyse imzalar (`Report::recounted`). BabyBear⁸'in kökü ve sonucu kendi
+  türleriyle ve kendi imza alanlarıyla imzalanır (`Content::WideVotingRoot`, `Content::WideResult`); ekranda profil adı görünür.
+  Klasör sınırı 4.096'dan 8.192 dosyaya çıktı (1.024 oy, 2'lik gruplar: ~3.100 dosya).
+- **Sınama:** admin-cli'nin BabyBear⁸ yolu birim testleriyle (`tests/sign.rs`, gerçek ispatlı klasör) sınanır. Gerçek servislerle
+  ağ testi 4b'yi bekler: admin-api taslakları o zamana dek yalnızca BabyBear⁴ üretir.
+- **Gerekçe:** PR #484 açıkken yönetim sonucu yalnızca birleşik ispata dayanarak imzalamamalı. Bedeli oy başına bir ispatın indirilip
+  doğrulanmasıdır (boyutlar: [`proof-profiles.md`](proof-profiles.md), "Ayrı ispatların boyutu").

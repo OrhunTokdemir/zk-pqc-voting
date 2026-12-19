@@ -438,8 +438,20 @@ Kararlar karar kaydında ("Faz 11b"); gerekçe ve sınırlar [`docs/proof-profil
 - [x] Birleştirici: BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor; zincire ispatsız paket ve SHA-256(N_e)
       kaydı (Anvil'de sınandı); zincir okuyucusu iki paketi de çözüyor.
 
-**4. PR: doğrulayıcılar ve arayüzler** — `crates/verify`, verifier-cli ve web, imza öncesi tam yeniden sayım (iki profilde), seçmen
-uygulaması ve cihazın BabyBear⁸ ispatı ve dolgusu, yönetimin geniş kökleri imzalaması, panelde profil seçimi ve açıklaması, devtool
-`--profile babybear8` ve `make e2e`'nin profil seçeneği.
+**4a. PR: doğrulayıcılar ve imza** (`faz-11b-dogrulama`; PR 4 ikiye bölündü, karar kaydında)
+
+- [x] Birleştirici: sonuç klasörü (iki profilde) yayımlanan oy listesini ve her oyun yayımlanan öğesini taşıyor; sayımda BabyBear⁸
+      ispatları bütün çekirdeklerde doğrulanıyor.
+- [x] `crates/verify`: BabyBear⁸ yolu (ispatsız sonuç paketi, SHA-256(N_e) kaydı, geniş fiş ve N_e); yeniden sayım zorunlu, yapılmadan
+      hüküm "tam denetlenemedi".
+- [x] verifier-cli: `election` BabyBear⁸'de her zaman yeniden sayıyor; `verify` (imza öncesi denetim) iki profilde tam yeniden sayım
+      yapıyor ve BabyBear⁸ klasörünü okuyor.
+- [x] admin-cli: oy içeren sonuç yalnızca yeniden sayımdan sonra imzalanıyor; BabyBear⁸'in geniş kökü ve sonucu imzalanıyor.
+- [x] verifier-web: profil adı ve açıklaması; BabyBear⁸ yeniden sayımdan önce "doğrulandı" görünmüyor; profile göre indirme tahmini.
+- [x] "NIST uyumlu" kuralı ve koddan doğrulanmış standart listesi (README "Uyulan standartlar").
+- [x] Ayrı ispatların boyutu ölçüldü ve belgelendi ([`proof-profiles.md`](docs/proof-profiles.md), "Ayrı ispatların boyutu").
+
+**4b. PR: arayüzler** (`faz-11b-arayuzler`) — seçmen uygulaması ve cihazın BabyBear⁸ ispatı ve 2 kovalık dolgusu, panelde ve admin-api
+taslaklarında profil seçimi ve açıklaması, devtool `--profile babybear8`, `make e2e`'nin profil seçeneği ve `e2e.yml` işi.
 
 **5. PR: ölçüm ve kapanış** — `docs/METRICS.md` (native, AVX2, WASM, tarayıcı, 1.024 oyluk yeniden sayım), README güvenlik tablosu.

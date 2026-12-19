@@ -309,6 +309,15 @@ geçerli fiş itiraz kanıtı olarak ayrılır. Oy listesi imzalı değildir: im
 hakkında bir şey söylenmez. Sıfır oylu oylama ve hazırlığın erken bitişi de sınanır. *İş:* Rust.
 *Karar:* Faz 11, "Doğrulayıcının iki yolu".
 
+### `crates/verify/tests/records_bb8.rs`
+**Özet:** BabyBear⁸ oylaması: dürüst oylama yalnızca tam yeniden sayımla "geçerli"; ispatsız sonuç paketi, SHA-256(N_e) kaydı ve geniş fiş denetleniyor; yeniden sayım yanlış oyu, çift kaydı, bozuk ispatı ve eksik ispatı buluyor.
+
+Birleşik ispat olmadığı için yeniden sayım çalışmadan hüküm "tam denetlenemedi" kalır. Öteki profilin paketi ve ağaçları,
+oynanmış ispatsız paket, N_e yerine SHA-256'sı olmayan kayıt reddedilir. Yeniden sayımda: başka oy taşıyan öğe "uyuşmuyor",
+aynı N_e için iki farklı öğe "çelişki", çevrilmiş ispat baytı "ispat geçersiz", yer değiştirmiş öğe ve dar adla yayımlanmış ispat
+"uyuşmuyor", yayımlanmamış ispat "denetlenemedi" verir. Sıfır oylu BabyBear⁸ oylaması da sınanır. *İş:* Rust. *Karar:* Faz 11b,
+"PR 4'ün bölünmesi".
+
 ### `crates/verify/tests/final_proof.rs`
 **Özet:** Üç gruplu bir oylamanın son ispatı yalnızca yayımlanan kayıtlardan doğrulanıyor (kısa yol ve bütün katmanlar); eksik, oynanmış ya da başka oylamanın katmanı ve başka sonuç söyleyen ispat reddediliyor.
 
@@ -826,12 +835,16 @@ Düğümün adresinde erişim anahtarı olabilir; bu yüzden düğümden gelen y
 `https`'e yönlendirebilir. *İş:* Rust. *Karar:* Faz 11, "CLI".
 
 ### `apps/verifier-cli/tests/verify_result.rs`
-**Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor; her türlü oynanmış sonuç reddediliyor; hiç oy kullanılmamış oylamanın klasörü yalnızca boş ve o oylamaya ait oy listesiyle geçerli.
+**Özet:** Küçük bir seçimin sonuç klasörü baştan doğrulanıyor ve tam yeniden sayılıyor; her türlü oynanmış sonuç reddediliyor; hiç oy kullanılmamış oylamanın klasörü yalnızca boş ve o oylamaya ait oy listesiyle geçerli; BabyBear⁸ klasörü yalnızca her oyun kendi ispatıyla geçerli.
 
-Uçtan uca: 3 oy, 2'lik gruplar, birleştirme; sonra klasördeki her parça tek tek bozulur. Klasörde
-yönetimin imzaladığı sonuç (`result.bin`) varsa tam olarak doğrulanan sonucu söylemelidir. Sıfır oylu klasörde
-ispat yoktur: listede tek bir oy, başka oylamanın listesi ya da ispat dosyası varsa reddedilir. *İş:* Ağır;
-sıfır oy testi Rust. *Karar:* Faz 10, "Sıfır oy".
+Uçtan uca: 3 oy, 2'lik gruplar, birleştirme; sonra klasördeki her parça tek tek bozulur. Tam yeniden sayım (yönetimin imzadan
+önce yaptığı denetim) her oy öğesini (`ballots/ballot-<i>.bin`) yayımlanan listeyle eşleştirir, ispatını doğrular ve listenin
+birleşik ispatla aynı sonucu verdiğini gösterir: eksik, fazla, yer değiştirmiş, bozuk ya da oyu değiştirilmiş öğe ve listeyle
+uyuşmayan `nullifiers.bin` reddedilir. Klasörde yönetimin imzaladığı sonuç (`result.bin`) varsa tam olarak doğrulanan sonucu
+söylemelidir. Sıfır oylu klasörde ispat yoktur: listede tek bir oy, başka oylamanın listesi ya da ispat dosyası varsa reddedilir.
+BabyBear⁸ klasöründe birleştirme dosyası yoktur; geniş oylama kökü, SHA-256(N_e) kaydı ve gerçek BabyBear⁸ ispatlarıyla aynı
+bozmalar ve BabyBear⁴ kökü reddedilir. *İş:* Ağır; sıfır oy ve BabyBear⁸ testleri Rust. *Karar:* Faz 10, "Sıfır oy"; Faz 11b,
+"Yeniden sayımın klasörü".
 
 ---
 
@@ -897,10 +910,12 @@ Seed, Argon2id ve AES-256-GCM ile şifrelidir; dosyanın öteki alanları doğru
 *İş:* Rust.
 
 ### `apps/admin-cli/tests/sign.rs`
-**Özet:** Sunucu ne gönderirse göndersin imzalanmayanlar: başka anahtar ya da ağ adı taşıyan bildirge, uymayan resim, e-Devlet izni olmayan yaprak, eksik yaprak, klasörün göstermediği sonuç.
+**Özet:** Sunucu ne gönderirse göndersin imzalanmayanlar: başka anahtar ya da ağ adı taşıyan bildirge, uymayan resim, e-Devlet izni olmayan yaprak, eksik yaprak, klasörün göstermediği sonuç; BabyBear⁸ oylamasının geniş ağacı ve yalnızca yeniden sayılmış sonucu.
 
 İmzalanan her alanın ekranda göründüğü de denetlenir. OHTTP anahtar yapılandırması baştan sona imzalanır ve seçmen
-cihazının denetimiyle okunur. *İş:* Rust. *Karar:* Faz 10, "Admin CLI".
+cihazının denetimiyle okunur. BabyBear⁸ oylamasında gerçek ispatlı iki oyluk klasör kullanılır: başka sonuç, BabyBear⁴ sonucu
+ve bozuk bir oy ispatı imzalanmaz; gösterilen satırlarda profil adı vardır. *İş:* Rust. *Karar:* Faz 10, "Admin CLI";
+Faz 11b, "Yeniden sayımın klasörü".
 
 ### `apps/admin-cli/tests/network.rs`
 **Özet:** Bir oylama panelin taslağından imzalı sonuca yalnızca bu araçla ilerliyor; gönderilen hiçbir baytta seed, parola ya da anahtar dosyası yok; imzasız hiçbir geçit açılmıyor; bozuk sonuç klasörü imzalanmıyor.
@@ -1126,12 +1141,14 @@ kalırsa test düşer. Hiçbir hata mesajında adres yoktur (düğümün adresin
 *Karar:* Faz 11, "Web doğrulayıcısı".
 
 ### `apps/verifier-web/browser/verify.test.mjs`
-**Özet:** Gerçek tarayıcıda, yalnızca açık kayıtlardan: dürüst oylama doğrulanıyor; başkasının kayıtları bir şey değiştirmiyor; değiştirilmiş liste, bozuk ispat ve yabancı yayıncı geçmiyor; düğüm yanıt vermezse "tam denetlenemedi"; listede olmayan imzalı fiş itiraz kanıtı; hiçbir istekte N_e yok.
+**Özet:** Gerçek tarayıcıda, yalnızca açık kayıtlardan: dürüst oylama doğrulanıyor; başkasının kayıtları bir şey değiştirmiyor; değiştirilmiş liste, bozuk ispat ve yabancı yayıncı geçmiyor; düğüm yanıt vermezse "tam denetlenemedi"; listede olmayan imzalı fiş itiraz kanıtı; BabyBear⁸ oylaması yeniden sayımdan önce "doğrulandı" görünmüyor; hiçbir istekte N_e yok.
 
 Kayıtlar `crates/verify/examples/records_fixture.rs`'tir: bellekte bir Arweave ağ geçidi ve Ethereum düğümü; arkada hiçbir
 servis yoktur. Sayfa kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Büyük
-oylamada yeniden sayımın düğmeyle başladığı ve yapıştırılan bağlantının alandan silindiği de denetlenir. Chromium ve
-Firefox'ta geçer (`BROWSER=firefox`). *İş:* Tarayıcı. *Karar:* Faz 11, "Web doğrulayıcısı".
+oylamada yeniden sayımın düğmeyle başladığı ve yapıştırılan bağlantının alandan silindiği de denetlenir. BabyBear⁸ oylamasında
+profil adı ve açıklaması görünür, birleşik ispat bölümü yoktur; geniş N_e'li bağlantı ve geniş fiş oyu bulur; bozuk bir oy ispatı
+yeniden sayımı düşürür. Chromium ve Firefox'ta geçer (`BROWSER=firefox`). *İş:* Tarayıcı. *Karar:* Faz 11, "Web doğrulayıcısı";
+Faz 11b, "Doğrulayıcıda BabyBear⁸".
 
 ### `apps/verifier-web/browser/election.e2e.mjs`
 **Özet:** `make e2e-web`'in sonunda bütün servisler kapalıyken, seçmen kendi bağlantısı ve fişiyle oylamayı tarayıcıda doğruluyor ve oyunu buluyor.
