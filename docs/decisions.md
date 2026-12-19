@@ -2443,3 +2443,12 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   ölçülür. METRICS'teki BabyBear⁴ değerleri Faz 8'inkilerdir; yeniden sayımı "ölçülmedi" diye yazılır.
 - **Derleme:** 1.024 oyluk koşuların servisleri x86-64-v4 (AVX-512) ile derlenir (kullanıcı, 2026-12-20; makinede AVX-512 var ve
   Plonky3 BabyBear için ayrı AVX-512 kodu kullanır). Native ispat tablosu genel, AVX2 ve AVX-512 derlemelerini yan yana verir.
+
+### Faz sonu ölçümleri — teknik (PR 5, 2026-12-20)
+- **WASM ve tarayıcı:** seçmen paketinde BabyBear⁸ için ayrı doğrulama işlevi yok; iki profilin izin ve oy ispatı, PR 2'deki gibi
+  yalnızca ölçüm için bir wasm32 düzeneğiyle (`reports/2026-12-20-faz-11b-olcumler/tools/wasmbench`, workspace üyesi değil) ölçüldü:
+  uygulamanın derleme ayarlarıyla, Node'da ve tarayıcıda Web Worker içinde. Ürüne ölçüm için işlev eklenmedi.
+- **Bulgu, `simd128`:** BabyBear⁸'i 1,3–1,7 kat hızlandırıyor, BabyBear⁴'ü 1,2–2,0 kat yavaşlatıyor. Uygulama Faz 9 kararıyla
+  `simd128`'siz kalır; iki profilli bir derleme seçimi gerekirse Faz 12'de ölçümle sorulur.
+- **Native tablo** üç derlemede (genel, AVX2, AVX-512) ve iki iş parçacığı ayarında; tepe bellek her ispat türü ayrı süreçte ölçülür
+  (`bb8_metrics` örneği, `tools/native.sh`).
