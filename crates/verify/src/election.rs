@@ -11,18 +11,20 @@ use zkv_api::publication::{BallotList, BallotProofItem, Kind, Part};
 use zkv_api::voting::{
     ResultResponse, VotingTree, verify_preparation_end, verify_result, verify_voting_tree,
 };
+use zkv_api::wide;
 use zkv_circuits::ballot::{Ballot, ElectionShape, verify_ballots};
-use zkv_circuits::receipts::{Receipts, receipt_commitment};
+use zkv_circuits::receipts::{Receipts, receipt_commitment, wide_receipt_commitment};
+use zkv_circuits::stark_bb8;
 use zkv_core::codec::from_canonical_bytes;
-use zkv_core::field::Digest;
-use zkv_core::manifest::{Manifest, SignedManifest};
-use zkv_core::statement::{PreparationEnd, Receipt, Signed};
-use zkv_core::{ChainPacket, ElectionId, Nullifier, Vote};
+use zkv_core::field::{Digest, WideDigest};
+use zkv_core::manifest::{Manifest, ProofProfile, SignedManifest};
+use zkv_core::statement::{self, PreparationEnd, Receipt, Signed};
+use zkv_core::{ChainPacket, ElectionId, Nullifier, ResultPacket, Vote};
 use zkv_pq_crypto::mldsa::PublicKey;
 
 use crate::arweave::{Archive, Catalog, Entry, owner_address};
-use crate::ethereum::{Reader, nullifier_chain};
-use crate::{Check, CheckId, Event, Fault, Observer, Problem, Report, Transport};
+use crate::ethereum::{Reader, nullifier_chain, record_chain};
+use crate::{Check, CheckId, Event, Fault, Observer, Outcome, Problem, Report, Transport};
 
 /// The publisher's items listed by [`Verification::open`] (the manifest, which names the publisher, is found
 /// before).
@@ -60,16 +62,84 @@ pub struct Verification<'t, T> {
 }
 
 /// What the records gave so far. `None`: its check did not pass.
-#[cfg_attr(not(feature = "aggregation"), allow(dead_code))] // two fields are for the final proof
+#[cfg_attr(not(feature = "aggregation"), allow(dead_code))] // the catalog is for the final proof
 pub(crate) struct Found {
     pub manifest: Manifest,
     owner: String,
     pub catalog: Catalog,
     /// What the proofs are about; needs the signed voting root.
-    pub shape: Option<ElectionShape>,
-    pub list: Option<BallotList>,
+    pub shape: Option<Shape>,
+    pub list: Option<List>,
     /// The packet whose signature and numbers passed [`CheckId::Result`].
-    pub packet: Option<ChainPacket>,
+    pub packet: Option<Packet>,
+}
+
+/// The election is of the BabyBear⁸ profile: every record is read as that profile's.
+fn is_wide(m: &Manifest) -> bool {
+    matches!(m.proof_profile, ProofProfile::BabyBear8)
+}
+
+/// What the ballot proofs are verified against, in the election's profile.
+pub(crate) enum Shape {
+    Narrow(ElectionShape),
+    Wide(stark_bb8::ElectionShape),
+}
+
+/// The published (N_e, vote) list, in the election's profile.
+pub(crate) enum List {
+    Narrow(BallotList),
+    Wide(wide::BallotList),
+}
+
+impl List {
+    fn len(&self) -> usize {
+        match self {
+            Self::Narrow(l) => l.entries.len(),
+            Self::Wide(l) => l.entries.len(),
+        }
+    }
+
+    fn election_id(&self) -> &ElectionId {
+        match self {
+            Self::Narrow(l) => &l.election_id,
+            Self::Wide(l) => &l.election_id,
+        }
+    }
+
+    fn votes(&self) -> Vec<Vote> {
+        match self {
+            Self::Narrow(l) => l.entries.iter().map(|e| e.vote).collect(),
+            Self::Wide(l) => l.entries.iter().map(|e| e.vote).collect(),
+        }
+    }
+
+    /// Whether a published ballot proof named `part` is one the list counts. A proof named by the other profile's
+    /// N_e is not.
+    fn counts(&self, part: &Part) -> bool {
+        match (self, part) {
+            (Self::Narrow(l), Part::Ballot(n)) => l.vote_of(n).is_some(),
+            (Self::Wide(l), Part::BallotWide(n)) => l.vote_of(n).is_some(),
+            _ => false,
+        }
+    }
+}
+
+/// Votes per choice of a list whose votes were checked against the manifest when it was read.
+fn tally_of(votes: impl Iterator<Item = Vote>, choices: u32) -> Vec<u32> {
+    let mut tally = vec![0u32; choices as usize];
+    for vote in votes {
+        tally[vote.0 as usize] += 1;
+    }
+    tally
+}
+
+/// The result packet, in the election's profile.
+#[cfg_attr(not(feature = "aggregation"), allow(dead_code))] // read by the final proof
+pub(crate) enum Packet {
+    /// BabyBear⁴: the signed result and the aggregate proof.
+    Aggregated(ChainPacket),
+    /// BabyBear⁸: the signed result alone, whose numbers are the report's [`Outcome`].
+    Result,
 }
 
 /// Shorthand for a failed comparison.
@@ -140,7 +210,7 @@ impl<'t, T: Transport> Verification<'t, T> {
         on(Event::Started(CheckId::BallotList));
         let list = records.ballot_list(&manifest).await;
         let list = v.keep(CheckId::BallotList, list, on, |l| {
-            format!("{} counted ballots", l.entries.len())
+            format!("{} counted ballots", l.len())
         });
 
         // The packet, from both places it is published.
@@ -163,16 +233,22 @@ impl<'t, T: Transport> Verification<'t, T> {
         v.finish(CheckId::EthereumPacket, same, on);
 
         on(Event::Started(CheckId::Result));
+        let commitments = voting.as_ref().map(|(_, n)| *n);
         let result = match &packet {
-            Some(bytes) => check_result(bytes, &manifest, eligible, voting.as_ref(), list.as_ref()),
+            Some(bytes) if is_wide(&manifest) => {
+                check_wide_result(bytes, &manifest, eligible, commitments, list.as_ref())
+            }
+            Some(bytes) => check_result(bytes, &manifest, eligible, commitments, list.as_ref()),
             None => Err(depends("the result packet")),
         };
-        if let Ok(p) = &result {
-            v.report.result = Some(p.result.statement.clone());
+        if let Ok((_, outcome)) = &result {
+            v.report.result = Some(outcome.clone());
         }
-        let packet = v.keep(CheckId::Result, result, on, |p| {
-            format!("{} valid ballots", p.result.statement.valid_ballots)
-        });
+        let packet = v
+            .keep(CheckId::Result, result, on, |(_, o)| {
+                format!("{} valid ballots", o.valid_ballots)
+            })
+            .map(|(packet, _)| packet);
 
         on(Event::Started(CheckId::EthereumNullifiers));
         let recorded = match &list {
@@ -187,12 +263,7 @@ impl<'t, T: Transport> Verification<'t, T> {
         };
         v.finish(CheckId::EthereumNullifiers, recorded, on);
 
-        let shape = voting.map(|(root, _)| ElectionShape {
-            voting_root: root,
-            election_id: *election,
-            tree_depth: usize::from(manifest.tree_depth),
-            choices: manifest.choice_count(),
-        });
+        let shape = voting.map(|(shape, _)| shape);
         v.found = Some(Found {
             catalog: records.listed.unwrap_or_default(),
             manifest,
@@ -231,41 +302,89 @@ impl<'t, T: Transport> Verification<'t, T> {
         }
     }
 
-    /// How many ballots a [`Self::recount`] downloads (about 120 KB each); `None` without a valid list.
+    /// How many ballots a [`Self::recount`] downloads (about [`crate::ballot_item_bytes`] each); `None` without
+    /// a valid list.
     pub fn ballots(&self) -> Option<usize> {
-        Some(self.found.as_ref()?.list.as_ref()?.entries.len())
+        Some(self.found.as_ref()?.list.as_ref()?.len())
     }
 
-    /// What the list says about `nullifier`; `None` if there is no list to rely on. The list itself is not
-    /// signed: it counts only once the signed result was found to equal it ([`CheckId::Result`]). Nothing is
-    /// sent.
-    pub fn own_ballot(&self, nullifier: &Nullifier) -> Option<Own> {
+    /// The list, once the signed result was found to equal it ([`CheckId::Result`]): the list itself is not
+    /// signed.
+    fn trusted_list(&self) -> Option<&List> {
         let found = self.found.as_ref()?;
         found.packet.as_ref()?;
-        let list = found.list.as_ref()?;
-        Some(list.vote_of(nullifier).map_or(Own::Missing, Own::Counted))
+        found.list.as_ref()
+    }
+
+    /// What the list says about a BabyBear⁴ election's `nullifier`; `None` if there is no list to rely on, or
+    /// the election is of the other profile. Nothing is sent.
+    pub fn own_ballot(&self, nullifier: &Nullifier) -> Option<Own> {
+        match self.trusted_list()? {
+            List::Narrow(list) => Some(list.vote_of(nullifier).map_or(Own::Missing, Own::Counted)),
+            List::Wide(_) => None,
+        }
+    }
+
+    /// [`Self::own_ballot`] for a BabyBear⁸ election's (60-byte) N_e.
+    pub fn own_ballot_wide(&self, nullifier: &zkv_core::derive::wide::Nullifier) -> Option<Own> {
+        match self.trusted_list()? {
+            List::Wide(list) => Some(list.vote_of(nullifier).map_or(Own::Missing, Own::Counted)),
+            List::Narrow(_) => None,
+        }
+    }
+
+    /// [`Self::own_ballot`] for an N_e in hex, of whichever profile the election has (64 or 120 digits).
+    /// `Ok(None)`: there is no list to rely on yet. An N_e that is not one of this election's profile is
+    /// [`Problem::Malformed`].
+    pub fn own_ballot_hex(&self, nullifier: &str) -> Result<Option<Own>, Fault> {
+        let not_one = || Fault::new(Problem::Malformed, "not an N_e of this election's profile");
+        let Some(list) = self.trusted_list() else {
+            return Ok(None);
+        };
+        Ok(match list {
+            List::Narrow(_) => self.own_ballot(&Nullifier(
+                Digest::from_hex(nullifier).map_err(|_| not_one())?,
+            )),
+            List::Wide(_) => self.own_ballot_wide(&zkv_core::derive::wide::Nullifier(
+                WideDigest::from_hex(nullifier).map_err(|_| not_one())?,
+            )),
+        })
     }
 
     /// [`Self::own_ballot`] for a receipt (the JSON file the voter application saves). The server's
     /// signature is checked first, with the key in the manifest: a valid receipt that the list contradicts
-    /// is evidence against the count.
+    /// is evidence against the count. A receipt of the other profile is not one of this election's.
     pub fn own_receipt(&self, file: &[u8]) -> Result<Own, Fault> {
         let found = self.found.as_ref().ok_or_else(|| depends("the manifest"))?;
-        let signed: Signed<Receipt> = serde_json::from_slice(file)
-            .map_err(|_| Fault::new(Problem::Malformed, "the file is not a receipt"))?;
-        let receipt = signed.verify(&found.manifest.keys.server).map_err(|_| {
+        let server = &found.manifest.keys.server;
+        let not_signed = |_| {
             Fault::new(
                 Problem::BadSignature,
                 "the election's server did not sign this receipt",
             )
-        })?;
-        if receipt.election_id != self.election || !receipt.is_consistent() {
-            return Err(mismatch("the receipt is of another election"));
-        }
-        match self.own_ballot(&receipt.nullifier) {
+        };
+        let not_receipt = |_| Fault::new(Problem::Malformed, "the file is not a receipt");
+        let other = || mismatch("the receipt is of another election");
+        let (vote, own) = if is_wide(&found.manifest) {
+            let signed: Signed<statement::wide::Receipt> =
+                serde_json::from_slice(file).map_err(not_receipt)?;
+            let receipt = signed.verify(server).map_err(not_signed)?;
+            if receipt.election_id != self.election || !receipt.is_consistent() {
+                return Err(other());
+            }
+            (receipt.vote, self.own_ballot_wide(&receipt.nullifier))
+        } else {
+            let signed: Signed<Receipt> = serde_json::from_slice(file).map_err(not_receipt)?;
+            let receipt = signed.verify(server).map_err(not_signed)?;
+            if receipt.election_id != self.election || !receipt.is_consistent() {
+                return Err(other());
+            }
+            (receipt.vote, self.own_ballot(&receipt.nullifier))
+        };
+        match own {
             None => Err(depends("the ballot list and the signed result")),
-            Some(Own::Counted(listed)) if listed != receipt.vote => Ok(Own::CountedDifferently {
-                receipt: receipt.vote,
+            Some(Own::Counted(listed)) if listed != vote => Ok(Own::CountedDifferently {
+                receipt: vote,
                 listed,
             }),
             Some(own) => Ok(own),
@@ -308,39 +427,121 @@ impl<'t, T: Transport> Verification<'t, T> {
         // A published proof that the list does not count: a ballot left out of the result.
         let uncounted = proofs
             .items()
-            .filter(|(_, part)| match part {
-                Part::Ballot(n) => list.vote_of(n).is_none(),
-                _ => false,
-            })
+            .filter(|(_, part)| !list.counts(part))
             .count();
         if uncounted > 0 {
             return Err(mismatch(format!(
                 "{uncounted} published ballot proofs are not in the list"
             )));
         }
+        let batches = Batches {
+            archive: &archive,
+            proofs: &proofs,
+            election: self.election,
+        };
+        match (list, shape) {
+            (List::Narrow(list), Shape::Narrow(shape)) => {
+                batches
+                    .verify(
+                        &list.entries,
+                        |e| Part::Ballot(e.nullifier),
+                        |bytes, e| {
+                            let item = BallotProofItem::from_bytes(bytes).map_err(malformed)?;
+                            batches.check_item(
+                                (&item.election_id, &item.nullifier, item.vote),
+                                (&e.nullifier, e.vote),
+                            )?;
+                            Ok(Ballot {
+                                nullifier: item.nullifier,
+                                vote: item.vote,
+                                proof: item.proof.0,
+                            })
+                        },
+                        |ballots| wrong(&verify_ballots(ballots, shape)),
+                        on,
+                    )
+                    .await
+            }
+            (List::Wide(list), Shape::Wide(shape)) => {
+                batches
+                    .verify(
+                        &list.entries,
+                        |e| Part::BallotWide(e.nullifier),
+                        |bytes, e| {
+                            let item =
+                                wide::BallotProofItem::from_bytes(bytes).map_err(malformed)?;
+                            batches.check_item(
+                                (&item.election_id, &item.nullifier, item.vote),
+                                (&e.nullifier, e.vote),
+                            )?;
+                            Ok(stark_bb8::Ballot {
+                                nullifier: item.nullifier,
+                                vote: item.vote,
+                                proof: item.proof.0,
+                            })
+                        },
+                        |ballots| wrong(&stark_bb8::verify_ballots(ballots, shape)),
+                        on,
+                    )
+                    .await
+            }
+            // Both are read as the manifest's profile.
+            _ => Err(Fault::new(
+                Problem::Malformed,
+                "the ballot list and the voting tree are of different profiles",
+            )),
+        }
+    }
+}
 
-        let total = list.entries.len();
+/// How many of a batch's verifications failed.
+fn wrong<E>(results: &[Result<(), E>]) -> usize {
+    results.iter().filter(|r| r.is_err()).count()
+}
+
+fn malformed(e: zkv_api::publication::PublicationError) -> Fault {
+    Fault::new(Problem::Malformed, format!("ballot-proof: {e}"))
+}
+
+/// The recount's downloads: the listed ballots' published proofs, a batch at a time.
+struct Batches<'a, 't, T> {
+    archive: &'a Archive<'t, T>,
+    proofs: &'a Catalog,
+    election: ElectionId,
+}
+
+impl<T: Transport> Batches<'_, '_, T> {
+    /// A downloaded item is exactly the listed ballot: this election, this N_e, this vote.
+    fn check_item<N: PartialEq>(
+        &self,
+        (election, nullifier, vote): (&ElectionId, &N, Vote),
+        (listed, listed_vote): (&N, Vote),
+    ) -> Result<(), Fault> {
+        if *election != self.election || nullifier != listed || vote != listed_vote {
+            return Err(mismatch("a ballot proof is not for the listed ballot"));
+        }
+        Ok(())
+    }
+
+    /// Downloads the proof of every entry (`part` names it, `ballot` reads it) and verifies them a batch at a
+    /// time (`wrong` counts the ones that do not verify).
+    async fn verify<E, B>(
+        &self,
+        entries: &[E],
+        part: impl Fn(&E) -> Part,
+        ballot: impl Fn(&[u8], &E) -> Result<B, Fault>,
+        wrong: impl Fn(&[B]) -> usize,
+        on: Observer<'_>,
+    ) -> Result<String, Fault> {
+        let total = entries.len();
         let mut done = 0;
-        for batch in list.entries.chunks(BATCH) {
-            let downloads = batch.iter().map(|counted| {
-                let (archive, proofs) = (&archive, &proofs);
+        for batch in entries.chunks(BATCH) {
+            let downloads = batch.iter().map(|entry| {
+                let (part, ballot) = (&part, &ballot);
                 async move {
-                    let part = Part::Ballot(counted.nullifier);
-                    let bytes = archive.fetch(proofs.get(Kind::BallotProof, part)?).await?;
-                    let item = BallotProofItem::from_bytes(&bytes).map_err(|e| {
-                        Fault::new(Problem::Malformed, format!("ballot-proof: {e}"))
-                    })?;
-                    if item.election_id != self.election
-                        || item.nullifier != counted.nullifier
-                        || item.vote != counted.vote
-                    {
-                        return Err(mismatch("a ballot proof is not for the listed ballot"));
-                    }
-                    Ok(Ballot {
-                        nullifier: item.nullifier,
-                        vote: item.vote,
-                        proof: item.proof.0,
-                    })
+                    let entry_of = self.proofs.get(Kind::BallotProof, part(entry))?;
+                    let bytes = self.archive.fetch(entry_of).await?;
+                    ballot(&bytes, entry)
                 }
             });
             let mut ballots = Vec::with_capacity(batch.len());
@@ -348,10 +549,7 @@ impl<'t, T: Transport> Verification<'t, T> {
             while let Some(ballot) = downloads.next().await {
                 ballots.push(ballot?);
             }
-            let wrong = verify_ballots(&ballots, shape)
-                .iter()
-                .filter(|r| r.is_err())
-                .count();
+            let wrong = wrong(&ballots);
             if wrong > 0 {
                 return Err(Fault::new(
                     Problem::InvalidProof,
@@ -455,14 +653,21 @@ impl<T: Transport> Records<'_, '_, T> {
         self.listed.as_ref().is_ok_and(|c| c.has(kind, Part::Only))
     }
 
+    /// The number of eligible voters, from e-Devlet's signed tree of the election's profile.
     async fn eligibility(&mut self, m: &Manifest) -> Result<u32, Fault> {
-        let tree: EligibilityTree = decode(
-            Kind::EligibilityTree,
-            &self.bytes(Kind::EligibilityTree).await?,
-        )?;
-        version(Kind::EligibilityTree, tree.v)?;
+        let bytes = self.bytes(Kind::EligibilityTree).await?;
+        let kind = Kind::EligibilityTree;
+        if is_wide(m) {
+            let tree: wide::EligibilityTree = decode(kind, &bytes)?;
+            version(kind, tree.v)?;
+            wide::verify_eligibility_tree(&tree, &m.keys.e_devlet, &m.election_id, m.tree_depth)
+                .map_err(|e| signed(kind, e))?;
+            return Ok(tree.leaves.len() as u32);
+        }
+        let tree: EligibilityTree = decode(kind, &bytes)?;
+        version(kind, tree.v)?;
         verify_eligibility_tree(&tree, &m.keys.e_devlet, &m.election_id, m.tree_depth)
-            .map_err(|e| signed(Kind::EligibilityTree, e))?;
+            .map_err(|e| signed(kind, e))?;
         Ok(tree.leaves.len() as u32)
     }
 
@@ -474,10 +679,33 @@ impl<T: Transport> Records<'_, '_, T> {
         verify_preparation_end(&end, &m.keys.admin, m).map_err(|e| signed(Kind::PreparationEnd, e))
     }
 
-    /// The signed voting root and the number of commitments under it.
-    async fn voting_tree(&mut self, m: &Manifest) -> Result<(Digest, u32), Fault> {
-        let tree: VotingTree = decode(Kind::VotingTree, &self.bytes(Kind::VotingTree).await?)?;
-        version(Kind::VotingTree, tree.v)?;
+    /// What the ballot proofs are verified against (the signed voting root, of the election's profile) and the
+    /// number of commitments under it.
+    async fn voting_tree(&mut self, m: &Manifest) -> Result<(Shape, u32), Fault> {
+        let bytes = self.bytes(Kind::VotingTree).await?;
+        let kind = Kind::VotingTree;
+        let (depth, choices) = (usize::from(m.tree_depth), m.choice_count());
+        if is_wide(m) {
+            let tree: wide::VotingTree = decode(kind, &bytes)?;
+            version(kind, tree.v)?;
+            wide::verify_voting_tree(
+                &tree,
+                &m.keys.admin,
+                &m.election_id,
+                m.tree_depth,
+                &m.keys.e_devlet,
+            )
+            .map_err(|e| signed(kind, e))?;
+            let shape = stark_bb8::ElectionShape {
+                voting_root: tree.root.statement.root,
+                election_id: m.election_id,
+                tree_depth: depth,
+                choices,
+            };
+            return Ok((Shape::Wide(shape), tree.leaves.len() as u32));
+        }
+        let tree: VotingTree = decode(kind, &bytes)?;
+        version(kind, tree.v)?;
         verify_voting_tree(
             &tree,
             &m.keys.admin,
@@ -485,18 +713,30 @@ impl<T: Transport> Records<'_, '_, T> {
             m.tree_depth,
             &m.keys.e_devlet,
         )
-        .map_err(|e| signed(Kind::VotingTree, e))?;
-        Ok((tree.root.statement.root, tree.leaves.len() as u32))
+        .map_err(|e| signed(kind, e))?;
+        let shape = ElectionShape {
+            voting_root: tree.root.statement.root,
+            election_id: m.election_id,
+            tree_depth: depth,
+            choices,
+        };
+        Ok((Shape::Narrow(shape), tree.leaves.len() as u32))
     }
 
-    async fn ballot_list(&mut self, m: &Manifest) -> Result<BallotList, Fault> {
-        // `from_bytes` refuses a list that is not strictly ascending, so no N_e is in it twice.
-        let list = BallotList::from_bytes(&self.bytes(Kind::BallotList).await?)
-            .map_err(|e| Fault::new(Problem::Malformed, format!("ballot-list: {e}")))?;
-        if list.election_id != m.election_id {
+    /// The published (N_e, vote) list of the election's profile. `from_bytes` refuses a list that is not
+    /// strictly ascending, so no N_e is in it twice.
+    async fn ballot_list(&mut self, m: &Manifest) -> Result<List, Fault> {
+        let bytes = self.bytes(Kind::BallotList).await?;
+        let refused = |e| Fault::new(Problem::Malformed, format!("ballot-list: {e}"));
+        let list = if is_wide(m) {
+            List::Wide(wide::BallotList::from_bytes(&bytes).map_err(refused)?)
+        } else {
+            List::Narrow(BallotList::from_bytes(&bytes).map_err(refused)?)
+        };
+        if list.election_id() != &m.election_id {
             return Err(mismatch("the ballot list is of another election"));
         }
-        if !list.entries.iter().all(|e| m.is_valid_vote(e.vote)) {
+        if !list.votes().into_iter().all(|v| m.is_valid_vote(v)) {
             return Err(Fault::new(
                 Problem::Malformed,
                 "the ballot list has a vote that is not on the ballot",
@@ -534,15 +774,16 @@ fn signed(kind: Kind, e: zkv_api::ClientCheckError) -> Fault {
     Fault::new(problem, format!("{kind}: {e}"))
 }
 
-/// The packet's signed result against the manifest and whatever of the records is there to compare with (a
-/// record that is missing has its own check, which did not pass).
+/// A BabyBear⁴ packet's signed result against the manifest and whatever of the records is there to compare
+/// with (a record that is missing has its own check, which did not pass). A BabyBear⁸ packet is refused by its
+/// first byte.
 fn check_result(
     packet: &[u8],
     m: &Manifest,
     eligible: Option<u32>,
-    voting: Option<&(Digest, u32)>,
-    list: Option<&BallotList>,
-) -> Result<ChainPacket, Fault> {
+    commitments: Option<u32>,
+    list: Option<&List>,
+) -> Result<(Packet, Outcome), Fault> {
     let packet = ChainPacket::from_bytes(packet)
         .map_err(|_| Fault::new(Problem::Malformed, "the result packet is not readable"))?;
     let response = ResultResponse {
@@ -554,7 +795,7 @@ fn check_result(
     if eligible.is_some_and(|n| n != result.eligible) {
         return Err(mismatch("the result has another number of eligible voters"));
     }
-    if voting.is_some_and(|(_, n)| *n != result.commitments) {
+    if commitments.is_some_and(|n| n != result.commitments) {
         return Err(mismatch("the result has another number of commitments"));
     }
     // The grouping is the aggregator's, but the manifest bounds the group size, and the number of groups
@@ -570,11 +811,8 @@ fn check_result(
     if !grouped {
         return Err(mismatch("the packet's grouping does not fit its result"));
     }
-    if let Some(list) = list {
-        let mut tally = vec![0u32; m.choice_count() as usize];
-        for e in &list.entries {
-            tally[e.vote.0 as usize] += 1; // the list's votes were checked against the manifest
-        }
+    if let Some(List::Narrow(list)) = list {
+        let tally = tally_of(list.entries.iter().map(|e| e.vote), m.choice_count());
         if list.entries.len() != result.valid_ballots as usize || tally != result.tally {
             return Err(mismatch("the published list gives another count"));
         }
@@ -590,15 +828,58 @@ fn check_result(
             ));
         }
     }
-    Ok(packet)
+    let outcome = Outcome::from(result);
+    Ok((Packet::Aggregated(packet), outcome))
 }
 
-/// The registry's record against the published list.
+/// A BabyBear⁸ packet (docs/decisions.md, "Faz 11b", "Zincir"): the administration-signed wide result and
+/// nothing else. It must name the manifest's election, have the trees' numbers and be exactly what the published
+/// list gives: the tally, the number of ballots and the receipt commitment folded over the list
+/// ([`wide_receipt_commitment`]). A BabyBear⁴ packet is refused by its first byte.
+fn check_wide_result(
+    packet: &[u8],
+    m: &Manifest,
+    eligible: Option<u32>,
+    commitments: Option<u32>,
+    list: Option<&List>,
+) -> Result<(Packet, Outcome), Fault> {
+    let packet = ResultPacket::from_bytes(packet)
+        .map_err(|_| Fault::new(Problem::Malformed, "the result packet is not readable"))?;
+    let response = wide::ResultResponse {
+        v: API_VERSION,
+        result: packet.result.clone(),
+    };
+    let result = wide::verify_result(&response, &m.keys.admin, m)
+        .map_err(|e| signed(Kind::AggregateProof, e))?;
+    if eligible.is_some_and(|n| n != result.eligible) {
+        return Err(mismatch("the result has another number of eligible voters"));
+    }
+    if commitments.is_some_and(|n| n != result.commitments) {
+        return Err(mismatch("the result has another number of commitments"));
+    }
+    if let Some(List::Wide(list)) = list {
+        let tally = tally_of(list.entries.iter().map(|e| e.vote), m.choice_count());
+        if list.entries.len() != result.valid_ballots as usize || tally != result.tally {
+            return Err(mismatch("the published list gives another count"));
+        }
+        let pairs: Vec<_> = list.entries.iter().map(|e| (e.nullifier, e.vote)).collect();
+        if wide_receipt_commitment(&pairs) != result.receipt_commitment {
+            return Err(mismatch(
+                "the published list gives another receipt commitment",
+            ));
+        }
+    }
+    let outcome = Outcome::from(result);
+    Ok((Packet::Result, outcome))
+}
+
+/// The registry's record against the published list: the N_e themselves in a BabyBear⁴ election, the SHA-256 of
+/// each N_e in a BabyBear⁸ one.
 fn check_nullifiers(
     record: crate::ethereum::NullifierRecord,
-    list: &BallotList,
+    list: &List,
 ) -> Result<String, Fault> {
-    let n = list.entries.len();
+    let n = list.len();
     if n == 0 && record.count == 0 {
         return Ok("none".into()); // without a counted ballot nothing is recorded
     }
@@ -608,9 +889,11 @@ fn check_nullifiers(
             "the record of the N_e on Ethereum is not complete",
         ));
     }
-    if record.count as usize != n
-        || record.chain != nullifier_chain(list.entries.iter().map(|e| e.nullifier))
-    {
+    let chain = match list {
+        List::Narrow(l) => nullifier_chain(l.entries.iter().map(|e| e.nullifier)),
+        List::Wide(l) => record_chain(l.nullifier_record()),
+    };
+    if record.count as usize != n || record.chain != chain {
         return Err(mismatch("the N_e on Ethereum are not the list's"));
     }
     Ok(format!("{n} N_e"))

@@ -49,5 +49,9 @@ name = "records"
 required-features = ["aws-lc"]
 
 [[test]]
+name = "records_bb8"
+required-features = ["aws-lc"]
+
+[[test]]
 name = "final_proof"
 required-features = ["aws-lc", "aggregation"]

@@ -374,7 +374,7 @@ async fn ethereum_must_hold_the_same_packet_and_nullifiers() {
         Some(Problem::Mismatch)
     );
     let mut net = w.net();
-    net.recorded[0] = Secret::from_bytes([99; 32]).nullifier(&w.id());
+    net.recorded[0] = Secret::from_bytes([99; 32]).nullifier(&w.id()).0.to_bytes();
     let v = verify(&w, &net).await;
     assert_eq!(
         problem(&v, CheckId::EthereumNullifiers),
