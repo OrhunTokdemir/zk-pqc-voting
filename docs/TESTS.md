@@ -1065,7 +1065,8 @@ değil; denetimleri CI özetinde bu başlık altında görünür. `make e2e PROF
 profilinde yapar: geniş değerler, 2 kovalık istekler, birleştirme yok (sayım her oy ispatını doğrular), Arweave'de ara
 katman yok, fiş taahhüdü oy oy kurulur; CI'da aynı işin ikinci adımıdır (`reports/e2e-babybear8/`). Son denetimlerden
 biri bütün servislerin `/metrics` çıktısını okur: etiketler gizlilik kuralına uyar, metinde hiçbir sahte seçmenin
-değeri (s, K, N_e, C_e, kimlik, parola) ve adres yoktur. *İş:* Uçtan uca
+değeri (s, K, N_e, C_e, kimlik, parola) ve adres yoktur. Bir başkası oylamanın veritabanındaki harcamalarını zincirle
+karşılaştırır: kurumun bu koşudaki her işlemi gas'ıyla kayıtlı, yüklenen her Arweave öğesinin maliyeti kayıtlı. *İş:* Uçtan uca
 (`make e2e`, e2e.yml `e2e`). *Karar:* Faz 8, "devtool"; Faz 11b, "PR 4b'nin bölünmesi".
 
 ---

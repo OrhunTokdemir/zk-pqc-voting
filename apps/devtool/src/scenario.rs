@@ -445,6 +445,38 @@ fn hex_u64(v: &serde_json::Value) -> u64 {
 }
 
 /// Transactions and gas the institution's account spent in blocks after `from_block`.
+/// Compares the election's recorded spending with what the chain shows for the run: the same number of
+/// transactions and the same gas, and no uploaded Arweave item without its cost. `(passes, detail)`.
+async fn recorded_spending(
+    config: &Config,
+    id: &ElectionId,
+    usage: &ChainUsage,
+) -> Result<(bool, String), String> {
+    let pool = zkv_db::connect(config, Database::Voting, 1)
+        .await
+        .map_err(|e| e.to_string())?;
+    let s = zkv_db::spending::election_spending(&pool, &id.to_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    pool.close().await;
+    let uploaded: i64 = s.uploads.values().map(|u| u.uploaded).sum();
+    let unrecorded: i64 = s.uploads.values().map(|u| u.unrecorded).sum();
+    let ok = s.transactions.len() == usage.transactions
+        && s.gas() == u128::from(usage.gas)
+        && uploaded > 0
+        && unrecorded == 0;
+    Ok((
+        ok,
+        format!(
+            "kayıtlı {} işlem, {} gas (zincirde {} işlem, {} gas); yüklenen {uploaded} öğe, maliyeti kayıtsız {unrecorded}",
+            s.transactions.len(),
+            s.gas(),
+            usage.transactions,
+            usage.gas
+        ),
+    ))
+}
+
 async fn chain_usage(
     rpc_client: &zkv_net::client::Client,
     from_block: u64,
@@ -1380,6 +1412,15 @@ async fn full_as<P: Run>(
     // Gas and transactions of the institution's account during the run (report only; not a check).
     if let Some(c) = &anvil_rpc {
         summary.chain = chain_usage(c, from_block, &sender.to_string()).await.ok();
+    }
+    // The election's spending in the voting database (docs/decisions.md, "Harcamaların kaydı"): each of the
+    // institution's transactions of the run, and the cost of each uploaded Arweave item. Counts only.
+    if let Some(usage) = summary.chain.clone() {
+        let (ok, detail) = match recorded_spending(config, &id, &usage).await {
+            Ok(r) => r,
+            Err(e) => (false, e),
+        };
+        summary.check("harcamalar veritabanına kaydedildi", ok, detail);
     }
 
     // Close the timeline, summarize the timings per stage and write the run folder's files.

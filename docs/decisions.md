@@ -2538,3 +2538,24 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   (`api.coinbase.com/v2/prices/ETH-USD/spot`), Turbo kredisi için Turbo ödeme servisi (`payment.ardrive.io/v1/price/usd/100`:
   1 USD'nin winc karşılığı, %35 altyapı ücreti dahil). İstek oylamaya dair bir şey taşımaz; yönetim API'si sorar, kısa süre
   önbellekte tutar; CI'da ve uçtan uca testte kapalıdır.
+
+### Harcamalar ve "Raporlar" — teknik (PR 3, 2026-12-21)
+- **Kayıt anı:** Ethereum işlemi makbuzu (receipt) gelir gelmez `chain_transactions`'a yazılır, işin kendi veritabanı işleminden
+  (transaction) bağımsız: iş sonra geri alınsa da ödenen işlem kayıtlı kalır. Yazım yarıda kalırsa o ana kadar kazılanlar yine
+  kaydedilir (`write_packet_into`, `write_nullifiers_into`). Aynı hash ikinci kez kaydedilmez. Önizlemenin yerel kopyasındaki
+  (`anvil-fork`) işlemler kaydedilmez.
+- **Elle yazım:** `aggregator chain write` veritabanına bağlanamazsa ya da kayıt reddedilirse (oylama o veritabanında yok) uyarı
+  yazar ve yazıma devam eder.
+- **Arweave:** `uploaded_bytes` ve `credits_winc` yalnızca o yüklemenin gönderdiği veri öğelerini sayar. **Bilinen sınır:**
+  gönderimden sonra ama kayıttan önce çöken bir denemenin harcadığı kredi bilinmez (yeniden deneme o öğeleri göndermez, 0 yazar).
+  Geri dönen (reverted) bir Ethereum işleminin ücreti de kaydedilmez (yalnızca metrikte, `chain_tx_cost_wei_total`).
+- **Tutarlar** veritabanında `numeric` (wei ve winc bigint'e sığmayabilir); sqlx'e ondalık türü eklenmedi, değerler metin olarak
+  geçer. Yeni bağımlılık yok; yönetim API'si `reqwest`'i alloy üzerinden kullanır.
+- **Rapor ucu** `GET /v1/admin/elections/{id}/report` (oturum ister): sayılar, işlemler, öğe türüne göre yüklemeler, toplamlar ve
+  kurlar. USD'yi panel kurlardan hesaplar; dışa aktarım (JSON, CSV) kurları taşır, aynı dosya aynı tabloyu verir. CSV'de serbest
+  metin yok (aday ve oylama adı girmez).
+- **`wallet_balance`** panel cüzdanları okudukça güncellenir (en çok 30 s'de bir); arka planda düğüm sorgulanmaz (RPC kotası).
+- **Uçtan uca:** yeni son denetim "harcamalar veritabanına kaydedildi": kayıtlı işlem sayısı ve gas zincirdekiyle aynı, yüklenen
+  her öğenin maliyeti kayıtlı.
+- **`.env.example`'daki kredi notu:** "1.024 ispat yaklaşık 1,6 T winc tuttu" kaynaksızdı; bugünkü fiyatla tahmin olarak yeniden
+  yazıldı (BabyBear⁴ ~1,3 × 10¹², BabyBear⁸ ~4,4 × 10¹² winc). Uyarı eşiği (2 × 10¹² winc) değişmedi.
