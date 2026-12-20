@@ -24,6 +24,9 @@ zkv-circuits.workspace = true
 zkv-config.workspace = true
 zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-db.workspace = true
+zkv-metrics.workspace = true
+# The loopback-only /metrics listener.
+zkv-net.workspace = true
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 
 [dev-dependencies]

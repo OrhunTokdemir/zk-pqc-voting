@@ -160,9 +160,15 @@ async fn serve(config: Config, root: &Path) -> Result<(), String> {
         "http"
     };
     eprintln!("admin-api: listening on {scheme}://{addr}");
-    zkv_net::serve(listener, router(state), options, async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
+    zkv_net::metrics::start_logged(&config, "ADMIN_API_METRICS_PORT", "admin-api").await?;
+    zkv_net::serve(
+        listener,
+        zkv_net::metrics::instrument(router(state), "admin-api"),
+        options,
+        async {
+            let _ = tokio::signal::ctrl_c().await;
+        },
+    )
     .await
     .map_err(|e| e.to_string())
 }

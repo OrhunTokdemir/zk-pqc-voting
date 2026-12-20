@@ -109,9 +109,11 @@ pub(crate) async fn recount(
         })
         .collect();
     let all_valid = tokio::task::spawn_blocking(move || {
-        stark_bb8::verify_ballots(&checked, &shape)
-            .iter()
-            .all(Result::is_ok)
+        crate::metrics::COUNT_VERIFY.time(&["babybear8"], || {
+            stark_bb8::verify_ballots(&checked, &shape)
+                .iter()
+                .all(Result::is_ok)
+        })
     })
     .await
     .map_err(|_| Failure("recount_panicked"))?;

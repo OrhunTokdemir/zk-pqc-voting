@@ -4,9 +4,11 @@
 //!
 //! [`Chain::connect`] refuses a node that reports another chain id than the profile names: a wrong URL in
 //! `.env` must not send Sepolia's transactions to mainnet (or anywhere else). Every transaction goes
-//! through [`Chain::send`], which checks the [`Policy`] right before it.
+//! through [`Chain::send`], which checks the [`Policy`] right before it. [`Chain::send`] also feeds the
+//! process's chain metrics (gas, fee and inclusion time by profile and transaction kind; docs/METRICS.md).
 
-use std::time::Duration;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use alloy::network::TransactionBuilder;
 use alloy::primitives::{Address, B256, Bytes};
@@ -22,6 +24,60 @@ use crate::contracts::decode_revert;
 use crate::guard::{Policy, margin};
 use crate::profile::{Fork, Signer, Target};
 use crate::secret::{Redactor, Secret};
+use zkv_core::profile::EthProfile;
+use zkv_metrics::{Counter, GAS, Histogram, SECONDS};
+
+static TX_GAS: LazyLock<Histogram> = LazyLock::new(|| {
+    zkv_metrics::histogram(
+        "chain_tx_gas_used",
+        "Gas used by one mined transaction, by profile and transaction kind.",
+        &["profile", "kind"],
+        GAS,
+    )
+});
+
+static TX_COST: LazyLock<Counter> = LazyLock::new(|| {
+    zkv_metrics::counter(
+        "chain_tx_cost_wei_total",
+        "Fees paid for mined transactions (gas used times effective gas price), in wei, by profile and kind.",
+        &["profile", "kind"],
+    )
+});
+
+static TX_INCLUSION: LazyLock<Histogram> = LazyLock::new(|| {
+    zkv_metrics::histogram(
+        "chain_inclusion_seconds",
+        "Time from sending a transaction to its receipt, by profile and kind, in seconds.",
+        &["profile", "kind"],
+        SECONDS,
+    )
+});
+
+static TX_REVERTED: LazyLock<Counter> = LazyLock::new(|| {
+    zkv_metrics::counter(
+        "chain_tx_reverted_total",
+        "Transactions mined but reverted, by profile and kind.",
+        &["profile", "kind"],
+    )
+});
+
+/// The metric label of a transaction, from the text [`Chain::send`] gets (`sstore2 write 0..2`,
+/// `register`, `nullifiers append 0..512`, `nullifiers close`): a fixed word, never the numbers.
+pub fn tx_kind(what: &str) -> &'static str {
+    if what.starts_with("sstore2 write") {
+        "sstore2_write"
+    } else if what == "register" {
+        "register"
+    } else if what == "nullifiers close" {
+        "nullifiers_close"
+    } else if what.starts_with("nullifiers ") {
+        "nullifiers_record"
+    } else if what.starts_with("deploy") {
+        "deploy"
+    } else {
+        "other"
+    }
+}
 
 /// How long to wait for one receipt on a live network.
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(600);
@@ -36,6 +92,9 @@ pub struct Chain {
     chain_id: u64,
     fork: Fork,
     redact: Redactor,
+    /// The profile label of the chain metrics: the target's profile, or for a bare URL Anvil's chain id as
+    /// `anvil` and anything else as `unknown` ([`Chain::with_profile`] sets it).
+    profile: &'static str,
 }
 
 impl core::fmt::Debug for Chain {
@@ -94,7 +153,8 @@ impl Chain {
                     wallet,
                     None,
                 )
-                .await;
+                .await
+                .map(|c| c.with_profile(target.profile));
             }
             Some(Signer::Ledger) => {
                 return Self::connect_cast(
@@ -104,10 +164,22 @@ impl Chain {
                     Wallet::Ledger,
                     None,
                 )
-                .await;
+                .await
+                .map(|c| c.with_profile(target.profile));
             }
         };
-        Self::connect_with(&target.rpc_url, target.chain_id, target.fork, signer).await
+        Ok(
+            Self::connect_with(&target.rpc_url, target.chain_id, target.fork, signer)
+                .await?
+                .with_profile(target.profile),
+        )
+    }
+
+    /// Labels this connection's metrics with `profile` (e.g. the anvil-fork preview's local copy).
+    #[must_use]
+    pub fn with_profile(mut self, profile: EthProfile) -> Self {
+        self.profile = profile.as_str();
+        self
     }
 
     /// Connects to `url` (which must report `chain_id`) and signs with `cast`. The chain id is checked
@@ -164,6 +236,11 @@ impl Chain {
             chain_id,
             fork,
             redact,
+            profile: if chain_id == 31_337 {
+                "anvil"
+            } else {
+                "unknown"
+            },
         })
     }
 
@@ -261,6 +338,8 @@ impl Chain {
         let tip = fees.max_priority_fee_per_gas.min(max_fee);
 
         let from = self.sender()?;
+        let kind = tx_kind(&what);
+        let sent_at = Instant::now();
         let pending = match &self.cast {
             None => {
                 let tx = TransactionRequest::default()
@@ -306,7 +385,13 @@ impl Chain {
             .get_receipt()
             .await
             .map_err(|e| self.rpc(e))?;
+        TX_INCLUSION.observe(&[self.profile, kind], sent_at.elapsed().as_secs_f64());
+        let fee_wei = u128::from(receipt.gas_used).saturating_mul(receipt.effective_gas_price);
+        TX_GAS.observe(&[self.profile, kind], receipt.gas_used as f64);
+        // A reverted transaction is paid for too.
+        TX_COST.add(&[self.profile, kind], fee_wei as f64);
         if !receipt.status() {
+            TX_REVERTED.inc(&[self.profile, kind]);
             return Err(Error::Reverted(format!(
                 "{what} (transaction {})",
                 receipt.transaction_hash
@@ -316,7 +401,7 @@ impl Chain {
             what,
             hash: receipt.transaction_hash,
             gas_used: receipt.gas_used,
-            fee_wei: u128::from(receipt.gas_used).saturating_mul(receipt.effective_gas_price),
+            fee_wei,
         });
         Ok(receipt)
     }

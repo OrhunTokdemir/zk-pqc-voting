@@ -1,9 +1,8 @@
 # Metrikler
 
-Her metriğin tanımı, birimi ve gizlilik notu. Canlı metrikler (Prometheus) ve deney raporları Faz 12'de
-eklenir; bu sayfa şimdilik çevrim dışı ölçümleri (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı;
-Faz 7: Ethereum'a yazımın gas'ı; Faz 8: uçtan uca oylama; Faz 9: seçmenin tarayıcısı; Faz 11b: iki ispat profili yan yana)
-içerir.
+Her metriğin tanımı, birimi ve gizlilik notu: servislerin canlı metrikleri (Faz 12, aşağıda "Canlı metrikler") ve
+çevrim dışı ölçümler (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı; Faz 7: Ethereum'a yazımın gas'ı; Faz 8: uçtan
+uca oylama; Faz 9: seçmenin tarayıcısı; Faz 11b: iki ispat profili yan yana).
 
 ## Gizlilik kuralları
 
@@ -12,6 +11,123 @@ içerir.
 - Seçmene ait zamanlama yok: tek tek isteklerin zamanı loglanmaz; yalnızca histogramlar ve sayaçlar.
 - Gerçek seçmen cihazlarından ölçüm toplanmaz; istemci ölçümleri test cihazlarından gelir.
 - Aşağıdaki ölçümler rastgele üretilen test seçmenleriyle alınır; hiçbir kişisel veri içermez.
+
+## Canlı metrikler
+
+Her servis Prometheus metin biçiminde (sürüm 0.0.4) `GET /metrics` yayımlar. Metrik dinleyicisi ayrı bir porttadır ve
+yalnızca loopback adresine (`METRICS_BIND`, varsayılan `127.0.0.1`) bağlanır; başka bir adres reddedilir. Portlar
+`.env.example`'da (`*_METRICS_PORT`, 9101–9108); boş port o servisin metriklerini kapatır. Değerler sürecin
+başlangıcından beri tutulur, bellekte kalır, diske yazılmaz.
+
+**Gizlilik (koddan zorlanır):**
+- Etiket değerleri program metnindeki sabitlerdir (Rust'ta `&'static str`, Node'da sabit listeler). Çalışma anındaki tek
+  etiket HTTP yolunun **şablonudur** (`/v1/elections/{election_id}`); yolun kendisi (içindeki oylama kimliğiyle) etikete
+  girmez. 8 karakterden uzun hex dizisi, IP adresi ya da `@` içeren bir etiket yazılmaz (`crates/metrics`, `check_private`).
+- **Oylama etiketi yok** (task.md 7.2'den sapma): oylama kimliği 56 hex'lik bir değerdir. Metrikler servis toplamıdır;
+  oylama başına sayılar veritabanında ve paneldedir.
+- Uçtan uca testin son denetimlerinden biri bütün servislerin çıktısını okur ve her sahte seçmenin s, K, N_e, C_e,
+  kimlik ve parolasını ve `127.0.0.1`'i arar ("metriklerde seçmen değeri ve adres yok").
+- Tek tek isteklerin zamanı tutulmaz: yalnızca sayaç, gösterge ve sabit kovalı histogram.
+
+**Kovalar:** süreler (saniye) 0,001 … 3.600 (`SECONDS`); gas 50 bin … 60 M (`GAS`).
+
+### Bütün servisler
+
+| Metrik | Tür | Etiketler | Birim | Anlamı |
+|---|---|---|---|---|
+| `http_requests_total` | sayaç | `service`, `route`, `status` | istek | Cevaplanan istekler. Kapının yönlendirmeden önce reddettikleri ve hiçbir yola uymayanlar burada yok (servisin kendi sayaçlarında). |
+| `http_request_seconds` | histogram | `service`, `route` | s | Bir isteğin cevaplanma süresi. |
+| `process_start_time_seconds` | gösterge | — | Unix s | Sürecin başlama anı. |
+| `process_resident_memory_bytes` | gösterge | — | bayt | Sürecin şu anki yerleşik belleği (Linux `VmRSS`). |
+| `process_peak_resident_memory_bytes` | gösterge | — | bayt | Başlangıçtan beri en büyük yerleşik bellek (`VmHWM`; Rust servisleri). |
+
+`service`: `edevlet-identified`, `edevlet-anonymous`, `voting-server`, `relay`, `ohttp-gateway`, `admin-api`.
+
+### e-Devlet mock (`EDEVLET_METRICS_PORT`, 9101)
+
+| Metrik | Tür | Etiketler | Anlamı |
+|---|---|---|---|
+| `edevlet_registrations_total` | sayaç | — | Kaydedilen hesaplar (K). |
+| `edevlet_approvals_total` | sayaç | `result` (`issued`, `repeated`, `refused`) | İzin (onay) istekleri. |
+| `edevlet_status_queries_total`, `edevlet_wrong_passwords_total`, `edevlet_rate_limited_total`, `edevlet_rejected_requests_total` | sayaç | — | Kayıt durumu sorguları; yanlış parola, hız sınırı ve kapı yüzünden reddedilenler. |
+| `edevlet_eligibility_requests_total`, `edevlet_trees_built_total`, `edevlet_trees_served_total` | sayaç | — | Oylama sunucusunun uygunluk ağacı istekleri; kurulan ve verilen ağaçlar. |
+
+### Oylama sunucusu (`VOTING_SERVER_METRICS_PORT`, 9102)
+
+| Metrik | Tür | Anlamı |
+|---|---|---|
+| `commitments_received_total`, `ballots_received_total` | sayaç | Kaydedilen taahhütler ve oylar (ardından işçinin kararını bekler). |
+| `voter_requests_refused_total` | sayaç | Kapının, hız sınırının ya da ucuz bir denetimin kayıttan önce reddettiği seçmen istekleri. |
+
+### Doğrulama işçisi (`VERIFIER_WORKER_METRICS_PORT`, 9103)
+
+| Metrik | Tür | Etiketler | Birim | Anlamı |
+|---|---|---|---|---|
+| `commitments_decided_total` | sayaç | `result` (`accepted`, `bad_permit`, `malformed`, `invalid_proof`, `duplicate`) | taahhüt | Kararlar; işin işlemi (transaction) kesinleştikten sonra sayılır. |
+| `ballots_decided_total` | sayaç | `result` (`verified`, `invalid_proof`, `duplicate`) | oy | Aynı. |
+| `commitment_verify_seconds` | histogram | `profile` (`babybear4`, `babybear8`) | s | Yalnızca denetim: izin imzası ve izin ispatı. |
+| `ballot_verify_seconds` | histogram | `profile` | s | Yalnızca oy ispatının doğrulanması. |
+| `job_duration_seconds` | histogram | `job` | s | İşin alınmasından bitmesine: doğrulama, satır okuma ve yazma, kilitler, kesinleştirme. |
+| `job_retries_total` | sayaç | `job` | iş | Başarısız denemeden sonra kuyruğa dönen işler. |
+| `queue_depth` | gösterge | `job` (her iş türü) | iş | Bekleyen ya da yürüyen işler (5 s'de bir örneklenir). |
+| `jobs_failed` | gösterge | `job` | iş | Bütün denemeleri başarısız olmuş, paneli bekleyen işler. |
+| `pending_age_seconds` | gösterge | `job` | s | Türün en eski işinin kuyrukta geçirdiği süre (aşağıdaki not). |
+
+Kuyruk göstergelerini yalnızca bu işçi yayımlar (her iş türü için), Prometheus'ta bir kez görünsünler diye.
+**`pending_age_seconds`:** `jobs` tablosu bilerek zaman tutmaz (oy başına zaman kaydı yok). İş numaraları yalnızca artar;
+işçi her örnekte (en büyük numara, zaman) çiftini bellekte tutar ve en eski işin yaşını, numarasına ilk ulaşan örnekten
+hesaplar. Bir örnek aralığı (5 s) içinde doğrudur ve işçinin başlangıcından eski olamaz.
+
+`ballot_verify_seconds` ile `job_duration_seconds{job="verify_ballot"}` arasındaki fark, bir kararın ispat dışındaki
+süresidir; `queue_depth` ve `pending_age_seconds` kuyrukta bekleyişi gösterir.
+
+### Aktarıcı ve ağ geçidi (`RELAY_METRICS_PORT` 9105, `OHTTP_GATEWAY_METRICS_PORT` 9104)
+
+| Metrik | Tür | Etiketler | Anlamı |
+|---|---|---|---|
+| `relay_forwarded_total` | sayaç | — | Ağ geçidine iletilen ve cevaplanan istekler. |
+| `relay_rejected_total` | sayaç | `reason` (`refused`, `rate_limited`, `busy`, `gateway_error`) | Aktarıcının reddettikleri. |
+| `ohttp_gateway_forwarded_total` | sayaç | — | Çözülen, iletilen ve cevaplanan istekler. |
+| `ohttp_gateway_rejected_total` | sayaç | `reason` (`refused`, `undecryptable`, `refused_inner`, `not_from_relay`, `target_error`, `busy`) | Ağ geçidinin reddettikleri. |
+
+### Birleştirici (`AGGREGATOR_METRICS_PORT`, 9106)
+
+| Metrik | Tür | Etiketler | Birim | Anlamı |
+|---|---|---|---|---|
+| `job_duration_seconds`, `job_retries_total` | histogram, sayaç | `job` (`aggregate`, `chain_write`) | s, iş | İşçidekiyle aynı. |
+| `aggregation_seconds` | histogram | `group_size` | s | Bir oylamanın birleştirilmesi (denetimler, gruplar, birleştirmeler). |
+| `aggregation_group_seconds` | histogram | `group_size` | s | Bir grubun ispatı. |
+| `aggregation_merge_seconds` | histogram | `group_size` | s | İlk birleştirmeden son ispata. |
+| `aggregation_peak_rss_bytes` | gösterge | `group_size` | bayt | Son birleştirmeden sonra sürecin en büyük yerleşik belleği. |
+| `count_verify_seconds` | histogram | `profile` (`babybear8`) | s | Birleştirmesiz sayımda bütün oy ispatlarının doğrulanması. |
+| `chain_tx_gas_used` | histogram | `profile`, `kind` | gas | Kazılan bir işlemin harcadığı gas. |
+| `chain_tx_cost_wei_total` | sayaç | `profile`, `kind` | wei | Ödenen ücret (harcanan gas × etkin gas fiyatı); geri dönen işlem de ödenir. |
+| `chain_inclusion_seconds` | histogram | `profile`, `kind` | s | İşlemin gönderilmesinden makbuzuna. |
+| `chain_tx_reverted_total` | sayaç | `profile`, `kind` | işlem | Kazılıp geri dönen işlemler. |
+
+`profile`: `anvil`, `anvil-fork`, `sepolia`, `mainnet`. `kind`: `sstore2_write`, `register`, `nullifiers_record`,
+`nullifiers_close`. Sayaçlar `f64` tutar: wei toplamı Prometheus'ta yaklaşıktır; kesin tutarlar veritabanındadır.
+İstemci işlemi kendisi yeniden göndermez; başarısız yazım `job_retries_total{job="chain_write"}`'te görünür (task.md
+7.2'deki `chain_tx_retries_total` bu yüzden yok).
+
+### Arweave yazıcı (`ARWEAVE_WRITER_METRICS_PORT`, 9107)
+
+| Metrik | Tür | Etiketler | Birim | Anlamı |
+|---|---|---|---|---|
+| `arweave_upload_items_total` | sayaç | `profile`, `kind` | öğe | Yüklenen mantıksal öğeler (parçalar ve dizini). |
+| `arweave_upload_data_items_total` | sayaç | `profile`, `kind` | veri öğesi | Gönderilen imzalı veri öğeleri. |
+| `arweave_upload_bytes_total` | sayaç | `profile`, `kind` | bayt | Gönderilen veri öğelerinin baytı, başlıklarıyla. |
+| `arweave_upload_seconds` | histogram | `profile`, `kind` | s | Bir mantıksal öğenin imzalanıp gönderilmesi. |
+| `arweave_credits_spent_winc_total` | sayaç | `profile`, `kind` | winc | Turbo'nun aldığı kredi (ArLocal'da ve ücretsiz katmanda 0). |
+| `turbo_credits_winc` | gösterge | `profile` | winc | Yazıcı başladığında yayımcının Turbo kredisi. |
+| `job_duration_seconds`, `job_retries_total` | histogram, sayaç | `job` (`arweave_upload`) | s, iş | İşçidekiyle aynı. |
+
+`profile`: `arlocal`, `turbo-dev`, `arweave-mainnet`; `kind`: Arweave öğe türleri (`manifest`, `ballot-proof`, …).
+
+### Yönetim API'si (`ADMIN_API_METRICS_PORT`, 9108)
+
+Yalnızca ortak HTTP ve süreç metrikleri. Cüzdan bakiyeleri (`wallet_balance`, task.md 7.2) oylama başına harcamalarla
+birlikte Faz 12'nin 3. PR'ında eklenir.
 
 ## Faz 2 ölçümleri — tanımlar
 

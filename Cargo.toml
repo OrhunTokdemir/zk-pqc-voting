@@ -50,6 +50,7 @@ zkv-config = { package = "zk-pqc-voting-config", path = "crates/config" }
 zkv-pq-crypto = { package = "zk-pqc-voting-pq-crypto", path = "crates/pq-crypto", default-features = false }
 zkv-api = { package = "zk-pqc-voting-api", path = "crates/api" }
 zkv-net = { package = "zk-pqc-voting-net", path = "crates/net" }
+zkv-metrics = { package = "zk-pqc-voting-metrics", path = "crates/metrics" }
 zkv-db = { package = "zk-pqc-voting-db", path = "crates/db" }
 zkv-ohttp = { package = "zk-pqc-voting-ohttp", path = "crates/ohttp" }
 zkv-chain = { package = "zk-pqc-voting-chain", path = "crates/chain" }
@@ -112,7 +113,7 @@ tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "
 # HTTP services and TLS (docs/decisions.md, phase 4). rustls with the aws-lc-rs provider only, TLS 1.3
 # only (no `tls12` feature), X25519MLKEM768 preferred. Services are served by our own accept loop over
 # hyper (crates/net), so no TLS front end crate is needed.
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query", "matched-path"] }
 hyper = { version = "1.13.1", default-features = false, features = ["server", "http1"] }
 # Collecting a response body with a size limit (crates/net client); already in the tree through axum.
 http-body-util = "0.1.5"

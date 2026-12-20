@@ -106,6 +106,54 @@ fn loopback(config: &Config, port_key: &str) -> Result<String, String> {
     Ok(format!("http://127.0.0.1:{port}"))
 }
 
+/// The configuration keys of the services' metrics listeners (.env.example, "Metrikler ve raporlama").
+pub const METRICS_PORT_KEYS: [&str; 8] = [
+    "EDEVLET_METRICS_PORT",
+    "VOTING_SERVER_METRICS_PORT",
+    "VERIFIER_WORKER_METRICS_PORT",
+    "OHTTP_GATEWAY_METRICS_PORT",
+    "RELAY_METRICS_PORT",
+    "AGGREGATOR_METRICS_PORT",
+    "ARWEAVE_WRITER_METRICS_PORT",
+    "ADMIN_API_METRICS_PORT",
+];
+
+/// Reads every configured metrics listener that answers (a service that is not running, e.g. the admin
+/// API in a plain run, is skipped) and checks each scrape: the label values against the privacy rules
+/// (`zkv_metrics::check_private`) and the whole text against `needles` (voter values, addresses),
+/// case-insensitively. Returns how many listeners were read and what was wrong, by configuration key;
+/// never the offending value itself.
+pub async fn scan_metrics(config: &Config, needles: &[String]) -> (usize, Vec<String>) {
+    let bind = config.get("METRICS_BIND").unwrap_or("127.0.0.1");
+    let mut scraped = 0;
+    let mut found = Vec::new();
+    for key in METRICS_PORT_KEYS {
+        let Some(port) = config.get(key) else {
+            continue; // off
+        };
+        let Ok(c) = client(&format!("http://{bind}:{port}"), 16 << 20) else {
+            found.push(format!("{key}: adres"));
+            continue;
+        };
+        let Ok((status, body)) = c.get("/metrics").await else {
+            continue; // not running in this run
+        };
+        let text = String::from_utf8_lossy(&body).to_lowercase();
+        scraped += 1;
+        if !status.is_success() {
+            found.push(format!("{key}: HTTP {status}"));
+        } else if zkv_metrics::check_private(&text).is_err() {
+            found.push(format!("{key}: etiket"));
+        } else if needles
+            .iter()
+            .any(|n| !n.is_empty() && text.contains(&n.to_lowercase()))
+        {
+            found.push(format!("{key}: seçmen değeri"));
+        }
+    }
+    (scraped, found)
+}
+
 /// Unix seconds now.
 pub fn now() -> u64 {
     std::time::SystemTime::now()

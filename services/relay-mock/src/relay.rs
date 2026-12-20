@@ -74,6 +74,33 @@ pub struct RelayCounters {
     pub gateway_errors: AtomicU64,
 }
 
+/// Exports the relay's counters as metrics, read at every scrape. `relay_rejected_total` splits the
+/// refusals by reason; none of them carries anything of a request.
+pub fn register_metrics(counters: Arc<RelayCounters>) {
+    zkv_metrics::global().collect(Box::new(move |enc| {
+        let get = |a: &AtomicU64| RelayCounters::get(a) as f64;
+        enc.family(
+            "relay_forwarded_total",
+            "Requests the relay passed to the gateway and answered.",
+            zkv_metrics::Kind::Counter,
+            &[],
+            &[(&[], get(&counters.forwarded))],
+        );
+        enc.family(
+            "relay_rejected_total",
+            "Requests the relay refused, by reason.",
+            zkv_metrics::Kind::Counter,
+            &["reason"],
+            &[
+                (&["refused"], get(&counters.rejected)),
+                (&["rate_limited"], get(&counters.rate_limited)),
+                (&["busy"], get(&counters.busy)),
+                (&["gateway_error"], get(&counters.gateway_errors)),
+            ],
+        );
+    }));
+}
+
 impl RelayCounters {
     pub fn get(counter: &AtomicU64) -> u64 {
         counter.load(Ordering::Relaxed)

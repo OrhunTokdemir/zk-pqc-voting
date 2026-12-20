@@ -462,6 +462,22 @@ Oturum devamı, aynı istemcinin iki isteğini bağlayabilecek bir iz bırakır;
 
 ---
 
+### `crates/net/src/metrics.rs`
+**Özet:** İstekler yol şablonuyla sayılıyor (yoldaki oylama kimliği etikete girmiyor); metrik dinleyicisi yalnızca `GET /metrics` cevaplıyor.
+
+*İş:* Rust. *Karar:* Faz 12, "Canlı metrikler".
+
+## Canlı metrikler: `crates/metrics`
+
+### `crates/metrics/src/lib.rs`
+**Özet:** Prometheus metin biçimi (sayaç, gösterge, histogram) birebir yazılıyor; etiket değerleri gizlilik kuralından geçiyor: uzun hex dizisi (N_e, C_e, K, oylama kimliği, adres), IP adresi ve `@` etikete giremiyor; HTTP yolları yalnızca şablon olarak ve sınırlı sayıda.
+
+Etiket değerleri program metnindeki sabitlerdir (`&'static str`); çalışma anındaki tek etiket, yönlendiricinin yol
+şablonudur. `check_private` testlerin bütün bir metrik çıktısına uyguladığı denetimdir. *İş:* Rust. *Karar:* Faz 12,
+"Canlı metrikler".
+
+---
+
 ## Oblivious HTTP: `crates/ohttp`
 
 Seçmenin kimliksiz isteklerini aktarıcı (relay) ve ağ geçidi (gateway) üzerinden taşıyan RFC 9458
@@ -512,6 +528,12 @@ KEM değişince eski yapılandırmayla gelen istek "bilinmeyen anahtar" alır. *
 ---
 
 ## e-Devlet mock: `services/edevlet-mock`
+
+### `services/edevlet-mock/src/counters.rs`
+**Özet:** e-Devlet'in sayaçları metrik olarak okunma anında yayımlanıyor; etiketlerde istekten gelen bir değer yok.
+
+Sayaçlar servisin trafiğe dair tuttuğu tek kayıttır; metrikler onları olduğu gibi gösterir. *İş:* Rust. *Karar:* Faz 4;
+Faz 12, "Canlı metrikler".
 
 ### `services/edevlet-mock/src/accounts.rs`
 **Özet:** Yalnızca `TEST-` kimlikleri; Argon2id maliyet alt sınırı; parola hash'leme ve doğrulama.
@@ -616,6 +638,12 @@ Reddedilen hiçbir istek veritabanına girmez; tablo yalnızca (oylama, N_e, yan
 **Özet:** Bir BabyBear⁸ oylaması kesimden kapanışa: geniş uygunluk ağacı alınıyor (dar ağaç alınmıyor), geniş izinli taahhütler ve BabyBear⁸ ispatları kabul ediliyor, başka seçmenin ispatı reddediliyor, geniş oylama ağacı imzalanıp açılıyor, oylar BabyBear⁸ fişi alıyor, kapanışta her oy 60 baytlık N_e'siyle ve geniş liste Arweave kuyruğuna giriyor; öteki profilin gövdesi her uçta reddediliyor.
 
 İspatlar gerçektir (stark_bb8). *İş:* PostgreSQL. *Karar:* Faz 11b, "Servisler — teknik (PR 3b)".
+
+### `services/verifier-worker/src/metrics.rs`
+**Özet:** Kuyruktaki en eski işin yaşı, veritabanına zaman yazmadan, örneklerin en büyük iş numarasından doğru hesaplanıyor.
+
+`jobs` tablosu bilerek zaman tutmaz (oy başına zaman kaydı yok); yaş bellekteki örnek noktalarından çıkarılır, bir örnek
+aralığı içinde doğrudur. *İş:* Rust. *Karar:* Faz 12, "Canlı metrikler".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
@@ -724,6 +752,13 @@ durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1.
 Öğe owner ve etiketlerle GraphQL'den bulunur; yüklenen oy ispatının oyu `stored` olur. Saklanan yükte çevrilen
 bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Test
 kendi şemasında çalışır ve kendi ArLocal'ını başlatır. *İş:* Arweave. *Karar:* Faz 8, "Kuyruk işleri".
+
+---
+
+### `services/arweave-writer/test/metrics.test.mjs`
+**Özet:** Yazıcının metrikleri Rust servisleriyle aynı metin biçiminde; etiketler sabit listelerden (profil, öğe türü); dinleyici yalnızca loopback'te ve yalnızca `GET /metrics`.
+
+*İş:* Node. *Karar:* Faz 12, "Canlı metrikler".
 
 ---
 
@@ -1018,7 +1053,9 @@ kısa yol; bütün katmanlar, tam yeniden sayım ve bir fiş (`make e2e-web`'de 
 tarayıcıda aynı oylamayı doğrular (`apps/verifier-web/browser/election.e2e.mjs`). Rapor `reports/e2e/report.html`'dir (CI'da artifact). Test dosyası
 değil; denetimleri CI özetinde bu başlık altında görünür. `make e2e PROFILE=babybear8` aynı oylamayı BabyBear⁸
 profilinde yapar: geniş değerler, 2 kovalık istekler, birleştirme yok (sayım her oy ispatını doğrular), Arweave'de ara
-katman yok, fiş taahhüdü oy oy kurulur; CI'da aynı işin ikinci adımıdır (`reports/e2e-babybear8/`). *İş:* Uçtan uca
+katman yok, fiş taahhüdü oy oy kurulur; CI'da aynı işin ikinci adımıdır (`reports/e2e-babybear8/`). Son denetimlerden
+biri bütün servislerin `/metrics` çıktısını okur: etiketler gizlilik kuralına uyar, metinde hiçbir sahte seçmenin
+değeri (s, K, N_e, C_e, kimlik, parola) ve adres yoktur. *İş:* Uçtan uca
 (`make e2e`, e2e.yml `e2e`). *Karar:* Faz 8, "devtool"; Faz 11b, "PR 4b'nin bölünmesi".
 
 ---

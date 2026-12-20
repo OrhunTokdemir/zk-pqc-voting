@@ -53,6 +53,9 @@ async fn start(config: Config) -> Result<(), String> {
         log: stderr_log(),
     });
     eprintln!("verifier-worker: running {concurrency} jobs at once");
+    zkv_net::metrics::start_logged(&config, "VERIFIER_WORKER_METRICS_PORT", "verifier-worker")
+        .await?;
+    zk_pqc_voting_verifier_worker::metrics::register(worker.pool.clone());
     tokio::select! {
         result = run(worker, concurrency) => result.map_err(|e| e.to_string()),
         _ = tokio::signal::ctrl_c() => Ok(()),

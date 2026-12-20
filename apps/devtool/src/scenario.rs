@@ -1423,6 +1423,22 @@ async fn full_as<P: Run>(
     }
     needles.extend(guest.iter().flat_map(Guest::private_values));
     needles.extend(guest_nullifier);
+    // The same values must not be in any service's live metrics either (docs/METRICS.md): every
+    // configured /metrics listener is read once more, now that the election is over.
+    let (scraped, found) = crate::net::scan_metrics(config, &needles).await;
+    summary.check(
+        "metriklerde seçmen değeri ve adres yok",
+        scraped > 0 && found.is_empty(),
+        format!(
+            "{scraped} metrik ucu okundu, {} değer tarandı; sorun: {}",
+            needles.len(),
+            if found.is_empty() {
+                "yok".to_owned()
+            } else {
+                found.join(", ")
+            }
+        ),
+    );
     let public = crate::report::files(&summary, &all)?;
     let leaked = crate::report::leaks(&public, &needles);
     summary.check(

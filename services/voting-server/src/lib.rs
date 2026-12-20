@@ -114,6 +114,35 @@ impl Counters {
     }
 }
 
+/// Exports the server's counters as metrics, read at every scrape. Totals for the whole server: no
+/// election label (an election id is a 56-hex value; per-election counts are in the database and the
+/// panel), docs/decisions.md, "Faz 12".
+pub fn register_metrics(state: &AppState) {
+    let c = state.counters.clone();
+    zkv_metrics::global().collect(Box::new(move |enc| {
+        let get = |a: &AtomicU64| a.load(Ordering::Relaxed) as f64;
+        for (name, help, value) in [
+            (
+                "commitments_received_total",
+                "Commitments recorded (each then waits for the worker's decision).",
+                get(&c.commitments_recorded),
+            ),
+            (
+                "ballots_received_total",
+                "Ballots recorded (each then waits for the worker's decision).",
+                get(&c.ballots_recorded),
+            ),
+            (
+                "voter_requests_refused_total",
+                "Voter requests the gate, a rate limit or a cheap check refused before anything was recorded.",
+                get(&c.refused),
+            ),
+        ] {
+            enc.family(name, help, zkv_metrics::Kind::Counter, &[], &[(&[], value)]);
+        }
+    }));
+}
+
 /// Everything the handlers and the scheduler share.
 pub struct AppState {
     pub pool: PgPool,

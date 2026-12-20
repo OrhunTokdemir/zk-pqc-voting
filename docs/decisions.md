@@ -2452,3 +2452,50 @@ yazılmış, devtool'un kendi cihazı ve ~1.600 satırlık senaryosu var. PR 5 a
   `simd128`'siz kalır; iki profilli bir derleme seçimi gerekirse Faz 12'de ölçümle sorulur.
 - **Native tablo** üç derlemede (genel, AVX2, AVX-512) ve iki iş parçacığı ayarında; tepe bellek her ispat türü ayrı süreçte ölçülür
   (`bb8_metrics` örneği, `tools/native.sh`).
+
+## Faz 12 — 2026-12-20
+
+Metrikler ve raporlama. Dallar `faz-12-<kısa-ad>`, beş PR: canlı metrikler (`metrikler`); Prometheus ve Grafana (`izleme`);
+oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney raporları, `make bench`, `heavy.yml`
+(`raporlar`); 1.024 oyluk koşular ve BabyBear⁸ kararlarının yavaşlığı (`olcumler`).
+
+### Faz başı denetimleri (2026-12-20)
+- #38 birleştirildi (`394ee92`), kendi CI'ı yeşil.
+- Plonky3-recursion PR #484 hâlâ açık (son güncelleme 2026-11-12); recursion sabiti değişmez.
+
+### S12.1 Raporlama — soru (kullanıcı, 2026-12-20)
+- **Grafana:** seçenekler: Prometheus + Grafana (önerilen) · yalnızca Prometheus · hiçbiri. **Karar: Prometheus + Grafana**,
+  `metrics` profilinde, yalnızca 127.0.0.1'de, `make dev`'den ayrı bir komutla. Grafana'nın lisansı AGPL-3.0: projenin koduna
+  girmez, Postgres gibi yalnızca Docker imajı olarak yerelde çalışır (dağıtılmaz, bağlanmaz); bu yüzden bağımlılık izin
+  listesinin konusu değildir. Prometheus Apache-2.0.
+- **Grafikler:** seçenekler: ayrı SVG dosyaları (önerilen) · SVG + PNG (yeni bağımlılık resvg; yazılar fonta bağlı) · yalnızca
+  `report.html`. **Karar: ayrı SVG dosyaları**; PNG yok.
+
+### Herkese açık oylama raporu — soru (kullanıcı, 2026-12-20)
+- **Soru:** task.md 7.4'teki rapor (sayılar, zincir işlemleri, harcamalar) her oylamanın sonunda Arweave'e yazılsın mı?
+- **Seçenekler:** ML-DSA imzalı yeni Arweave öğesi (önerilen) · Arweave'e değil, panelde ve dışa aktarımda · Faz 15'e ertele.
+- **Karar: Arweave'e yazılmaz; panelde gösterilir ve dışa aktarılır.** Yeni bir Arweave öğe biçimi yok.
+
+### Harcamaların USD karşılığı — soru (kullanıcı, 2026-12-20)
+- **Seçenekler:** rapor üretilirken elle verilen kur (önerilen) · açık bir fiyat servisinden · USD yok.
+- **Karar (kullanıcı):** kur canlı okunur; okunamazsa yerel bir değerden tahmin edilir, değer bugünkü kurlarla belirlenir.
+- **Yerel değer** (2026-12-20'de okundu): ETH **1.560 USD** (CoinGecko 1.559,42; Coinbase 1.560,30); Turbo kredisi
+  (10¹² winc) **3,31 USD** (Turbo ödeme servisi: 1 USD = 302.120.335.594 winc, %35 altyapı ücreti dahil; 1 GiB = 11,37 kredi
+  = 37,64 USD). AR 2,16 USD (yalnızca bilgi). Yerel değerle hesaplanan USD "tahmin (yerel kur, tarih)" diye etiketlenir.
+- Yapılışı ve canlı kaynaklar 3. PR'da; kullanılan kur rapora yazılır (aynı girdi aynı tabloyu verir). CI'da dışarıya istek
+  yok. Yeni bağımlılık yok (`reqwest` var).
+
+### Canlı metrikler — teknik (PR 1, 2026-12-20)
+- **Biçim elle:** Prometheus metin biçimi `crates/metrics`'te yazıldı, metrik kütüphanesi eklenmedi; gizlilik kuralları tek
+  yerde zorlanır (etiket değerleri `&'static str`; HTTP yolu yalnızca şablon; `check_private`). Node yazıcısı aynı biçimi
+  `services/arweave-writer/src/metrics.mjs`'te yazar.
+- **Dinleyici:** her servisin ayrı portu (9101–9108), yalnızca loopback; dış ağa açılmaz. Prometheus aynı makinede çalışacak
+  (2. PR: Linux'ta `network_mode: host`).
+- **Oylama etiketi yok** (7.2'den sapma): oylama kimliği 56 hex; oylama başına sayılar veritabanında.
+- **Var olan sayaçlar** (e-Devlet, oylama sunucusu, aktarıcı, ağ geçidi) okunma anında yayımlanır; yeni sayaç tutulmaz.
+- **Kararlar** işin işlemi kesinleştikten sonra sayılır (geri alınan iş yeniden sayılmaz).
+- **Kuyruk yaşı** veritabanına zaman yazmadan, bellekteki örneklerden (bir örnek aralığı içinde doğru).
+- **Zincir:** `Chain::send` gas, ücret ve dahil edilme süresini profil ve işlem türüyle yayımlar; ön izlemenin yerel kopyası
+  `anvil-fork` etiketini alır. İstemci yeniden göndermediği için `chain_tx_retries_total` yok.
+- **Uçtan uca denetim:** devtool'un son denetimlerine "metriklerde seçmen değeri ve adres yok" eklendi.
+

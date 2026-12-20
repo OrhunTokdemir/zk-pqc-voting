@@ -25,6 +25,8 @@ tokio = { workspace = true, features = ["net"] }
 zeroize.workspace = true
 zkv-config.workspace = true
 zkv-core.workspace = true
+# Gas, fee and inclusion time of the transactions sent (src/client.rs).
+zkv-metrics.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["net", "macros", "rt-multi-thread"] }
