@@ -21,6 +21,7 @@ pub mod elections;
 pub mod files;
 pub mod jobs;
 pub mod keys;
+pub mod prices;
 pub mod wallets;
 
 use std::path::PathBuf;
@@ -38,6 +39,7 @@ use zkv_pq_crypto::mldsa::PublicKey;
 use crate::auth::{Challenges, SessionLimits};
 use crate::drafts::Template;
 use crate::keys::OhttpKeys;
+use crate::prices::Prices;
 use crate::wallets::Wallets;
 
 /// Largest body of every request but a draft.
@@ -65,6 +67,8 @@ pub struct StateConfig {
     /// What the server adds to a draft.
     pub template: Template,
     pub wallets: Wallets,
+    /// USD rates of the election report.
+    pub prices: Prices,
     /// Where the OHTTP gateway's signed key configuration is read, for its fingerprint.
     pub ohttp_keys: OhttpKeys,
     /// `AGGREGATOR_RESULTS_PATH`: the aggregator's result folders.
@@ -81,6 +85,7 @@ pub struct AppState {
     pub session: SessionLimits,
     pub template: Template,
     pub wallets: Wallets,
+    pub prices: Prices,
     pub ohttp_keys: OhttpKeys,
     pub results_dir: PathBuf,
     pub clock: Clock,
@@ -98,6 +103,7 @@ impl AppState {
             session: config.session,
             template: config.template,
             wallets: config.wallets,
+            prices: config.prices,
             ohttp_keys: config.ohttp_keys,
             results_dir: config.results_dir,
             clock: config.clock,
@@ -145,6 +151,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/admin/elections", get(elections::list))
         .route("/v1/admin/elections/{election_id}", get(elections::detail))
+        .route(
+            "/v1/admin/elections/{election_id}/report",
+            get(elections::report),
+        )
         .route(
             "/v1/admin/elections/{election_id}/tally",
             get(elections::tally),

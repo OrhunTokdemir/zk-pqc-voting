@@ -729,9 +729,36 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
         .unwrap();
     assert_eq!((uploads, done), (4, true));
 
-    // Again: nothing sent, no second item or upload job.
+    // The election's spending: each mined transaction once, on Anvil, with its fee (docs/decisions.md,
+    // "Harcamaların kaydı").
+    let spent = zkv_db::spending::election_spending(&db.pool, &e.key())
+        .await
+        .unwrap();
+    let kinds: Vec<&str> = spent.transactions.iter().map(|t| t.kind.as_str()).collect();
+    for kind in [
+        "sstore2_write",
+        "register",
+        "nullifiers_record",
+        "nullifiers_close",
+    ] {
+        assert!(kinds.contains(&kind), "{kind} not recorded: {kinds:?}");
+    }
+    assert!(
+        spent
+            .transactions
+            .iter()
+            .all(|t| t.profile == "anvil" && t.fee_wei == u128::from(t.gas_used) * t.gas_price_wei)
+    );
+
+    // Again: nothing sent, no second item or upload job, nothing more spent.
     enqueue(&db.pool, JobKind::ChainWrite, &e).await;
     assert_eq!(run_one(&w).await, None);
+    assert_eq!(
+        zkv_db::spending::election_spending(&db.pool, &e.key())
+            .await
+            .unwrap(),
+        spent
+    );
     let again: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM arweave_items), (SELECT count(*) FROM jobs WHERE kind = 'arweave_upload')",
     )

@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! What an election spent (migration 0009, `zk_pqc_voting_db::spending`; docs/decisions.md, "Faz 12",
+//! "Harcamaların kaydı"): Ethereum fees and Arweave credits are recorded once, read back exactly (amounts
+//! beyond a bigint too), and the database refuses rows that break the rules.
+
+mod common;
+
+use common::{
+    CHECK_VIOLATION, FOREIGN_KEY_VIOLATION, add_election, assert_sql_state, db_sql_state, digest,
+    election_id, test_db,
+};
+use sqlx::PgPool;
+use zk_pqc_voting_db::Database;
+use zk_pqc_voting_db::spending::{ChainTx, Uploads, election_spending, record_chain_tx};
+
+const GWEI: u128 = 1_000_000_000;
+
+fn tx(n: u8, kind: &str, gas_used: u64, gas_price_wei: u128) -> ChainTx {
+    let mut tx_hash = [0u8; 32];
+    tx_hash[0] = n;
+    ChainTx {
+        profile: "anvil".into(),
+        kind: kind.into(),
+        tx_hash,
+        gas_used,
+        gas_price_wei,
+        fee_wei: u128::from(gas_used) * gas_price_wei,
+    }
+}
+
+/// An `arweave_items` row of `kind`; uploaded with `cost` = (bytes, winc) when given, or uploaded before
+/// costs were recorded when `uploaded` and no cost, or still waiting.
+async fn item(
+    pool: &PgPool,
+    e: &[u8],
+    kind: &str,
+    n: u8,
+    uploaded: bool,
+    cost: Option<(i64, &str)>,
+) {
+    let proof_id = (kind == "ballot-proof").then(|| digest(n));
+    let index = uploaded.then(|| format!("{}{}", "a".repeat(42), n % 10));
+    sqlx::query(
+        "INSERT INTO arweave_items (election_id, kind, proof_id, payload, sha256, index_id, chunk_ids, \
+                                    uploaded_bytes, credits_winc) \
+         VALUES ($1, $2, $3, '\\x01', $4, $5, CASE WHEN $5 IS NULL THEN NULL ELSE ARRAY[$5] END, $6, $7::numeric)",
+    )
+    .bind(e)
+    .bind(kind)
+    .bind(proof_id)
+    .bind(digest(n))
+    .bind(index)
+    .bind(cost.map(|c| c.0))
+    .bind(cost.map(|c| c.1))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn chain_transactions_are_recorded_once_and_read_back_exactly() {
+    let t = test_db(Database::Voting).await;
+    let e = election_id(1);
+    add_election(&t.pool, &e).await;
+
+    let register = tx(1, "register", 120_000, 3 * GWEI);
+    // 10 ETH in one fee: more than a bigint holds (9.2 ETH).
+    let big = tx(2, "sstore2_write", 5_000_000, 2_000 * GWEI);
+    assert!(big.fee_wei > i64::MAX as u128);
+    assert!(record_chain_tx(&t.pool, &e, &register).await.unwrap());
+    assert!(record_chain_tx(&t.pool, &e, &big).await.unwrap());
+    // The same receipt again: nothing new.
+    assert!(!record_chain_tx(&t.pool, &e, &register).await.unwrap());
+
+    let s = election_spending(&t.pool, &e).await.unwrap();
+    assert_eq!(s.transactions, vec![register.clone(), big.clone()]);
+    assert_eq!(s.gas(), 5_120_000);
+    assert_eq!(s.fee_wei(), register.fee_wei + big.fee_wei);
+    // Another election's spending is its own.
+    let other = election_id(2);
+    add_election(&t.pool, &other).await;
+    assert_eq!(
+        election_spending(&t.pool, &other).await.unwrap().fee_wei(),
+        0
+    );
+    t.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn chain_transactions_that_break_the_rules_are_refused() {
+    let t = test_db(Database::Voting).await;
+    let e = election_id(1);
+    add_election(&t.pool, &e).await;
+
+    // A fee that is not gas × price: refused before the database.
+    let mut wrong = tx(1, "register", 21_000, GWEI);
+    wrong.fee_wei += 1;
+    assert!(record_chain_tx(&t.pool, &e, &wrong).await.is_err());
+    // An election this database does not have (the owner's command against another database).
+    let err = record_chain_tx(&t.pool, &election_id(9), &tx(2, "register", 21_000, GWEI))
+        .await
+        .unwrap_err();
+    assert_eq!(db_sql_state(&err).as_deref(), Some(FOREIGN_KEY_VIOLATION));
+    // A profile that is not a chain (the preview's local fork is never recorded).
+    let mut fork = tx(3, "register", 21_000, GWEI);
+    fork.profile = "anvil-fork".into();
+    let err = record_chain_tx(&t.pool, &e, &fork).await.unwrap_err();
+    assert_eq!(db_sql_state(&err).as_deref(), Some(CHECK_VIOLATION));
+    // The database checks the fee itself too.
+    assert_sql_state(
+        sqlx::query(
+            "INSERT INTO chain_transactions (election_id, profile, kind, tx_hash, gas_used, gas_price_wei, fee_wei) \
+             VALUES ($1, 'anvil', 'register', $2, 21000, 1, 1)",
+        )
+        .bind(&e)
+        .bind(digest(4))
+        .execute(&t.pool)
+        .await,
+        CHECK_VIOLATION,
+    );
+    t.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn arweave_costs_are_summed_by_kind() {
+    let t = test_db(Database::Voting).await;
+    let e = election_id(1);
+    add_election(&t.pool, &e).await;
+
+    item(&t.pool, &e, "manifest", 1, true, Some((2_000, "0"))).await;
+    // 2 × 10¹⁹ winc: beyond a bigint as well.
+    item(
+        &t.pool,
+        &e,
+        "ballot-proof",
+        2,
+        true,
+        Some((150_000, "20000000000000000000")),
+    )
+    .await;
+    item(&t.pool, &e, "ballot-proof", 3, true, Some((150_000, "30"))).await;
+    item(&t.pool, &e, "ballot-proof", 4, true, None).await; // before migration 0009
+    item(&t.pool, &e, "ballot-proof", 5, false, None).await; // waiting
+
+    let s = election_spending(&t.pool, &e).await.unwrap();
+    assert_eq!(
+        s.uploads["manifest"],
+        Uploads {
+            items: 1,
+            uploaded: 1,
+            unrecorded: 0,
+            bytes: 2_000,
+            winc: 0
+        }
+    );
+    assert_eq!(
+        s.uploads["ballot-proof"],
+        Uploads {
+            items: 4,
+            uploaded: 3,
+            unrecorded: 1,
+            bytes: 300_000,
+            winc: 20_000_000_000_000_000_030
+        }
+    );
+    assert_eq!(s.upload_bytes(), 302_000);
+    assert_eq!(s.winc(), 20_000_000_000_000_000_030);
+
+    // A cost without an upload, or bytes without credits, are refused.
+    for (index, bytes, winc) in [
+        (None, Some(1_i64), Some("1")),
+        (Some("b".repeat(43)), Some(1), None),
+    ] {
+        assert_sql_state(
+            sqlx::query(
+                "INSERT INTO arweave_items (election_id, kind, payload, sha256, index_id, chunk_ids, \
+                                            uploaded_bytes, credits_winc) \
+                 VALUES ($1, 'voting-tree', '\\x01', $2, $3, CASE WHEN $3 IS NULL THEN NULL ELSE ARRAY[$3] END, \
+                         $4, $5::numeric)",
+            )
+            .bind(&e)
+            .bind(digest(9))
+            .bind(index)
+            .bind(bytes)
+            .bind(winc)
+            .execute(&t.pool)
+            .await,
+            CHECK_VIOLATION,
+        );
+    }
+    t.cleanup().await.unwrap();
+}

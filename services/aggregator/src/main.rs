@@ -113,11 +113,28 @@ async fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
+            // A write records its transactions as the election's spending when the voting database is
+            // reachable (docs/decisions.md, "Harcamaların kaydı"); without it the write goes on, printed only.
+            let ledger = match &cmd {
+                chain_cmd::Command::Write { .. } => {
+                    match zkv_db::connect(&config, Database::Voting, 1).await {
+                        Ok(pool) => Some(pool),
+                        Err(e) => {
+                            eprintln!(
+                                "aggregator: the transactions will not be recorded in the database: {e}"
+                            );
+                            None
+                        }
+                    }
+                }
+                _ => None,
+            };
             let mut out = std::io::stdout();
-            match chain_cmd::run(
+            match chain_cmd::run_recording(
                 cmd,
                 &settings,
                 &Paths::in_repo(&root),
+                ledger.as_ref(),
                 &mut Terminal,
                 &mut out,
             )

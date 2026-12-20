@@ -22,6 +22,7 @@ use std::time::Duration;
 use zk_pqc_voting_admin_api::auth::SessionLimits;
 use zk_pqc_voting_admin_api::drafts::Template;
 use zk_pqc_voting_admin_api::keys::OhttpKeys;
+use zk_pqc_voting_admin_api::prices::Prices;
 use zk_pqc_voting_admin_api::wallets::{Nodes, Wallets, Warnings};
 use zk_pqc_voting_admin_api::{AppState, StateConfig, router, system_clock};
 use zkv_chain::profile::Settings;
@@ -110,6 +111,12 @@ fn state_config(config: &Config, root: &Path) -> Result<StateConfig, String> {
         session: session_limits(config)?,
         template,
         wallets: Wallets::new(nodes, warnings)?,
+        // USD rates of the election report: live from public price services, or the local values only.
+        prices: match config.get("PRICE_FEED").unwrap_or("live") {
+            "live" | "" => Prices::live()?,
+            "off" => Prices::off(),
+            _ => return Err("PRICE_FEED: live or off".into()),
+        },
         ohttp_keys: if optional(config, "OHTTP_KEYS_SIGNED_PATH").is_some() {
             OhttpKeys::File(
                 config

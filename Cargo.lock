@@ -7606,6 +7606,7 @@ dependencies = [
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
  "zk-pqc-voting-db",
+ "zk-pqc-voting-metrics",
  "zk-pqc-voting-net",
  "zk-pqc-voting-pq-crypto",
 ]

@@ -78,6 +78,7 @@ async fn the_expected_tables_exist() {
             "audit_log",
             "ballots",
             "candidates",
+            "chain_transactions",
             "commitments",
             "election_draft_images",
             "election_drafts",

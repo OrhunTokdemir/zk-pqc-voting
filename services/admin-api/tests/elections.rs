@@ -491,3 +491,90 @@ async fn the_audit_log_is_read_in_pages() {
     }
     h.cleanup().await;
 }
+
+/// The open report (docs/decisions.md, "Faz 12"): counts, every recorded transaction and upload with their
+/// totals, the local USD rates in tests; only with a session; no voter's value in it.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn the_report_sums_what_the_election_spent() {
+    use zkv_api::admin::{ElectionReport, RateSource};
+    use zkv_db::spending::{ChainTx, record_chain_tx};
+
+    let h = Harness::new().await;
+    let s = h.session().await;
+    let m = manifest(5);
+    let id = m.election_id;
+    let key = id.to_bytes();
+    h.insert_election(&m, "voting").await;
+    ballot(&h, &id, 7, 1, "verified").await;
+    ballot(&h, &id, 8, 0, "rejected").await;
+    let path = format!("{ELECTIONS}/{}/report", id.to_hex());
+
+    // Nothing spent yet.
+    let r: ElectionReport = h.get(&path, Some(&s)).await.json();
+    assert_eq!((r.totals.transactions, r.totals.fee_wei.as_str()), (0, "0"));
+    assert!(r.uploads.is_empty());
+
+    for (n, kind, gas) in [
+        (1u8, "sstore2_write", 3_000_000u64),
+        (2, "register", 150_000),
+    ] {
+        let tx = ChainTx {
+            profile: "anvil".into(),
+            kind: kind.into(),
+            tx_hash: [n; 32],
+            gas_used: gas,
+            gas_price_wei: 2_000_000_000,
+            fee_wei: u128::from(gas) * 2_000_000_000,
+        };
+        assert!(record_chain_tx(&h.db.pool, &key, &tx).await.unwrap());
+    }
+    sqlx::query(
+        "INSERT INTO arweave_items (election_id, kind, payload, sha256, index_id, chunk_ids, \
+                                    uploaded_bytes, credits_winc) \
+         VALUES ($1, 'manifest', '\\x01', $2, $3, ARRAY[$3], 4096, 1500000000)",
+    )
+    .bind(key.as_slice())
+    .bind([3u8; 32].as_slice())
+    .bind("c".repeat(43))
+    .execute(&h.db.pool)
+    .await
+    .unwrap();
+
+    // Without a session: refused like every panel route.
+    assert_eq!(h.get(&path, None).await.status, StatusCode::UNAUTHORIZED);
+    let a = h.get(&path, Some(&s)).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    // No N_e of a ballot anywhere in it.
+    for n in [7u8, 8] {
+        assert!(!a.text().contains(&hex::encode([n; 32])));
+    }
+    let r: ElectionReport = a.json();
+    assert_eq!((r.election_id, r.phase), (id, ElectionPhase::Voting));
+    assert_eq!(r.ballots.accepted, 1);
+    assert_eq!(r.ballots.rejected.get("invalid_proof"), Some(&1));
+    let kinds: Vec<&str> = r.transactions.iter().map(|t| t.kind.as_str()).collect();
+    assert_eq!(kinds, ["sstore2_write", "register"]);
+    assert_eq!(
+        r.transactions[1].hash,
+        format!("0x{}", hex::encode([2u8; 32]))
+    );
+    assert_eq!(r.totals.transactions, 2);
+    assert_eq!(r.totals.gas, "3150000");
+    assert_eq!(r.totals.fee_wei, "6300000000000000");
+    assert_eq!(
+        (r.totals.upload_bytes.as_str(), r.totals.winc.as_str()),
+        ("4096", "1500000000")
+    );
+    assert_eq!(r.uploads.len(), 1);
+    assert_eq!(
+        (r.uploads[0].kind.as_str(), r.uploads[0].uploaded),
+        ("manifest", 1)
+    );
+    // Tests never ask a price service: the local values, marked as such.
+    assert_eq!(
+        (r.rates.eth_source, r.rates.credit_source),
+        (RateSource::Local, RateSource::Local)
+    );
+    assert_eq!((r.rates.eth_usd, r.rates.read_at), (1_560.0, None));
+}

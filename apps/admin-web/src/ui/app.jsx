@@ -18,13 +18,14 @@ import { FailedJobs } from './jobs.jsx';
 import { Keys } from './keys.jsx';
 import { PanelProvider, usePanel } from './panel.jsx';
 import { Clock } from './pieces.jsx';
+import { Report, Reports } from './reports.jsx';
 import { Result } from './result.jsx';
 import { Wallets } from './wallets.jsx';
 import { Wizard } from './wizard.jsx';
 
 const MESSAGES = { tr, en };
 /** The screens the menu leads to. */
-const MENU = ['home', 'elections', 'audit', 'wallets', 'keys', 'jobs'];
+const MENU = ['home', 'elections', 'reports', 'audit', 'wallets', 'keys', 'jobs'];
 
 export default function App() {
   return (
@@ -126,6 +127,8 @@ function Screens() {
         )}
         {view.at === 'result' && <Result id={view.id} onBack={way.onBack} />}
         {view.at === 'audit' && <Audit go={go} filter={filter} setFilter={setFilter} />}
+        {view.at === 'reports' && <Reports go={go} />}
+        {view.at === 'report' && <Report {...way} id={view.id} />}
         {view.at === 'wallets' && <Wallets />}
         {view.at === 'keys' && <Keys />}
         {view.at === 'jobs' && <FailedJobs />}

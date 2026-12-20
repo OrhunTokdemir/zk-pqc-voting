@@ -529,5 +529,17 @@ Kararlar karar kaydında ("Faz 12"); metriklerin tanımları [`docs/METRICS.md`]
 - [x] Testler: hedefler yalnızca loopback'te; panolar geçerli ve yalnızca `docs/METRICS.md`'deki metrikleri okuyor.
 - [x] Canlı servislerle deneme (`make e2e`): çalışan yedi servisin hedefi `up`, 48 sorgunun 38'i veri verdi (boşların nedeni karar kaydında).
 
-**Sıradakiler:** 3. PR oylama başına harcamalar ve "Raporlar" sayfası; 4. PR deney
+**3. PR: oylama başına harcamalar ve "Raporlar"** (bitti; PR #41. Karar kaydında "Harcamaların kaydı", "Harcamalar ve
+"Raporlar"")
+
+- [x] Migration 0009: `chain_transactions` (işlem başına gas, etkin gas fiyatı, ücret wei) ve `arweave_items`'ta yüklenen bayt ve
+      Turbo kredisi. Zaman ve adres sütunu yok.
+- [x] Toplayıcının `chain_write` işi ve elle `aggregator chain write` her kazılan işlemi kaydediyor (yarıda kalan yazımınkiler
+      dahil); Arweave yazıcısı her yüklemenin baytını ve kredisini.
+- [x] Yönetim API'sinde oylama raporu; USD kuru canlı (Coinbase, Turbo), okunamazsa 2026-12-20'nin yerel değeri ("tahmin").
+- [x] Panelde "Raporlar": sayılar, işlemler, yüklemeler, ETH, kredi ve USD; JSON ve CSV dışa aktarım.
+- [x] `wallet_balance` metriği ve maliyet panosunda bakiyeler; `.env.example`'daki kredi notu tahmin olarak düzeltildi.
+- [x] Uçtan uca testte yeni son denetim: harcamalar veritabanına kaydedildi.
+
+**Sıradakiler:** 4. PR deney
 raporları, `make bench`, `heavy.yml`; 5. PR 1.024 oyluk koşular (iki profil) ve BabyBear⁸ kararlarının yavaşlığı.

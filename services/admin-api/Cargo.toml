@@ -34,6 +34,8 @@ zkv-chain.workspace = true
 zkv-config.workspace = true
 zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-db.workspace = true
+# wallet_balance (docs/METRICS.md).
+zkv-metrics.workspace = true
 zkv-net = { workspace = true, features = ["sqlx"] }
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 

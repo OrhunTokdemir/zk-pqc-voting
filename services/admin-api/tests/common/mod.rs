@@ -140,6 +140,8 @@ impl Harness {
                 e_devlet: key(1).public_key().clone(),
                 server: key(3).public_key().clone(),
             },
+            // Never a request to a price service from a test.
+            prices: zk_pqc_voting_admin_api::prices::Prices::off(),
             wallets: Wallets::new(
                 Nodes {
                     ethereum: Target {

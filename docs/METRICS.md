@@ -126,8 +126,13 @@ süresidir; `queue_depth` ve `pending_age_seconds` kuyrukta bekleyişi gösterir
 
 ### Yönetim API'si (`ADMIN_API_METRICS_PORT`, 9108)
 
-Yalnızca ortak HTTP ve süreç metrikleri. Cüzdan bakiyeleri (`wallet_balance`, task.md 7.2) oylama başına harcamalarla
-birlikte Faz 12'nin 3. PR'ında eklenir.
+| Metrik | Tür | Etiketler | Birim | Anlamı |
+|---|---|---|---|---|
+| `wallet_balance` | gösterge | `chain` (`ethereum`, `solana`, `arweave`), `profile`, `role` (`chain_writer`, `arweave_writer`) | ETH, SOL, AR | Yayın hesabının, panelin Cüzdanlar ekranının son okuduğu bakiyesi. Açık bilgi; adres etiket değildir. Arka planda okunmaz: panel cüzdanları okudukça (en çok 30 s'de bir) güncellenir, yoksa eski değerde kalır. |
+
+Oylama başına harcamalar metrik değildir (oylama etiketi yok): her Ethereum işleminin ücreti `chain_transactions`
+tablosunda, her Arweave yüklemesinin baytı ve kredisi `arweave_items` satırında tutulur; panelin "Raporlar" sayfası
+bunları USD karşılıklarıyla gösterir ve JSON ile CSV olarak dışa aktarır (karar kaydı, "Harcamaların kaydı").
 
 ### Prometheus ve Grafana (`make metrics-up`)
 
@@ -144,7 +149,7 @@ make metrics-down    # durdurur; Prometheus'un verisi (Docker birimi) kalır
 - Grafana'da panolara bakmak oturum açmayı gerektirmez; değiştirmek `admin` kullanıcısını ve parola dosyasını ister.
   Değişiklikler kalıcı değildir: kalıcı olanlar `deploy/grafana/dashboards/*.json` dosyalarıdır.
 - Panolar: **Oylama canlı** (açılış sayfası: alınan taahhüt ve oylar, kararlar, ret nedenleri, kuyruk), **Birleştirme ve sayım**
-  (grup ve birleştirme süreleri, bellek, BabyBear⁸ sayımının doğrulaması), **Zincir ve Arweave maliyeti** (gas, wei, dahil edilme süresi, yüklenen bayt ve kredi),
+  (grup ve birleştirme süreleri, bellek, BabyBear⁸ sayımının doğrulaması), **Zincir ve Arweave maliyeti** (gas, wei, dahil edilme süresi, yüklenen bayt ve kredi, cüzdan bakiyeleri),
   **Servis sağlığı** (hedeflerin durumu, HTTP istekleri, bellek, aktarıcı ve ağ geçidi retleri).
 - Hedeflerin her biri bir `component` etiketi taşır (süreç adı: `voting-server`, `aggregator`, …). Servis çalışmıyorsa hedefi
   `up = 0` görünür; bu bir hata değildir.

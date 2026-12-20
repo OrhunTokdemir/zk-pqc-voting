@@ -27,6 +27,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use sqlx::PgPool;
 use zkv_chain::alloy::primitives::Address;
 use zkv_chain::client::Spent;
 use zkv_chain::guard::{Confirm, Policy, margin};
@@ -41,6 +42,7 @@ use zkv_core::statement::{ElectionResult, Signed};
 use zkv_core::{
     AnyPacket, CHAIN_PACKET_VERSION, ChainPacket, ElectionId, RESULT_PACKET_VERSION, ResultPacket,
 };
+use zkv_db::spending::ChainTx;
 
 /// The election's nullifiers, 32 bytes each, in any order.
 pub const NULLIFIERS: &str = "nullifiers.bin";
@@ -324,6 +326,41 @@ fn print_spent(out: &mut dyn Write, what: &str, s: &Spent) -> std::io::Result<()
     Ok(())
 }
 
+/// Records `spent` as `election`'s spending in `ledger` (when there is one). Transactions of the preview's
+/// local copy are never recorded; one the database refuses is a warning.
+async fn record(
+    ledger: Option<&PgPool>,
+    election: &ElectionId,
+    spent: &Spent,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
+    let Some(pool) = ledger else {
+        return Ok(());
+    };
+    let key = election.to_bytes();
+    for t in &spent.txs {
+        if !matches!(t.profile, "anvil" | "sepolia" | "mainnet") {
+            continue;
+        }
+        let tx = ChainTx {
+            profile: t.profile.to_owned(),
+            kind: t.kind.to_owned(),
+            tx_hash: t.hash.0,
+            gas_used: t.gas_used,
+            gas_price_wei: t.gas_price_wei,
+            fee_wei: t.fee_wei,
+        };
+        if let Err(e) = zkv_db::spending::record_chain_tx(pool, &key, &tx).await {
+            writeln!(
+                out,
+                "warning: transaction {} is not recorded in the database: {e}",
+                t.hash
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Where the repository keeps what the chain commands need.
 #[derive(Clone, Debug)]
 pub struct Paths {
@@ -342,11 +379,27 @@ impl Paths {
     }
 }
 
-/// Runs a command. Messages for the operator go to `out`; errors come back as text.
+/// Runs a command. Messages for the operator go to `out`; errors come back as text. Records nothing in a
+/// database: [`run_recording`] does.
 pub async fn run(
     cmd: Command,
     settings: &Settings,
     paths: &Paths,
+    confirm: &mut dyn Confirm,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    run_recording(cmd, settings, paths, None, confirm, out).await
+}
+
+/// [`run`], and `write` records every mined transaction in `ledger`'s `chain_transactions` (the election's
+/// spending; docs/decisions.md, "Harcamaların kaydı"), those of a write that fails half-way too. A
+/// transaction that cannot be recorded (no such election in that database, …) is a warning on `out`: the
+/// chain write goes on.
+pub async fn run_recording(
+    cmd: Command,
+    settings: &Settings,
+    paths: &Paths,
+    ledger: Option<&PgPool>,
     confirm: &mut dyn Confirm,
     out: &mut dyn Write,
 ) -> Result<(), String> {
@@ -452,15 +505,27 @@ pub async fn run(
                 );
                 writeln!(out, "{summary}").map_err(io)?;
                 policy.confirm(&summary, confirm).map_err(err)?;
-                let spent = writer::write_packet(&chain, &contracts, packet_plan, &policy)
-                    .await
-                    .map_err(err)?;
+                // What was mined is printed and recorded before an error is returned: it was paid for.
+                let mut spent = Spent::default();
+                let written =
+                    writer::write_packet_into(&chain, &contracts, packet_plan, &policy, &mut spent)
+                        .await;
                 print_spent(out, "packet", &spent).map_err(io)?;
+                record(ledger, &folder.election, &spent, out)
+                    .await
+                    .map_err(io)?;
+                written.map_err(err)?;
                 if let Some(plan) = null_plan {
-                    let spent = writer::write_nullifiers(&chain, &contracts, &plan, &policy)
-                        .await
-                        .map_err(err)?;
+                    let mut spent = Spent::default();
+                    let written = writer::write_nullifiers_into(
+                        &chain, &contracts, &plan, &policy, &mut spent,
+                    )
+                    .await;
                     print_spent(out, "nullifiers", &spent).map_err(io)?;
+                    record(ledger, &folder.election, &spent, out)
+                        .await
+                        .map_err(io)?;
+                    written.map_err(err)?;
                 }
             }
             // Read back from the chain and compare.

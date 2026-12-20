@@ -395,6 +395,11 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 Çökme, gerçek bir alt sürecin `SIGKILL` ile öldürülmesiyle denenir (`crash child` testi o alt süreçtir).
 İşin yazımları işle birlikte onaylanır ya da geri alınır. *İş:* PostgreSQL. *Karar:* Faz 3, "Teknik kararlar".
 
+### `crates/db/tests/spending.rs`
+**Özet:** Oylamanın harcamaları: Ethereum işleminin ücreti bir kez kaydediliyor ve aynen okunuyor (bigint'i aşan tutarlar dahil); Arweave kredisi öğe türüne göre toplanıyor; kurala uymayan satırı veritabanı reddediyor.
+
+Ücret gas × etkin gas fiyatına eşit olmak zorunda; yerel kopyanın (`anvil-fork`) işlemi ve veritabanında olmayan oylama kaydedilmez. *İş:* PostgreSQL. *Karar:* Faz 12, "Harcamaların kaydı".
+
 ### `crates/db/tests/uniqueness.rs`
 **Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt, Arweave öğesi bir kez var.
 
@@ -669,6 +674,11 @@ oylama sunucusu kendileri doğrular.
 
 *İş:* Rust. *Karar:* Faz 10, "Sonuç imzası".
 
+### `services/admin-api/src/prices.rs`
+**Özet:** Oylama raporunun USD kurları: Coinbase'in ve Turbo'nun cevapları okunuyor; okunamayan kur 2026-12-20'nin yerel değerine dönüyor ve "yerel" diye işaretleniyor; `PRICE_FEED=off` hiç istek atmıyor.
+
+*İş:* Rust. *Karar:* Faz 12, "Harcamaların USD karşılığı", "Harcamaların kaydı".
+
 ### `services/admin-api/tests/login.rs`
 **Özet:** Giriş bağlantısı iki dakika içinde tek oturum açıyor; oturum süreyle, boşta kalınca ve çıkışla bitiyor; yalnızca yönetimin imzası giriyor; başka hiçbir uç oturumsuz yanıt vermiyor.
 
@@ -684,7 +694,7 @@ panel grup boyutu seçemez. Sözleşme ya da hesap bilinmiyorsa neyin eksik oldu
 yayımlamaz. *İş:* PostgreSQL. *Karar:* Faz 10, "Yönetim API'si"; Faz 11b, "Cihaz, panel cevapları, devtool ve uçtan uca".
 
 ### `services/admin-api/tests/elections.rs`
-**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor.
+**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor; oylama raporu kaydedilen işlemleri, yüklemeleri ve toplamlarını veriyor, içinde N_e yok.
 
 Canlı durum yalnızca toplamları söyler: N_e, oy satırının numarası ve oy hiçbir yanıtta yoktur. Sonuç
 dosyaları listeyle eşleştirilir; `..` ve kodlanmış yol ayırıcıları klasörün dışına çıkmaz. *İş:* PostgreSQL.
@@ -1055,7 +1065,8 @@ değil; denetimleri CI özetinde bu başlık altında görünür. `make e2e PROF
 profilinde yapar: geniş değerler, 2 kovalık istekler, birleştirme yok (sayım her oy ispatını doğrular), Arweave'de ara
 katman yok, fiş taahhüdü oy oy kurulur; CI'da aynı işin ikinci adımıdır (`reports/e2e-babybear8/`). Son denetimlerden
 biri bütün servislerin `/metrics` çıktısını okur: etiketler gizlilik kuralına uyar, metinde hiçbir sahte seçmenin
-değeri (s, K, N_e, C_e, kimlik, parola) ve adres yoktur. *İş:* Uçtan uca
+değeri (s, K, N_e, C_e, kimlik, parola) ve adres yoktur. Bir başkası oylamanın veritabanındaki harcamalarını zincirle
+karşılaştırır: kurumun bu koşudaki her işlemi gas'ıyla kayıtlı, yüklenen her Arweave öğesinin maliyeti kayıtlı. *İş:* Uçtan uca
 (`make e2e`, e2e.yml `e2e`). *Karar:* Faz 8, "devtool"; Faz 11b, "PR 4b'nin bölünmesi".
 
 ---
@@ -1175,6 +1186,11 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 **Özet:** İndirilen tabloda hiçbir aday adı formül olarak çalışmıyor; imzalı sonuç servislerin kullandığı biçimde; kopyalanan oylama tarihler dışında her şeyi, ispat profili dahil, getiriyor.
 
 *İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
+
+### `apps/admin-web/test/report.test.mjs`
+**Özet:** Oylama raporu: tutarlar 2⁵³'ü aşsa da doğru birime çevriliyor; USD raporun kendi kurlarıyla hesaplanıyor; yerel kur "tahmin" sayılıyor; aynı rapor aynı CSV'yi veriyor, CSV'de formül başlatan hücre yok.
+
+*İş:* Node. *Karar:* Faz 12, "Herkese açık oylama raporu", "Harcamaların USD karşılığı".
 
 ### `apps/admin-web/test/texts.test.mjs`
 **Özet:** Türkçe ve İngilizce metinler eksiksiz; servislerin gönderebileceği her hata, ret nedeni, evre, iş türü ve denetim eyleminin bir metni var; güvenlik başlıkları yalnızca panelin kendisine izin veriyor.
