@@ -657,10 +657,13 @@ async fn chain_write(
         },
         dir: dir.clone(),
     };
-    let written = chain_cmd::run(
+    // Its transactions go into chain_transactions at once, through the pool: committed even when this
+    // job's own transaction is rolled back, since they were paid for.
+    let written = chain_cmd::run_recording(
         cmd,
         &worker.settings,
         &worker.paths,
+        Some(&worker.pool),
         &mut NoTerminal,
         &mut out,
     )

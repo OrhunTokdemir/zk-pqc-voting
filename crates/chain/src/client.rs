@@ -112,8 +112,14 @@ impl core::fmt::Debug for Chain {
 pub struct SentTx {
     /// What it did (`sstore2 write 0..2`, `register`, `nullifier batch`, …).
     pub what: String,
+    /// The same as a fixed name (`sstore2_write`, `register`, …): the `kind` label of the chain metrics.
+    pub kind: &'static str,
+    /// Where it was mined: `anvil`, `sepolia`, `mainnet` (or `anvil-fork`, the preview's local copy).
+    pub profile: &'static str,
     pub hash: B256,
     pub gas_used: u64,
+    /// The receipt's effective gas price.
+    pub gas_price_wei: u128,
     /// `gas_used × effective gas price`.
     pub fee_wei: u128,
 }
@@ -399,8 +405,11 @@ impl Chain {
         }
         spent.txs.push(SentTx {
             what,
+            kind,
+            profile: self.profile,
             hash: receipt.transaction_hash,
             gas_used: receipt.gas_used,
+            gas_price_wei: receipt.effective_gas_price,
             fee_wei,
         });
         Ok(receipt)

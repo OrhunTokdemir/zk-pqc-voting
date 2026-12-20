@@ -265,12 +265,25 @@ fn write_call(p: &PacketPlan, range: &Range<u32>) -> Bytes {
 pub async fn write_packet(
     chain: &Chain,
     contracts: &Contracts,
-    mut plan: PacketPlan,
+    plan: PacketPlan,
     policy: &Policy,
 ) -> Result<Spent, Error> {
     let mut spent = Spent::default();
+    write_packet_into(chain, contracts, plan, policy, &mut spent).await?;
+    Ok(spent)
+}
+
+/// [`write_packet`], adding every mined transaction to `spent` as it comes: when a later one fails, the
+/// caller still has those that were paid for (to record them; docs/decisions.md, "Harcamaların kaydı").
+pub async fn write_packet_into(
+    chain: &Chain,
+    contracts: &Contracts,
+    mut plan: PacketPlan,
+    policy: &Policy,
+    spent: &mut Spent,
+) -> Result<(), Error> {
     if plan.register_gas.is_none() {
-        return Ok(spent);
+        return Ok(());
     }
     let batches = std::mem::take(&mut plan.batches);
     for (range, gas) in batches {
@@ -281,7 +294,7 @@ pub async fn write_packet(
                 write_call(&plan, &range),
                 gas,
                 policy,
-                &mut spent,
+                spent,
             )
             .await?;
         for log in receipt.logs() {
@@ -317,10 +330,10 @@ pub async fn write_packet(
             call,
             gas,
             policy,
-            &mut spent,
+            spent,
         )
         .await?;
-    Ok(spent)
+    Ok(())
 }
 
 // --- Nullifiers --------------------------------------------------------------------------------------
@@ -473,8 +486,20 @@ pub async fn write_nullifiers(
     policy: &Policy,
 ) -> Result<Spent, Error> {
     let mut spent = Spent::default();
+    write_nullifiers_into(chain, contracts, plan, policy, &mut spent).await?;
+    Ok(spent)
+}
+
+/// [`write_nullifiers`], adding every mined transaction to `spent` as it comes (see [`write_packet_into`]).
+pub async fn write_nullifiers_into(
+    chain: &Chain,
+    contracts: &Contracts,
+    plan: &NullifierPlan,
+    policy: &Policy,
+    spent: &mut Spent,
+) -> Result<(), Error> {
     if plan.close_gas.is_none() {
-        return Ok(spent);
+        return Ok(());
     }
     for (range, gas) in &plan.batches {
         chain
@@ -489,7 +514,7 @@ pub async fn write_nullifiers(
                 record_call(plan.mode, plan.election, &plan.sorted[range.clone()]),
                 *gas,
                 policy,
-                &mut spent,
+                spent,
             )
             .await?;
     }
@@ -511,10 +536,10 @@ pub async fn write_nullifiers(
             call,
             gas,
             policy,
-            &mut spent,
+            spent,
         )
         .await?;
-    Ok(spent)
+    Ok(())
 }
 
 #[cfg(test)]

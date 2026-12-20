@@ -150,9 +150,15 @@ test('an item goes up in chunks, comes back byte-identical, and its ballot becom
 
   const back = await readBack({ kind: 'ballot-proof', proofId: ne, sha256: sha256Hex(bytes) });
   assert.ok(reassemble(back.index, back.chunks).equals(bytes), 'byte-identical');
-  const { rows } = await pool.query('SELECT index_id, chunk_ids FROM arweave_items WHERE id = $1', [item]);
+  const { rows } = await pool.query(
+    'SELECT index_id, chunk_ids, uploaded_bytes, credits_winc::text FROM arweave_items WHERE id = $1',
+    [item],
+  );
   assert.equal(rows[0].index_id, back.indexId);
   assert.deepEqual(rows[0].chunk_ids, back.index.chunks.map((c) => c.id));
+  // Its cost is recorded with it: every data item it sent (payload, signatures, tags), and no credit on ArLocal.
+  assert.ok(Number(rows[0].uploaded_bytes) > bytes.length, `uploaded_bytes ${rows[0].uploaded_bytes}`);
+  assert.equal(rows[0].credits_winc, '0');
   const state = await pool.query("SELECT state FROM ballots WHERE nullifier = decode($1, 'hex')", [ne]);
   assert.equal(state.rows[0].state, 'stored');
 
@@ -172,6 +178,9 @@ test('a job run twice, or again after a crash that followed the upload, sends ea
   assert.equal(r.ok, true);
   assert.deepEqual([r.items, r.sent], [3, 0], 'nothing sent again');
   assert.equal(r.indexId, signed.index.id);
+  // Nothing was sent by this upload, so it cost nothing (the crashed attempt's cost is not known).
+  const cost = await pool.query('SELECT uploaded_bytes, credits_winc::text FROM arweave_items WHERE id = $1', [item]);
+  assert.deepEqual([Number(cost.rows[0].uploaded_bytes), cost.rows[0].credits_winc], [0, '0']);
 
   // The same job queued again (e.g. by hand): already recorded, nothing sent.
   await requeue(item);

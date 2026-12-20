@@ -13,7 +13,8 @@
 //   4. Sign the chunks and the index (items.mjs). The ids are deterministic, so for each data item the writer
 //      first asks whether it is already there (an earlier attempt may have crashed after sending it) and
 //      sends only the missing ones: chunks first, the index last.
-//   5. Record `index_id` and `chunk_ids`; for a ballot proof, the ballot becomes `stored`. COMMIT.
+//   5. Record `index_id` and `chunk_ids`, and the bytes and credits sent; for a ballot proof, the ballot
+//      becomes `stored`. COMMIT.
 //
 // The payload is kept after upload: the devtool compares what it reads back from Arweave with it, and turbo-dev
 // drops data after about three days.
@@ -82,11 +83,12 @@ export async function uploadJob(job, { profile, publisher, transport }) {
     bytes += d.raw.length;
   }
 
-  await job.client.query('UPDATE arweave_items SET index_id = $2, chunk_ids = $3 WHERE id = $1', [
-    item,
-    signed.index.id,
-    signed.chunks.map((c) => c.id),
-  ]);
+  // What this upload cost goes on the item's row with its ids (migration 0009; docs/decisions.md,
+  // "Harcamaların kaydı"): only the data items it sent count. winc is a BigInt and the column numeric: text.
+  await job.client.query(
+    'UPDATE arweave_items SET index_id = $2, chunk_ids = $3, uploaded_bytes = $4, credits_winc = $5::numeric WHERE id = $1',
+    [item, signed.index.id, signed.chunks.map((c) => c.id), bytes, winc.toString()],
+  );
   if (row.kind === 'ballot-proof') {
     // The counted ballot's proof is public now. (Already `stored` on a repeat: nothing changes.)
     await job.client.query(
