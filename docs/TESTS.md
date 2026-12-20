@@ -1186,6 +1186,11 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 
 *İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
 
+### `apps/admin-web/test/report.test.mjs`
+**Özet:** Oylama raporu: tutarlar 2⁵³'ü aşsa da doğru birime çevriliyor; USD raporun kendi kurlarıyla hesaplanıyor; yerel kur "tahmin" sayılıyor; aynı rapor aynı CSV'yi veriyor, CSV'de formül başlatan hücre yok.
+
+*İş:* Node. *Karar:* Faz 12, "Herkese açık oylama raporu", "Harcamaların USD karşılığı".
+
 ### `apps/admin-web/test/texts.test.mjs`
 **Özet:** Türkçe ve İngilizce metinler eksiksiz; servislerin gönderebileceği her hata, ret nedeni, evre, iş türü ve denetim eyleminin bir metni var; güvenlik başlıkları yalnızca panelin kendisine izin veriyor.
 
