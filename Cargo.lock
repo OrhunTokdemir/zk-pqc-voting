@@ -7654,6 +7654,8 @@ dependencies = [
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
  "zk-pqc-voting-db",
+ "zk-pqc-voting-metrics",
+ "zk-pqc-voting-net",
  "zk-pqc-voting-pq-crypto",
  "zk-pqc-voting-verifier-cli",
 ]
@@ -7687,6 +7689,7 @@ dependencies = [
  "zeroize",
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
+ "zk-pqc-voting-metrics",
  "zk-pqc-voting-pq-crypto",
 ]
 
@@ -7790,6 +7793,7 @@ dependencies = [
  "zk-pqc-voting-core",
  "zk-pqc-voting-db",
  "zk-pqc-voting-edevlet-mock",
+ "zk-pqc-voting-metrics",
  "zk-pqc-voting-net",
  "zk-pqc-voting-ohttp",
  "zk-pqc-voting-pq-crypto",
@@ -7816,6 +7820,7 @@ dependencies = [
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
  "zk-pqc-voting-db",
+ "zk-pqc-voting-metrics",
  "zk-pqc-voting-net",
  "zk-pqc-voting-pq-crypto",
 ]
@@ -7843,6 +7848,7 @@ dependencies = [
  "tower",
  "zk-pqc-voting-api",
  "zk-pqc-voting-config",
+ "zk-pqc-voting-metrics",
  "zk-pqc-voting-pq-crypto",
 ]
 
@@ -7895,6 +7901,7 @@ dependencies = [
  "zk-pqc-voting-api",
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
+ "zk-pqc-voting-metrics",
  "zk-pqc-voting-net",
  "zk-pqc-voting-ohttp",
  "zk-pqc-voting-pq-crypto",
@@ -7928,6 +7935,8 @@ dependencies = [
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
  "zk-pqc-voting-db",
+ "zk-pqc-voting-metrics",
+ "zk-pqc-voting-net",
  "zk-pqc-voting-pq-crypto",
 ]
 
@@ -7981,6 +7990,7 @@ dependencies = [
  "zk-pqc-voting-config",
  "zk-pqc-voting-core",
  "zk-pqc-voting-db",
+ "zk-pqc-voting-metrics",
  "zk-pqc-voting-net",
  "zk-pqc-voting-ohttp",
  "zk-pqc-voting-pq-crypto",

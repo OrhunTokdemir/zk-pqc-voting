@@ -145,9 +145,11 @@ async fn serve(config: Config) -> Result<(), String> {
         "http"
     };
     eprintln!("ohttp-gateway: listening on {scheme}://{addr} (KEM {kem})");
+    zkv_net::metrics::start_logged(&config, "OHTTP_GATEWAY_METRICS_PORT", "ohttp-gateway").await?;
+    zk_pqc_voting_relay_mock::gateway::register_metrics(state.counters.clone());
     zkv_net::serve(
         listener,
-        router(std::sync::Arc::new(state)),
+        zkv_net::metrics::instrument(router(std::sync::Arc::new(state)), "ohttp-gateway"),
         options,
         async {
             let _ = tokio::signal::ctrl_c().await;

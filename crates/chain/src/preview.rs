@@ -214,7 +214,9 @@ pub async fn run(
         .map_err(|e| Error::Input(format!("anvil: {}", redact.clean(&e.to_string()))))?;
     let key: PrivateKeySigner = anvil.keys()[0].clone().into();
     let local = Secret::new(anvil.endpoint());
-    let chain = Chain::connect_with(&local, chain_id, fork, Some(key)).await?;
+    let chain = Chain::connect_with(&local, chain_id, fork, Some(key))
+        .await?
+        .with_profile(zkv_core::profile::EthProfile::AnvilFork);
 
     let known = Contracts::load(req.deployments, chain_id, req.overrides).ok();
     let (contracts, deployed_fresh) = match known {

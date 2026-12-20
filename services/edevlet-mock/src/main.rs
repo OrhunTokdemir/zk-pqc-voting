@@ -121,19 +121,21 @@ async fn serve(config: Config) -> Result<(), String> {
         scheme(&anonymous_options),
     );
 
+    zkv_net::metrics::start_logged(&config, "EDEVLET_METRICS_PORT", "edevlet-mock").await?;
+    zk_pqc_voting_edevlet_mock::counters::register_metrics(state.counters.clone());
     tokio::spawn(elections::run_cutoff_task(state.clone()));
     let shutdown = || async {
         let _ = tokio::signal::ctrl_c().await;
     };
     let identified = zkv_net::serve(
         identified,
-        identified_router(state.clone()),
+        zkv_net::metrics::instrument(identified_router(state.clone()), "edevlet-identified"),
         identified_options,
         shutdown(),
     );
     let anonymous = zkv_net::serve(
         anonymous,
-        anonymous_router(state),
+        zkv_net::metrics::instrument(anonymous_router(state), "edevlet-anonymous"),
         anonymous_options,
         shutdown(),
     );

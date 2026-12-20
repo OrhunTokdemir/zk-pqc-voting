@@ -43,7 +43,7 @@ use zkv_chain::{Flags, Settings};
 use zkv_circuits::aggregate::serialize_agg;
 use zkv_circuits::ballot::{Ballot, ElectionShape};
 use zkv_circuits::election::{
-    Options, Plan, aggregate_election, options_for_budget, parallel_for_budget,
+    Event, Options, Plan, aggregate_election, options_for_budget, parallel_for_budget,
 };
 use zkv_circuits::merge::{Place, layers};
 use zkv_circuits::publish::{load_proof, place_path, save_ballots, save_empty, save_result};
@@ -55,6 +55,10 @@ use zkv_core::{ChainPacket, ElectionId, Nullifier, Vote};
 use zkv_db::{Job, JobKind, Waiter};
 
 use crate::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
+use crate::metrics::{
+    AGGREGATION, AGGREGATION_GROUP, AGGREGATION_MERGE, AGGREGATION_PEAK_RSS, JOB_DURATION,
+    JOB_RETRIES, group_size_label,
+};
 
 /// The job kinds this loop takes.
 pub const KINDS: [JobKind; 2] = [JobKind::Aggregate, JobKind::ChainWrite];
@@ -197,6 +201,7 @@ pub async fn process_one(worker: &Worker) -> Result<bool, zkv_db::Error> {
 
 /// Finishes `job`: completes it, or puts it back with an error kind.
 pub async fn handle(worker: &Worker, mut job: Job) {
+    let started = Instant::now();
     let kind = job.kind();
     let result = match job.payload::<ElectionJob>() {
         Ok(p) => match ElectionId::from_hex(&p.election_id) {
@@ -213,9 +218,11 @@ pub async fn handle(worker: &Worker, mut job: Job) {
         Ok(()) => job.complete().await,
         Err(Failure(why)) => {
             (worker.log)(&format!("{kind}: {why}; the job is retried"));
+            JOB_RETRIES.inc(&[kind.as_str()]);
             job.retry(why).await.map(drop)
         }
     };
+    JOB_DURATION.observe(&[kind.as_str()], started.elapsed().as_secs_f64());
     if finished.is_err() {
         // The transaction is rolled back with the connection: the job is taken again later.
         (worker.log)(&format!("{kind}: finishing the job failed (database)"));
@@ -470,12 +477,29 @@ async fn aggregate(
         })
         .collect();
     let started = Instant::now();
+    let size = group_size_label(plan.slots());
     let agg = tokio::task::spawn_blocking(move || {
-        aggregate_election(&ballots, &shape, &options, &|_| {})
+        // Each group's proving time comes with its event; merges run from the first merge event to the end.
+        let first_merge = std::sync::OnceLock::new();
+        let agg = aggregate_election(&ballots, &shape, &options, &|event| match event {
+            Event::GroupDone { ms, .. } => AGGREGATION_GROUP.observe(&[size], ms / 1000.0),
+            Event::Merge { .. } => {
+                first_merge.get_or_init(Instant::now);
+            }
+            Event::Stage(_) => {}
+        });
+        if let Some(t) = first_merge.get() {
+            AGGREGATION_MERGE.observe(&[size], t.elapsed().as_secs_f64());
+        }
+        agg
     })
     .await
     .map_err(|_| Failure("aggregation_panicked"))?
     .map_err(|_| Failure("aggregation_failed"))?;
+    AGGREGATION.observe(&[size], started.elapsed().as_secs_f64());
+    if let Some((_, peak)) = zkv_metrics::memory() {
+        AGGREGATION_PEAK_RSS.set(&[size], peak);
+    }
 
     let dir = hex_dir(worker, id);
     write_folder(&dir, |tmp| {

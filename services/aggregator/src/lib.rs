@@ -7,7 +7,9 @@
 //!   and queues the aggregate proof for Arweave.
 //! - [`chain_cmd`]: `aggregator chain …`, the operator's commands for the same Ethereum publication
 //!   (write, read back, preview); the loop calls the same code.
+//! - [`metrics`]: the loop's metrics on the `/metrics` listener.
 
 pub mod chain_cmd;
+pub mod metrics;
 pub mod recount;
 pub mod worker;

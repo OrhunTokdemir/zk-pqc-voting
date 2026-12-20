@@ -74,6 +74,14 @@ async fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
+            if let Err(e) =
+                zkv_net::metrics::start_logged(&config, "AGGREGATOR_METRICS_PORT", "aggregator")
+                    .await
+            {
+                eprintln!("aggregator: {e}");
+                return ExitCode::from(1);
+            }
+            zk_pqc_voting_aggregator::metrics::register();
             eprintln!(
                 "aggregator: running (chain {}, results in {})",
                 w.eth_profile.as_str(),

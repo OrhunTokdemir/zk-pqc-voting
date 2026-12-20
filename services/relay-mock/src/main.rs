@@ -68,7 +68,10 @@ async fn serve(config: Config) -> Result<(), String> {
         "http"
     };
     eprintln!("relay-mock: listening on {scheme}://{addr}");
-    zkv_net::serve(listener, router(state), options, async {
+    zkv_net::metrics::start_logged(&config, "RELAY_METRICS_PORT", "relay-mock").await?;
+    zk_pqc_voting_relay_mock::relay::register_metrics(state.counters.clone());
+    let app = zkv_net::metrics::instrument(router(state), "relay");
+    zkv_net::serve(listener, app, options, async {
         let _ = tokio::signal::ctrl_c().await;
     })
     .await

@@ -74,6 +74,34 @@ pub struct GatewayCounters {
     pub busy: AtomicU64,
 }
 
+/// Exports the gateway's counters as metrics, read at every scrape.
+pub fn register_metrics(counters: Arc<GatewayCounters>) {
+    zkv_metrics::global().collect(Box::new(move |enc| {
+        let get = |a: &AtomicU64| GatewayCounters::get(a) as f64;
+        enc.family(
+            "ohttp_gateway_forwarded_total",
+            "Requests the gateway decrypted, forwarded and answered.",
+            zkv_metrics::Kind::Counter,
+            &[],
+            &[(&[], get(&counters.forwarded))],
+        );
+        enc.family(
+            "ohttp_gateway_rejected_total",
+            "Requests the gateway refused, by reason.",
+            zkv_metrics::Kind::Counter,
+            &["reason"],
+            &[
+                (&["refused"], get(&counters.rejected)),
+                (&["undecryptable"], get(&counters.undecryptable)),
+                (&["refused_inner"], get(&counters.refused_inner)),
+                (&["not_from_relay"], get(&counters.not_from_relay)),
+                (&["target_error"], get(&counters.target_errors)),
+                (&["busy"], get(&counters.busy)),
+            ],
+        );
+    }));
+}
+
 impl GatewayCounters {
     pub fn get(counter: &AtomicU64) -> u64 {
         counter.load(Ordering::Relaxed)

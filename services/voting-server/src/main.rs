@@ -93,8 +93,11 @@ async fn serve(config: Config) -> Result<(), String> {
     };
     eprintln!("voting-server: listening on {scheme}://{addr}");
 
+    zkv_net::metrics::start_logged(&config, "VOTING_SERVER_METRICS_PORT", "voting-server").await?;
+    zk_pqc_voting_voting_server::register_metrics(&state);
     tokio::spawn(scheduler::run(state.clone()));
-    zkv_net::serve(listener, router(state), options, async {
+    let app = zkv_net::metrics::instrument(router(state), "voting-server");
+    zkv_net::serve(listener, app, options, async {
         let _ = tokio::signal::ctrl_c().await;
     })
     .await
