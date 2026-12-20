@@ -15,9 +15,11 @@
 //!   turn keep-alive off so that two requests never share a connection.
 //! - [`http`] holds what the services' handlers share (request gate, error answer, rate limit, strict
 //!   body parsing); [`client`] is a small GET client for service-to-service reads, under the same rules.
+//! - [`metrics`]: the loopback-only `/metrics` listener and the HTTP request metrics.
 
 pub mod client;
 pub mod http;
+pub mod metrics;
 pub mod settings;
 
 use std::future::Future;

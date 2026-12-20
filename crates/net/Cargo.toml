@@ -31,6 +31,8 @@ tower.workspace = true
 zkv-api.workspace = true
 # The services' network settings and ML-DSA keys (src/settings.rs).
 zkv-config.workspace = true
+# The /metrics listener and the HTTP request metrics (src/metrics.rs).
+zkv-metrics.workspace = true
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 
 [dev-dependencies]
@@ -39,3 +41,4 @@ zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls = { workspace = true, features = ["tls12"] }
 tokio = { workspace = true, features = ["net", "io-util"] }
+http-body-util.workspace = true
