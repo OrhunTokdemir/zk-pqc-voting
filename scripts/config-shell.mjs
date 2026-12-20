@@ -45,6 +45,11 @@ export const SHELL_KEYS = {
   POSTGRES_PASSWORD_FILE: PATH,
   VOTING_DB_PASSWORD_FILE: PATH,
   EDEVLET_DB_PASSWORD_FILE: PATH,
+  // Prometheus and Grafana (scripts/dev metrics-up).
+  PROMETHEUS_PORT: PORT,
+  GRAFANA_PORT: PORT,
+  METRICS_RETENTION_DAYS: /^[1-9][0-9]{0,3}$/,
+  GRAFANA_ADMIN_PASSWORD_FILE: PATH,
 };
 
 export function shellExports({ root, env = process.env } = {}) {

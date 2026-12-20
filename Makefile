@@ -10,7 +10,7 @@ MAKEFLAGS += --no-print-directory
 
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset doctor deploy-contracts \
+.PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
         test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
@@ -42,6 +42,12 @@ db-down: ## Stop and remove the Postgres container (data volume kept)
 
 db-reset: ## (ask) Delete the Postgres volume and initialise it again
 	scripts/dev db-reset
+
+metrics-up: ## Prometheus + Grafana (Docker, 127.0.0.1 only) over the services' /metrics
+	scripts/dev metrics-up
+
+metrics-down: ## Stop and remove Prometheus and Grafana (Prometheus's data volume kept)
+	scripts/dev metrics-down
 
 doctor: ## (ask on first run) Secret status and public addresses; never prints values
 	node scripts/doctor.mjs $(if $(BALANCE),--balance,)

@@ -129,6 +129,31 @@ süresidir; `queue_depth` ve `pending_age_seconds` kuyrukta bekleyişi gösterir
 Yalnızca ortak HTTP ve süreç metrikleri. Cüzdan bakiyeleri (`wallet_balance`, task.md 7.2) oylama başına harcamalarla
 birlikte Faz 12'nin 3. PR'ında eklenir.
 
+### Prometheus ve Grafana (`make metrics-up`)
+
+```sh
+make keys-dev        # bir kez: Grafana'nın yönetici parolası (secrets/dev/grafana_admin_password, 0600)
+make metrics-up      # Prometheus http://127.0.0.1:9090, Grafana http://127.0.0.1:3003
+make dev             # ya da make e2e / make demo: servisler çalıştıkça panolar dolar
+make metrics-down    # durdurur; Prometheus'un verisi (Docker birimi) kalır
+```
+
+- İkisi de Docker'da (`metrics` profili), yalnızca `127.0.0.1`'de dinler. Prometheus servislerin `/metrics`'ini 5 s'de bir
+  okur ve `METRICS_RETENTION_DAYS` (varsayılan 7) gün tutar. Hedef listesi ayardaki `*_METRICS_PORT`'lardan üretilir
+  (`data/metrics/targets.json`); bir port değişince `make metrics-up` yeniden çalıştırılır.
+- Grafana'da panolara bakmak oturum açmayı gerektirmez; değiştirmek `admin` kullanıcısını ve parola dosyasını ister.
+  Değişiklikler kalıcı değildir: kalıcı olanlar `deploy/grafana/dashboards/*.json` dosyalarıdır.
+- Panolar: **Oylama canlı** (açılış sayfası: alınan taahhüt ve oylar, kararlar, ret nedenleri, kuyruk), **Birleştirme ve sayım**
+  (grup ve birleştirme süreleri, bellek, BabyBear⁸ sayımının doğrulaması), **Zincir ve Arweave maliyeti** (gas, wei, dahil edilme süresi, yüklenen bayt ve kredi),
+  **Servis sağlığı** (hedeflerin durumu, HTTP istekleri, bellek, aktarıcı ve ağ geçidi retleri).
+- Hedeflerin her biri bir `component` etiketi taşır (süreç adı: `voting-server`, `aggregator`, …). Servis çalışmıyorsa hedefi
+  `up = 0` görünür; bu bir hata değildir.
+- Docker Desktop'ta (sanal makine) ağ ayarı farklıdır, `scripts/dev` bunu kendisi seçer (karar kaydı, "Prometheus ve Grafana").
+- **Kısa koşularda boş paneller:** bir seri ilk gözlemde oluşur. Etiketli bir histogram ya da sayaç, iki toplama arasında
+  (5 s) bitip son değeriyle ilk kez görünürse `rate`/`increase` 0 olur; o yüzden yüzdelik ve ortalama panelleri boş kalır.
+  Saatlerce süren bir oylamada etkisi yoktur. Hiç gerçekleşmeyen olayların (yeniden deneme, geri dönen işlem, ret) panelleri
+  de boştur.
+
 ## Faz 2 ölçümleri — tanımlar
 
 | Metrik | Birim | Tanım | Nasıl ölçülür |

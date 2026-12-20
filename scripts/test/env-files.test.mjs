@@ -30,7 +30,7 @@ test('.env.example: the only private key is the public Anvil test key #0', () =>
 test('.env.ci: every real secret is empty', () => {
   const secrets = [...schema.values()].filter((s) => s.secret).map((s) => s.key);
   // The groups the plan names explicitly must be among them.
-  for (const k of ['SEPOLIA_PRIVATE_KEY', 'SOLANA_PRIVATE_KEY', 'ARWEAVE_JWK_D', 'ETHERSCAN_API_KEY', 'SEPOLIA_RPC_URL', 'SOLANA_RPC_URL', 'GRAFANA_ADMIN_PASSWORD']) {
+  for (const k of ['SEPOLIA_PRIVATE_KEY', 'SOLANA_PRIVATE_KEY', 'ARWEAVE_JWK_D', 'ETHERSCAN_API_KEY', 'SEPOLIA_RPC_URL', 'SOLANA_RPC_URL']) {
     assert.ok(secrets.includes(k), `${k} should be marked [SIR] in .env.example`);
   }
   for (const k of secrets) assert.equal(ci.get(k) ?? '', '', `${k} must be empty in .env.ci`);

@@ -8,6 +8,8 @@
 #   scripts/dev db-up      start Postgres only and wait until it is ready
 #   scripts/dev db-down    stop and remove the Postgres container (the data volume is kept)
 #   scripts/dev db-reset   DELETE the data volume and initialise Postgres again (asks first)
+#   scripts/dev metrics-up    start Prometheus and Grafana (Docker, `metrics` profile) and wait until ready
+#   scripts/dev metrics-down  stop and remove them (Prometheus's data volume is kept)
 #
 # Settings come from scripts/config-shell.mjs, which exports only public values (ports, profiles, database
 # names) and the absolute PATHS of the password files. No secret value passes through this script.
@@ -63,6 +65,49 @@ db_reset() {
   [[ "$answer" == "reset" ]] || die "cancelled"
   "${compose[@]}" down --volumes
   db_up
+}
+
+# ---------------------------------------------------------------------------------------------------------
+# Prometheus and Grafana (docs/METRICS.md, "Canlı metrikler")
+
+metrics_running() {
+  [[ -n "$("${compose[@]}" --profile metrics ps --status running --quiet prometheus 2>/dev/null)" ]]
+}
+
+metrics_up() {
+  need_docker
+  [[ -s "$GRAFANA_ADMIN_PASSWORD_FILE" ]] \
+    || die "missing ${GRAFANA_ADMIN_PASSWORD_FILE#"$root"/}: run 'make keys-dev' first"
+  if ! metrics_running; then
+    local p
+    for p in PROMETHEUS_PORT GRAFANA_PORT; do
+      port_in_use "${!p}" && die "port ${!p} ($p) is already in use"
+    done
+  fi
+  # The list of targets comes from the configuration (*_METRICS_PORT); Prometheus re-reads the file when it
+  # changes, so running this again after a port change is enough.
+  local targets="$root/data/metrics/targets.json" files=() listen=127.0.0.1 host=127.0.0.1
+  # Docker Desktop runs containers in a VM, where the host network is the VM's (see docker-compose.desktop.yml).
+  if [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
+    files=(--file deploy/docker-compose.desktop.yml)
+    listen=0.0.0.0
+    host=host.docker.internal
+  fi
+  node scripts/metrics-targets.mjs "$targets" "$host"
+  # Grafana runs as this user so that it can read the 0600 password file it is given as a secret.
+  ZKV_METRICS_TARGETS="$targets" ZKV_METRICS_LISTEN="$listen" ZKV_METRICS_HOST="$host" \
+    ZKV_UID="$(id -u)" ZKV_GID="$(id -g)" \
+    "${compose[@]}" "${files[@]}" --profile metrics up --detach --wait --wait-timeout 120 prometheus grafana
+  cat <<EOF
+dev: metrics ready (they read the services' /metrics while the services run)
+  Prometheus  http://127.0.0.1:$PROMETHEUS_PORT   (data kept for $METRICS_RETENTION_DAYS days)
+  Grafana     http://127.0.0.1:$GRAFANA_PORT   (viewing needs no login; user admin, password in ${GRAFANA_ADMIN_PASSWORD_FILE#"$root"/})
+EOF
+}
+
+metrics_down() {
+  need_docker
+  "${compose[@]}" --file deploy/docker-compose.desktop.yml --profile metrics rm --stop --force prometheus grafana
 }
 
 # ---------------------------------------------------------------------------------------------------------
@@ -176,5 +221,7 @@ case "${1:-all}" in
   db-up) db_up ;;
   db-down) db_down ;;
   db-reset) db_reset ;;
-  *) die "unknown command '$1' (all | db-up | db-down | db-reset)" ;;
+  metrics-up) metrics_up ;;
+  metrics-down) metrics_down ;;
+  *) die "unknown command '$1' (all | db-up | db-down | db-reset | metrics-up | metrics-down)" ;;
 esac

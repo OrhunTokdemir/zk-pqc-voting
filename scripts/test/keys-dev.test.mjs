@@ -11,6 +11,7 @@ const PATHS = {
   POSTGRES_PASSWORD_FILE: 'secrets/dev/postgres_password',
   VOTING_DB_PASSWORD_FILE: 'secrets/dev/voting_db_password',
   EDEVLET_DB_PASSWORD_FILE: 'secrets/dev/edevlet_db_password',
+  GRAFANA_ADMIN_PASSWORD_FILE: 'secrets/dev/grafana_admin_password',
   EDEVLET_MLDSA_SEED_FILE: 'secrets/dev/edevlet-mldsa.seed',
   SERVER_MLDSA_SEED_FILE: 'secrets/dev/server-mldsa.seed',
   DEV_ADMIN_MLDSA_SEED_FILE: 'secrets/dev/admin-mldsa.seed',

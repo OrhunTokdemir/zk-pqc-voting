@@ -2499,3 +2499,30 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   `anvil-fork` etiketini alır. İstemci yeniden göndermediği için `chain_tx_retries_total` yok.
 - **Uçtan uca denetim:** devtool'un son denetimlerine "metriklerde seçmen değeri ve adres yok" eklendi.
 
+
+### Prometheus ve Grafana — teknik (PR 2, 2026-12-20)
+- **İmajlar:** Prometheus v3.17.0 ve Grafana 13.3.3, sürüm ve digest'le sabit; `metrics` profilinde, `make metrics-up` /
+  `make metrics-down` (`make dev`'den ayrı). İkisi de yalnızca 127.0.0.1'de dinler; servislerin `/metrics`'i dış ağa açılmaz.
+- **Ağ (task.md'nin sorusu):** Docker Engine'de (Linux, CI) `network_mode: host`: konteyner makinenin loopback'indeki
+  dinleyicilere ulaşır ve kendisi `127.0.0.1`'e bağlanır. **Docker Desktop** konteynerleri bir sanal makinede çalıştırır; orada
+  host ağı sanal makinenin ağıdır. `scripts/dev` Docker Desktop'ı tanır ve `deploy/docker-compose.desktop.yml`'ı ekler: köprü ağ,
+  portlar yalnızca `127.0.0.1`'de yayımlanır, makineye `host.docker.internal` ile ulaşılır (Docker Desktop bunu makinenin
+  `127.0.0.1`'ine yönlendirir; denendi). Hedef listesinde loopback ya da bu ad dışında bir adres reddedilir.
+- **Hedefler** ayardan üretilir (`scripts/metrics-targets.mjs` → `data/metrics/targets.json`, `*_METRICS_PORT`'lar); boş port o
+  servisi kapatır. Prometheus dosyayı kendisi yeniden okur. Her hedefin `component` etiketi süreç adıdır. Toplama 5 s'de bir,
+  saklama `METRICS_RETENTION_DAYS` (varsayılan 7) gün.
+- **Grafana parolası dosyada:** `GRAFANA_ADMIN_PASSWORD` (`.env`'de sır) yerine `GRAFANA_ADMIN_PASSWORD_FILE`
+  (`make keys-dev` 0600 dosya üretir; Docker sırrı olarak bağlanır). Grafana dosyayı okuyabilmesi için çalıştıran kullanıcıyla
+  çalışır. Panoları görmek oturum açmayı gerektirmez (anonim izleyici, bu makinede); değiştirmek parola ister. Eski anahtar
+  `.env`'de kalırsa `make doctor` "bilinmeyen anahtar" der; silinebilir.
+- **Durum tutmaz:** veri kaynağı ve dört pano `deploy/grafana/` altında dosya; Grafana'nın veritabanı bellekte (tmpfs). Panolar
+  JSON olarak doğrudan düzenlenir. Dışarıya istek yok: kullanım raporu, güncelleme denetimi ve haber akışı kapalı.
+- **Panolar** (task.md 7.2): "Oylama canlı", "Birleştirme ve sayım", "Zincir ve Arweave maliyeti", "Servis sağlığı". Test her sorgunun
+  yalnızca `docs/METRICS.md`'de tanımlı metrikleri okuduğunu denetler.
+- **Ölçülen (bu makine, Docker Desktop):** imajlar 401 MB indirme, 2,04 GB açılmış; boşta bellek Prometheus 46 MiB, Grafana 437 MiB.
+- **Canlı deneme (2026-12-20, `make e2e`, 8 sahte seçmen, BabyBear⁴, Docker Desktop):** çalışan yedi servisin hedefi `up`
+  (`admin-api` düz `make e2e`'de başlatılmaz, `down` görünür). Panolardaki 48 sorgunun 38'i veri verdi; boş kalan 10'un 5'i
+  olmayan olaylar (yeniden deneme, geri dönen işlem, reddedilen taahhüt, Turbo kredisi ArLocal'da yok, BabyBear⁸ sayımı yok), 5'i
+  kısa koşu: seriler var (ör. 10 oy doğrulaması, 11 işlemin dahil edilmesi) ama ilk toplamada son değerleriyle göründükleri için
+  `rate`/`increase` 0. Sorgular değiştirilmedi (uzun oylamada doğru); METRICS'te not. Grafana kendi veri kaynağıyla aynı
+  değerleri okuyor, açılış panosu "Oylama canlı", anonim yazma 403.
