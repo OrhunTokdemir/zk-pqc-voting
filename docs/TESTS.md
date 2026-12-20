@@ -1303,6 +1303,11 @@ Rust yükleyicisiyle aynı ortak fikstürleri geçer (`crates/config/src/lib.rs`
 
 *İş:* Node. *Karar:* CLAUDE.md, "Kod ve süreç" (lisans izin listesi); Faz 8, "Lisanslar ve sürümler".
 
+### `scripts/test/metrics-stack.test.mjs`
+**Özet:** `metrics` profili: Prometheus'un hedef listesi yalnızca loopback'te (Docker Desktop'ta `host.docker.internal`); dört Grafana panosu geçerli, sabit veri kaynağını kullanıyor ve yalnızca `docs/METRICS.md`'de tanımlı metrikleri okuyor.
+
+*İş:* Node. *Karar:* Faz 12, "Prometheus ve Grafana".
+
 ### `scripts/test/test-summary.test.mjs`
 **Özet:** CI test özeti: cargo, node ve forge çıktısındaki testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.
 

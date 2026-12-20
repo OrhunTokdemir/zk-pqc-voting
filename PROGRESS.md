@@ -520,5 +520,14 @@ Kararlar karar kaydında ("Faz 12"); metriklerin tanımları [`docs/METRICS.md`]
       süresi; Arweave yüklemelerinin baytı, süresi, kredisi.
 - [x] Uçtan uca testte yeni son denetim: metriklerde seçmen değeri ve adres yok.
 
-**Sıradakiler:** 2. PR Prometheus ve Grafana (`faz-12-izleme`); 3. PR oylama başına harcamalar ve "Raporlar" sayfası; 4. PR deney
+**2. PR: Prometheus ve Grafana** (bitti; PR #40. Karar kaydında "Prometheus ve Grafana")
+
+- [x] `metrics` profilinde Prometheus ve Grafana (sürüm ve digest'le sabit imajlar), yalnızca 127.0.0.1'de; `make metrics-up` /
+      `make metrics-down`. Docker Engine'de host ağı; Docker Desktop'ta kendi ağı ve `host.docker.internal`.
+- [x] Hedef listesi ayardan (`scripts/metrics-targets.mjs`); dört pano ("Oylama canlı", "Birleştirme ve sayım", "Zincir ve Arweave
+      maliyeti", "Servis sağlığı"); Grafana parolası `make keys-dev`'in ürettiği dosyada (`GRAFANA_ADMIN_PASSWORD_FILE`).
+- [x] Testler: hedefler yalnızca loopback'te; panolar geçerli ve yalnızca `docs/METRICS.md`'deki metrikleri okuyor.
+- [x] Canlı servislerle deneme (`make e2e`): çalışan yedi servisin hedefi `up`, 48 sorgunun 38'i veri verdi (boşların nedeni karar kaydında).
+
+**Sıradakiler:** 3. PR oylama başına harcamalar ve "Raporlar" sayfası; 4. PR deney
 raporları, `make bench`, `heavy.yml`; 5. PR 1.024 oyluk koşular (iki profil) ve BabyBear⁸ kararlarının yavaşlığı.
