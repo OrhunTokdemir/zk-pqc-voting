@@ -38,6 +38,8 @@ zkv-config.workspace = true
 zkv-core = { workspace = true, features = ["aws-lc"] }
 zkv-db.workspace = true
 zkv-net.workspace = true
+# The end check of the services' live metrics (src/net.rs, scan_metrics).
+zkv-metrics.workspace = true
 zkv-ohttp.workspace = true
 zkv-pq-crypto = { workspace = true, features = ["aws-lc"] }
 # Reading the published items back from ArLocal.
