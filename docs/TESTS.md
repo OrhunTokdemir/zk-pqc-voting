@@ -674,6 +674,11 @@ oylama sunucusu kendileri doğrular.
 
 *İş:* Rust. *Karar:* Faz 10, "Sonuç imzası".
 
+### `services/admin-api/src/prices.rs`
+**Özet:** Oylama raporunun USD kurları: Coinbase'in ve Turbo'nun cevapları okunuyor; okunamayan kur 2026-12-20'nin yerel değerine dönüyor ve "yerel" diye işaretleniyor; `PRICE_FEED=off` hiç istek atmıyor.
+
+*İş:* Rust. *Karar:* Faz 12, "Harcamaların USD karşılığı", "Harcamaların kaydı".
+
 ### `services/admin-api/tests/login.rs`
 **Özet:** Giriş bağlantısı iki dakika içinde tek oturum açıyor; oturum süreyle, boşta kalınca ve çıkışla bitiyor; yalnızca yönetimin imzası giriyor; başka hiçbir uç oturumsuz yanıt vermiyor.
 
@@ -689,7 +694,7 @@ panel grup boyutu seçemez. Sözleşme ya da hesap bilinmiyorsa neyin eksik oldu
 yayımlamaz. *İş:* PostgreSQL. *Karar:* Faz 10, "Yönetim API'si"; Faz 11b, "Cihaz, panel cevapları, devtool ve uçtan uca".
 
 ### `services/admin-api/tests/elections.rs`
-**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor.
+**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor; oylama raporu kaydedilen işlemleri, yüklemeleri ve toplamlarını veriyor, içinde N_e yok.
 
 Canlı durum yalnızca toplamları söyler: N_e, oy satırının numarası ve oy hiçbir yanıtta yoktur. Sonuç
 dosyaları listeyle eşleştirilir; `..` ve kodlanmış yol ayırıcıları klasörün dışına çıkmaz. *İş:* PostgreSQL.

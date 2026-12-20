@@ -9,8 +9,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use sqlx::PgPool;
 use zkv_api::admin::{
-    ElectionDetail, ElectionSummaries, ElectionSummary, Gates, SignatureGate, SignedResult,
-    SubmissionCounts, SurveyCounts, TallyResponse,
+    ElectionDetail, ElectionReport, ElectionSummaries, ElectionSummary, Gates, ReportTotals,
+    ReportTransaction, ReportUploads, SignatureGate, SignedResult, SubmissionCounts, SurveyCounts,
+    TallyResponse,
 };
 use zkv_api::voting::ElectionPhase;
 use zkv_api::{API_VERSION, ErrorCode};
@@ -18,6 +19,7 @@ use zkv_core::ElectionId;
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::{Manifest, ProofProfile, SignedManifest};
 use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed};
+use zkv_db::spending;
 use zkv_db::voting::{self, Counts};
 use zkv_net::http::error::{AppError, AppResult};
 
@@ -193,6 +195,66 @@ pub async fn detail(
         commitments: submissions(turnout.commitments),
         ballots: submissions(turnout.ballots),
         publication,
+    }))
+}
+
+/// `GET /v1/admin/elections/{election_id}/report`: the election's open report ([`ElectionReport`]): counts,
+/// the recorded Ethereum transactions and Arweave uploads, their totals and the USD rates. Any time: what is
+/// spent so far, and counts the detail shows already.
+pub async fn report(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<ElectionReport>> {
+    let id = parse_election_id(&election_id)?;
+    let e = load(&state.pool, &id).await?;
+    let bad = |_| AppError::internal();
+    let key = id.to_bytes();
+    let turnout = voting::turnout(&state.pool, &key).await.map_err(bad)?;
+    let spent = spending::election_spending(&state.pool, &key)
+        .await
+        .map_err(bad)?;
+    Ok(Json(ElectionReport {
+        v: API_VERSION,
+        election_id: id,
+        phase: e.phase,
+        eligible: e.eligible,
+        commitments: submissions(turnout.commitments),
+        ballots: submissions(turnout.ballots),
+        totals: ReportTotals {
+            transactions: spent.transactions.len() as u64,
+            gas: spent.gas().to_string(),
+            fee_wei: spent.fee_wei().to_string(),
+            upload_bytes: spent.upload_bytes().to_string(),
+            winc: spent.winc().to_string(),
+        },
+        transactions: spent
+            .transactions
+            .into_iter()
+            .map(|t| ReportTransaction {
+                profile: t.profile,
+                kind: t.kind,
+                hash: format!("0x{}", hex::encode(t.tx_hash)),
+                gas_used: t.gas_used,
+                gas_price_wei: t.gas_price_wei.to_string(),
+                fee_wei: t.fee_wei.to_string(),
+            })
+            .collect(),
+        uploads: spent
+            .uploads
+            .into_iter()
+            .map(|(kind, u)| {
+                let n = |n: i64| u64::try_from(n).unwrap_or(0);
+                ReportUploads {
+                    kind,
+                    items: n(u.items),
+                    uploaded: n(u.uploaded),
+                    unrecorded: n(u.unrecorded),
+                    bytes: u.bytes.to_string(),
+                    winc: u.winc.to_string(),
+                }
+            })
+            .collect(),
+        rates: state.prices.rates().await,
     }))
 }
 

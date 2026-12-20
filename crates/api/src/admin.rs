@@ -347,6 +347,91 @@ pub struct FailedJob {
     pub last_error: Option<String>,
 }
 
+// --- Election report ---------------------------------------------------------------------------------
+
+/// `GET /v1/admin/elections/{election_id}/report`: the election's open report (docs/decisions.md, "Faz 12":
+/// shown in the panel and exported, not published on Arweave). Counts and what publishing cost; nothing that
+/// belongs to one voter and no time. Amounts are decimal text (wei and winc exceed 2^53); the panel turns
+/// them into ETH, Turbo credits and USD with `rates`, which the export keeps, so the same report gives the
+/// same tables.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ElectionReport {
+    pub v: u16,
+    pub election_id: ElectionId,
+    pub phase: ElectionPhase,
+    pub eligible: Option<u32>,
+    pub commitments: SubmissionCounts,
+    pub ballots: SubmissionCounts,
+    /// Every recorded Ethereum transaction of the election, in the order they were mined.
+    pub transactions: Vec<ReportTransaction>,
+    /// Arweave uploads by item kind.
+    pub uploads: Vec<ReportUploads>,
+    pub totals: ReportTotals,
+    pub rates: UsdRates,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportTransaction {
+    /// `anvil`, `sepolia` or `mainnet`.
+    pub profile: String,
+    /// `register`, `sstore2_write`, `nullifiers_record`, `nullifiers_close`, …
+    pub kind: String,
+    /// `0x` and 64 hex digits.
+    pub hash: String,
+    pub gas_used: u64,
+    /// The effective gas price, in wei.
+    pub gas_price_wei: String,
+    pub fee_wei: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportUploads {
+    /// `manifest`, `ballot-proof`, …
+    pub kind: String,
+    pub items: u64,
+    /// Of `items`, those on Arweave.
+    pub uploaded: u64,
+    /// Of `uploaded`, those uploaded before costs were recorded: their bytes and credits are not in the sums.
+    pub unrecorded: u64,
+    pub bytes: String,
+    pub winc: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportTotals {
+    pub transactions: u64,
+    pub gas: String,
+    pub fee_wei: String,
+    pub upload_bytes: String,
+    pub winc: String,
+}
+
+/// Where a USD rate came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RateSource {
+    /// Read from the public price service when the report was made.
+    Live,
+    /// The project's fixed value of `local_date` (the service could not be read, or live rates are off): an
+    /// estimate.
+    Local,
+}
+
+/// USD rates of the report (docs/decisions.md, "Harcamaların USD karşılığı").
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UsdRates {
+    /// USD per ETH.
+    pub eth_usd: f64,
+    pub eth_source: RateSource,
+    /// USD per Turbo credit (10^12 winc).
+    pub credit_usd: f64,
+    pub credit_source: RateSource,
+    /// When the live rates were read (Unix seconds); absent when both are local.
+    pub read_at: Option<u64>,
+    /// The day the local values were read (`YYYY-MM-DD`).
+    pub local_date: String,
+}
+
 // --- Wallets and keys --------------------------------------------------------------------------------
 
 /// `GET /v1/admin/wallets`: public information about the accounts that pay for publishing. The services that
