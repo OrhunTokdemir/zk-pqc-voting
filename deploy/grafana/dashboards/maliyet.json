@@ -461,6 +461,53 @@
         }
       },
       "id": 10
+    },
+    {
+      "type": "table",
+      "title": "Cüzdan bakiyeleri / Wallet balances",
+      "description": "Panelin Cüzdanlar ekranının son okuduğu bakiye (ETH, SOL, AR); yalnızca panel okudukça güncellenir. / The balance the panel's Wallets screen last read; updated only when the panel reads it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "zkv-prometheus"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "zkv-prometheus"
+          },
+          "expr": "max by (chain, profile, role) (wallet_balance)",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 6
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        }
+      ],
+      "id": 11
     }
   ]
 }

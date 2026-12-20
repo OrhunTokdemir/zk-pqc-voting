@@ -80,6 +80,21 @@ async fn balances_come_from_the_nodes_and_warn_when_low() {
         (sol.balance.as_deref(), sol.credit.as_deref(), sol.low),
         (Some("600000000"), Some("1999999999999"), true)
     );
+    // The same balances as metrics, in whole units; no address is a label (docs/METRICS.md).
+    let scrape = zkv_metrics::global().render();
+    assert!(
+        scrape.contains(
+            "wallet_balance{chain=\"solana\",profile=\"turbo-dev\",role=\"arweave_writer\"} 0.6\n"
+        ),
+        "{scrape}"
+    );
+    assert!(
+        scrape.contains(
+            "wallet_balance{chain=\"ethereum\",profile=\"sepolia\",role=\"chain_writer\"} "
+        )
+    );
+    assert!(!scrape.contains(INSTITUTION) && !scrape.contains(&sol.address));
+    zkv_metrics::check_private(&scrape).unwrap();
 
     // A second look within 30 s asks no node.
     let asked = h.asked.lock().unwrap().len();

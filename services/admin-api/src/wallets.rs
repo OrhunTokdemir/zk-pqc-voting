@@ -8,7 +8,7 @@
 //!   most every [`CACHE`]. A node's address can hold an API key: it is never in an answer, and neither is a
 //!   node's error text. A value that cannot be read is simply absent.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use alloy::primitives::{Address, B256};
@@ -23,7 +23,8 @@ use zkv_chain::profile::Target;
 use zkv_chain::secret::Secret;
 use zkv_chain::{Contracts, reader};
 use zkv_core::profile::{ArweaveProfile, EthProfile};
-use zkv_db::wallets::Row;
+use zkv_db::wallets::{ARWEAVE_WRITER, CHAIN_WRITER, Row};
+use zkv_metrics::Gauge;
 use zkv_net::http::error::{AppError, AppResult};
 
 use crate::AppState;
@@ -54,6 +55,43 @@ pub struct Nodes {
     pub solana: Option<Secret>,
     /// An Arweave gateway (`https://host`), for AR balances.
     pub arweave: Option<String>,
+}
+
+/// `wallet_balance` (docs/METRICS.md): the last balance the panel read, in ETH, SOL or AR, by chain, profile
+/// and role. Public information; the address is never a label. Set when the wallets are read (at most every
+/// 30 s while the panel shows them), not in the background: no node is asked for the metric alone.
+static WALLET_BALANCE: LazyLock<Gauge> = LazyLock::new(|| {
+    zkv_metrics::gauge(
+        "wallet_balance",
+        "Balance of a publishing account when the panel last read it, in ETH, SOL or AR, by chain, profile and role.",
+        &["chain", "profile", "role"],
+    )
+});
+
+/// Publishes `smallest` (wei, lamports, winston) of `row` as [`WALLET_BALANCE`]. Labels come from fixed lists
+/// only: a row with any other value is left out.
+fn record_balance(row: &Row, smallest: u128) {
+    let (chain, scale) = match row.chain.as_str() {
+        "ethereum" => ("ethereum", 1e18),
+        "solana" => ("solana", 1e9),
+        "arweave" => ("arweave", 1e12),
+        _ => return,
+    };
+    let profile = match row.profile.as_str() {
+        "anvil" => "anvil",
+        "sepolia" => "sepolia",
+        "mainnet" => "mainnet",
+        "arlocal" => "arlocal",
+        "turbo-dev" => "turbo-dev",
+        "arweave-mainnet" => "arweave-mainnet",
+        _ => return,
+    };
+    let role = match row.role.as_str() {
+        CHAIN_WRITER => "chain_writer",
+        ARWEAVE_WRITER => "arweave_writer",
+        _ => return,
+    };
+    WALLET_BALANCE.set(&[chain, profile, role], smallest as f64 / scale);
 }
 
 pub struct Wallets {
@@ -189,6 +227,9 @@ impl Wallets {
                 "arweave" => self.arweave(&row.address).await,
                 _ => None,
             };
+            if let Some(b) = balance {
+                record_balance(&row, b);
+            }
             wallets.push(Wallet {
                 low: self.is_low(&row, balance, template),
                 nonce: account.map(|a| a.nonce),
