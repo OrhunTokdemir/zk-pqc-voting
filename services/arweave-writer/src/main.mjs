@@ -28,6 +28,7 @@ import bs58 from 'bs58';
 import pg from 'pg';
 import { ConfigError, writerConfig } from './config.mjs';
 import { MAX_CHUNK_BYTES } from './format.mjs';
+import { profileLabel, serveMetrics, writerMetrics } from './metrics.mjs';
 import { Waiter, connectionConfig } from './queue.mjs';
 import { loadPublisher } from './signer.mjs';
 import { transportFor } from './transport.mjs';
@@ -81,13 +82,14 @@ async function openPool(config) {
 }
 
 /** Reports the publisher's address and Turbo credits to the admin panel's `wallets` table (public data). */
-async function reportWallet(pool, config, publisher, transport) {
+async function reportWallet(pool, config, publisher, transport, metrics) {
   let credit = null;
   try {
     credit = await transport.balance(publisher.address);
   } catch {
     log('could not read the Turbo balance (the panel shows none)');
   }
+  if (credit !== null) metrics.balance.set([profileLabel(config.profile)], Number(credit));
   await pool.query(
     `INSERT INTO wallets (role, chain, profile, address, credit) VALUES ('arweave_writer', 'solana', $1, $2, $3)
      ON CONFLICT (role, chain, profile) DO UPDATE SET address = EXCLUDED.address, credit = EXCLUDED.credit, updated_at = now()`,
@@ -102,7 +104,13 @@ async function run(config, { once, allowPaid }) {
   const stats = {};
   const transport = await transportFor(config.endpoints, stats);
   const pool = await openPool(config);
-  await reportWallet(pool, config, publisher, transport);
+  const metrics = writerMetrics();
+  let metricsServer = null;
+  if (config.metrics.port !== null) {
+    metricsServer = await serveMetrics(metrics.registry, config.metrics);
+    log(`metrics on http://${config.metrics.bind}:${config.metrics.port}/metrics`);
+  }
+  await reportWallet(pool, config, publisher, transport, metrics);
   const waiter = await new Waiter(connectionConfig(config.db, dbPassword(config))).start();
   log(`${config.profile} via ${config.endpoints.upload}; publisher ${publisher.address}; config ${config.source}`);
 
@@ -116,7 +124,7 @@ async function run(config, { once, allowPaid }) {
 
   let code = 0;
   let done = 0;
-  const ctx = { profile: config.profile, publisher, transport };
+  const ctx = { profile: config.profile, publisher, transport, metrics };
   try {
     while (!stopping) {
       const r = await processOne(pool, ctx);
@@ -142,6 +150,7 @@ async function run(config, { once, allowPaid }) {
   } finally {
     await waiter.close();
     await pool.end();
+    metricsServer?.close();
   }
   log(`stopped after ${done} job(s)${stats.retries ? `, ${stats.retries} network retries` : ''}`);
   return code;

@@ -145,6 +145,11 @@ export function writerConfig({ root = ROOT, env = process.env } = {}) {
       database: get('VOTING_DB_NAME'),
       schema,
     },
+    /** The loopback-only metrics listener; `port` null when ARWEAVE_WRITER_METRICS_PORT is empty (off). */
+    metrics: {
+      bind: get('METRICS_BIND') || '127.0.0.1',
+      port: get('ARWEAVE_WRITER_METRICS_PORT') ? port('ARWEAVE_WRITER_METRICS_PORT') : null,
+    },
     /** A secret value from the config (e.g. SOLANA_PRIVATE_KEY); never logged. */
     secret: (k) => values.get(k) ?? '',
     /** The bytes of a secret file (e.g. DEV_SOLANA_SEED_FILE); never logged. */
