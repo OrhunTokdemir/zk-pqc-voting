@@ -30,7 +30,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
 | 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
-| 12 | Metrikler ve raporlama | — |
+| 12 | Metrikler ve raporlama | sürüyor (PR #39) |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
 | 15 | Uçtan uca testler, belgeler, sürüm | — |
@@ -503,3 +503,22 @@ kararları yavaş (Faz 12'ye); ArLocal'a yükleme yerel koşuların darboğazı.
 kaydedilir ve oylama raporunda gösterilir (karar kaydı, "Oylama başına harcamaların kaydı"). BabyBear⁴'ün 1.024 oyluk koşusu ve yeniden sayımı,
 güncel metriklerle (karar kaydı, "1.024 oyluk ölçümün kapsamı"). BabyBear⁸'de taahhüt ve oy kararlarının
 yavaşlığının nedeni (1.024 oyda p50 5,1 ve 7,7 s; [`METRICS.md`](docs/METRICS.md), "Faz 11b ölçümleri").
+
+## Faz 12 — Metrikler ve raporlama (sürüyor)
+
+Kararlar karar kaydında ("Faz 12"); metriklerin tanımları [`docs/METRICS.md`](docs/METRICS.md), "Canlı metrikler".
+
+**1. PR: canlı metrikler** (bitti; PR #39)
+
+- [x] Faz başı denetimleri: #38 birleştirildi; Plonky3-recursion PR #484 hâlâ açık.
+- [x] S12.1 (Prometheus + Grafana; grafikler ayrı SVG), açık oylama raporu (Arweave'e değil, panelde ve dışa aktarımda), USD
+      (canlı kur, okunamazsa 2026-12-20'nin yerel değeri) karar kaydında.
+- [x] `crates/metrics`: Prometheus metin biçimi elle; etiket değerleri sabit, gizlilik denetimi (`check_private`).
+- [x] Her serviste ayrı portta, yalnızca loopback'te `/metrics`: HTTP istekleri (yol şablonuyla), e-Devlet, oylama sunucusu,
+      aktarıcı ve ağ geçidi sayaçları; işçinin kararları, doğrulama ve iş süreleri, kuyruk derinliği ve en eski işin yaşı;
+      birleştirme süreleri ve belleği, BabyBear⁸ sayımının doğrulama süresi; Ethereum işlemlerinin gas'ı, ücreti, dahil edilme
+      süresi; Arweave yüklemelerinin baytı, süresi, kredisi.
+- [x] Uçtan uca testte yeni son denetim: metriklerde seçmen değeri ve adres yok.
+
+**Sıradakiler:** 2. PR Prometheus ve Grafana (`faz-12-izleme`); 3. PR oylama başına harcamalar ve "Raporlar" sayfası; 4. PR deney
+raporları, `make bench`, `heavy.yml`; 5. PR 1.024 oyluk koşular (iki profil) ve BabyBear⁸ kararlarının yavaşlığı.
