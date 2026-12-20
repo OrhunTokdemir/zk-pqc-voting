@@ -28,7 +28,7 @@ test('secrets in .env never reach the output', (t) => {
   const secrets = {
     SEPOLIA_PRIVATE_KEY: `0x${randomBytes(32).toString('hex')}`,
     ETHERSCAN_API_KEY: randomBytes(17).toString('hex'),
-    GRAFANA_ADMIN_PASSWORD: randomBytes(18).toString('base64url'),
+    SOLANA_RPC_URL: `https://devnet.example.invalid/?api-key=${randomBytes(16).toString('hex')}`,
   };
   writeFileSync(join(r.dir, '.env'), Object.entries(secrets).map(([k, v]) => `${k}=${v}`).join('\n'), { mode: 0o600 });
   assertNoLeak(shellExports({ root: r.dir, env: NO_CI }), secrets);

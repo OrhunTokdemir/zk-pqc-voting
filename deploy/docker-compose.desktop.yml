@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Added by `scripts/dev metrics-up` when Docker is Docker Desktop. Its containers run in a virtual machine:
+# `network_mode: host` would be the VM's network, not this machine's. Here Prometheus and Grafana get the
+# default bridge network instead, their ports are published on 127.0.0.1 only, and they reach this machine's
+# loopback listeners (the services' /metrics, Prometheus for Grafana) as host.docker.internal, which Docker
+# Desktop forwards to this machine's 127.0.0.1. scripts/dev sets ZKV_METRICS_LISTEN=0.0.0.0 (inside the
+# container) and ZKV_METRICS_HOST=host.docker.internal for this file.
+
+services:
+  prometheus:
+    network_mode: bridge
+    ports:
+      - 127.0.0.1:${PROMETHEUS_PORT:-9090}:${PROMETHEUS_PORT:-9090}
+
+  grafana:
+    network_mode: bridge
+    ports:
+      - 127.0.0.1:${GRAFANA_PORT:-3003}:${GRAFANA_PORT:-3003}

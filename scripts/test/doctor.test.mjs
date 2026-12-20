@@ -36,7 +36,6 @@ function fakeSecrets() {
     MAINNET_RPC_URL: `https://mainnet.example.invalid/v2/${randomBytes(16).toString('hex')}`,
     ETH_FORK_URL: `https://fork.example.invalid/?key=${randomBytes(16).toString('hex')}`,
     SOLANA_RPC_URL: `https://devnet.example.invalid/?api-key=${randomBytes(16).toString('hex')}`,
-    GRAFANA_ADMIN_PASSWORD: b64u(24),
   };
 }
 
@@ -78,7 +77,6 @@ test('doctor prints status and public addresses but no secret value', async (t) 
   assertNoLeak(output, leakSet(secrets));
   assert.equal(failures, 0, output);
   assert.match(output, /SEPOLIA_PRIVATE_KEY\s+AYARLI/);
-  assert.match(output, /GRAFANA_ADMIN_PASSWORD\s+AYARLI/);
   assert.match(output, /MAINNET_KEYSTORE_PATH|Secret files/);
   assert.ok(output.includes(ethAddress(secrets.SEPOLIA_PRIVATE_KEY).value), 'Sepolia address shown');
   assert.ok(output.includes(solanaAddress(secrets.SOLANA_PRIVATE_KEY).value), 'Solana address shown');

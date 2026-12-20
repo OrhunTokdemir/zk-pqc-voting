@@ -29,6 +29,8 @@ export const TARGETS = [
   ['POSTGRES_PASSWORD_FILE', 'password'],
   ['VOTING_DB_PASSWORD_FILE', 'password'],
   ['EDEVLET_DB_PASSWORD_FILE', 'password'],
+  // Grafana's admin password (make metrics-up); viewing the dashboards needs none.
+  ['GRAFANA_ADMIN_PASSWORD_FILE', 'password'],
   ['EDEVLET_MLDSA_SEED_FILE', 'seed32'],
   ['SERVER_MLDSA_SEED_FILE', 'seed32'],
   ['DEV_ADMIN_MLDSA_SEED_FILE', 'seed32'],

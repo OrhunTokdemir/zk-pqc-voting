@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 #
-# Only PostgreSQL runs in Docker (docs/decisions.md). Rust services, arweave-writer, the web apps, Anvil and
-# ArLocal run directly on the machine (make dev).
+# Only PostgreSQL runs in Docker by default (docs/decisions.md). Rust services, arweave-writer, the web apps,
+# Anvil and ArLocal run directly on the machine (make dev). The `metrics` profile adds Prometheus and Grafana
+# (make metrics-up; docs/decisions.md, "Faz 12"): with Docker Engine on Linux they use the host's network so
+# that they reach the services' loopback-only /metrics listeners, and listen on 127.0.0.1 themselves. Docker
+# Desktop runs containers in a virtual machine, where the host's network is the VM's: scripts/dev then adds
+# docker-compose.desktop.yml (own network, ports published on 127.0.0.1, this machine reached as
+# host.docker.internal). Nothing is opened to other machines either way.
 #
 # Run it through `make db-up` / `make dev`: they export the public settings and the ABSOLUTE paths of the
 # password files (scripts/config-shell.mjs). The whole .env is never handed to the container, and the
@@ -41,6 +46,70 @@ services:
       retries: 30
       start_period: 5s
 
+  # Collects the services' /metrics every 5 s and keeps METRICS_RETENTION_DAYS days. Its targets file is
+  # written from the configuration by `scripts/dev metrics-up` (data/metrics/targets.json).
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    profiles: ["metrics"]
+    restart: "no"
+    network_mode: host
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${METRICS_RETENTION_DAYS:-7}d
+      - --web.listen-address=${ZKV_METRICS_LISTEN:-127.0.0.1}:${PROMETHEUS_PORT:-9090}
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ${ZKV_METRICS_TARGETS:-./prometheus/no-targets.json}:/etc/prometheus/targets.json:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${PROMETHEUS_PORT:-9090}/-/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Dashboards over Prometheus. Anyone on this machine may look (anonymous viewer); changing anything needs
+  # the admin password, a 0600 file from make keys-dev mounted as a secret. Grafana runs as the user who
+  # started it (it can read that file) and keeps no state: the data source and the dashboards are files under
+  # deploy/grafana/, its database lives in memory.
+  grafana:
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
+    profiles: ["metrics"]
+    restart: "no"
+    network_mode: host
+    user: "${ZKV_UID:-65534}:${ZKV_GID:-65534}"
+    environment:
+      GF_SERVER_HTTP_ADDR: ${ZKV_METRICS_LISTEN:-127.0.0.1}
+      GF_SERVER_HTTP_PORT: ${GRAFANA_PORT:-3003}
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # No call home: usage reports, update checks and the news feed are off.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/oylama-canli.json
+      # Read by provisioning/datasources/prometheus.yml.
+      PROMETHEUS_URL: http://${ZKV_METRICS_HOST:-127.0.0.1}:${PROMETHEUS_PORT:-9090}
+    secrets:
+      - grafana_admin_password
+    tmpfs:
+      - /var/lib/grafana:size=256m,mode=0700,uid=${ZKV_UID:-65534},gid=${ZKV_GID:-65534}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${GRAFANA_PORT:-3003}/api/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    depends_on:
+      prometheus:
+        condition: service_healthy
+
 secrets:
   postgres_password:
     file: ${POSTGRES_PASSWORD_FILE:?run through make db-up / make dev}
@@ -48,7 +117,11 @@ secrets:
     file: ${VOTING_DB_PASSWORD_FILE:?run through make db-up / make dev}
   edevlet_db_password:
     file: ${EDEVLET_DB_PASSWORD_FILE:?run through make db-up / make dev}
+  grafana_admin_password:
+    file: ${GRAFANA_ADMIN_PASSWORD_FILE:?run through make db-up / make dev}
 
 volumes:
   pgdata:
     name: zk-pqc-voting-pgdata
+  prometheus-data:
+    name: zk-pqc-voting-prometheus
