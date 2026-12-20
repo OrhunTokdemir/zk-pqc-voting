@@ -23,6 +23,7 @@ pub mod connect;
 pub mod locks;
 pub mod migrate;
 pub mod queue;
+pub mod spending;
 #[doc(hidden)]
 pub mod testing;
 pub mod voting;

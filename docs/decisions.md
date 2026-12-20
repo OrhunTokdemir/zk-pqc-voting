@@ -2526,3 +2526,15 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   kısa koşu: seriler var (ör. 10 oy doğrulaması, 11 işlemin dahil edilmesi) ama ilk toplamada son değerleriyle göründükleri için
   `rate`/`increase` 0. Sorgular değiştirilmedi (uzun oylamada doğru); METRICS'te not. Grafana kendi veri kaynağıyla aynı
   değerleri okuyor, açılış panosu "Oylama canlı", anonim yazma 403.
+
+### Harcamaların kaydı — soru (kullanıcı, 2026-12-21)
+- **Biçim; seçenekler:** ayrı tablo + sütun (önerilen) · tek `spending` tablosu. **Karar: ayrı tablo + sütun.** Yeni
+  `chain_transactions` tablosu (oylama, profil, işlem türü, hash, gas, etkin gas fiyatı, ücret wei); Arweave'de var olan
+  `arweave_items` satırına yüklenen bayt ve kredi (winc). Zaman ve adres sütunu yok.
+- **Elle zincir yazımı; seçenekler:** veritabanına ulaşabiliyorsa o da kaydeder (önerilen) · yalnızca döngü. **Karar: kaydeder.**
+  `aggregator chain write --network sepolia|mainnet` aynı kodu kullanır; veritabanı ayarlı değilse ya da oylama orada yoksa
+  yalnızca ekrana yazar (bugünkü gibi) ve uyarır, yazımı durdurmaz.
+- **Canlı kur kaynakları** (ucuz seçim, 2026-12-21'de denendi): ETH için Coinbase'in açık fiyatı
+  (`api.coinbase.com/v2/prices/ETH-USD/spot`), Turbo kredisi için Turbo ödeme servisi (`payment.ardrive.io/v1/price/usd/100`:
+  1 USD'nin winc karşılığı, %35 altyapı ücreti dahil). İstek oylamaya dair bir şey taşımaz; yönetim API'si sorar, kısa süre
+  önbellekte tutar; CI'da ve uçtan uca testte kapalıdır.

@@ -395,6 +395,11 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 Çökme, gerçek bir alt sürecin `SIGKILL` ile öldürülmesiyle denenir (`crash child` testi o alt süreçtir).
 İşin yazımları işle birlikte onaylanır ya da geri alınır. *İş:* PostgreSQL. *Karar:* Faz 3, "Teknik kararlar".
 
+### `crates/db/tests/spending.rs`
+**Özet:** Oylamanın harcamaları: Ethereum işleminin ücreti bir kez kaydediliyor ve aynen okunuyor (bigint'i aşan tutarlar dahil); Arweave kredisi öğe türüne göre toplanıyor; kurala uymayan satırı veritabanı reddediyor.
+
+Ücret gas × etkin gas fiyatına eşit olmak zorunda; yerel kopyanın (`anvil-fork`) işlemi ve veritabanında olmayan oylama kaydedilmez. *İş:* PostgreSQL. *Karar:* Faz 12, "Harcamaların kaydı".
+
 ### `crates/db/tests/uniqueness.rs`
 **Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt, Arweave öğesi bir kez var.
 
