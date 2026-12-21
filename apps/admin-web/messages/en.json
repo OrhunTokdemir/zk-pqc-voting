@@ -244,7 +244,7 @@
   },
   "wallets": {
     "title": "Wallets",
-    "text": "Public information about the accounts that pay for publishing. No private key is here.",
+    "text": "Public information about the accounts that pay for publishing. No private key is here, and none is entered here: keys are entered on the main machine with make setup-ui.",
     "none": "The services have not reported an account yet.",
     "role_chain_writer": "Account that writes to Ethereum",
     "role_arweave_writer": "Account that uploads to Arweave",
