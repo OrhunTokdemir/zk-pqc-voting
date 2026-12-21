@@ -2734,3 +2734,38 @@ anahtarlarının kendi dosyalarına taşınması ve `.env`'e yazım (`cuzdan-dos
 - **Claude için engelli:** `make setup-ui` ve `node apps/setup-ui/src/main.mjs` (`.claude/settings.json`). Testler geçici repo
   kopyasında, sunucuyu kod içinden başlatır.
 
+
+### Cihaz modeli ve makinenin adı — karar (kullanıcı, 2026-12-22)
+- **Bulgu:** gizlilik testi bu makinede çakıştı: makinenin adı (hostname) `ThinkPad`, cihaz modeli `LENOVO ThinkPad X1 Carbon Gen 9
+  (20XW0055UK)`. "Rapora makine adı yazılmaz" kuralı modeldeki kelimeye takılıyor; koşunun gizlilik denetimi her koşuda başarısız olurdu.
+- **Seçenekler:** makinenin adını modelden silmek (`LENOVO X1 Carbon Gen 9`) · modelde izin vermek · makinenin adını değiştirmek.
+- **Karar (kullanıcı):** model adı kullanılır. Makinenin adı yalnızca cihaz modeli metninin içinde kalabilir; gizlilik denetimi (koşunun
+  son denetimi ve test) modeli çıkardıktan sonra dosyaların geri kalanında makinenin adını, kullanıcı adını ve ev dizinini arar. Model
+  firmware'in alanlarından gelir, makinenin adından değil; adın kendisi modelden fazlasını söylemez.
+- **Gerekçe:** işlemci tek başına yetmez: aynı işlemci bir dizüstünde ve masaüstünde soğutma ve güç sınırına göre çok farklı hız verir
+  (Faz 12'nin güç adaptörüyle kısılan koşuları).
+
+### Deney raporları — teknik (PR 3, 2026-12-22)
+- **Cihaz** (`run.json` `hardware.device_model`, `hardware.os_version`, `postgres`; `#[serde(default)]`, biçim adı aynı): yalnızca
+  `/sys/class/dmi/id/{sys_vendor,product_name,product_version}` (root gerekmez; seri numarası ve UUID dosyaları açılmaz; firmware'in yer
+  tutucuları atlanır; sürüm alanı bir pazarlama adıysa `üretici ad (makine tipi)`), CI'da `GITHUB_ACTIONS` ile runner türü
+  (`RUNNER_ENVIRONMENT`, `ImageOS`, `RUNNER_ARCH`); `/etc/os-release`'in `PRETTY_NAME`'i ve çekirdek sürümü. Postgres'in yeri
+  `docker info --format '{{.OperatingSystem}}|{{.NCPU}}|{{.MemTotal}}'` ile (yalnızca bu üç alan; işletim sisteminin adı yalnızca motoru
+  belirler, saklanmaz; en çok 10 s). `docker inspect` ve `docker compose config` kullanılmaz.
+- **Birimler:** boyutlar raporun tablolarında ondalık (kB, MB, GB; aralığın iki ucu tek birimde), tam baytlar CSV'de. RAM ve Postgres'in
+  belleği işletim sisteminin verdiği gibi GiB (eskiden "GB" yazıyordu, değer GiB'di: etiket düzeltildi).
+- **Oyların kapladığı alan:** her oy Arweave öğesi olarak (`BallotProofItem`); `summary.json`'ın `sizes`'ına `ballots_sent`,
+  `ballots_sent_bytes` (reddedilenler dahil), `ballots_counted_bytes` (misafirin oyu dahil); yanında Arweave'e yüklenen toplam.
+- **Ana ağ fiyatları** (`spending.json` `mainnet`, admin-api `prices::MainnetPrices`): SOL kuru (Coinbase), 1 SOL'un winc'i (Turbo ödeme
+  servisi), Ethereum ana ağının gas fiyatı (`eth_gasPrice`, anahtarsız herkese açık RPC `ethereum-rpc.publicnode.com`, önce
+  `eth_chainId` = 1 denetlenir; operatörün ana ağ RPC adresi kullanılmaz: API anahtarı taşıyabilir). `PRICE_FEED=off`'ta ve okunamazsa
+  2026-12-22'nin yerel değerleri ("tahmin (yerel değer, tarih)"): 0,1 gwei, 1 SOL = 18.738.207.433.997 winc, 1 SOL = 57,38 USD.
+  Yeni bağımlılık yok.
+- **Ana ağ gas tahmini Anvil'e de:** Sepolia'nın yanında Anvil koşularında da gösterilir: gas aynı sözleşmelerin gas'ıdır, yapay olan
+  yalnızca fiyattır; ana ağ gas fiyatıyla çarpım yerel koşuda da anlamlı bir tahmindir.
+- **SOL karşılığı yalnızca turbo-dev'de:** harcanan kredi, Turbo'nun SOL fiyatıyla SOL'a çevrilir (kredinin SOL olarak maliyeti); ArLocal
+  ücret almadığı için satır gösterilmez. Toplam USD kredinin USD kurundan hesaplanmaya devam eder (iki kez sayılmaz).
+- **Okunaklılık:** "Koşu ve cihaz" tablosu raporun başında (summary.md ve report.html aynı satır üreticisinden); boyutlar ve oyların
+  alanı ayrı kartlarda, sabit sırada; kur satırındaki çift parantez kalktı; test ağının parası için açık not; süreler dakika ve saatle;
+  yükleme tablosunda toplam satırı; `make report-paper`'a cihaz, RAM, işletim sistemi, Postgres, oyların alanı ve tahmin satırları.
+  Grafikler aynı (tek seri, aynı palet); yüklemelerin grafiğinin başlığı birimini söylüyor.

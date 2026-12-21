@@ -186,18 +186,19 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 
 | Dosya | İçerik | Birim |
 |---|---|---|
-| `run.json` | Commit (ve kaydedilmemiş değişiklik), işlemci modeli, mantıksal çekirdek, bellek, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GB |
+| `run.json` | Commit (ve kaydedilmemiş değişiklik), cihaz modeli (üretici + model; CI'da runner türü), işlemci modeli, mantıksal çekirdek, RAM, işletim sistemi ve çekirdek sürümü, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, Postgres'in yeri (Docker Engine ya da Docker Desktop'ın sanal makinesi; çekirdek ve bellek), profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GiB, bayt |
 | `summary.json` | devtool'un özeti: aşamalar, aşama başına yüzdelikler, boyutlar, ret kodları, sayımlar, son denetimler | ms, s, bayt |
 | `timings.csv` | Ham süreler: `(aşama, ms)`; sıralı, olayların sırası kalmaz | ms |
-| `spending.json` | Oylamanın veritabanındaki harcama kaydı (işlem başına gas, etkin gas fiyatı, ücret; öğe türüne göre bayt ve Turbo kredisi) ve kullanılan USD kurları | wei, winc, bayt |
+| `spending.json` | Oylamanın veritabanındaki harcama kaydı (işlem başına gas, etkin gas fiyatı, ücret; öğe türüne göre bayt ve Turbo kredisi), kullanılan USD kurları ve ana ağ fiyatları (SOL kuru, 1 SOL'un winc'i, Ethereum ana ağının gas fiyatı) | wei, winc, bayt |
 | `verifier.txt` | Bağımsız doğrulayıcının çıktısı (yalnızca `make bench`); yerel düğüm adresleri silinmiş | s |
 | `stages.csv` | Aşama başına n, p50, p90, p95, p99, en kötü, ortalama (`timings.csv`'den) | ms |
 | `phases.csv` | Koşunun aşamaları: başlangıç ve süre | s |
-| `tally.csv`, `refusals.csv`, `injections.csv`, `sizes.csv` | Beklenen ve ispatlanan sayım; ret kodları; enjeksiyonlar; ispat, paket ve Arweave boyutları | adet, bayt |
+| `tally.csv`, `refusals.csv`, `injections.csv`, `sizes.csv` | Beklenen ve ispatlanan sayım; ret kodları; enjeksiyonlar; ispat, paket ve Arweave boyutları, gönderilen ve sayılan oyların toplam boyutu (`ballots_sent`, `ballots_sent_bytes`, `ballots_counted_bytes`) | adet, bayt |
 | `transactions.csv` | İşlem başına tür, gas, etkin gas fiyatı, ücret (wei, tam ETH), USD | gas, wei, ETH, USD |
 | `uploads.csv` | Öğe türü başına öğe, yüklenen, maliyeti kayıtsız, bayt, winc, kredi, USD | bayt, winc, USD |
-| `costs.csv` | Toplam ve sayılan oy başına: ETH, Turbo kredisi, USD | ETH, kredi, USD |
+| `costs.csv` | Toplam ve sayılan oy başına: ETH, Turbo kredisi, USD; kredinin SOL karşılığı, gas'ın ana ağ gas fiyatıyla ETH ve USD karşılığı (tahmin) | ETH, kredi, SOL, USD |
 | `rates.csv` | Kullanılan kurlar: canlı (okunma zamanı) ya da yerel değer (tarihi) | USD |
+| `mainnet_prices.csv` | Ana ağ fiyatları: SOL kuru, 1 SOL'un winc'i, Ethereum ana ağının gas fiyatı; canlı ya da yerel değer | USD, winc, wei |
 | `summary.md` | İnsan için özet: yukarıdakilerin tabloları, kurlar, doğrulayıcının sonucu | — |
 | `charts/*.svg` | Her grafik ayrı dosya (S12.1; PNG yok): sayım, aşamalar, aşama başına histogram (p50, p90), gas ve yüklenen bayt türüne göre | — |
 | `report.html` | Tek dosya (betik ve dış istek yok), her grafiğin tablosuyla | — |
@@ -211,10 +212,22 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
   seçeneklerden belirlenir (en büyük kalan, sırayla dağıtım); seed'in sabitleyeceği başka bir şey yok.
 - **Bellek:** `run.json`'daki bellek makinenin tamamınındır (`MemTotal − MemAvailable`, saniyede bir örnek): servisler, Postgres,
   ArLocal ve diğer süreçler dahil. devtool'un kendi tepe belleği `summary.json`'da.
-- **Harcama:** Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz; yerel koşuların tutarları harcamanın biçimidir. USD kuru
+- **Boyutlar:** raporun tablolarında ondalık birimler (1 kB = 1.000 B, 1 MB = 10⁶ B, 1 GB = 10⁹ B); tam baytlar CSV'lerde. Bellek
+  (RAM, Postgres'in sanal makinesi) işletim sisteminin verdiği gibi ikili birimde, GiB.
+- **Oyların kapladığı alan:** her oy Arweave öğesi olarak (`BallotProofItem`: ispat, oylama, N_e, oy) sayılır: gönderilen bütün oylar
+  (reddedilenler dahil) ve sayılan oylar ayrı; yanında Arweave'e yüklenen toplam (bütün öğe türleri).
+- **Harcama:** Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz; yerel koşuların tutarları harcamanın biçimidir. Sepolia ETH'si ve
+  turbo-dev kredisi gerçek para değildir; USD karşılıkları ana ağ kuruyla hesaplanan tahminlerdir ve öyle etiketlenir. USD kuru
   `PRICE_FEED`'e göre canlı ya da yerel değerdir (CI ve `make e2e`'de `off`: dışarıya istek yok); kullanılan kur rapora yazılır.
+- **Ana ağdaki karşılık (tahmin):** test ağındaki (Anvil, Sepolia) koşunun gas'ı, Ethereum ana ağının koşu günündeki gas fiyatıyla
+  (`eth_gasPrice`, anahtarsız herkese açık RPC `ethereum-rpc.publicnode.com`; `eth_chainId` 1 değilse kullanılmaz); turbo-dev'de
+  harcanan kredinin SOL karşılığı (Turbo'nun SOL fiyatı, `payment.ardrive.io`) ve USD'si (SOL kuru, Coinbase). Okunamazsa ya da
+  `PRICE_FEED=off`'ta yerel değerler (2026-12-22): 0,1 gwei, 1 SOL = 18,74 kredi, 1 SOL = 57,38 USD. Değerler `spending.json`'a
+  yazılır: aynı klasör aynı raporu verir.
 - **Gizlilik:** koşu, bütün açık dosyaları yazmadan önce sahte seçmenlerin değerleri (s, K, N_e, C_e, kimlik, parola), loopback
-  adresi ve deponun yolu için tarar. Seçmen sırları (`voters.json`) koşu klasöründe kalır, rapora girmez.
+  adresi, deponun yolu, makinenin adı (hostname), kullanıcı adı ve ev dizini için tarar. Makinenin adı yalnızca cihaz modelinin bir
+  kelimesiyse (ör. "ThinkPad" adlı bir ThinkPad) modelin içinde kalabilir. Cihazdan yalnızca model, işlemci, RAM ve işletim sistemi
+  okunur; seri numarası, UUID, IP/MAC adresi okunmaz. Seçmen sırları (`voters.json`) koşu klasöründe kalır, rapora girmez.
 
 ## Faz 2 ölçümleri — tanımlar
 
