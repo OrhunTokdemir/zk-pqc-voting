@@ -2625,3 +2625,14 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   (`reports/2026-12-11-stark-profilleri` başka bir ölçümün `run.json`'ını taşır).
 - **Geçersiz sayılan koşular:** işlemci güç adaptörü yüzünden kısıtlıyken (yükte ~800 MHz) yapılan iki tanı koşusu kullanılmadı.
   BabyBear⁸'in tam koşusunun sonu (makine pilde uyandıktan sonra) METRICS'te ayrıca işaretlendi. Sıcaklık METRICS'e yazılmaz.
+
+### Raporlarda cihaz bilgisi — istek (kullanıcı, 2026-12-21)
+- **İstek:** deney raporları koşulan cihazın bilgisini göstersin: işlemci, RAM, model. Faz 13'e alındı.
+- **Bugün olan:** `run.json` işlemci modelini, mantıksal çekirdek sayısını, toplam belleği, mimariyi, işletim sistemini ve AVX2 /
+  AVX-512'yi (işlemcide ve derlemede) kaydeder; rapor tablolarında yalnızca işlemci görünür. Cihaz modeli kaydedilmez.
+- **Yapılacak:** cihaz modeli (Linux'ta `/sys/class/dmi/id/` ürün adı ve sürümü, root gerekmez; CI'da runner türü), toplam RAM ve
+  işletim sistemi sürümü `run.json`'a ve raporun "Koşular" tablosuna (`summary.md`, `report.html`, `make report-paper`). Seri numarası,
+  makine adı ve kullanıcı adı yazılmaz.
+- **Önerilen, sorulacak:** bu fazın ölçüm sorunlarından çıkanlar: güç kaynağı (adaptör / pil) ve koşu boyunca işlemci hızı (kısılma
+  sayaçları), koşunun uykuya geçip geçmediği, Postgres'in nerede çalıştığı (Docker Desktop sanal makinesinin çekirdek ve belleği).
+  Sıcaklık rapora girmez.

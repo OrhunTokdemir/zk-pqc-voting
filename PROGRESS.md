@@ -574,4 +574,6 @@ iki profilde ~40–50 ms. Yerel koşuların darboğazı ArLocal'a yükleme.
 Sonraki fazlara devredilenler:
 - 1.024 oyluk koşuların turbo-dev'e yüklenmesi → Faz 14'ün ilk PR'ı: turbo-dev'de açıkça istenen ücretli yükleme ve `--bench` ile
   `--turbo-dev` birlikte (karar kaydı, "turbo-dev'de 1.024 oy"). Koşuları proje sahibi çalıştırır.
+- Deney raporlarında koşulan cihazın bilgisi (cihaz modeli, işlemci, RAM, işletim sistemi; raporun tablolarında) → Faz 13
+  (karar kaydı, "Raporlarda cihaz bilgisi").
 - Gerçek kurulumda işçinin eşzamanlılığı ve Postgres'in ayarı (BabyBear⁸'in karar süresi buna bağlı) → Faz 14, gerçek ağ ölçümleriyle.
