@@ -2626,8 +2626,9 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
 - **Geçersiz sayılan koşular:** işlemci güç adaptörü yüzünden kısıtlıyken (yükte ~800 MHz) yapılan iki tanı koşusu kullanılmadı.
   BabyBear⁸'in tam koşusunun sonu (makine pilde uyandıktan sonra) METRICS'te ayrıca işaretlendi. Sıcaklık METRICS'e yazılmaz.
 
-### Raporlarda cihaz bilgisi — istek (kullanıcı, 2026-12-21)
-- **İstek:** deney raporları koşulan cihazın bilgisini göstersin: işlemci, RAM, model. Faz 13'e alındı.
+### Raporlarda cihaz bilgisi ve okunaklılık — istek (kullanıcı, 2026-12-21)
+- **İstek:** deney raporları koşulan cihazın bilgisini göstersin: işlemci, RAM, model. Boyutlar okunaklı birimlerle, oyların kapladığı
+  toplam alan, test ağlarında da harcanan miktar ve USD karşılığı; rapor ekranları daha okunaklı. Faz 13'e alındı.
 - **Bugün olan:** `run.json` işlemci modelini, mantıksal çekirdek sayısını, toplam belleği, mimariyi, işletim sistemini ve AVX2 /
   AVX-512'yi (işlemcide ve derlemede) kaydeder; rapor tablolarında yalnızca işlemci görünür. Cihaz modeli kaydedilmez.
 - **Yapılacak:** cihaz modeli (Linux'ta `/sys/class/dmi/id/` ürün adı ve sürümü, root gerekmez; CI'da runner türü), toplam RAM ve
@@ -2636,3 +2637,10 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
 - **Önerilen, sorulacak:** bu fazın ölçüm sorunlarından çıkanlar: güç kaynağı (adaptör / pil) ve koşu boyunca işlemci hızı (kısılma
   sayaçları), koşunun uykuya geçip geçmediği, Postgres'in nerede çalıştığı (Docker Desktop sanal makinesinin çekirdek ve belleği).
   Sıcaklık rapora girmez.
+- **Boyutlar:** ispat ve paket boyutları bayt yerine kB / MB / GB ile (ondalık, METRICS gibi: 1 kB = 1.000 B); tam bayt CSV'lerde
+  kalır. Yeni satır: oyların kapladığı alan, gönderilen bütün oylar ve sayılan (geçerli) oylar için ayrı; Arweave'deki toplam yanında.
+- **Harcama, test ağlarında da:** Sepolia'da harcanan ETH (gas × ücret) ve Solana devnet'te / turbo-dev'de harcanan SOL ve Turbo
+  kredisi raporda gösterilir; USD karşılığı ana ağ kuruyla hesaplanır ve "test ağı, gerçek para değil; ana ağ kuruyla karşılığı
+  (tahmin)" diye işaretlenir. Sepolia'nın gas fiyatı ana ağınkinden farklıdır: ana ağdaki karşılık için ayrıca o günün ana ağ gas
+  fiyatıyla tahmin (karar Faz 13 planında).
+- **Okunaklılık:** `report.html` ve `summary.md` ekranları gözden geçirilir (tablo düzeni, birimler, başlıklar, grafiklerin etiketleri).
