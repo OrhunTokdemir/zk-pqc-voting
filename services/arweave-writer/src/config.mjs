@@ -150,7 +150,7 @@ export function writerConfig({ root = ROOT, env = process.env } = {}) {
       bind: get('METRICS_BIND') || '127.0.0.1',
       port: get('ARWEAVE_WRITER_METRICS_PORT') ? port('ARWEAVE_WRITER_METRICS_PORT') : null,
     },
-    /** A secret value from the config (e.g. SOLANA_PRIVATE_KEY); never logged. */
+    /** A secret value from the config (e.g. an RPC URL with an API key); never logged. */
     secret: (k) => values.get(k) ?? '',
     /** The bytes of a secret file (e.g. DEV_SOLANA_SEED_FILE); never logged. */
     secretFile: (k) => readSecretFile(values, k, root),

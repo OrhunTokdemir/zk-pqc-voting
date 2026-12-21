@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseEnv, parseSchema } from '../lib/envfile.mjs';
+import { WALLETS } from '../lib/wallets.mjs';
 import { ROOT } from './helpers.mjs';
 
 const ANVIL_PUBLIC_KEY_0 = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -30,10 +31,21 @@ test('.env.example: the only private key is the public Anvil test key #0', () =>
 test('.env.ci: every real secret is empty', () => {
   const secrets = [...schema.values()].filter((s) => s.secret).map((s) => s.key);
   // The groups the plan names explicitly must be among them.
-  for (const k of ['SEPOLIA_PRIVATE_KEY', 'SOLANA_PRIVATE_KEY', 'ARWEAVE_JWK_D', 'ETHERSCAN_API_KEY', 'SEPOLIA_RPC_URL', 'SOLANA_RPC_URL']) {
+  for (const k of ['SEPOLIA_PRIVATE_KEY_FILE', 'SOLANA_PRIVATE_KEY_FILE', 'ARWEAVE_JWK_FILE', 'ETHERSCAN_API_KEY', 'SEPOLIA_RPC_URL', 'SOLANA_RPC_URL']) {
     assert.ok(secrets.includes(k), `${k} should be marked [SIR] in .env.example`);
   }
   for (const k of secrets) assert.equal(ci.get(k) ?? '', '', `${k} must be empty in .env.ci`);
+});
+
+// Wallet keys live in files of their own (docs/decisions.md "Faz 13"); their old .env lines are gone.
+test('.env.example and .env.ci: no wallet key line, only the wallet file paths', () => {
+  for (const w of WALLETS) {
+    assert.ok(schema.get(w.key)?.secretFile, `${w.key} should be a secret file path`);
+    for (const l of w.legacy) {
+      assert.ok(!schema.has(l), `${l} must not be in .env.example`);
+      assert.ok(!ci.has(l), `${l} must not be in .env.ci`);
+    }
+  }
 });
 
 test('.env.ci: same keys as .env.example, CI profiles, public Anvil key only', () => {

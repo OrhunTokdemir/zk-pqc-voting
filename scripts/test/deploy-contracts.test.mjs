@@ -24,7 +24,7 @@ function values(over = {}) {
     ANVIL_RPC_URL: 'http://127.0.0.1:8545',
     ANVIL_PRIVATE_KEY: ANVIL_KEY,
     SEPOLIA_RPC_URL: '',
-    SEPOLIA_PRIVATE_KEY: '',
+    SEPOLIA_PRIVATE_KEY_FILE: '',
     SEPOLIA_BUDGET_ETH: '0.1',
     SEPOLIA_MAX_GAS_GWEI: '10',
     MAINNET_RPC_URL: '',
@@ -38,6 +38,16 @@ function values(over = {}) {
 }
 
 const args = (a = []) => parseArgs(a);
+
+/** Writes `key` to a fresh 0600 file (the SEPOLIA_PRIVATE_KEY_FILE of a test) and returns its path. */
+function keyFile(t, key, mode = 0o600) {
+  const r = tempRoot([]);
+  t.after(r.cleanup);
+  const path = join(r.dir, 'sepolia-key');
+  writeFileSync(path, `${key}\n`, { mode });
+  chmodSync(path, mode);
+  return path;
+}
 const secret = () => `0x${randomBytes(32).toString('hex')}`;
 
 test('anvil: the public test key goes to the environment; only a loopback RPC is accepted', () => {
@@ -51,20 +61,26 @@ test('anvil: the public test key goes to the environment; only a loopback RPC is
   assert.throws(() => plan(values({ ANVIL_RPC_URL: 'https://127.0.0.1:8545' }), args()), DeployError);
 });
 
-test('sepolia: needs the key, uses the public RPC when none is set, flags only lower the limits', () => {
-  assert.throws(() => plan(values(), args(['--network', 'sepolia'])), /SEPOLIA_PRIVATE_KEY/);
+test('sepolia: needs the key, uses the public RPC when none is set, flags only lower the limits', (t) => {
+  assert.throws(() => plan(values(), args(['--network', 'sepolia'])), /SEPOLIA_PRIVATE_KEY_FILE is not set/);
+  // The old .env line is refused, not used; a loose or malformed file too; no message carries the key.
+  const old = secret();
+  assert.throws(() => plan(values({ SEPOLIA_PRIVATE_KEY: old }), args(['--network', 'sepolia'])), (e) => /wallets-migrate/.test(e.message) && !e.message.includes(old.slice(2, 14)));
+  assert.throws(() => plan(values({ SEPOLIA_PRIVATE_KEY_FILE: keyFile(t, old, 0o644) }), args(['--network', 'sepolia'])), /chmod 600/);
+  assert.throws(() => plan(values({ SEPOLIA_PRIVATE_KEY_FILE: keyFile(t, old.slice(2)) }), args(['--network', 'sepolia'])), (e) => /invalid format/.test(e.message) && !e.message.includes(old.slice(2, 14)));
   const key = secret();
-  const p = plan(values({ SEPOLIA_PRIVATE_KEY: key }), args(['--network', 'sepolia']));
+  const file = keyFile(t, key);
+  const p = plan(values({ SEPOLIA_PRIVATE_KEY_FILE: file }), args(['--network', 'sepolia']));
   assert.equal(p.env.DEPLOY_RPC_URL, PUBLIC_SEPOLIA_RPC);
   assert.equal(p.env.DEPLOYER_PRIVATE_KEY, key);
   assert.equal(p.budgetEth, 0.1);
   assert.equal(p.maxGwei, 10);
   assert.equal(p.confirm, 'yes');
   assert.equal(p.verify, false); // no Etherscan key, no verification
-  const lowered = plan(values({ SEPOLIA_PRIVATE_KEY: key }), args(['--network', 'sepolia', '--budget', '0.01', '--max-gas-price', '2']));
+  const lowered = plan(values({ SEPOLIA_PRIVATE_KEY_FILE: file }), args(['--network', 'sepolia', '--budget', '0.01', '--max-gas-price', '2']));
   assert.equal(lowered.budgetEth, 0.01);
   assert.equal(lowered.maxGwei, 2);
-  const raised = plan(values({ SEPOLIA_PRIVATE_KEY: key }), args(['--network', 'sepolia', '--budget', '5', '--max-gas-price', '500']));
+  const raised = plan(values({ SEPOLIA_PRIVATE_KEY_FILE: file }), args(['--network', 'sepolia', '--budget', '5', '--max-gas-price', '500']));
   assert.equal(raised.budgetEth, 0.1);
   assert.equal(raised.maxGwei, 10);
 });
@@ -87,7 +103,7 @@ test('mainnet: off at 0, needs both flags within the caps, a signer, and asks fo
 });
 
 test('CI: a --network flag cannot leave anvil', () => {
-  assert.throws(() => plan(values({ SEPOLIA_PRIVATE_KEY: secret() }), args(['--network', 'sepolia']), { ci: true }), /CI/);
+  assert.throws(() => plan(values({ SEPOLIA_PRIVATE_KEY_FILE: '/nonexistent' }), args(['--network', 'sepolia']), { ci: true }), /CI/);
   assert.equal(plan(values(), args(), { ci: true }).network, 'anvil');
 });
 
@@ -156,7 +172,7 @@ test('sepolia run: secrets never appear as arguments; wrong chain or high price 
   const key = secret();
   const rpc = `https://sepolia.example.invalid/v2/${randomBytes(16).toString('hex')}`;
   const etherscan = randomBytes(17).toString('hex');
-  const f = fakeFoundry(t, `SEPOLIA_PRIVATE_KEY=${key}\nSEPOLIA_RPC_URL=${rpc}\nETHERSCAN_API_KEY=${etherscan}\n`);
+  const f = fakeFoundry(t, `SEPOLIA_PRIVATE_KEY_FILE=${keyFile(t, key)}\nSEPOLIA_RPC_URL=${rpc}\nETHERSCAN_API_KEY=${etherscan}\n`);
   const io = { log: () => {}, quiet: true };
 
   await assert.rejects(main(['--network', 'sepolia', '--yes'], { root: f.dir, env: f.env({ FAKE_CHAIN_ID: '1', FAKE_GAS_PRICE: '1' }), io }), /expected 11155111/);

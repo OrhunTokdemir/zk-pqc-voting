@@ -12,7 +12,11 @@ import bs58 from 'bs58';
 import { DataItem } from '@dha-team/arbundles';
 import { reassemble } from '../src/format.mjs';
 import { signItem } from '../src/items.mjs';
-import { publicKeyOfSeed, publisherFromSecretKey, publisherFromSeed } from '../src/signer.mjs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readSecretFile } from '../src/config.mjs';
+import { loadPublisher, publicKeyOfSeed, publisherFromSecretKey, publisherFromSeed } from '../src/signer.mjs';
 
 // RFC 8032, section 7.1, TEST 1.
 const RFC_SEED = Buffer.from('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60', 'hex');
@@ -32,6 +36,26 @@ test('a wallet secret key: seed ‖ public key; mismatched or malformed keys are
   for (const [key, re] of [[wrongHalf, /does not match/], [short, /64-byte/], ['0OIl', /not base58/]]) {
     assert.throws(() => publisherFromSecretKey(key), (e) => re.test(e.message) && !e.message.includes(key.slice(0, 12)));
   }
+});
+
+// The turbo-dev key is a 0600 file named by SOLANA_PRIVATE_KEY_FILE (docs/decisions.md "Faz 13"); the RFC 8032
+// test seed stands in for a real wallet. A key left on the old .env line is refused, never used.
+test('turbo-dev: the key comes from its 0600 file; the old .env line is refused; messages carry no key', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'zkv-signer-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const good = bs58.encode(Buffer.concat([RFC_SEED, RFC_PUBLIC]));
+  const file = join(dir, 'solana-key');
+  writeFileSync(file, `${good}\n`, { mode: 0o600 });
+  const config = (values) => {
+    const map = new Map(Object.entries(values));
+    return { profile: 'turbo-dev', secret: (k) => map.get(k) ?? '', secretFile: (k) => readSecretFile(map, k, dir) };
+  };
+  assert.equal(loadPublisher(config({ SOLANA_PRIVATE_KEY_FILE: file })).address, bs58.encode(RFC_PUBLIC));
+  const refused = (values, re) => assert.throws(() => loadPublisher(config(values)), (e) => re.test(e.message) && !e.message.includes(good.slice(0, 12)));
+  refused({}, /SOLANA_PRIVATE_KEY_FILE: not set/);
+  refused({ SOLANA_PRIVATE_KEY: good, SOLANA_PRIVATE_KEY_FILE: file }, /make wallets-migrate/);
+  chmodSync(file, 0o644);
+  refused({ SOLANA_PRIVATE_KEY_FILE: file }, /chmod 600/);
 });
 
 test('signed items: deterministic ids, valid ANS-104 Solana items, chunks before the index, readable back', async () => {

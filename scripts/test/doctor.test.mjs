@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ed25519 } from '@noble/curves/ed25519.js';
@@ -17,20 +17,38 @@ import { NO_CI, ROOT, WITH_CI, assertNoLeak, tempRoot } from './helpers.mjs';
 
 const b64u = (n) => base64url.encode(randomBytes(n)).replace(/=+$/, '');
 
-function fakeSecrets() {
+/** Generated wallet keys (none is real): the contents of the three wallet files. */
+function fakeWallets() {
   const seed = randomBytes(32);
+  const jwk = { kty: 'RSA', n: b64u(512), e: 'AQAB', d: b64u(512), p: b64u(256), q: b64u(256), dp: b64u(256), dq: b64u(256), qi: b64u(256) };
   return {
-    SEPOLIA_PRIVATE_KEY: `0x${randomBytes(32).toString('hex')}`,
-    SOLANA_PRIVATE_KEY: base58.encode(new Uint8Array([...seed, ...ed25519.getPublicKey(seed)])),
-    ARWEAVE_JWK_KTY: 'RSA',
-    ARWEAVE_JWK_N: b64u(512),
-    ARWEAVE_JWK_E: 'AQAB',
-    ARWEAVE_JWK_D: b64u(512),
-    ARWEAVE_JWK_P: b64u(256),
-    ARWEAVE_JWK_Q: b64u(256),
-    ARWEAVE_JWK_DP: b64u(256),
-    ARWEAVE_JWK_DQ: b64u(256),
-    ARWEAVE_JWK_QI: b64u(256),
+    sepolia: `0x${randomBytes(32).toString('hex')}`,
+    solana: base58.encode(new Uint8Array([...seed, ...ed25519.getPublicKey(seed)])),
+    arweave: jwk,
+  };
+}
+
+/** Writes the wallet files under `dir`/secrets/wallets (mode 0600); returns their *_FILE settings. */
+function writeWallets(dir, w) {
+  mkdirSync(join(dir, 'secrets/wallets'), { recursive: true, mode: 0o700 });
+  const files = {
+    SEPOLIA_PRIVATE_KEY_FILE: ['secrets/wallets/sepolia-private-key', `${w.sepolia}\n`],
+    SOLANA_PRIVATE_KEY_FILE: ['secrets/wallets/solana-devnet-private-key', `${w.solana}\n`],
+    ARWEAVE_JWK_FILE: ['secrets/wallets/arweave.jwk.json', typeof w.arweave === 'string' ? w.arweave : JSON.stringify(w.arweave)],
+  };
+  for (const [rel, text] of Object.values(files)) writeFileSync(join(dir, rel), text, { mode: 0o600 });
+  return Object.fromEntries(Object.entries(files).map(([k, [rel]]) => [k, rel]));
+}
+
+/** The secret parts of the wallets, for the leak check (the short public JWK parts cannot leak anything). */
+const walletLeakSet = (w) => ({
+  sepolia: w.sepolia,
+  solana: w.solana,
+  ...(typeof w.arweave === 'object' ? Object.fromEntries(['n', 'd', 'p', 'q', 'dp', 'dq', 'qi'].map((f) => [`jwk.${f}`, w.arweave[f]])) : {}),
+});
+
+function fakeSecrets() {
+  return {
     ETHERSCAN_API_KEY: randomBytes(17).toString('hex').toUpperCase(),
     SEPOLIA_RPC_URL: `https://sepolia.example.invalid/v2/${randomBytes(16).toString('hex')}`,
     MAINNET_RPC_URL: `https://mainnet.example.invalid/v2/${randomBytes(16).toString('hex')}`,
@@ -39,9 +57,6 @@ function fakeSecrets() {
   };
 }
 
-// The short public values cannot leak anything; leave them out of the leak check.
-const PUBLIC_PARTS = new Set(['ARWEAVE_JWK_KTY', 'ARWEAVE_JWK_E']);
-const leakSet = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !PUBLIC_PARTS.has(k)));
 
 function writeEnv(dir, values) {
   writeFileSync(join(dir, '.env'), `${Object.entries(values).map(([k, v]) => `${k}=${v}`).join('\n')}\n`, { mode: 0o600 });
@@ -70,39 +85,59 @@ test('doctor prints status and public addresses but no secret value', async (t) 
   const r = tempRoot();
   t.after(r.cleanup);
   const secrets = fakeSecrets();
-  writeEnv(r.dir, secrets);
+  const wallets = fakeWallets();
+  writeEnv(r.dir, { ...secrets, ...writeWallets(r.dir, wallets) });
   await keysDev({ root: r.dir, env: NO_CI, log: () => {}, confirm: async () => false });
   const { output, failures } = await doctor(r.dir);
 
-  assertNoLeak(output, leakSet(secrets));
+  assertNoLeak(output, { ...secrets, ...walletLeakSet(wallets) });
   assert.equal(failures, 0, output);
-  assert.match(output, /SEPOLIA_PRIVATE_KEY\s+AYARLI/);
+  assert.match(output, /SEPOLIA_PRIVATE_KEY_FILE\s+AYARLI, secrets\/wallets\/sepolia-private-key: present, mode 600/);
   assert.match(output, /MAINNET_KEYSTORE_PATH|Secret files/);
-  assert.ok(output.includes(ethAddress(secrets.SEPOLIA_PRIVATE_KEY).value), 'Sepolia address shown');
-  assert.ok(output.includes(solanaAddress(secrets.SOLANA_PRIVATE_KEY).value), 'Solana address shown');
-  assert.ok(output.includes(arweaveAddress(secrets.ARWEAVE_JWK_N).value), 'Arweave address shown');
+  assert.ok(output.includes(ethAddress(wallets.sepolia).value), 'Sepolia address shown');
+  assert.ok(output.includes(solanaAddress(wallets.solana).value), 'Solana address shown');
+  assert.ok(output.includes(arweaveAddress(wallets.arweave.n).value), 'Arweave address shown');
   assert.match(output, /secrets\/dev\/edevlet-mldsa\.seed: present, mode 600/);
 });
 
 test('doctor reports bad formats and loose permissions without values', async (t) => {
   const r = tempRoot();
   t.after(r.cleanup);
-  const bad = {
-    SEPOLIA_PRIVATE_KEY: `0x${randomBytes(31).toString('hex')}zz`,
-    SOLANA_PRIVATE_KEY: `${randomBytes(20).toString('hex')}0OIl`,
-    ARWEAVE_JWK_N: `${b64u(300)}+/=`,
-    SEPOLIA_RPC_URL: `ftp://${randomBytes(16).toString('hex')}.example.invalid`,
+  const bad = { SEPOLIA_RPC_URL: `ftp://${randomBytes(16).toString('hex')}.example.invalid` };
+  const wallets = {
+    sepolia: `0x${randomBytes(31).toString('hex')}zz`,
+    solana: `${randomBytes(20).toString('hex')}0OIl`,
+    arweave: `{"kty":"RSA","n":"${b64u(300)}+/="}`,
   };
-  writeEnv(r.dir, bad);
+  writeEnv(r.dir, { ...bad, ...writeWallets(r.dir, wallets) });
   await keysDev({ root: r.dir, env: NO_CI, log: () => {}, confirm: async () => false });
   chmodSync(join(r.dir, '.env'), 0o644);
   chmodSync(join(r.dir, 'secrets/dev/server-mldsa.seed'), 0o644);
   const { output, failures } = await doctor(r.dir);
-  assertNoLeak(output, bad);
+  assertNoLeak(output, { ...bad, ...wallets });
   assert.ok(failures >= 6, output);
   assert.match(output, /\.env permissions\s+mode 644/);
   assert.match(output, /server-mldsa\.seed: mode 644/);
-  assert.match(output, /SEPOLIA_PRIVATE_KEY\s+AYARLI, invalid format/);
+  assert.match(output, /SEPOLIA_PRIVATE_KEY_FILE\s+AYARLI, invalid format/);
+  assert.match(output, /SOLANA_PRIVATE_KEY_FILE\s+AYARLI, invalid format/);
+  assert.match(output, /ARWEAVE_JWK_FILE\s+AYARLI, field n is missing or not base64url/);
+});
+
+test('doctor: a loose wallet file and an old .env wallet line are problems, shown without values', async (t) => {
+  const r = tempRoot();
+  t.after(r.cleanup);
+  const wallets = fakeWallets();
+  const files = writeWallets(r.dir, wallets);
+  chmodSync(join(r.dir, files.SOLANA_PRIVATE_KEY_FILE), 0o644);
+  const old = `0x${randomBytes(32).toString('hex')}`;
+  writeEnv(r.dir, { ...files, SEPOLIA_PRIVATE_KEY: old, ARWEAVE_JWK_N: b64u(512) });
+  const { output, failures } = await doctor(r.dir);
+  assertNoLeak(output, { old, ...walletLeakSet(wallets) });
+  assert.ok(failures >= 3, output);
+  assert.match(output, /SEPOLIA_PRIVATE_KEY\s+SEPOLIA_PRIVATE_KEY is set in \.env.*make wallets-migrate/);
+  assert.match(output, /ARWEAVE_JWK_N\s+ARWEAVE_JWK_N is set in \.env/);
+  assert.match(output, /SOLANA_PRIVATE_KEY_FILE\s+secrets\/wallets\/solana-devnet-private-key: readable by group or others/);
+  assert.doesNotMatch(output, /unknown keys/); // the old lines get their own message instead
 });
 
 test('doctor in CI reads .env.ci and never opens .env', async (t) => {
@@ -117,7 +152,7 @@ test('doctor CLI: a parse error in .env names the line, not the value', (t) => {
   const r = tempRoot();
   t.after(r.cleanup);
   const secret = randomBytes(20).toString('hex');
-  writeFileSync(join(r.dir, '.env'), `SEPOLIA_PRIVATE_KEY=0x${secret}\n${secret}\n`, { mode: 0o600 });
+  writeFileSync(join(r.dir, '.env'), `ETHERSCAN_API_KEY=${secret}\n${secret}\n`, { mode: 0o600 });
   const p = spawnSync(process.execPath, [join(ROOT, 'scripts/doctor.mjs'), '--root', r.dir], { encoding: 'utf8', env: NO_CI });
   assert.equal(p.status, 2);
   assert.match(p.stderr, /\.env:2: not a KEY=value line/);

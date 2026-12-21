@@ -7,8 +7,10 @@
 // Where the key comes from:
 //   arlocal                    → DEV_SOLANA_SEED_FILE: a 32-byte development seed (make keys-dev). Not a real
 //                                account; ArLocal is local.
-//   turbo-dev, arweave-mainnet → SOLANA_PRIVATE_KEY: the owner's base58 secret key (64 bytes: seed ‖ public
-//                                key, the format wallets export). Tests never use it.
+//   turbo-dev, arweave-mainnet → the file in SOLANA_PRIVATE_KEY_FILE (mode 0600): the owner's base58 secret key
+//                                (64 bytes: seed ‖ public key, the format wallets export), entered with
+//                                make setup-ui. Tests never use it. The old SOLANA_PRIVATE_KEY= line of .env is
+//                                no longer read; while it is set the writer refuses to start (make wallets-migrate).
 //
 // The key is a trust anchor for FINDING items only (CLAUDE.md §4: Solana accounts are an external exception
 // and are not trusted): every item's content is checked against ML-DSA signatures, digests and proofs.
@@ -18,6 +20,7 @@ import { createPrivateKey, createPublicKey } from 'node:crypto';
 import bs58 from 'bs58';
 import { HexSolanaSigner } from '@dha-team/arbundles';
 import { ConfigError } from './config.mjs';
+import { legacyMessage } from '../../../scripts/lib/wallets.mjs';
 
 /** PKCS#8 DER prefix of an Ed25519 private key (RFC 8410): followed by the 32-byte seed. */
 const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -86,7 +89,15 @@ export function loadPublisher(config) {
       seed.fill(0);
     }
   }
-  const key = config.secret('SOLANA_PRIVATE_KEY');
-  if (!key) throw new ConfigError('SOLANA_PRIVATE_KEY: not set (in .env; it is never needed for tests)');
-  return publisherFromSecretKey(key);
+  // A key left in .env is refused rather than ignored, so it is noticed and moved.
+  if (config.secret('SOLANA_PRIVATE_KEY')) throw new ConfigError(legacyMessage('SOLANA_PRIVATE_KEY', 'SOLANA_PRIVATE_KEY_FILE'));
+  if (!config.secret('SOLANA_PRIVATE_KEY_FILE')) {
+    throw new ConfigError('SOLANA_PRIVATE_KEY_FILE: not set (enter the key with make setup-ui; tests never need it)');
+  }
+  const raw = config.secretFile('SOLANA_PRIVATE_KEY_FILE');
+  try {
+    return publisherFromSecretKey(raw.toString('utf8'), 'SOLANA_PRIVATE_KEY_FILE');
+  } finally {
+    raw.fill(0);
+  }
 }
