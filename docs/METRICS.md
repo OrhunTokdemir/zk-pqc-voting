@@ -607,3 +607,42 @@ koşusu ve yeniden sayımı Faz 12'de güncel metriklerle ölçülür (karar kay
 - **Zincir:** BabyBear⁸ Ethereum'a ispat yazmaz: 3.413 baytlık ispatsız sonuç paketi (2 işlem, 0,94 M gas) ve 1.014 SHA-256(N_e)
   kaydı (2 işlem, 1,67 M gas). BabyBear⁴'te birleşik ispat ve N_e listesi 80,0 M gas'tı.
 
+
+## Faz 12 ölçümleri — deney raporlarıyla koşular (2026-12-21)
+
+Ölçümler sahte seçmenlerle tek makinede yapılır; sistem gerçek seçmenler içindir. Bütün koşular `make bench` / `make bench-heavy`
+düzeneğidir (aktarıcı, Anvil, ArLocal; iki aday, her enjeksiyondan %1) ve raporları devtool'un deney raporlarıdır (yukarıda, "Deney
+raporları").
+
+### GitHub'da 64 ve 256 seçmen (`heavy.yml`, AVX2)
+
+`heavy.yml`'in ilk çalıştırması (elle, `main` 703336d, run 50700960949): her koşu ayrı bir GitHub runner'ında (4 mantıksal çekirdek,
+15,3–15,6 GB bellek), `make bench`'in aynısı, AVX2 derlemesi (`x86-64-v3`). İşlemciler: Intel Xeon 6975P-C, 256 seçmenli BabyBear⁴ koşusu
+AMD EPYC 9V45 (runner'ı GitHub seçer; işlemci her koşunun `run.json`'ında). Raporlar 90 gün run'ın artifact'idir; repoya alınmadı.
+
+| Ölçüm | 64, BabyBear⁴ | 64, BabyBear⁸ | 256, BabyBear⁴ | 256, BabyBear⁸ |
+|---|---:|---:|---:|---:|
+| Ağaç derinliği | 7 | 7 | 9 | 9 |
+| Toplam süre (devtool) | 194 s | 147 s | 438 s | 488 s |
+| Kapanıştan sonuca (birleştirme ya da yeniden sayım, ArLocal'a yükleme) | 107 s | 62 s | 318 s | 387 s |
+| İzin ispatı / oy ispatı p50 | 143 / 136 ms | 108 / 93 ms | 124 / 112 ms | 107 / 90 ms |
+| Taahhüt kararı p50 / p90 | 37 / 58 ms | 39 / 51 ms | 39 / 53 ms | 42 / 52 ms |
+| Oy kararı p50 / p90 | 44 / 61 ms | 50 / 68 ms | 43 / 56 ms | 43 / 56 ms |
+| Aktarıcı üzerinden istek: sayı, p50 / p90 | 261, 26 / 50 ms | 261, 31 / 53 ms | 1.031, 30 / 50 ms | 1.031, 32 / 49 ms |
+| Sayılan oy | 63 | 63 | 253 | 253 |
+| Zincir: işlem / gas | 11 / 82,4 M | 4 / 1,15 M | 11 / 81,2 M | 4 / 1,44 M |
+| Arweave (ArLocal): öğe / bayt | 70 / 9,1 MB | 68 / 25,5 MB | 272 / 37,6 MB | 258 / 102,6 MB |
+| devtool tepe belleği | 2.404 MiB | 240 MiB | 2.423 MiB | 362 MiB |
+| **Makinenin belleği: başta / en çok** (`run.json`) | 1,3 / **11,1 GB** | 1,3 / 2,5 GB | 1,3 / **11,5 GB** | 1,4 / 3,6 GB |
+| Bağımsız doğrulayıcı: birleşik ispat / `--all-layers --recount` | 9,2 / 9,7 s | – / 0,5 s | 10,7 / 11,9 s | – / 1,9 s |
+
+- **256 seçmen 16 GB'a sığıyor** (task.md 8.1): en çok 11,5 GB (BabyBear⁴; birleştiricinin grup ispatı, grup başına ~9,5–10 GB,
+  gruplar sırayla). BabyBear⁸ birleştirme yapmaz, 3,6 GB. `AGGREGATOR_MEMORY_BUDGET_GB` değiştirilmedi, ölçek yerele alınmadı.
+- Dört koşunun 13'er son denetimi ve bağımsız doğrulayıcının beklenen dört sonucu (iki kez geçerli; Ethereum düğümü olmadan "tam
+  denetlenemedi"; başka anahtarla geçersiz) tuttu.
+- **Bu ölçeklerde kararlar iki profilde de ~40–50 ms'dir (p50).** 256 seçmende izinler ve taahhütler 7–8 s'ye, oylar 6–8 s'ye sığdı
+  (saniyede ~33–40 gönderim); kuyrukta birikme olmadı. 1.024 seçmende BabyBear⁸'in yavaş kararlarının nedeni aşağıda.
+- Doğrulayıcının BabyBear⁴ süresinin çoğu birleşik ispatın doğrulamasıdır (özyinelemeli devrelerin doğrulama anahtarları); oy sayısıyla az
+  değişir (64'te 9,2 s, 256'da 10,7 s). BabyBear⁸'de yalnızca oy ispatları doğrulanır ve süre oy sayısıyla doğrusaldır (~7,5 ms/oy).
+- Runner'ların işlemcileri koşudan koşuya değişir (256 seçmende iki profil farklı işlemcide koştu) ve yerel makineyle karşılaştırılmaz;
+  süreler büyüklük gösterir. Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz: harcamalar burada yalnızca biçimdir.

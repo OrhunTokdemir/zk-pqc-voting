@@ -1,0 +1,166 @@
+{
+  "format": "zkv-devtool-spending/v1",
+  "transactions": [
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0x9f1ec6ac276d892108af53ee2c2953de765bbb4c7c498a87a0dfb9d3b3fe6c21",
+      "gas_used": 10637415,
+      "gas_price_wei": "674366918",
+      "fee_wei": "7173520769036970"
+    },
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0xfcf89a9b03eb675895708b29b0d3d1668a36412acf66895c42b59f8dd3ecef2b",
+      "gas_used": 10713039,
+      "gas_price_wei": "619960724",
+      "fee_wei": "6641663414680236"
+    },
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0xebeb6d13129906f1d5e962e58ce977c079f573ce0bc818e32b9d5213a344fb5f",
+      "gas_used": 10730607,
+      "gas_price_wei": "570139232",
+      "fee_wei": "6117940033873824"
+    },
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0x4f91045ee863e79d05334f66768103f7013895b5bbae17db66b00084c9e3516a",
+      "gas_used": 10724007,
+      "gas_price_wei": "524363245",
+      "fee_wei": "5623275109922715"
+    },
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0xa075060c9f8d5feab6f5f8a56edc8d17e7dc1cdcd2351106f0b3d8baea17d648",
+      "gas_used": 10730139,
+      "gas_price_wei": "482248153",
+      "fee_wei": "5174589714183267"
+    },
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0xed232433d09ede9c80c561f2a0f130d3168c169bccf5fefe3ec9d39cc4995294",
+      "gas_used": 10736523,
+      "gas_price_wei": "443527925",
+      "fee_wei": "4761947767904775"
+    },
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0xd0790cdf5a93782cfa57a782697987dd7f2ebe0ae4f090282d40425d11c518eb",
+      "gas_used": 10736007,
+      "gas_price_wei": "407928384",
+      "fee_wei": "4379521986122688"
+    },
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0x882b1a7b1b4ea33980447e623c4af8162b9b13c4cb55fe63b2915cfe3f5a5ae3",
+      "gas_used": 5374253,
+      "gas_price_wei": "375185345",
+      "fee_wei": "2016340965922285"
+    },
+    {
+      "profile": "anvil",
+      "kind": "register",
+      "hash": "0x2c473875f279576ee2916018f78dd9aab106adb505172884632b7ec73074b0c1",
+      "gas_used": 500833,
+      "gas_price_wei": "336688598",
+      "fee_wei": "168624760602134"
+    },
+    {
+      "profile": "anvil",
+      "kind": "nullifiers_record",
+      "hash": "0xb1c98a3b66928c7e1686171757cb37428322dc1cc2b8fa493d62855a8d7e94cf",
+      "gas_used": 1640771,
+      "gas_price_wei": "295305127",
+      "fee_wei": "484528088532917"
+    },
+    {
+      "profile": "anvil",
+      "kind": "nullifiers_close",
+      "hash": "0x27b6f8af84d5396f104378bc1d046e218f8b8392b4ba8fd3d7907084dd582fb9",
+      "gas_used": 31897,
+      "gas_price_wei": "260410854",
+      "fee_wei": "8306325010038"
+    }
+  ],
+  "uploads": [
+    {
+      "kind": "aggregate-proof",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "371430",
+      "winc": "0"
+    },
+    {
+      "kind": "ballot-list",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "34639",
+      "winc": "0"
+    },
+    {
+      "kind": "ballot-proof",
+      "items": 1014,
+      "uploaded": 1014,
+      "unrecorded": 0,
+      "bytes": "125029228",
+      "winc": "0"
+    },
+    {
+      "kind": "eligibility-tree",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "37306",
+      "winc": "0"
+    },
+    {
+      "kind": "layer-proof",
+      "items": 62,
+      "uploaded": 62,
+      "unrecorded": 0,
+      "bytes": "24959231",
+      "winc": "0"
+    },
+    {
+      "kind": "manifest",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "10621",
+      "winc": "0"
+    },
+    {
+      "kind": "voting-tree",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "3473893",
+      "winc": "0"
+    }
+  ],
+  "totals": {
+    "transactions": 11,
+    "gas": "82555491",
+    "fee_wei": "42550258935791849",
+    "upload_bytes": "153916348",
+    "winc": "0"
+  },
+  "rates": {
+    "eth_usd": 1560.0,
+    "eth_source": "local",
+    "credit_usd": 3.31,
+    "credit_source": "local",
+    "read_at": null,
+    "local_date": "2026-12-20"
+  }
+}

@@ -1,0 +1,89 @@
+e2e: verifier-cli --gateway <yerel düğüm> --admin-key data/e2e/run/admin.pub
+ok    manifest signed by the trusted administration key: devtool sahte seçmen senaryosu
+ok    tree of eligible voters signed by e-Devlet: 1024 eligible voters
+ok    voting tree signed, every commitment permitted by e-Devlet: 1014 commitments
+ok    list of counted ballots is well formed, nobody twice: 1014 counted ballots
+ok    result packet on Ethereum, the same as on Arweave: 368612 bytes
+ok    signed result equals the published list and trees: 1014 valid ballots
+ok    N_e recorded on Ethereum are the list's: 1014 N_e
+note  published on Ethereum "anvil" (chain 31337) and Arweave "arlocal"
+note  proof profile BabyBear⁴: one aggregate proof for all ballots on Ethereum
+...   final aggregate proof proves this result
+...     1 of 10 read
+...     2 of 10 read
+...     3 of 10 read
+...     4 of 10 read
+...     5 of 10 read
+...     6 of 10 read
+...     7 of 10 read
+...     8 of 10 read
+...     9 of 10 read
+...     10 of 10 read
+ok    final aggregate proof proves this result: 1014 ballots in 32 groups, 10 proofs below the final one read
+ballots: 1014
+  Aday 1: 339
+  Aday 2: 337
+  blank vote: 338
+note: without --recount the ballots rest on the aggregate proof alone, whose in-circuit verifier waits for an upstream fix (Plonky3-recursion PR #484); --recount verifies every ballot's own proof and is the recommended check
+result: VALID (10.2 s)
+e2e: verifier-cli --gateway <yerel düğüm> --admin-key data/e2e/run/admin.pub --all-layers --recount --receipt data/e2e/run/receipt.json
+ok    manifest signed by the trusted administration key: devtool sahte seçmen senaryosu
+ok    tree of eligible voters signed by e-Devlet: 1024 eligible voters
+ok    voting tree signed, every commitment permitted by e-Devlet: 1014 commitments
+ok    list of counted ballots is well formed, nobody twice: 1014 counted ballots
+ok    result packet on Ethereum, the same as on Arweave: 368612 bytes
+ok    signed result equals the published list and trees: 1014 valid ballots
+ok    N_e recorded on Ethereum are the list's: 1014 N_e
+note  published on Ethereum "anvil" (chain 31337) and Arweave "arlocal"
+note  proof profile BabyBear⁴: one aggregate proof for all ballots on Ethereum
+...   final aggregate proof proves this result
+...     7 of 62 read
+...     14 of 62 read
+...     21 of 62 read
+...     28 of 62 read
+...     35 of 62 read
+...     42 of 62 read
+...     49 of 62 read
+...     56 of 62 read
+...     62 of 62 read
+ok    final aggregate proof proves this result: 1014 ballots in 32 groups, 62 proofs below the final one read
+...   full recount: every counted ballot's proof
+...     1014 of 1014 read
+ok    full recount: every counted ballot's proof: 1014 ballot proofs
+ballots: 1014
+  Aday 1: 339
+  Aday 2: 337
+  blank vote: 338
+ok    your ballot is counted: blank vote
+result: VALID (14.8 s)
+e2e: verifier-cli --gateway <yerel düğüm> --admin-key data/e2e/run/admin.pub
+ok    manifest signed by the trusted administration key: devtool sahte seçmen senaryosu
+ok    tree of eligible voters signed by e-Devlet: 1024 eligible voters
+ok    voting tree signed, every commitment permitted by e-Devlet: 1014 commitments
+ok    list of counted ballots is well formed, nobody twice: 1014 counted ballots
+??    result packet on Ethereum, the same as on Arweave: Ethereum node: none given (set ETH_RPC_URL)
+ok    signed result equals the published list and trees: 1014 valid ballots
+??    N_e recorded on Ethereum are the list's: Ethereum node: none given (set ETH_RPC_URL)
+note  published on Ethereum "anvil" (chain 31337) and Arweave "arlocal"
+note  proof profile BabyBear⁴: one aggregate proof for all ballots on Ethereum
+...   final aggregate proof proves this result
+...     1 of 10 read
+...     2 of 10 read
+...     3 of 10 read
+...     4 of 10 read
+...     5 of 10 read
+...     6 of 10 read
+...     7 of 10 read
+...     8 of 10 read
+...     9 of 10 read
+...     10 of 10 read
+ok    final aggregate proof proves this result: 1014 ballots in 32 groups, 10 proofs below the final one read
+ballots: 1014
+  Aday 1: 339
+  Aday 2: 337
+  blank vote: 338
+note: without --recount the ballots rest on the aggregate proof alone, whose in-circuit verifier waits for an upstream fix (Plonky3-recursion PR #484); --recount verifies every ballot's own proof and is the recommended check
+result: NOT FULLY CHECKED (10.1 s)
+e2e: verifier-cli --gateway <yerel düğüm> --admin-key data/e2e/run/edevlet.pub
+FAIL  manifest signed by the trusted administration key: 1 records claim to be this election's manifest; none is signed by the trusted key and posted by its publisher
+result: INVALID (0.0 s)
