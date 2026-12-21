@@ -1923,6 +1923,7 @@ karar planla birlikte soruldu (2026-12-16).
   - anahtarın ana makinede nerede duracağı (öneri: `.env` yerine kendi 0600 izinli dosyası, ayarlarda yalnızca yolu);
   - panel başka bir makinedeyken bağlantının TLS ile korunması;
   - zamanlama (öneri: Faz 13).
+- **Karara bağlandı (Faz 13, 2026-12-21):** "Cüzdan anahtarlarının yeri" ve "Anahtar yalnızca kurulum arayüzünden" (Faz 13).
 
 ## Faz 11 — 2026-12-17
 
@@ -2644,3 +2645,64 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   (tahmin)" diye işaretlenir. Sepolia'nın gas fiyatı ana ağınkinden farklıdır: ana ağdaki karşılık için ayrıca o günün ana ağ gas
   fiyatıyla tahmin (karar Faz 13 planında).
 - **Okunaklılık:** `report.html` ve `summary.md` ekranları gözden geçirilir (tablo düzeni, birimler, başlıklar, grafiklerin etiketleri).
+
+## Faz 13 — 2026-12-21
+
+Kurulum arayüzü (sırları arayüzden girme) ve deney raporlarının iyileştirilmesi. Dallar `faz-13-<kısa-ad>`, üç PR: cüzdan
+anahtarlarının kendi dosyalarına taşınması ve `.env`'e yazım (`cuzdan-dosyalari`); kurulum arayüzü `apps/setup-ui`
+(`kurulum`); deney raporları (`raporlar`). Önerilen efor: ilk iki PR `xhigh` (sırları işliyor), raporlar `high`.
+
+### Faz başı denetimleri (2026-12-21)
+- Faz 12'nin PR'ları (#39–#43) birleştirildi; `main` `dedee43`.
+- Plonky3-recursion PR #484 hâlâ açık (son güncelleme 2026-11-12); özyineleme sabiti değişmez.
+
+### S13.1 Kurulum arayüzünün dili — soru (kullanıcı, 2026-12-21)
+- **Seçenekler:** Node (`envfile.mjs` ve `doctor.mjs`'in testli denetimleri yeniden kullanılır, yeni bağımlılık yok; önerilen) · Rust.
+- **Karar: Node.**
+
+### Cüzdan anahtarlarının yeri — soru (kullanıcı, 2026-12-21)
+- **Soru (Faz 10'dan açık):** gerçek ağ cüzdanlarının anahtarları (Sepolia işlem cüzdanı, Solana devnet, Arweave JWK) ana makinede
+  nerede durur?
+- **Seçenekler:** her anahtar kendi 0600 dosyasında, ayarda yalnızca yolu (önerilen) · `.env`'de, bugünkü gibi.
+- **Karar: kendi dosyasında.** `SEPOLIA_PRIVATE_KEY_FILE`, `SOLANA_PRIVATE_KEY_FILE`, `ARWEAVE_JWK_FILE`; dosyalar varsayılan olarak
+  `secrets/wallets/` altında (dizin 0700, dosya 0600). `.env`'deki eski satırlar (`SEPOLIA_PRIVATE_KEY`, `SOLANA_PRIVATE_KEY`,
+  `ARWEAVE_JWK_*`) artık okunmaz.
+- **Gerekçe:** `.env` sık açılan, kopyalanan bir dosyadır; anahtar ayrı dosyada olunca `.env`'in kendisi cüzdan taşımaz, izni ve yeri
+  anahtar başına denetlenir. Diğer sır dosyalarıyla (seed'ler, TLS anahtarları) aynı düzen.
+
+### Anahtar yalnızca kurulum arayüzünden — soru (kullanıcı, 2026-12-21)
+- **Soru (Faz 10'dan açık):** panel başka bir makinedeyken anahtar girilirse bağlantı TLS ile korunur mu?
+- **Seçenekler:** anahtar yalnızca ana makinedeki kurulum arayüzünden (127.0.0.1) girilir, panel adres ve bakiyeyi gösterir (önerilen)
+  · panel de admin-api üzerinden yazar, 127.0.0.1 dışında TLS zorunlu.
+- **Karar: yalnızca kurulum arayüzü.** Ağdan hiçbir sır geçmez; TLS sorusu doğmaz. Panelin "Cüzdanlar" ekranı anahtar almaz; adresi ve
+  bakiyeyi gösterir, anahtarın `make setup-ui` ile girildiğini söyler. Faz 10'un kısmi kararı ("panel yalnızca yazar") bu yolla
+  karşılanır: yazan kurulum arayüzüdür.
+
+### Rapor ekleri — soru (kullanıcı, 2026-12-21)
+- **Soru (Faz 12, "Raporlarda cihaz bilgisi ve okunaklılık"):** raporlara güç kaynağı ve işlemci hızı, uyku denetimi, Postgres'in yeri,
+  ana ağ gas tahmini eklensin mi?
+- **Karar:** **Postgres'in yeri** (Docker Engine ya da Docker Desktop'ın sanal makinesi; sanal makinenin çekirdek sayısı ve belleği)
+  ve **ana ağ gas tahmini** (Sepolia'da harcanan gas, koşu günündeki ana ağ gas fiyatıyla; "tahmin" diye işaretli; CI'da istek yok)
+  eklenir. Güç kaynağı, koşu boyunca işlemci hızı ve uyku denetimi eklenmez.
+- Cihaz bilgisi yalnızca: cihaz modeli (üretici + model adı), işlemci, RAM, işletim sistemi. Rapora asla yazılmaz: seri numarası, UUID,
+  makine adı, kullanıcı adı, IP/MAC adresi, ev dizini yolu (testle zorlanır).
+
+### Cüzdan dosyaları ve `.env`'e yazım — teknik (PR 1, 2026-12-21)
+- **Dosya biçimleri:** Sepolia: `0x` + 64 hex (metin, sondaki satır sonu okunurken atılır). Solana: Phantom'un dışa aktardığı base58,
+  64 bayt (seed ‖ açık anahtar). Arweave: cüzdanın JWK dosyası (JSON, RSA, bütün özel alanlar). Okuyucular dosyayı yalnızca düzenli
+  dosya (bağlantı değil) ve grup/başkalarınca okunamıyorsa (0600) okur; hata mesajlarında değer yok.
+- **Okuyucular:** `crates/chain` (`Settings`; dosya yalnızca bir Sepolia hedefi kurulurken okunur, anvil koşuları dokunmaz; yalnızca
+  okuyan admin-api yolu dosyaya hiç bakmaz), `services/arweave-writer` (turbo-dev, arweave-mainnet), `scripts/deploy-contracts.mjs`,
+  `make doctor` (biçim + adres). Ortak Node modülü `scripts/lib/wallets.mjs` (bağımlılıksız; yazıcı da kullanır).
+- **Eski satır:** `.env`'de eski bir cüzdan satırı doluysa anahtarı kullanacak program başlamaz ve `make wallets-migrate`'i söyler;
+  `make doctor` sorun sayar. Sessizce yok sayılmaz: anahtarın `.env`'de kaldığı fark edilsin.
+- **`make wallets-migrate`:** eski satırları `secrets/wallets/` altındaki 0600 dosyalara taşır, ilk satırın yerine `*_FILE=` yolunu
+  yazar, cüzdanın öteki eski satırlarını siler; `.env`'in başka satırına dokunmaz. Hiçbir şeyin üzerine yazmaz (var olan dosya ya da
+  dolu `*_FILE` o cüzdanı durdurur), biçimi bozuk anahtarı taşımaz, değer basmaz; terminalde sorar, terminal yoksa `--yes` ister; CI'da
+  çalışmaz. Proje sahibi kendi `.env`'i için kendisi çalıştırır.
+- **`.env`'e yazım** (`scripts/lib/envfile.mjs`, `updateEnvFile`; task.md Faz 13): yalnızca değişen `KEY=` satırları değişir (yer,
+  `export ` öneki ve satır sonu korunur), yorum, boş satır ve sıra bayt bayt kalır; olmayan anahtar sona eklenir; `.env` yoksa
+  `.env.example`'ın kopyasından başlanır; aynı dizinde geçici dosyaya (O_EXCL, 0600) yazılır, diske işlenir, `.env`'in üzerine yeniden
+  adlandırılır; sonuç 0600. Bağlantı olan `.env`, CI ve uçtan uca katmanları reddedilir. Değer, okuyucunun aynen geri okuyacağı biçimde
+  yazılır (gerekirse tek ya da çift tırnak); satır sonu ya da iki tür tırnak içeren değer yazılamaz.
+

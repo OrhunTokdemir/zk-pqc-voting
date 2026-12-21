@@ -31,7 +31,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
 | 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
 | 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
-| 13 | Kurulum arayüzü | — |
+| 13 | Kurulum arayüzü | sürüyor (PR #44) |
 | 14 | Gerçek ağ denemeleri | — |
 | 15 | Uçtan uca testler, belgeler, sürüm | — |
 
@@ -578,3 +578,24 @@ Sonraki fazlara devredilenler:
   işletim sistemi); boyutlar kB / MB / GB ile ve oyların kapladığı toplam alan; test ağlarında da harcanan ETH, SOL ve kredi, ana ağ
   kuruyla USD karşılığı (tahmin); rapor ekranlarının okunaklılığı.
 - Gerçek kurulumda işçinin eşzamanlılığı ve Postgres'in ayarı (BabyBear⁸'in karar süresi buna bağlı) → Faz 14, gerçek ağ ölçümleriyle.
+
+## Faz 13 — Kurulum arayüzü ve deney raporları (sürüyor)
+
+Kararlar karar kaydında ("Faz 13"). Efor: ilk iki PR `xhigh` (sırları işliyor), raporlar `high`.
+
+**1. PR: cüzdan anahtarları kendi dosyalarında, `.env`'e yazım** (bitti; PR #44. Karar kaydında "Cüzdan anahtarlarının yeri",
+"Cüzdan dosyaları ve `.env`'e yazım")
+
+- [x] Faz başı denetimleri: Faz 12 birleştirildi (`main` `dedee43`); Plonky3-recursion PR #484 hâlâ açık.
+- [x] S13.1 (Node), Faz 10'un açık cüzdan soruları (anahtar kendi 0600 dosyasında; yalnızca kurulum arayüzünden, TLS gerekmez), rapor
+      ekleri (Postgres'in yeri, ana ağ gas tahmini) karar kaydında.
+- [x] `SEPOLIA_PRIVATE_KEY_FILE`, `SOLANA_PRIVATE_KEY_FILE`, `ARWEAVE_JWK_FILE` (`secrets/wallets/`, 0600); okuyucular: `crates/chain`,
+      Arweave yazıcısı, `deploy-contracts`, `make doctor`. `.env`'de kalan eski satır reddediliyor.
+- [x] `make wallets-migrate`: eski satırları 0600 dosyalara taşır, değer basmaz, hiçbir şeyin üzerine yazmaz.
+- [x] `scripts/lib/envfile.mjs`'e yazım (`updateEnvFile`): yalnızca değişen satırlar, yorumlar korunur, geçici dosya + yeniden
+      adlandırma, mod 0600.
+
+**2. PR: kurulum arayüzü** (`apps/setup-ui`) — sırada.
+
+**3. PR: deney raporları** — sırada.
+
