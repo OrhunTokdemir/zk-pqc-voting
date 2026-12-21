@@ -244,7 +244,7 @@
   },
   "wallets": {
     "title": "Cüzdanlar",
-    "text": "Yayın giderlerini ödeyen hesapların herkese açık bilgileri. Özel anahtarlar burada yoktur.",
+    "text": "Yayın giderlerini ödeyen hesapların herkese açık bilgileri. Özel anahtarlar burada yoktur ve buradan girilmez: ana makinede make setup-ui ile girilir.",
     "none": "Servisler henüz bir hesap bildirmedi.",
     "role_chain_writer": "Ethereum’a yazan hesap",
     "role_arweave_writer": "Arweave’e yükleyen hesap",

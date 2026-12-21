@@ -42,7 +42,9 @@
       "Bash(./scripts/e2e --turbo-dev*)",
       "Bash(node services/arweave-writer/src/main.mjs preflight*)",
       "Bash(make wallets-migrate*)",
-      "Bash(node scripts/wallets-migrate.mjs*)"
+      "Bash(node scripts/wallets-migrate.mjs*)",
+      "Bash(make setup-ui*)",
+      "Bash(node apps/setup-ui/src/main.mjs*)"
     ],
     "ask": [
       "Bash(git push)",

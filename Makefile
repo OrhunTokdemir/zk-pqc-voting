@@ -10,7 +10,7 @@ MAKEFLAGS += --no-print-directory
 
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help hooks install-tools keys-dev wallets-migrate dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
+.PHONY: help hooks install-tools keys-dev wallets-migrate setup-ui dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
         test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
@@ -31,6 +31,9 @@ keys-dev: ## Development secrets under secrets/dev/ (mode 600; asks before repla
 
 wallets-migrate: ## Move wallet keys from .env lines to 0600 files under secrets/wallets/ (asks first; prints no value)
 	node scripts/wallets-migrate.mjs
+
+setup-ui: ## Enter secrets in a local page (127.0.0.1 only; prints a one-use link); saved secrets are never shown
+	node apps/setup-ui/src/main.mjs
 
 # --- Local stack ---------------------------------------------------------------------------------------
 
@@ -259,10 +262,10 @@ panel: admin-web ## Open the administration panel on this computer (real electio
 # in memory (an Arweave gateway and an Ethereum node, no service). The files run one after another: in parallel,
 # one file's load (the records' proofs at its start) shifted another's timing on CI. BROWSER=firefox picks
 # another browser; install them once with `npx playwright install chromium firefox`.
-browser-test: wasm-pkg voter-web admin-web verifier-web ## Voter application, panel and verifier page in a real browser (Playwright): flow, storage, what leaves the device, screens
+browser-test: wasm-pkg voter-web admin-web verifier-web ## Voter application, panel, verifier and setup pages in a real browser (Playwright): flow, storage, what leaves the device, screens
 	cargo build --locked -p zk-pqc-voting-devtool --example voter_fixture
 	cargo build --locked -p zk-pqc-voting-verify --features aws-lc --example records_fixture
-	node --test --test-concurrency=1 $(NODE_TEST_REPORTERS) "apps/{voter,admin,verifier}-web/browser/*.test.mjs"
+	node --test --test-concurrency=1 $(NODE_TEST_REPORTERS) "apps/{voter,admin,verifier}-web/browser/*.test.mjs" "apps/setup-ui/browser/*.test.mjs"
 
 # The simd128 build goes to its own target folder: another RUSTFLAGS value would rebuild everything in
 # target/wasm32-unknown-unknown each time.

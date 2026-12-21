@@ -121,6 +121,7 @@ Foundry 1.8.6. Araç sürümleri [`scripts/tool-versions`](scripts/tool-versions
 make hooks          # git kancaları (sır taraması, yazarlık kuralı)
 make install-tools  # gitleaks, actionlint, zizmor (sabit sürüm, SHA-256 doğrulamalı)
 make keys-dev       # geliştirme anahtarları ve veritabanı parolaları (secrets/dev/, 0600)
+make setup-ui       # sırları yalnızca bu bilgisayarda açılan bir sayfadan girin (127.0.0.1; kaydedilen sır geri gösterilmez)
 make dev            # PostgreSQL (Docker) + Anvil + ArLocal; Ctrl+C hepsini kapatır
 make test           # testler
 make test-db        # PostgreSQL testleri (göçler, iş kuyruğu, erişim ayrımı; Postgres'i başlatır)

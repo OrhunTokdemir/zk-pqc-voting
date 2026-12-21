@@ -31,7 +31,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
 | 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
 | 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
-| 13 | Kurulum arayüzü | sürüyor (PR #44) |
+| 13 | Kurulum arayüzü | sürüyor (PR #44, #45) |
 | 14 | Gerçek ağ denemeleri | — |
 | 15 | Uçtan uca testler, belgeler, sürüm | — |
 
@@ -595,7 +595,13 @@ Kararlar karar kaydında ("Faz 13"). Efor: ilk iki PR `xhigh` (sırları işliyo
 - [x] `scripts/lib/envfile.mjs`'e yazım (`updateEnvFile`): yalnızca değişen satırlar, yorumlar korunur, geçici dosya + yeniden
       adlandırma, mod 0600.
 
-**2. PR: kurulum arayüzü** (`apps/setup-ui`) — sırada.
+**2. PR: kurulum arayüzü** (bitti; PR #45. Karar kaydında "Kurulum arayüzü — teknik")
+
+- [x] `make setup-ui`: yalnızca 127.0.0.1; terminalde tek kullanımlık bağlantı; `Host`, `Origin`, `Sec-Fetch-Site` denetimi ve CSRF belirteci.
+- [x] Gruplar: Ethereum, Ana ağ (yalnızca keystore yolu / Ledger ve bütçe), Solana devnet, Arweave (JWK içe aktarma), ML-DSA, OHTTP,
+      Grafana, Veritabanı ("Eksikleri üret").
+- [x] Kaydedilen sır geri gösterilmez: yalnızca "ayarlı", adres ve bakiyeler (Sepolia ETH, devnet SOL, Turbo test kredisi).
+- [x] Testler: hiçbir yanıtta sır yok (gerçek tarayıcıda ağ trafiği kaydedilerek), 0600, yorumlar korunuyor, yalnızca yerel, CSRF.
 
 **3. PR: deney raporları** — sırada.
 
