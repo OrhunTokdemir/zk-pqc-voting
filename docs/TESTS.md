@@ -743,7 +743,7 @@ reddedilir). arweave-mainnet bütçesiz kapalıdır ve terminalde onay olmadan a
 açmaz: geçici kopyalar ya da `ZKV_CONFIG=e2e` kullanılır. *İş:* Node. *Karar:* Faz 8, "e2e ayarları"; CLAUDE.md §2.
 
 ### `services/arweave-writer/test/signer.test.mjs`
-**Özet:** Yayıncı anahtarı RFC 8032 vektörüyle doğru; bozuk cüzdan anahtarı yankılanmadan reddediliyor; aynı öğe hep aynı veri öğesi kimliklerini veriyor.
+**Özet:** Yayıncı anahtarı RFC 8032 vektörüyle doğru; bozuk cüzdan anahtarı yankılanmadan reddediliyor; turbo-dev anahtarı kendi 0600 dosyasından okunuyor, eski `.env` satırı reddediliyor; aynı öğe hep aynı veri öğesi kimliklerini veriyor.
 
 Belirlenimci kimlikler tekrar yüklemeyi zararsız kılar. Her veri öğesi geçerli bir ANS-104 öğesidir (imza
 türü 4, çapasız), owner'ı yayıncının anahtarıdır; index'teki kimliklerle parçalar öğeyi yeniden kurar.
@@ -789,9 +789,10 @@ Sağlayıcı URL'leri API anahtarı taşır ve aktarım hataları URL'yi yazar. 
 Bir yuvarlama hatası bütçeyi aştırmamalı. *İş:* Rust.
 
 ### `crates/chain/src/profile.rs`
-**Özet:** Profiller doğru ağa gidiyor: anvil yalnızca geri döngü (loopback) adresine, Sepolia anahtarsız genel uca, ana ağ yalnızca keystore ya da Ledger ile; CI'da anvil dışı reddediliyor; yalnızca okuyan programa özel anahtar hiç verilmiyor.
+**Özet:** Profiller doğru ağa gidiyor: anvil yalnızca geri döngü (loopback) adresine, Sepolia anahtarsız genel uca, ana ağ yalnızca keystore ya da Ledger ile; CI'da anvil dışı reddediliyor; yalnızca okuyan programa özel anahtar hiç verilmiyor; Sepolia anahtarı kendi 0600 dosyasından okunuyor, `.env`'deki eski satır reddediliyor.
 
-*İş:* Rust. *Karar:* Faz 7, S7.1; Faz 10, "Cüzdanlar".
+Anahtar dosyası açıksa (0644), biçimi bozuksa ya da yoksa Sepolia hedefi kurulmaz ve mesajda anahtar geçmez; anvil
+koşuları dosyayı hiç okumaz. *İş:* Rust. *Karar:* Faz 7, S7.1; Faz 10, "Cüzdanlar"; Faz 13, "Cüzdan anahtarlarının yeri".
 
 ### `crates/chain/src/guard.rs`
 **Özet:** Ana ağ tavanlar sıfırken kapalı; bayrak, terminal ve yazılı "mainnet" olmadan çalışmıyor; Sepolia bayrakları sınırları yalnızca düşürüyor; bütçe ve fiyat tavanı hesabı.
@@ -1313,12 +1314,16 @@ Sır kullanımı, tehlikeli tetikleyiciler, SHA sabitleme, log güvenliği gibi 
 `forge` ve `cast` yerine nasıl çağrıldıklarını kaydeden sahte programlar kullanılır; zincir ve ağ yoktur.
 Sepolia anahtarı, sağlayıcı URL'si ve Etherscan anahtarı yalnızca ortam değişkenleriyle geçer, hiçbir
 argümanda görünmez. RPC yanlış zinciri gösterirse ya da gas fiyatı tavanı aşarsa yalnızca kuru çalıştırma
-(dry run) yapılır. CI'da `--network` bayrağı da anvil dışına çıkamaz. *İş:* Node. *Karar:* Faz 7, "Bütçe".
+(dry run) yapılır. CI'da `--network` bayrağı da anvil dışına çıkamaz. Sepolia anahtarı `SEPOLIA_PRIVATE_KEY_FILE`'ın
+gösterdiği 0600 dosyadan okunur; `.env`'deki eski satır, açık ya da bozuk dosya yankısız reddedilir. *İş:* Node.
+*Karar:* Faz 7, "Bütçe"; Faz 13, "Cüzdan anahtarlarının yeri".
 
 ### `scripts/test/doctor.test.mjs`
 **Özet:** `make doctor` sırların durumunu ve açık adresleri gösteriyor, hiçbir sır değerini basmıyor.
 
-*İş:* Node. *Karar:* CLAUDE.md, "Sırlar".
+Cüzdan anahtarlarını kendi dosyalarından okur, biçimini denetler ve adreslerini türetir; açık izinli dosyayı ve
+`.env`'de kalmış eski cüzdan satırını sorun sayar. *İş:* Node. *Karar:* CLAUDE.md, "Sırlar"; Faz 13, "Cüzdan
+anahtarlarının yeri".
 
 ### `scripts/test/env-files.test.mjs`
 **Özet:** `.env.example` ve `.env.ci`: gerçek sır yok; tek özel anahtar Anvil'in açık test anahtarı; CI profilleri.
@@ -1329,6 +1334,19 @@ argümanda görünmez. RPC yanlış zinciri gösterirse ya da gas fiyatı tavan�
 **Özet:** Node ayar yükleyicisi: ayrıştırma, `[SIR]` şeması, CI algılama; CI'da `.env` hiç açılmıyor.
 
 Rust yükleyicisiyle aynı ortak fikstürleri geçer (`crates/config/src/lib.rs`). *İş:* Node.
+
+### `scripts/test/envfile-write.test.mjs`
+**Özet:** `.env`'e yazım: yalnızca değişen `KEY=` satırları değişiyor, öteki her bayt kalıyor; `.env` yoksa `.env.example`'dan başlanıyor; sonuç 0600; yazılan değer aynen geri okunuyor; CI ve uçtan uca katmanları hiç yazılmıyor.
+
+Geçici dosya + yeniden adlandırma sonrası geride geçici dosya kalmaz; bağlantı (symlink) olan `.env` reddedilir;
+değişmeyen değer dosyayı yeniden yazdırmaz. Yazılamayan değerler (satır sonu, iki tür tırnak) yankısız reddedilir.
+*İş:* Node. *Karar:* Faz 13, "`.env`'e yazım".
+
+### `scripts/test/wallets.test.mjs`
+**Özet:** Cüzdan anahtarları kendi dosyalarında: dosya yalnızca özel (0600) ve düzenli dosyaysa okunuyor; eski `.env` satırı reddediliyor; `make wallets-migrate` eski satırları 0600 dosyalara taşıyor, `.env`'in öteki satırlarını değiştirmiyor, hiçbir şeyin üzerine yazmıyor, değer basmıyor.
+
+Bozuk biçimli anahtar taşınmaz, satırı kalır; terminal yoksa `--yes` ister; CI'da çalışmaz. Bütün anahtarlar test
+sırasında üretilir. *İş:* Node. *Karar:* Faz 13, "Cüzdan anahtarlarının yeri".
 
 ### `scripts/test/gitignore.test.mjs`
 **Özet:** `.gitignore` sır taşıyabilecek her yolu yok sayıyor, kaynakları ve şablonları izliyor.

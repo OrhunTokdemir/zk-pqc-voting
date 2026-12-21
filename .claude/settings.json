@@ -40,7 +40,9 @@
       "Bash(make e2e-turbo-dev*)",
       "Bash(scripts/e2e --turbo-dev*)",
       "Bash(./scripts/e2e --turbo-dev*)",
-      "Bash(node services/arweave-writer/src/main.mjs preflight*)"
+      "Bash(node services/arweave-writer/src/main.mjs preflight*)",
+      "Bash(make wallets-migrate*)",
+      "Bash(node scripts/wallets-migrate.mjs*)"
     ],
     "ask": [
       "Bash(git push)",

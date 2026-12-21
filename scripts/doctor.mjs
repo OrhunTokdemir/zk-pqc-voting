@@ -5,6 +5,9 @@
 // the PUBLIC information derived from secrets (Ethereum, Solana and Arweave addresses; balances with
 // --balance) and whether the tool versions match the pinned ones.
 //
+// The real-network wallet keys are files of their own (scripts/lib/wallets.mjs): doctor reads each file to check
+// its shape and derive the address, and reports an old wallet line still set in .env as a problem.
+//
 // It NEVER prints a value: not in normal output, not in error messages. Library and network errors are
 // replaced by generic messages because they could echo their input (a key, an RPC URL with an API key).
 // In CI it reads .env.ci and never opens .env.
@@ -22,6 +25,7 @@ import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { base58, base64url } from '@scure/base';
 import { EnvFileError, isCI, loadConfig, parseEnv } from './lib/envfile.mjs';
+import { arweaveShape, solanaShape, legacyKeysSet, legacyMessage, readWalletText, WalletError, WALLETS, wallet } from './lib/wallets.mjs';
 
 /** Public RPC endpoints used when the user has not configured one (rate limited). */
 export const PUBLIC_RPC = {
@@ -150,27 +154,29 @@ export async function run({ root, balance = false, env = process.env, out = cons
   } else if (!isCI(env)) {
     lines.push('  (no .env: using the .env.example defaults; real-network secrets are not needed before phase 14)');
   }
-  const unknown = source === '.env' ? [...parseEnv(readFileSync(join(root, '.env'), 'utf8'), '.env').keys()].filter((k) => !schema.has(k)) : [];
+  // Old wallet lines that are still set get their own message below.
+  const legacy = legacyKeysSet(values);
+  const legacySet = new Set(legacy.map((l) => l.legacy));
+  const unknown = source === '.env'
+    ? [...parseEnv(readFileSync(join(root, '.env'), 'utf8'), '.env').keys()].filter((k) => !schema.has(k) && !legacySet.has(k))
+    : [];
   if (unknown.length) item('warn', 'unknown keys in .env', `${unknown.join(', ')} (not in .env.example)`);
 
   lines.push('', 'Secrets (value never shown):');
   const formatChecks = {
-    SEPOLIA_PRIVATE_KEY: ethAddress,
-    SOLANA_PRIVATE_KEY: solanaAddress,
-    ARWEAVE_JWK_N: arweaveAddress,
     SEPOLIA_RPC_URL: checkUrl,
     MAINNET_RPC_URL: checkUrl,
     ETH_FORK_URL: checkUrl,
     SOLANA_RPC_URL: checkUrl,
   };
   for (const s of schema.values()) {
-    if (!s.secret) continue;
+    if (!s.secret || wallet(s.key)) continue; // wallet files: their own section below
     const v = get(s.key);
     if (!v) {
       item('ok', s.key, 'BOŞ');
       continue;
     }
-    const check = formatChecks[s.key] ?? (s.key.startsWith('ARWEAVE_JWK_') ? (x) => (B64URL.test(x) ? { ok: true } : { ok: false, reason: 'invalid format (expected base64url)' }) : null);
+    const check = formatChecks[s.key];
     const r = check ? check(v) : { ok: true };
     item(r.ok ? 'ok' : 'fail', s.key, r.ok ? 'AYARLI' : `AYARLI, ${r.reason}`);
   }
@@ -179,9 +185,40 @@ export async function run({ root, balance = false, env = process.env, out = cons
     if (leaked.length) item('fail', 'CI secrets', `${leaked.map((s) => s.key).join(', ')} must be empty in CI`);
   }
 
+  // Each wallet file is read here (never shown) to check its shape and derive its PUBLIC address.
+  lines.push('', 'Wallet keys (files, mode 600; content never shown):');
+  for (const l of legacy) item('fail', l.legacy, legacyMessage(l.legacy, l.key));
+  const derive = {
+    sepolia: (text) => ethAddress(text),
+    // The writer takes the 64-byte form only (seed ‖ public key), so doctor does too.
+    solana: (text) => (solanaShape(text).ok ? solanaAddress(text) : solanaShape(text)),
+    arweave: (text) => {
+      const shape = arweaveShape(text);
+      return shape.ok ? arweaveAddress(shape.jwk.n) : shape;
+    },
+  };
+  const addresses = {};
+  for (const w of WALLETS) {
+    if (legacy.some((l) => l.key === w.key)) continue; // reported above
+    let text;
+    try {
+      text = readWalletText(values, w.key, root);
+    } catch (e) {
+      item('fail', w.key, `${get(w.key)}: ${e instanceof WalletError ? e.message.replace(`${w.key}: `, '') : 'cannot be read'}`);
+      continue;
+    }
+    if (text === null) {
+      item('ok', w.key, 'BOŞ');
+      continue;
+    }
+    const r = derive[w.name](text);
+    if (r.ok) addresses[w.name] = r.value;
+    item(r.ok ? 'ok' : 'fail', w.key, r.ok ? `AYARLI, ${get(w.key)}: present, mode 600` : `AYARLI, ${r.reason}`);
+  }
+
   lines.push('', 'Secret files (content never shown):');
   for (const s of schema.values()) {
-    if (!s.secretFile) continue;
+    if (!s.secretFile || wallet(s.key)) continue;
     const p = get(s.key);
     if (!p) {
       // TLS keys are optional: without one the service serves plain HTTP, on 127.0.0.1 only.
@@ -212,11 +249,12 @@ export async function run({ root, balance = false, env = process.env, out = cons
   lines.push('', 'Public information derived from the secrets:');
   const anvil = ethAddress(get('ANVIL_PRIVATE_KEY'));
   if (anvil.ok) item('ok', 'Anvil test account #0', anvil.value);
-  const sep = get('SEPOLIA_PRIVATE_KEY') ? ethAddress(get('SEPOLIA_PRIVATE_KEY')) : null;
+  const known = (v) => (v ? { ok: true, value: v } : null);
+  const sep = known(addresses.sepolia);
   if (sep?.ok) item('ok', 'Sepolia transaction wallet', sep.value);
-  const sol = get('SOLANA_PRIVATE_KEY') ? solanaAddress(get('SOLANA_PRIVATE_KEY')) : null;
+  const sol = known(addresses.solana);
   if (sol?.ok) item('ok', 'Solana (devnet) wallet', sol.value);
-  const ar = get('ARWEAVE_JWK_N') ? arweaveAddress(get('ARWEAVE_JWK_N')) : null;
+  const ar = known(addresses.arweave);
   if (ar?.ok) item('ok', 'Arweave wallet', ar.value);
   if (!sep?.ok && !sol?.ok && !ar?.ok) lines.push('  (no real-network wallet configured)');
 

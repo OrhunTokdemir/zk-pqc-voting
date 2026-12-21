@@ -10,7 +10,7 @@ MAKEFLAGS += --no-print-directory
 
 export PATH := $(HOME)/.local/bin:$(PATH)
 
-.PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
+.PHONY: help hooks install-tools keys-dev wallets-migrate dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
         test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
@@ -28,6 +28,9 @@ install-tools: ## Install pinned gitleaks, actionlint, zizmor, cargo-deny, wasm-
 
 keys-dev: ## Development secrets under secrets/dev/ (mode 600; asks before replacing)
 	node scripts/keys-dev.mjs
+
+wallets-migrate: ## Move wallet keys from .env lines to 0600 files under secrets/wallets/ (asks first; prints no value)
+	node scripts/wallets-migrate.mjs
 
 # --- Local stack ---------------------------------------------------------------------------------------
 

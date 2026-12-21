@@ -19,6 +19,8 @@
 // - mainnet: off while MAINNET_BUDGET_ETH or MAINNET_MAX_GAS_GWEI is 0. Needs --budget and --max-gas-price, both
 //   within those caps, a terminal, and the word "mainnet" typed in. Signs with a keystore or a Ledger only. Only
 //   the project owner runs it (CLAUDE.md §2).
+// - sepolia signs with the key in the 0600 file named by SEPOLIA_PRIVATE_KEY_FILE (make setup-ui); the old
+//   SEPOLIA_PRIVATE_KEY= line of .env is refused (make wallets-migrate).
 // - anvil: the public test key, loopback RPC only, no questions.
 // - Under CI (CI=true or GITHUB_ACTIONS=true) the configuration only allows anvil.
 
@@ -27,6 +29,7 @@ import { resolve, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { EnvFileError, isCI, loadConfig } from './lib/envfile.mjs';
+import { readWalletText, sepoliaShape, WalletError } from './lib/wallets.mjs';
 
 /** Used when SEPOLIA_RPC_URL is empty (question S7.1): a public endpoint that needs no API key. */
 export const PUBLIC_SEPOLIA_RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
@@ -88,7 +91,7 @@ function isLoopbackUrl(url) {
  * @returns {{network:string, chainId:number, env:Record<string,string>, signerArgs:string[], verify:boolean,
  *            budgetEth:number|null, maxGwei:number|null, confirm:'none'|'yes'|'mainnet'}}
  */
-export function plan(values, args, { ci = false } = {}) {
+export function plan(values, args, { ci = false, root = process.cwd() } = {}) {
   const network = args.network ?? values.get('ETH_PROFILE');
   // The configuration loader only checks ETH_PROFILE under CI; a --network flag must not get around it.
   if (ci && network !== 'anvil') throw new DeployError(`CI: only anvil may be used, not '${network}'`);
@@ -106,8 +109,15 @@ export function plan(values, args, { ci = false } = {}) {
     env.DEPLOYER_PRIVATE_KEY = values.get('ANVIL_PRIVATE_KEY') ?? '';
   } else if (network === 'sepolia') {
     env.DEPLOY_RPC_URL = values.get('SEPOLIA_RPC_URL') || PUBLIC_SEPOLIA_RPC;
-    const key = values.get('SEPOLIA_PRIVATE_KEY') ?? '';
-    if (!key) throw new DeployError('SEPOLIA_PRIVATE_KEY is not set (enter it in .env; check with make doctor)');
+    let key;
+    try {
+      key = readWalletText(values, 'SEPOLIA_PRIVATE_KEY_FILE', root);
+    } catch (e) {
+      throw new DeployError(e instanceof WalletError ? e.message : 'SEPOLIA_PRIVATE_KEY_FILE: cannot be read');
+    }
+    if (!key) throw new DeployError('SEPOLIA_PRIVATE_KEY_FILE is not set (enter the key with make setup-ui; check with make doctor)');
+    const shape = sepoliaShape(key);
+    if (!shape.ok) throw new DeployError(`SEPOLIA_PRIVATE_KEY_FILE: ${shape.reason}`);
     env.DEPLOYER_PRIVATE_KEY = key;
     budgetEth = lower(configNumber(values, 'SEPOLIA_BUDGET_ETH'), args.budget);
     maxGwei = lower(configNumber(values, 'SEPOLIA_MAX_GAS_GWEI'), args.maxGasPrice);
@@ -226,7 +236,7 @@ export async function confirmOrRefuse(p, args, { isTTY = process.stdin.isTTY, pr
 export async function main(argv, { root, env = process.env, io = {} } = {}) {
   const args = parseArgs(argv);
   const { values } = loadConfig({ root, env });
-  const p = plan(values, args, { ci: isCI(env) });
+  const p = plan(values, args, { ci: isCI(env), root });
   const contractsDir = join(root, 'contracts');
   const exec = (tool, a, opts = {}) => run(tool, a, p, contractsDir, { ...opts, baseEnv: env });
   const log = io.log ?? ((s) => console.error(s));

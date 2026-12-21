@@ -638,7 +638,8 @@ mod tests {
         assert_eq!(cfg.eth_profile().unwrap(), EthProfile::Anvil);
         assert_eq!(cfg.arweave_profile().unwrap(), ArweaveProfile::Arlocal);
         assert!(cfg.port("VOTING_SERVER_PORT").is_ok());
-        assert!(cfg.schema()["SEPOLIA_PRIVATE_KEY"].secret);
+        assert!(cfg.schema()["SEPOLIA_PRIVATE_KEY_FILE"].secret);
+        assert!(cfg.schema()["SEPOLIA_PRIVATE_KEY_FILE"].secret_file);
         assert!(cfg.schema()["EDEVLET_MLDSA_SEED_FILE"].secret_file);
         assert!(!cfg.schema()["ADMIN_MLDSA_PUBLIC_KEY_FILE"].secret_file);
     }

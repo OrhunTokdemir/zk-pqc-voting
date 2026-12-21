@@ -52,8 +52,8 @@ node services/arweave-writer/src/main.mjs preflight   # salt okunur: kredi, ücr
 | Profil | Uçlar | Anahtar | Not |
 |---|---|---|---|
 | `arlocal` | `http://127.0.0.1:$ARLOCAL_PORT` | `DEV_SOLANA_SEED_FILE` (`make keys-dev`) | Testler ve ölçümler; ArLocal paketteki öğe imzalarını doğrulamaz (bilinen sınır). |
-| `turbo-dev` | `upload.services.ar-io.dev`, `ar-io.dev` | `SOLANA_PRIVATE_KEY` (`.env`) | Veri ~3 gün kalır; ücretsiz katman öğe başına ≤5 MiB, cüzdan başına 100 MiB. Yalnızca proje sahibi çalıştırır (`make e2e-turbo-dev`). |
-| `arweave-mainnet` | `upload.ardrive.io`, `arweave.net` | `SOLANA_PRIVATE_KEY` | Kalıcı. `ARWEAVE_MAINNET_MAX_AR > 0` ve terminalde profil adını yazmak gerekir; yazıcı burada ücretli yükleme yapmaz. Yalnızca proje sahibi çalıştırır. |
+| `turbo-dev` | `upload.services.ar-io.dev`, `ar-io.dev` | `SOLANA_PRIVATE_KEY_FILE` (0600 dosya, `make setup-ui`) | Veri ~3 gün kalır; ücretsiz katman öğe başına ≤5 MiB, cüzdan başına 100 MiB. Yalnızca proje sahibi çalıştırır (`make e2e-turbo-dev`). |
+| `arweave-mainnet` | `upload.ardrive.io`, `arweave.net` | `SOLANA_PRIVATE_KEY_FILE` | Kalıcı. `ARWEAVE_MAINNET_MAX_AR > 0` ve terminalde profil adını yazmak gerekir; yazıcı burada ücretli yükleme yapmaz. Yalnızca proje sahibi çalıştırır. |
 
 - Her profilin URL'leri sabittir; yalnızca okuma ağ geçidi aynı profilin listesindeki başka bir adrese
   değiştirilebilir. CI ve uçtan uca test katmanları yalnızca `arlocal`'ı kabul eder.
@@ -69,7 +69,7 @@ npm test --workspace services/arweave-writer   # çevrimdışı: biçim, etiket,
 make test-arweave                               # PostgreSQL + kendi başlattığı ArLocal
 ```
 
-Testler ve ölçümler sahte seçmenlerle ve geliştirme anahtarlarıyla yapılır; gerçek `SOLANA_PRIVATE_KEY`
+Testler ve ölçümler sahte seçmenlerle ve geliştirme anahtarlarıyla yapılır; gerçek Solana anahtarı (`SOLANA_PRIVATE_KEY_FILE`)
 hiçbir testte kullanılmaz.
 
 ## Lisans

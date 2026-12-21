@@ -6,9 +6,13 @@
 //! | profile | chain id | RPC | signer | pricing rules |
 //! |---|---|---|---|---|
 //! | `anvil` | 31337 | `ANVIL_RPC_URL`, loopback only | Anvil's public test key | `ANVIL_HARDFORK` |
-//! | `sepolia` | 11155111 | `SEPOLIA_RPC_URL`, else a public endpoint (S7.1) | `SEPOLIA_PRIVATE_KEY` | Amsterdam |
+//! | `sepolia` | 11155111 | `SEPOLIA_RPC_URL`, else a public endpoint (S7.1) | the key in `SEPOLIA_PRIVATE_KEY_FILE` | Amsterdam |
 //! | `mainnet` | 1 | `MAINNET_RPC_URL` | keystore or Ledger, never a raw key | Osaka |
 //! | `anvil-fork` | the forked chain's | a local Anvil, see [`crate::preview`] | Anvil's test key | the forked chain's |
+//!
+//! The Sepolia key is a file of its own (mode 0600; docs/decisions.md "Faz 13"), read only when a Sepolia
+//! target is built; the configuration holds its path. The old `SEPOLIA_PRIVATE_KEY=` line of `.env` is no longer
+//! read: while it is set, a Sepolia target is refused with the command that moves it (`make wallets-migrate`).
 
 use std::path::PathBuf;
 
@@ -131,7 +135,11 @@ pub struct Settings {
     pub anvil_private_key: Secret,
     pub anvil_hardfork: Fork,
     pub sepolia_rpc_url: Option<Secret>,
-    pub sepolia_private_key: Option<Secret>,
+    /// `SEPOLIA_PRIVATE_KEY_FILE`: the file holding the Sepolia transaction wallet's key (`0x` + 64 hex), or
+    /// `None` (reading works, writing is refused). [`Settings::from_config`] makes a relative path absolute.
+    pub sepolia_key_file: Option<PathBuf>,
+    /// The legacy `SEPOLIA_PRIVATE_KEY` line is still set in `.env`: a Sepolia target is refused.
+    pub legacy_sepolia_key: bool,
     pub sepolia_budget_wei: u128,
     pub sepolia_max_fee_wei: u128,
     pub mainnet_rpc_url: Option<Secret>,
@@ -214,7 +222,8 @@ impl Settings {
             anvil_private_key: Secret::new(req("ANVIL_PRIVATE_KEY")?),
             anvil_hardfork,
             sepolia_rpc_url: secret("SEPOLIA_RPC_URL"),
-            sepolia_private_key: secret("SEPOLIA_PRIVATE_KEY"),
+            sepolia_key_file: opt("SEPOLIA_PRIVATE_KEY_FILE").map(PathBuf::from),
+            legacy_sepolia_key: opt("SEPOLIA_PRIVATE_KEY").is_some(),
             sepolia_budget_wei: amount("SEPOLIA_BUDGET_ETH", units::ETH)?,
             sepolia_max_fee_wei: amount("SEPOLIA_MAX_GAS_GWEI", units::GWEI)?,
             mainnet_rpc_url: secret("MAINNET_RPC_URL"),
@@ -234,7 +243,10 @@ impl Settings {
 
     /// From the repository configuration (`.env`, or `.env.ci` under CI).
     pub fn from_config(c: &zkv_config::Config) -> Result<Self, Error> {
-        Self::from_lookup(zkv_config::is_ci(), |k| c.get(k).map(str::to_owned))
+        let mut s = Self::from_lookup(zkv_config::is_ci(), |k| c.get(k).map(str::to_owned))?;
+        // Relative paths in the configuration are relative to the repository root (`Config::path`).
+        s.sepolia_key_file = s.sepolia_key_file.map(|p| c.root().join(p));
+        Ok(s)
     }
 
     /// The network of the configured profile for a program that only reads (the admin API): the same RPC and
@@ -246,7 +258,7 @@ impl Settings {
         let settings = Self::from_lookup(ci, |key| match key {
             // A required key; this is not one, and it is dropped below.
             "ANVIL_PRIVATE_KEY" => Some("not looked up".into()),
-            "SEPOLIA_PRIVATE_KEY" | "ETHERSCAN_API_KEY" => None,
+            "SEPOLIA_PRIVATE_KEY" | "SEPOLIA_PRIVATE_KEY_FILE" | "ETHERSCAN_API_KEY" => None,
             _ => get(key),
         })?;
         let target = settings.target(settings.profile)?;
@@ -289,7 +301,7 @@ impl Settings {
                     .unwrap_or_else(|| Secret::new(PUBLIC_SEPOLIA_RPC)),
                 chain_id: SEPOLIA_CHAIN_ID,
                 fork: Fork::Amsterdam,
-                signer: self.sepolia_private_key.clone().map(Signer::Key),
+                signer: self.sepolia_signer()?,
             }),
             EthProfile::Mainnet => Ok(Target {
                 profile,
@@ -305,6 +317,33 @@ impl Settings {
                 "anvil-fork is a preview: use the preview command, which starts its own local Anvil",
             )),
         }
+    }
+
+    /// The Sepolia signer: the key read from [`Self::sepolia_key_file`], or `None` when no file is configured.
+    /// Refused while the legacy `.env` line is set, so a key left in `.env` is noticed rather than ignored.
+    fn sepolia_signer(&self) -> Result<Option<Signer>, Error> {
+        const KEY: &str = "SEPOLIA_PRIVATE_KEY_FILE";
+        if self.legacy_sepolia_key {
+            return Err(config(
+                "SEPOLIA_PRIVATE_KEY is set in .env, but .env no longer holds wallet keys: run make \
+                 wallets-migrate (moves it to a 0600 file and sets SEPOLIA_PRIVATE_KEY_FILE)",
+            ));
+        }
+        let Some(path) = &self.sepolia_key_file else {
+            return Ok(None);
+        };
+        // The mode check (0600) and the value-free messages are the configuration loader's.
+        let bytes = zkv_config::read_secret_file(path, KEY).map_err(|e| config(e.message()))?;
+        let text = std::str::from_utf8(&bytes)
+            .map_err(|_| config(format!("{KEY}: the file is not text")))?
+            .trim();
+        let hex = text.strip_prefix("0x").unwrap_or("");
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(config(format!(
+                "{KEY}: invalid format (expected 0x + 64 hex characters)"
+            )));
+        }
+        Ok(Some(Signer::Key(Secret::new(text))))
     }
 
     /// The URL the anvil-fork preview copies: `ETH_FORK_URL`, else `SEPOLIA_RPC_URL`, else the public
@@ -402,7 +441,10 @@ pub(crate) mod tests {
         let get = |profile: &'static str| {
             move |key: &str| match key {
                 "ETH_PROFILE" => Some(profile.to_owned()),
-                "ANVIL_PRIVATE_KEY" | "SEPOLIA_PRIVATE_KEY" | "ETHERSCAN_API_KEY" => {
+                "ANVIL_PRIVATE_KEY"
+                | "SEPOLIA_PRIVATE_KEY"
+                | "SEPOLIA_PRIVATE_KEY_FILE"
+                | "ETHERSCAN_API_KEY" => {
                     panic!("{key} was looked up")
                 }
                 "ANVIL_RPC_URL" => Some("http://127.0.0.1:8545".into()),
@@ -441,5 +483,72 @@ pub(crate) mod tests {
         assert!(settings(&[("PROOF_REGISTRY_ADDRESS", "0x12")], false).is_err());
         let s = settings(&[("NULLIFIER_MODE", "slots")], false).unwrap();
         assert_eq!(s.nullifier_mode, NullifierMode::Slots);
+    }
+
+    /// A temporary directory removed on drop.
+    struct TempDir(std::path::PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("zkv-chain-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        /// Writes `text` to `name` with `mode`; returns the path as text.
+        fn file(&self, name: &str, text: &str, mode: u32) -> String {
+            use std::os::unix::fs::PermissionsExt as _;
+            let p = self.0.join(name);
+            std::fs::write(&p, text).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+            p.to_str().unwrap().to_owned()
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // The Sepolia key comes from its own 0600 file (docs/decisions.md "Faz 13"); Anvil's PUBLIC key #0 stands in
+    // for a real one. No message may carry the file's content.
+    #[cfg(unix)]
+    #[test]
+    fn the_sepolia_key_is_read_from_its_file() {
+        let dir = TempDir::new("sepolia-key");
+        let good = dir.file("good", &format!("{ANVIL_KEY}\n"), 0o600);
+        let s = settings(&[("SEPOLIA_PRIVATE_KEY_FILE", &good)], false).unwrap();
+        let t = s.target(EthProfile::Sepolia).unwrap();
+        match t.signer {
+            Some(Signer::Key(k)) => assert_eq!(k.expose(), ANVIL_KEY), // the newline is trimmed
+            other => panic!("expected a key signer, got {other:?}"),
+        }
+        let msg = |path: &str| {
+            let s = settings(&[("SEPOLIA_PRIVATE_KEY_FILE", path)], false).unwrap();
+            let e = s.target(EthProfile::Sepolia).unwrap_err().to_string();
+            assert!(
+                !e.contains(&ANVIL_KEY[2..20]),
+                "a message carries the key: {e}"
+            );
+            e
+        };
+        assert!(msg(&dir.file("open", ANVIL_KEY, 0o644)).contains("chmod 600"));
+        assert!(msg(&dir.file("short", &ANVIL_KEY[..40], 0o600)).contains("invalid format"));
+        assert!(msg(&dir.file("nohex", &ANVIL_KEY[2..], 0o600)).contains("invalid format"));
+        assert!(msg(dir.0.join("missing").to_str().unwrap()).contains("cannot be read"));
+        // Anvil runs never read the file, so a broken one does not stop them.
+        let s = settings(&[("SEPOLIA_PRIVATE_KEY_FILE", "/nonexistent")], false).unwrap();
+        assert!(s.target(EthProfile::Anvil).is_ok());
+    }
+
+    #[test]
+    fn a_legacy_env_line_is_refused_for_sepolia_only() {
+        let s = settings(&[("SEPOLIA_PRIVATE_KEY", ANVIL_KEY)], false).unwrap();
+        let e = s.target(EthProfile::Sepolia).unwrap_err().to_string();
+        assert!(e.contains("make wallets-migrate"), "{e}");
+        assert!(!e.contains(&ANVIL_KEY[2..20]));
+        assert!(s.target(EthProfile::Anvil).is_ok());
     }
 }

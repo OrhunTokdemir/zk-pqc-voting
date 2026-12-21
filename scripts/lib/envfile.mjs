@@ -13,8 +13,16 @@
 //   `anvil` and `arlocal` profiles are accepted. Same rules as crates/config (shared test cases).
 // - Which keys are secret is read from the `[SIR]` markers in `.env.example`: a comment block that contains
 //   `[SIR]` marks the KEY= lines that directly follow it.
+// - Writing (`updateEnvFile`, for the setup UI and `make wallets-migrate`): only the KEY= lines that change are
+//   touched, every other line (comments, blank lines, order) is kept byte for byte; a missing .env starts as a
+//   copy of .env.example; the new text goes to a temporary file in the same directory, is flushed, and is then
+//   renamed over .env, so a crash leaves either the old or the new file, never half of one; the result is mode
+//   0600. The CI and end-to-end layers are never written.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 const KEY_RE = /^[A-Z][A-Z0-9_]*$/;
@@ -138,4 +146,153 @@ export function loadConfig({ root, env = process.env } = {}) {
     }
   }
   return { source, values, schema };
+}
+
+/**
+ * The text of `value` on a KEY= line, so that `tokenize` reads back exactly `value`. Plain when that is safe;
+ * otherwise in single quotes, or double quotes when the value holds a single quote (the format has no escapes,
+ * so a value with both kinds, or with a line break, cannot be written).
+ */
+export function formatValue(key, value) {
+  if (typeof value !== 'string') throw new EnvFileError(`${key}: the value must be text`);
+  if (/[\r\n\0]/.test(value)) throw new EnvFileError(`${key}: a value cannot contain a line break`);
+  // tokenize trims the value and strips one pair of matching quotes, so a plain value must not start or end
+  // with white space and must not start with a quote.
+  const plain = value === '' || (!/^\s|\s$/.test(value) && !/^['"]/.test(value));
+  if (plain) return value;
+  if (!value.includes("'")) return `'${value}'`;
+  if (!value.includes('"')) return `"${value}"`;
+  throw new EnvFileError(`${key}: a value cannot contain both kinds of quote`);
+}
+
+/** The key of one line of an env file, or null for a comment or blank line (same rules as `tokenize`). */
+function lineKey(raw) {
+  const line = raw.trim();
+  if (line === '' || line.startsWith('#')) return null;
+  const body = line.startsWith('export ') ? line.slice(7).trimStart() : line;
+  return body.slice(0, body.indexOf('=')).trim();
+}
+
+/**
+ * Applies `changes` to the text of an env file and returns the new text. Pure; `updateEnvFile` does the I/O.
+ * - `set`: KEY → value. An existing line is replaced in place (an `export ` prefix is kept); a missing key is
+ *   appended at the end.
+ * - `replace`: OLD → [NEW, value]. The OLD line becomes `NEW=value` in its place (used to move a legacy key);
+ *   when OLD is absent, NEW is set as with `set`.
+ * - `remove`: the lines of these keys are deleted.
+ * @param {string} text
+ * @param {{set?:Record<string,string>, replace?:Record<string,[string,string]>, remove?:string[]}} changes
+ * @returns {{text:string, changed:string[]}} `changed`: the keys whose line changed (names only)
+ */
+export function applyChanges(text, changes, fileName = '.env') {
+  const values = parseEnv(text, fileName); // refuses malformed lines and duplicate keys before anything changes
+  const set = new Map(Object.entries(changes.set ?? {}));
+  const replace = new Map(Object.entries(changes.replace ?? {}));
+  const remove = new Set(changes.remove ?? []);
+  const all = [...set.keys(), ...remove, ...replace.keys(), ...[...replace.values()].map(([k]) => k)];
+  for (const k of all) if (!KEY_RE.test(k)) throw new EnvFileError('not a configuration key (A-Z, 0-9, _)'); // not echoed: it could be a value
+  const targets = [...replace.values()].map(([k]) => k);
+  for (const k of [...set.keys(), ...targets]) {
+    if (remove.has(k) || replace.has(k) || (set.has(k) && targets.includes(k))) {
+      throw new EnvFileError(`${k}: changed twice in one update`);
+    }
+  }
+  // A replacement's new key must not already be on another line, or it would end up twice in the file.
+  for (const [oldKey, [newKey, v]] of replace) {
+    if (!values.has(oldKey)) {
+      set.set(newKey, v);
+      replace.delete(oldKey);
+    } else if (values.has(newKey)) {
+      throw new EnvFileError(`${newKey}: already in ${fileName}; remove ${oldKey} by hand`);
+    }
+  }
+  const changed = new Set();
+  const out = [];
+  const lines = text.split('\n');
+  for (const raw of lines) {
+    const key = lineKey(raw);
+    if (key === null) {
+      out.push(raw);
+      continue;
+    }
+    const cr = raw.endsWith('\r') ? '\r' : '';
+    const prefix = raw.trimStart().startsWith('export ') ? 'export ' : '';
+    if (remove.has(key)) {
+      changed.add(key);
+      continue;
+    }
+    if (replace.has(key)) {
+      const [newKey, v] = replace.get(key);
+      out.push(`${prefix}${newKey}=${formatValue(newKey, v)}${cr}`);
+      changed.add(key).add(newKey);
+      continue;
+    }
+    if (set.has(key)) {
+      const v = set.get(key);
+      if (values.get(key) !== v) {
+        out.push(`${prefix}${key}=${formatValue(key, v)}${cr}`);
+        changed.add(key);
+      } else {
+        out.push(raw); // same value: the line stays byte for byte
+      }
+      set.delete(key);
+      continue;
+    }
+    out.push(raw);
+  }
+  // Keys not in the file yet go at the end, after a final newline.
+  if (set.size) {
+    if (out.length && out[out.length - 1] === '') out.pop(); // the split's empty piece after a final newline
+    for (const [k, v] of set) {
+      out.push(`${k}=${formatValue(k, v)}`);
+      changed.add(k);
+    }
+    out.push('');
+  }
+  const result = out.join('\n');
+  parseEnv(result, fileName); // the result must read back (and have each key once)
+  return { text: result, changed: [...changed] };
+}
+
+/**
+ * Applies `changes` (see `applyChanges`) to `<root>/.env`, starting from `.env.example` when .env does not exist.
+ * Never writes .env.ci or .env.e2e: refuses when the environment selects one of those layers.
+ * @returns {{created:boolean, changed:string[]}} key names only
+ */
+export function updateEnvFile(root, changes, env = process.env) {
+  if (layer(env).locked) throw new EnvFileError('the CI and end-to-end layers (.env.ci, .env.e2e) are never written');
+  const path = join(root, '.env');
+  let text;
+  let created = false;
+  if (existsSync(path)) {
+    // Renaming over a link would replace the link, not the file it points at; refuse rather than surprise.
+    if (!lstatSync(path).isFile()) throw new EnvFileError('.env is not a regular file');
+    text = readFileSync(path, 'utf8');
+  } else {
+    text = readFileSync(join(root, '.env.example'), 'utf8');
+    created = true;
+  }
+  const { text: next, changed } = applyChanges(text, changes, created ? '.env.example' : '.env');
+  if (!created && changed.length === 0) return { created, changed };
+  const tmp = join(root, `.env.tmp-${process.pid}-${randomBytes(4).toString('hex')}`);
+  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+  try {
+    try {
+      const buf = Buffer.from(next, 'utf8');
+      for (let off = 0; off < buf.length;) off += writeSync(fd, buf, off, buf.length - off);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, path);
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* already gone */ }
+    throw e instanceof EnvFileError ? e : new EnvFileError(`.env: cannot be written (${e.code ?? 'error'})`);
+  }
+  // The directory entry: flush it too, so the rename survives a crash (not possible on every platform).
+  try {
+    const dfd = openSync(root, constants.O_RDONLY);
+    try { fsyncSync(dfd); } finally { closeSync(dfd); }
+  } catch { /* best effort */ }
+  return { created, changed };
 }
