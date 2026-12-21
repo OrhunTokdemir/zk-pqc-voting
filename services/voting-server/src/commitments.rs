@@ -46,6 +46,8 @@ pub async fn submit(
     State(state): State<Arc<AppState>>,
     body: Bytes,
 ) -> AppResult<Json<AnyResponse>> {
+    // The start of the recording, for `submission_record_seconds` (crate::decided).
+    let started = std::time::Instant::now();
     let request: AnyRequest = parse_body(&body, |r: &AnyRequest| match r {
         Profiled::Narrow(r) => r.v,
         Profiled::Wide(r) => r.v,
@@ -157,6 +159,7 @@ pub async fn submit(
     // Listen before committing: the worker can only see the job after the commit.
     let ticket = state.decisions.register("commitments", row);
     tx.commit().await?;
+    ticket.recorded(started);
     Counters::bump(&state.counters.commitments_recorded);
 
     ticket.wait(DECISION_WAIT).await;

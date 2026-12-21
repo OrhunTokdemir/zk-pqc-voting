@@ -59,6 +59,8 @@ başlangıcından beri tutulur, bellekte kalır, diske yazılmaz.
 |---|---|---|
 | `commitments_received_total`, `ballots_received_total` | sayaç | Kaydedilen taahhütler ve oylar (ardından işçinin kararını bekler). |
 | `voter_requests_refused_total` | sayaç | Kapının, hız sınırının ya da ucuz bir denetimin kayıttan önce reddettiği seçmen istekleri. |
+| `submission_record_seconds` | histogram (`kind`: `commitment`, `ballot`; s) | Kaydedilen bir gönderimin işleyicinin başından satırının ve işinin commit'ine kadar süresi: denetimler, sorgular, ekleme. Kayıttan önce reddedilenler sayılmaz. |
+| `decision_wait_seconds` | histogram (`kind`, `result`: `decided`, `timeout`; s) | Kaydedilen gönderimin işçinin kararını bekleyişi (en çok 1 s). `decided`: karar (ya da kopan bağlantı) uyandırdı; `timeout`: süre doldu, cihaz durumu sonra sorar. |
 
 ### Doğrulama işçisi (`VERIFIER_WORKER_METRICS_PORT`, 9103)
 
@@ -79,7 +81,9 @@ Kuyruk göstergelerini yalnızca bu işçi yayımlar (her iş türü için), Pro
 işçi her örnekte (en büyük numara, zaman) çiftini bellekte tutar ve en eski işin yaşını, numarasına ilk ulaşan örnekten
 hesaplar. Bir örnek aralığı (5 s) içinde doğrudur ve işçinin başlangıcından eski olamaz.
 
-`ballot_verify_seconds` ile `job_duration_seconds{job="verify_ballot"}` arasındaki fark, bir kararın ispat dışındaki
+Bir gönderimin sunucudaki süresi (`http_request_seconds{route="/v1/ballots"}`) kabaca kaydı ve karar beklemesidir
+(`submission_record_seconds` + `decision_wait_seconds`, ardından satırın bir kez okunması); beklemenin içinde işin kuyrukta
+bekleyişi ve işçinin işi vardır. `ballot_verify_seconds` ile `job_duration_seconds{job="verify_ballot"}` arasındaki fark, bir kararın ispat dışındaki
 süresidir; `queue_depth` ve `pending_age_seconds` kuyrukta bekleyişi gösterir.
 
 ### Aktarıcı ve ağ geçidi (`RELAY_METRICS_PORT` 9105, `OHTTP_GATEWAY_METRICS_PORT` 9104)

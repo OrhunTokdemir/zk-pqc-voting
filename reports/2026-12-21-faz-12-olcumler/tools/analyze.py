@@ -11,7 +11,8 @@ last change of `commitments_received_total`) and the ballot window (`ballots_rec
 - the worker's queue: largest `queue_depth` and `pending_age_seconds` of the job kind (sampled by the worker
   every 5 s);
 - means over the window from histogram sums and counts: the worker's job (`job_duration_seconds`), the proof
-  check alone (`*_verify_seconds`), the voting server's answer to the submission and to the status queries;
+  check alone (`*_verify_seconds`), the voting server's answer to the submission and to the status queries,
+  and (when the server exports them) the submission's recording and its wait for the decision;
 - CPU per process (pidstat, percent of one core) and the machine's run queue, CPU use and swap (vmstat).
 
 Prints Markdown. Only aggregates: the metrics carry no voter value (docs/METRICS.md).
@@ -147,6 +148,15 @@ def main():
         print(f'| Yalnızca ispat denetimi, ortalama (n) | {fmt_ms(vmean)} ms ({vn}) |')
         print(f'| Sunucunun gönderim cevabı, ortalama (n) | {fmt_ms(smean)} ms ({sn}) |')
         print(f'| Sunucunun durum cevabı, ortalama (n) | {fmt_ms(qmean)} ms ({qn}) |')
+        # Added in phase 12 PR 5 (voting server): the submission split into recording and waiting.
+        label = 'commitment' if job == 'verify_commitment' else 'ballot'
+        rmean, rn = mean_over(series, '9102', 'submission_record_seconds', f'{{kind="{label}"}}', lo, hi)
+        if rn:
+            print(f'| Gönderimin kaydı (işleyicinin başından commit\'e), ortalama (n) | {fmt_ms(rmean)} ms ({rn}) |')
+            for result, text in [('decided', 'karar geldi'), ('timeout', 'süre doldu')]:
+                wmean, wn = mean_over(series, '9102', 'decision_wait_seconds',
+                                      f'{{kind="{label}",result="{result}"}}', lo, hi)
+                print(f'| Karar beklemesi, {text}: ortalama (n) | {fmt_ms(wmean)} ms ({wn}) |')
 
         rows = [r for t, r in vm if lo <= t <= hi]
         if rows:
