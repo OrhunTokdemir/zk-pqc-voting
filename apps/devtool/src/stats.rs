@@ -68,6 +68,9 @@ pub struct Summary {
     pub count: usize,
     pub p50: f64,
     pub p90: f64,
+    /// Added in phase 12 (task 7.3 asks for p95); summaries written before it read as 0.
+    #[serde(default)]
+    pub p95: f64,
     pub p99: f64,
     pub max: f64,
     pub mean: f64,
@@ -93,6 +96,7 @@ pub fn summarize(values: &[f64]) -> Option<Summary> {
         count: v.len(),
         p50: percentile(&v, 0.5),
         p90: percentile(&v, 0.9),
+        p95: percentile(&v, 0.95),
         p99: percentile(&v, 0.99),
         max: v[v.len() - 1],
         mean: v.iter().sum::<f64>() / v.len() as f64,

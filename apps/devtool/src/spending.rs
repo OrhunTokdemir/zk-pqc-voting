@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! `spending.json`: what the run's election spent, as the voting database recorded it (docs/decisions.md,
+//! "Harcamaların kaydı": every Ethereum transaction's gas and fee, every Arweave upload's bytes and Turbo
+//! credits), with the USD rates used, so the report turns it into ETH, credits and USD and the same file
+//! always gives the same tables. The rows have the shapes of the panel's election report (`zkv_api::admin`).
+//!
+//! The rates come from admin-api's price feed: live (Coinbase, Turbo) with `PRICE_FEED=live`, the project's
+//! local values with `PRICE_FEED=off` (CI and `make e2e`: no request leaves the machine).
+//!
+//! On Anvil the gas price is artificial and ArLocal charges nothing: the amounts are the shape of a run's
+//! spending, not what it would cost on a real network (phase 14 measures that).
+
+use serde::{Deserialize, Serialize};
+use zkv_api::admin::{RateSource, ReportTotals, ReportTransaction, ReportUploads, UsdRates};
+use zkv_db::spending::Spending;
+
+/// The format name written into `spending.json`.
+pub const SPENDING_FORMAT: &str = "zkv-devtool-spending/v1";
+
+/// wei in one ETH; winc in one Turbo credit.
+const WEI_PER_ETH: f64 = 1e18;
+const WINC_PER_CREDIT: f64 = 1e12;
+
+/// `spending.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpendingFile {
+    /// [`SPENDING_FORMAT`].
+    pub format: String,
+    /// Every recorded Ethereum transaction of the election, in the order they were mined.
+    pub transactions: Vec<ReportTransaction>,
+    /// Arweave uploads by item kind.
+    pub uploads: Vec<ReportUploads>,
+    pub totals: ReportTotals,
+    pub rates: UsdRates,
+}
+
+impl SpendingFile {
+    /// The database's record with the rates read for it.
+    pub fn new(s: Spending, rates: UsdRates) -> Self {
+        let n = |n: i64| u64::try_from(n).unwrap_or(0);
+        Self {
+            format: SPENDING_FORMAT.into(),
+            totals: ReportTotals {
+                transactions: s.transactions.len() as u64,
+                gas: s.gas().to_string(),
+                fee_wei: s.fee_wei().to_string(),
+                upload_bytes: s.upload_bytes().to_string(),
+                winc: s.winc().to_string(),
+            },
+            transactions: s
+                .transactions
+                .into_iter()
+                .map(|t| ReportTransaction {
+                    profile: t.profile,
+                    kind: t.kind,
+                    hash: format!("0x{}", hex::encode(t.tx_hash)),
+                    gas_used: t.gas_used,
+                    gas_price_wei: t.gas_price_wei.to_string(),
+                    fee_wei: t.fee_wei.to_string(),
+                })
+                .collect(),
+            uploads: s
+                .uploads
+                .into_iter()
+                .map(|(kind, u)| ReportUploads {
+                    kind,
+                    items: n(u.items),
+                    uploaded: n(u.uploaded),
+                    unrecorded: n(u.unrecorded),
+                    bytes: u.bytes.to_string(),
+                    winc: u.winc.to_string(),
+                })
+                .collect(),
+            rates,
+        }
+    }
+
+    /// The totals in ETH, credits and USD, and per counted ballot (`None` when nothing was counted).
+    pub fn costs(&self, counted: usize) -> Costs {
+        let eth = amount(&self.totals.fee_wei) / WEI_PER_ETH;
+        let credits = amount(&self.totals.winc) / WINC_PER_CREDIT;
+        let total = Cost {
+            eth,
+            credits,
+            usd_eth: eth * self.rates.eth_usd,
+            usd_credits: credits * self.rates.credit_usd,
+        };
+        let per_ballot = (counted > 0).then(|| {
+            let n = counted as f64;
+            Cost {
+                eth: total.eth / n,
+                credits: total.credits / n,
+                usd_eth: total.usd_eth / n,
+                usd_credits: total.usd_credits / n,
+            }
+        });
+        Costs { total, per_ballot }
+    }
+}
+
+/// A decimal amount of the file (wei, winc, bytes) as a float for display; 0 if it is not a number.
+pub fn amount(text: &str) -> f64 {
+    text.parse::<u128>().map_or(0.0, |x| x as f64)
+}
+
+/// wei → ETH.
+pub fn eth(wei: &str) -> f64 {
+    amount(wei) / WEI_PER_ETH
+}
+
+/// winc → Turbo credits.
+pub fn credits(winc: &str) -> f64 {
+    amount(winc) / WINC_PER_CREDIT
+}
+
+/// The spending in ETH and credits, and their USD values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cost {
+    pub eth: f64,
+    pub credits: f64,
+    pub usd_eth: f64,
+    pub usd_credits: f64,
+}
+
+impl Cost {
+    pub fn usd(&self) -> f64 {
+        self.usd_eth + self.usd_credits
+    }
+}
+
+/// [`SpendingFile::costs`]'s answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Costs {
+    pub total: Cost,
+    pub per_ballot: Option<Cost>,
+}
+
+/// A rate's source in Turkish: "canlı" or "tahmin (yerel kur, <day>)".
+pub fn source_tr(source: RateSource, local_date: &str) -> String {
+    match source {
+        RateSource::Live => "canlı".into(),
+        RateSource::Local => format!("tahmin (yerel kur, {local_date})"),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use zkv_db::spending::{ChainTx, Uploads};
+
+    /// Two transactions and one kind of upload, with 2026-12-20's local rates.
+    pub(crate) fn sample() -> SpendingFile {
+        let tx = |kind: &str, gas: u64, price: u128, b: u8| ChainTx {
+            profile: "anvil".into(),
+            kind: kind.into(),
+            tx_hash: [b; 32],
+            gas_used: gas,
+            gas_price_wei: price,
+            fee_wei: u128::from(gas) * price,
+        };
+        let mut uploads = BTreeMap::new();
+        uploads.insert(
+            "ballot-proof".to_owned(),
+            Uploads {
+                items: 4,
+                uploaded: 4,
+                unrecorded: 0,
+                bytes: 1_600_000,
+                winc: 2_000_000_000_000,
+            },
+        );
+        SpendingFile::new(
+            Spending {
+                transactions: vec![
+                    tx("register", 100_000, 1_000_000_000, 1),
+                    tx("sstore2_write", 900_000, 1_000_000_000, 2),
+                ],
+                uploads,
+            },
+            UsdRates {
+                eth_usd: 1_560.0,
+                eth_source: RateSource::Local,
+                credit_usd: 3.31,
+                credit_source: RateSource::Local,
+                read_at: None,
+                local_date: "2026-12-20".into(),
+            },
+        )
+    }
+
+    #[test]
+    fn totals_and_costs_per_ballot() {
+        let s = sample();
+        assert_eq!(s.totals.transactions, 2);
+        assert_eq!(s.totals.gas, "1000000");
+        assert_eq!(s.totals.fee_wei, "1000000000000000");
+        assert_eq!(s.transactions[0].hash, format!("0x{}", "01".repeat(32)));
+        let c = s.costs(4);
+        // 10^6 gas × 1 gwei = 0.001 ETH = 1.56 USD; 2 credits = 6.62 USD.
+        assert!((c.total.eth - 0.001).abs() < 1e-15);
+        assert!((c.total.usd() - (1.56 + 6.62)).abs() < 1e-9);
+        let p = c.per_ballot.unwrap();
+        assert!((p.credits - 0.5).abs() < 1e-12 && (p.usd() - 8.18 / 4.0).abs() < 1e-9);
+        assert_eq!(s.costs(0).per_ballot, None);
+    }
+
+    #[test]
+    fn the_file_round_trips() {
+        let s = sample();
+        let back: SpendingFile =
+            serde_json::from_slice(&serde_json::to_vec_pretty(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(
+            source_tr(RateSource::Local, "2026-12-20"),
+            "tahmin (yerel kur, 2026-12-20)"
+        );
+    }
+}

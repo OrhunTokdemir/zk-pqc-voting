@@ -30,6 +30,8 @@ zk-pqc-voting-aggregator = { path = "../../services/aggregator" }
 zk-pqc-voting-edevlet-mock = { path = "../../services/edevlet-mock" }
 # The administration's checks before it signs the voting root and the result.
 zk-pqc-voting-admin-cli = { path = "../admin-cli" }
+# The USD rates of a run's spending (spending.json): admin-api's price feed, off in CI and make e2e.
+zk-pqc-voting-admin-api = { path = "../../services/admin-api" }
 zk-pqc-voting-verifier-cli = { path = "../verifier-cli" }
 zkv-api = { workspace = true, features = ["aws-lc"] }
 zkv-chain.workspace = true

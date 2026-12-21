@@ -10,7 +10,7 @@
 use std::process::ExitCode;
 
 use zk_pqc_voting_devtool::args::{self, Command, Conveniences, EXIT_USAGE, USAGE};
-use zk_pqc_voting_devtool::{report, scenario, voter_config};
+use zk_pqc_voting_devtool::{paper, report, scenario, voter_config};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -27,9 +27,9 @@ async fn main() -> ExitCode {
         return ExitCode::from(1);
     };
     match command {
-        Command::Report { dir } => match report::rebuild(&dir) {
-            Ok(()) => {
-                println!("{}", dir.join("report.html").display());
+        Command::Report { dir, out } => match report::build(&dir, out.as_deref(), &root) {
+            Ok(folder) => {
+                println!("{}", folder.display());
                 ExitCode::SUCCESS
             }
             Err(e) => {
@@ -37,6 +37,25 @@ async fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Command::ReportPaper { dirs, out } => {
+            let dirs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+            let written = paper::paper(&dirs).and_then(|text| match &out {
+                Some(file) => std::fs::write(file, text)
+                    .map(|()| println!("{}", file.display()))
+                    .map_err(|e| format!("{}: {e}", file.display())),
+                None => {
+                    print!("{text}");
+                    Ok(())
+                }
+            });
+            match written {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("devtool: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
         Command::VoterConfig(c) => {
             let written = zkv_config::load(&root)
                 .map_err(|e| e.message().to_owned())
@@ -94,6 +113,16 @@ async fn main() -> ExitCode {
                         );
                     }
                     println!("report: {}", dir.join("report.html").display());
+                    // The experiment report under reports/ (--report).
+                    if s.report {
+                        match report::build(&dir, None, &root) {
+                            Ok(folder) => println!("experiment report: {}", folder.display()),
+                            Err(e) => {
+                                eprintln!("devtool: report: {e}");
+                                return ExitCode::from(1);
+                            }
+                        }
+                    }
                     if summary.ok() {
                         ExitCode::SUCCESS
                     } else {

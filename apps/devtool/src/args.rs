@@ -41,7 +41,13 @@ pub const USAGE: &str = "usage:
       --register S             with --guest: publish at once and keep the registration open for S seconds
                                (30 to 3600); the guest may take part or not
       --out DIR                run folder (default data/devtool/runs/<election id>)
-  devtool report <run folder>  rebuild report.html from summary.json and timings.csv
+      --report                 also write the experiment report under reports/ (as devtool report does)
+  devtool report <run folder> [--out DIR]
+                               the experiment report of a run: summary.md, CSV files, SVG charts and
+                               report.html from summary.json, timings.csv, run.json, spending.json (and
+                               verifier.txt); default folder reports/<day>-<eth>-<arweave>-<N>oy-<bb4|bb8>/
+  devtool report-paper [--out FILE] <report folder>...
+                               Markdown tables over the reports, one column per folder (default: printed)
   devtool voter-config --out FILE [--max-delay MS] [--verifier URL]
                                the public keys and addresses built into a development build of the voter
                                application; MS shortens its random wait (dev only); URL is the verifier
@@ -58,9 +64,18 @@ pub const EXIT_USAGE: u8 = 2;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Scenario(Scenario),
-    Report { dir: PathBuf },
+    Report {
+        dir: PathBuf,
+        out: Option<PathBuf>,
+    },
+    ReportPaper {
+        dirs: Vec<PathBuf>,
+        out: Option<PathBuf>,
+    },
     VoterConfig(VoterConfig),
-    VerifierConfig { out: PathBuf },
+    VerifierConfig {
+        out: PathBuf,
+    },
 }
 
 /// `voter-config`.
@@ -108,6 +123,8 @@ pub struct Scenario {
     pub panel: bool,
     /// Run folder; `None` = `data/devtool/runs/<election hex>`.
     pub out: Option<PathBuf>,
+    /// Also write the experiment report under `reports/` (report.rs, `build`).
+    pub report: bool,
 }
 
 /// `--profile`: the proof profile of the run's election.
@@ -155,9 +172,38 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let mut it = args.iter().map(String::as_str);
     match (it.next(), it.next()) {
         (Some("scenario"), Some("full")) => parse_scenario(it.collect()).map(Command::Scenario),
-        (Some("report"), Some(dir)) if it.next().is_none() => Ok(Command::Report {
-            dir: PathBuf::from(dir),
-        }),
+        (Some("report"), Some(dir)) if !dir.starts_with("--") => {
+            match (it.next(), it.next(), it.next()) {
+                (None, _, _) => Ok(Command::Report {
+                    dir: PathBuf::from(dir),
+                    out: None,
+                }),
+                (Some("--out"), Some(out), None) => Ok(Command::Report {
+                    dir: PathBuf::from(dir),
+                    out: Some(PathBuf::from(out)),
+                }),
+                _ => Err("report: <run folder> [--out DIR]".into()),
+            }
+        }
+        (Some("report-paper"), first) => {
+            let mut rest: Vec<&str> = first.into_iter().chain(it).collect();
+            let out = match rest.iter().position(|a| *a == "--out") {
+                Some(n) if n + 1 < rest.len() => {
+                    let out = PathBuf::from(rest[n + 1]);
+                    rest.drain(n..=n + 1);
+                    Some(out)
+                }
+                Some(_) => return Err("report-paper: --out FILE".into()),
+                None => None,
+            };
+            if rest.is_empty() || rest.iter().any(|a| a.starts_with("--")) {
+                return Err("report-paper: [--out FILE] <report folder>...".into());
+            }
+            Ok(Command::ReportPaper {
+                dirs: rest.into_iter().map(PathBuf::from).collect(),
+                out,
+            })
+        }
         (Some("voter-config"), first) => {
             parse_voter_config(first.into_iter().chain(it).collect()).map(Command::VoterConfig)
         }
@@ -212,6 +258,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
         register_secs: None,
         panel: false,
         out: None,
+        report: false,
     };
     // An option that says what the election is like; with `--panel` the person decides that.
     let mut shaped = None;
@@ -225,6 +272,10 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
             }
             "--panel" => {
                 s.panel = true;
+                continue;
+            }
+            "--report" => {
+                s.report = true;
                 continue;
             }
             "--candidates" | "--distribution" | "--group-size" | "--register" => {
@@ -460,9 +511,25 @@ mod tests {
         assert_eq!(
             parse(&args("report data/x")).unwrap(),
             Command::Report {
-                dir: PathBuf::from("data/x")
+                dir: PathBuf::from("data/x"),
+                out: None
             }
         );
+        assert_eq!(
+            parse(&args("report data/x --out r/y")).unwrap(),
+            Command::Report {
+                dir: PathBuf::from("data/x"),
+                out: Some(PathBuf::from("r/y"))
+            }
+        );
+        assert_eq!(
+            parse(&args("report-paper reports/a --out p.md reports/b")).unwrap(),
+            Command::ReportPaper {
+                dirs: vec![PathBuf::from("reports/a"), PathBuf::from("reports/b")],
+                out: Some(PathBuf::from("p.md"))
+            }
+        );
+        assert!(scenario("--voters 8 --report").unwrap().report);
     }
 
     #[test]
@@ -537,6 +604,11 @@ mod tests {
             );
         }
         assert!(parse(&args("report a b")).is_err());
+        assert!(parse(&args("report a --out")).is_err());
+        assert!(parse(&args("report --out x")).is_err());
+        assert!(parse(&args("report-paper")).is_err());
+        assert!(parse(&args("report-paper --out x")).is_err());
+        assert!(parse(&args("report-paper a --bogus")).is_err());
     }
 
     #[test]
