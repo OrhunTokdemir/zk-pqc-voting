@@ -11,10 +11,12 @@
 // deeper checks (is it a valid secp256k1 / Ed25519 key, the derived address) are in scripts/doctor.mjs.
 // Like every repo script, it never prints a value and its error messages never contain one.
 
+import { randomBytes } from 'node:crypto';
 import {
-  closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync,
+  closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync,
+  unlinkSync, writeSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** Error whose message never contains a value. */
 export class WalletError extends Error {
@@ -189,3 +191,21 @@ export function createSecretFile(path, data) {
     closeSync(fd);
   }
 }
+
+/**
+ * Writes `data` to `path` with mode 0600, replacing the file that is there (the setup UI's "replace key"): the
+ * new content goes to a temporary file in the same directory first and is then renamed over `path`, so the old
+ * key stays whole until the new one is on disk. A link at `path` is refused.
+ */
+export function replaceSecretFile(path, data) {
+  if (existsSync(path) && !lstatSync(path).isFile()) throw new WalletError('the wallet file is not a regular file');
+  const tmp = join(dirname(path), `.${basename(path)}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`);
+  createSecretFile(tmp, data);
+  try {
+    renameSync(tmp, path);
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* already gone */ }
+    throw new WalletError(`cannot replace the wallet file (${e.code ?? 'error'})`);
+  }
+}
+

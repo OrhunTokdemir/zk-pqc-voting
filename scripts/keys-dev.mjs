@@ -67,10 +67,15 @@ async function confirmOverwrite(rel) {
   }
 }
 
-export async function run({ root, env = process.env, log = console.log, confirm = confirmOverwrite } = {}) {
+/**
+ * Creates the missing development keys. `only`: a list of config keys to limit it to (the setup UI makes one
+ * group's keys at a time); without it, all of TARGETS.
+ */
+export async function run({ root, env = process.env, log = console.log, confirm = confirmOverwrite, only = null } = {}) {
   const { values } = loadConfig({ root, env });
   const results = [];
   for (const [key, kind] of TARGETS) {
+    if (only && !only.includes(key)) continue;
     const p = values.get(key);
     if (!p) {
       results.push({ key, status: 'skipped (not configured)' });
