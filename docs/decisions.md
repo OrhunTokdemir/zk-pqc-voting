@@ -2584,3 +2584,10 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   `make bench`'in aynısı (x86-64-v3), raporlar 90 gün artifact. 256'nın 16 GB'a sığması ilk çalıştırmada ölçülür (task.md 8.1).
 - **`stats::Summary`'ye p95** eklendi (`#[serde(default)]`; eski özetlerde 0 okunur, rapor yüzdelikleri `timings.csv`'den yeniden
   hesaplar).
+
+### Turbo uyarı eşiği — karar (kullanıcı, 2026-12-21)
+- **Soru:** `WALLET_WARN_TURBO_WINC` (2 × 10¹² winc) BabyBear⁴'ün 1.024 oyluk bir oylamasını (~1,3 × 10¹², tahmin) karşılıyor,
+  BabyBear⁸'inkini (~4,4 × 10¹², tahmin) karşılamıyor. Seçenekler: olduğu gibi · BabyBear⁸'e göre yükselt (önerilen) · eşiği bir
+  sonraki oylamanın tahmini maliyetine bağla.
+- **Karar: yükseltildi, 5 × 10¹² winc** (~16,5 USD, 2026-12-20 kuru); iki profilin de bir oylamasını karşılar. `.env.example` ve
+  `.env.ci`. Kendi `.env`'ini proje sahibi elle günceller. Gerçek Turbo harcaması Faz 14'te ölçülür.
