@@ -639,12 +639,12 @@ pub fn mainnet_rows(i: &Inputs, sep: char) -> Vec<Row> {
         rows.push((
             "Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla".to_owned(),
             format!(
-                "{} gas × {} gwei ({}) = {} ETH ≈ {} USD",
+                "{} gas × {} gwei = {} ETH ≈ {} USD; gas fiyatı {}",
                 grouped(spending::amount(&sp.totals.gas), 0, sep),
                 sig_sep(spending::amount(&m.gas_price_wei) / 1e9, 3, sep),
-                spending::value_source_tr(m.gas_price_source, &m.local_date),
                 sig_sep(eth, 4, sep),
-                sig_sep(usd, 4, sep)
+                sig_sep(usd, 4, sep),
+                spending::value_source_tr(m.gas_price_source, &m.local_date)
             ),
         ));
     }
@@ -656,12 +656,12 @@ pub fn mainnet_rows(i: &Inputs, sep: char) -> Vec<Row> {
         rows.push((
             "Turbo kredisinin SOL karşılığı".to_owned(),
             format!(
-                "{} kredi = {} SOL (1 SOL = {} kredi, {}) ≈ {} USD (1 SOL = {} USD, {})",
+                "{} kredi = {} SOL ≈ {} USD; 1 SOL = {} kredi, {}; 1 SOL = {} USD, {}",
                 sig_sep(spending::credits(&sp.totals.winc), 4, sep),
                 sig_sep(sol, 4, sep),
+                sig_sep(sol * m.sol_usd, 4, sep),
                 grouped(credits_per_sol, 2, sep),
                 spending::value_source_tr(m.winc_per_sol_source, &m.local_date),
-                sig_sep(sol * m.sol_usd, 4, sep),
                 grouped(m.sol_usd, 2, sep),
                 spending::source_tr(m.sol_source, &m.local_date)
             ),

@@ -468,7 +468,7 @@ fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
     h.push_str("</div>");
     let _ = write!(
         h,
-        "<h3>Ethereum işlemleri</h3><div class=\"grid2\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Gas fiyatı (gwei)</th><th class=\"n\">Ücret (ETH)</th></tr>",
+        "<h3>Ethereum işlemleri</h3><p class=\"sub\">Grafik: gas, işlem türüne göre toplam.</p><div class=\"grid2\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Gas fiyatı (gwei)</th><th class=\"n\">Ücret (ETH)</th></tr>",
         charts.get("gas").map_or("", String::as_str)
     );
     for (n, t) in sp.transactions.iter().enumerate() {
@@ -498,7 +498,7 @@ fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
     );
     let _ = write!(
         h,
-        "<h3>Arweave yüklemeleri</h3><div class=\"grid2\"><div>{}</div><table><tr><th>Öğe türü</th><th class=\"n\">Öğe</th><th class=\"n\">Boyut</th><th class=\"n\">Kredi</th></tr>",
+        "<h3>Arweave yüklemeleri</h3><p class=\"sub\">Grafik: yüklenen boyut, MB (1 MB = 10⁶ bayt), öğe türüne göre.</p><div class=\"grid2\"><div>{}</div><table><tr><th>Öğe türü</th><th class=\"n\">Öğe</th><th class=\"n\">Boyut</th><th class=\"n\">Kredi</th></tr>",
         charts.get("uploads").map_or("", String::as_str)
     );
     for u in &sp.uploads {
@@ -572,6 +572,8 @@ th{color:var(--text-secondary);font-weight:500}
 td.n,th.n{text-align:right}
 table.kv td:first-child{color:var(--text-secondary);width:38%}
 tr.total td{font-weight:600;border-top:1px solid var(--axis)}
+td.st{white-space:nowrap}
+.hist + h3{margin-top:20px}
 .tile .value{font-variant-numeric:proportional-nums}
 svg{display:block;max-width:100%;height:auto;overflow:visible}
 svg text{fill:var(--text-secondary);font-size:12px}
@@ -667,7 +669,7 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
     for c in &s.checks {
         let _ = write!(
             h,
-            "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
+            "<tr><td>{}</td><td class=\"st\">{}</td><td>{}</td></tr>",
             esc(&c.name),
             status(c.ok),
             esc(&c.detail)
@@ -716,7 +718,7 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
     h.push_str("</table></section>");
 
     // Histograms and percentiles.
-    h.push_str("<section class=\"card\"><h2>Süre dağılımları</h2><p class=\"sub\">Milisaniye; kesikli çizgiler p50 ve p90.</p><div class=\"hist\">");
+    h.push_str("<section class=\"card\"><h2>Süre dağılımları</h2><p class=\"sub\">Yatay eksen milisaniye, dikey eksen ölçüm sayısı; kesikli çizgiler p50 ve p90.</p><div class=\"hist\">");
     let summaries = tables::stage_summaries(timings);
     for (stage, sum) in &summaries {
         let _ = write!(
@@ -727,7 +729,7 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
             charts.get(stage.as_str()).map_or("", String::as_str)
         );
     }
-    h.push_str("</div><table><tr><th>Ölçüm</th><th class=\"n\">n</th><th class=\"n\">p50</th><th class=\"n\">p90</th><th class=\"n\">p95</th><th class=\"n\">p99</th><th class=\"n\">en büyük</th><th class=\"n\">ortalama</th></tr>");
+    h.push_str("</div><h3>Yüzdelikler (milisaniye)</h3><table><tr><th>Ölçüm</th><th class=\"n\">n</th><th class=\"n\">p50</th><th class=\"n\">p90</th><th class=\"n\">p95</th><th class=\"n\">p99</th><th class=\"n\">en büyük</th><th class=\"n\">ortalama</th></tr>");
     for (stage, x) in &summaries {
         let _ = write!(
             h,
@@ -1007,7 +1009,7 @@ pub(crate) mod tests {
         assert!(md.contains("1 ETH = 1.560,00 USD, tahmin (yerel kur, 2026-12-20)"));
         // Anvil: the gas at mainnet's price (10^6 gas × 0.1 gwei); ArLocal: no SOL row.
         assert!(md.contains(
-            "| Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla | 1.000.000 gas × 0,100 gwei (tahmin (yerel değer, 2026-12-22)) = 0,0001000 ETH ≈ 0,1560 USD |"
+            "| Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla | 1.000.000 gas × 0,100 gwei = 0,0001000 ETH ≈ 0,1560 USD; gas fiyatı tahmin (yerel değer, 2026-12-22) |"
         ));
         assert!(!md.contains("SOL karşılığı"));
         assert!(md.contains("Anvil yerel bir test zinciridir"));
@@ -1110,6 +1112,29 @@ pub(crate) mod tests {
         assert!(parse_timings("stage,ms\nwho,1\n").is_err());
     }
 
+    /// A Sepolia + turbo-dev run: test-network money, the gas at mainnet's price and the credits in SOL.
+    #[test]
+    fn test_network_spending_is_marked_and_estimated() {
+        let mut i = sample();
+        i.summary.eth = "sepolia".into();
+        i.summary.arweave = "turbo-dev".into();
+        let f = files(&i).unwrap();
+        let md = file(&f, "summary.md");
+        assert!(md.contains("Sepolia test ağıdır, harcanan ETH gerçek para değildir"));
+        assert!(md.contains("turbo-dev'in kredisi Solana devnet SOL'uyla alınan test kredisidir"));
+        // 2 credits (four significant digits) at 18.738… credits per SOL = 0.1067 SOL ≈ 6.124 USD at 57.38 USD.
+        assert!(md.contains(
+            "| Turbo kredisinin SOL karşılığı | 2,000 kredi = 0,1067 SOL ≈ 6,124 USD; 1 SOL = 18,74 kredi, tahmin (yerel değer, 2026-12-22); 1 SOL = 57,38 USD, tahmin (yerel kur, 2026-12-22) |"
+        ));
+        assert!(md.contains("Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla"));
+        assert!(file(&f, "report.html").contains("Toplam USD (tahmin)"));
+        // On a main network itself: no estimate rows, no test-network note.
+        i.summary.eth = "mainnet".into();
+        i.summary.arweave = "arweave-mainnet".into();
+        let md = file(&files(&i).unwrap(), "summary.md").to_owned();
+        assert!(!md.contains("Ana ağdaki karşılığı") && !md.contains("gerçek para değil"));
+    }
+
     /// docs/decisions.md, "Rapor ekleri": with this machine's own device, operating system and Postgres
     /// (read as a run reads them), run.json and every file of the report hold neither the machine's host name
     /// nor the user's name or home folder.
@@ -1141,7 +1166,10 @@ pub(crate) mod tests {
         // The model is skipped as a whole, not the name: the same name beside it is found.
         let model = "Maker Thing 5".to_owned();
         let text = vec![("a.txt".to_owned(), b"Maker Thing 5; thing".to_vec())];
-        assert!(leaks_outside(&text, &["Thing".into()], &[model.clone()]).contains(&"a.txt"));
+        assert!(
+            leaks_outside(&text, &["Thing".into()], std::slice::from_ref(&model))
+                .contains(&"a.txt")
+        );
         let text = vec![("a.txt".to_owned(), b"Maker Thing 5".to_vec())];
         assert!(leaks_outside(&text, &["Thing".into()], &[model]).is_empty());
     }
