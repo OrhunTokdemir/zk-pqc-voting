@@ -2606,3 +2606,22 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   izin veren bir seçenek (onay sorusu bunu ve tahmini SOL'u gösterir; yalnızca turbo-dev, ana ağda yok); (2) `--bench` ile
   `--turbo-dev` birlikte: aynı 1.024 ayarıyla deney raporu. Koşuları proje sahibi çalıştırır. Bu fazın 1.024 ölçümleri ArLocal'la kalır
   ("1.024 oyluk ölçümün kapsamı").
+
+### 1.024 oyluk koşular ve BabyBear⁸ kararlarının yavaşlığı — teknik (PR 5, 2026-12-21)
+- **Faz sonu denetimleri:** `heavy.yml`'in ilk çalıştırması (elle, run 50700960949) dört işte de geçti; 256 seçmen 16 GB'a sığdı
+  (en çok 11,5 GB, BabyBear⁴), task.md 8.1'in sorusu gerekmedi. Plonky3-recursion PR #484 hâlâ açık; özyineleme sabiti aynı.
+- **Ölçüm yöntemi:** önce metrikler, sonra neden. Oylama penceresinde servislerin `/metrics`'i saniyede bir, `pidstat` ve `vmstat`
+  ile (`reports/2026-12-21-faz-12-olcumler/tools/`); örnekler `.txt` (`.gitignore` `*.log`'u dışlar). Postgres Docker Desktop'ın
+  sanal makinesinde çalıştığı için CPU'su `qemu-system-x86` olarak görünür.
+- **Yeni metrikler (oylama sunucusu):** `submission_record_seconds` (işleyicinin başından commit'e) ve `decision_wait_seconds`
+  (`result`: `decided` | `timeout`); etiketler sabit, seçmen değeri yok. Gönderimin sunucudaki süresini kayıt ve bekleme olarak böler.
+- **Bulgu:** ispat denetimi iki profilde de ~8–10 ms. BabyBear⁸'de işçinin işi ~20 ms uzun (büyük satır); işçi aynı anda 4 iş
+  yaptığı için aynı gelen hızda (~36–40/s) kuyruk 24–28 işe çıkar, karar ~0,6 s'de gelir (BabyBear⁴'te ~80 ms). devtool'un ölçtüğü
+  3 ve 8 s'nin çoğu devtool'un 32 isteklik sınırında sırada beklemektir (saat sıradan önce başlar). Ayrıntı METRICS'te.
+- **Değiştirilmedi:** kriptografi parametreleri, işçinin eşzamanlılığı (`VERIFIER_CONCURRENCY=4`) ve devtool'un istek sınırı. Bu
+  PR ölçer; gerçek kurulumun işçi ve Postgres ayarı gerçek ağ ölçümleriyle birlikte ele alınır (Faz 14).
+- **devtool:** `run.json`'ın commit'i koşunun başında okunur (eskiden sonunda; uzun koşuda arada yapılan commit yazılıyordu, BabyBear⁸
+  raporunda olduğu gibi). `make report-paper` varsayılan olarak yalnızca `summary.json`'ı olan klasörleri alır
+  (`reports/2026-12-11-stark-profilleri` başka bir ölçümün `run.json`'ını taşır).
+- **Geçersiz sayılan koşular:** işlemci güç adaptörü yüzünden kısıtlıyken (yükte ~800 MHz) yapılan iki tanı koşusu kullanılmadı.
+  BabyBear⁸'in tam koşusunun sonu (makine pilde uyandıktan sonra) METRICS'te ayrıca işaretlendi. Sıcaklık METRICS'e yazılmaz.

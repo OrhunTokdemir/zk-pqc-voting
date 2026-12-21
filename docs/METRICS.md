@@ -575,7 +575,8 @@ aynı ayarlar (2 aday, her enjeksiyondan 10 seçmen). Rapor:
 [`reports/2026-12-20-faz-11b-olcumler/devtool-1024-bb8/`](../reports/2026-12-20-faz-11b-olcumler/devtool-1024-bb8/report.html).
 
 BabyBear⁴ sütunu Faz 8'in koşusudur (2026-12-16, AVX2 derlemesi): aynı gün ve aynı derlemeyle ölçülmedi. BabyBear⁴'ün 1.024 oyluk
-koşusu ve yeniden sayımı Faz 12'de güncel metriklerle ölçülür (karar kaydı, "1.024 oyluk ölçümün kapsamı").
+koşusu ve yeniden sayımı Faz 12'de güncel metriklerle ölçüldü ("Faz 12 ölçümleri", "Yerelde 1.024 seçmen"; karar kaydı, "1.024
+oyluk ölçümün kapsamı").
 
 | Ölçüm | BabyBear⁸ (2026-12-20, AVX-512) | BabyBear⁴ (Faz 8, AVX2) |
 |---|---:|---:|
@@ -591,7 +592,7 @@ koşusu ve yeniden sayımı Faz 12'de güncel metriklerle ölçülür (karar kay
 | Zincir: işlem / gas | 4 / 2,61 M | 11 / 80,0 M |
 | Arweave (ArLocal): öğe / bayt | 1.019 / 411,4 MB | 1.019 / 126,9 MB |
 | devtool tepe belleği | 1.777 MiB | 2.519 MiB |
-| **Bağımsız doğrulayıcının yeniden sayımı** (ArLocal'dan) | **1.014 oy öğesi indirildi ve doğrulandı; bütün denetimlerle 7,4–7,6 s** (3 çalışma) | ölçülmedi (Faz 12) |
+| **Bağımsız doğrulayıcının yeniden sayımı** (ArLocal'dan) | **1.014 oy öğesi indirildi ve doğrulandı; bütün denetimlerle 7,4–7,6 s** (3 çalışma) | Faz 12'de 14,8 s (`--all-layers --recount`) |
 
 - **Sonuç:** 1.014 oy sayıldı (339 / 339 / 336); reddedilenler: 10 imzasız taahhüt, 20 geçersiz ispat (10 bozuk, 10 yanlış kök), 10 çift
   oy ve 10 eşzamanlı ikinci oy. devtool'un 11 son denetimi ve bağımsız doğrulayıcının beklenen dört sonucu (iki kez geçerli; Ethereum
@@ -607,7 +608,8 @@ koşusu ve yeniden sayımı Faz 12'de güncel metriklerle ölçülür (karar kay
 - **Bulgu: BabyBear⁸'de taahhüt ve oy kararları ~28–43 kat yavaş** (p50 5,1 ve 7,7 s; Faz 8'in BabyBear⁴ koşusunda ~0,2 s). Aktarıcıdan
   geçen istek de daha çok: 6.925 (Faz 8'de 3.092). Bunun 1.014'ü Faz 8'de olmayan anket yanıtlarıdır; kalan artış, kararlar 1 s'den
   geç geldiği için cihazların durum sorgularıdır. Tek ispatın doğrulaması birkaç ms sürdüğü için (yukarıdaki native tablo) neden tek
-  başına doğrulama süresi değildir. Nedeni bu PR'da incelenmedi; Faz 12'de iki profilin koşusuyla ölçülür.
+  başına doğrulama süresi değildir. Nedeni Faz 12'de ölçüldü: işçinin kuyruğu ve devtool'un istek sınırı ("Faz 12 ölçümleri",
+  "BabyBear⁸'de kararların yavaşlığının nedeni").
 - **Zincir:** BabyBear⁸ Ethereum'a ispat yazmaz: 3.413 baytlık ispatsız sonuç paketi (2 işlem, 0,94 M gas) ve 1.014 SHA-256(N_e)
   kaydı (2 işlem, 1,67 M gas). BabyBear⁴'te birleşik ispat ve N_e listesi 80,0 M gas'tı.
 
@@ -650,3 +652,85 @@ AMD EPYC 9V45 (runner'ı GitHub seçer; işlemci her koşunun `run.json`'ında).
   değişir (64'te 9,2 s, 256'da 10,7 s). BabyBear⁸'de yalnızca oy ispatları doğrulanır ve süre oy sayısıyla doğrusaldır (~7,5 ms/oy).
 - Runner'ların işlemcileri koşudan koşuya değişir (256 seçmende iki profil farklı işlemcide koştu) ve yerel makineyle karşılaştırılmaz;
   süreler büyüklük gösterir. Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz: harcamalar burada yalnızca biçimdir.
+
+### Yerelde 1.024 seçmen, iki profil (`make bench-heavy`, AVX-512)
+
+`CARGO_BUILD_JOBS=4 make bench-heavy PROFILE=…`: `make bench`'in 1.024 seçmenli hâli, servisler `-C target-cpu=x86-64-v4` ile;
+koşudan sonra bağımsız doğrulayıcı (`verifier-cli election`) yalnızca Anvil ve ArLocal'dan okur. Makine: Intel i7-1165G7 dizüstü
+(4 çekirdek, 8 iş parçacığı), Docker dışında; Postgres Docker Desktop'ın sanal makinesinde (8 sanal çekirdek, 7,8 GB). İki koşu
+art arda, ayrı ayrı (aynı anda değil). Raporlar:
+[`reports/2026-12-21-anvil-arlocal-1024oy-bb4/`](../reports/2026-12-21-anvil-arlocal-1024oy-bb4/report.html) ve
+[`reports/2026-12-21-anvil-arlocal-1024oy-bb8/`](../reports/2026-12-21-anvil-arlocal-1024oy-bb8/report.html); yan yana tablo
+`make report-paper`.
+
+| Ölçüm | BabyBear⁴ | BabyBear⁸ |
+|---|---:|---:|
+| Toplam süre (devtool) | 3.108 s (51,8 dk) | 8.557 s (142,6 dk) |
+| e-Devlet kaydı / izinler ve taahhütler / oylar | 11,0 / 39,4 / 35,4 s | 9,7 / 36,1 / 33,0 s |
+| Kapanıştan sonra | birleştirme 2.614 s, yayın 316 s | yeniden sayım 8.349 s, yayın 7,0 s |
+| İzin ispatı / oy ispatı p50 (8 eşzamanlı) | 304 / 263 ms | 262 / 198 ms |
+| Taahhüt kararı p50 / p90 | 256 / 329 ms | 3.093 / 3.308 ms |
+| Oy kararı p50 / p90 | 217 / 281 ms | 8.056 / 14.895 ms |
+| Aktarıcı üzerinden istek: sayı, p50 / p90 | 4.110, 148 / 280 ms | 4.637, 163 / 1.187 ms |
+| Sayılan oy; reddedilen taahhüt / oy | 1.014; 10 / 40 | 1.014; 10 / 40 |
+| Zincir: işlem / gas | 11 / 82,6 M | 4 / 2,61 M |
+| Arweave (ArLocal): öğe / yüklenen bayt | 1.081 / 153,9 MB | 1.019 / 415,8 MB |
+| Son ispat / zincirdeki paket | 364.998 / 368.612 B | – / 3.413 B |
+| Makinenin belleği: başta / en çok (`run.json`) | 13,3 / 19,6 GB | 11,8 / 19,2 GB |
+| devtool tepe belleği | 2.523 MiB | 1.843 MiB |
+| **Bağımsız doğrulayıcı** (ArLocal'dan): birleşik ispat / `--all-layers --recount` | 10,2 / **14,8 s** | – / **11,4–11,5 s** (2 çalışma) |
+
+- **Sonuç:** iki koşuda da 1.014 oy sayıldı; devtool'un son denetimleri ve bağımsız doğrulayıcının beklenen dört sonucu (iki kez
+  geçerli; Ethereum düğümü olmadan "tam denetlenemedi"; başka anahtarla geçersiz) tuttu.
+- **BabyBear⁴'ün Arweave öğeleri:** 1.014 oy ispatı (125,0 MB) ve 62 ara katman ispatı (25,0 MB; `--all-layers` için), birleşik
+  ispat, oylama ağacı, seçmen ağacı, oy listesi, bildirge. BabyBear⁸'de ara katman yok; oy ispatları 412,1 MB. Kapanıştan sonraki
+  süreyi iki profilde de ArLocal'a yükleme belirler (Faz 11b, "ArLocal'a yükleme bu koşunun darboğazıdır"). BabyBear⁴'te birleştirmenin
+  kendi süresi bu koşuda ayrı ölçülmedi (birleştiricinin günlüğü sonraki koşuda üzerine yazıldı, 9106 örneklenmiyordu).
+- **BabyBear⁸ koşusunda makine iki kez uykuya geçti** (kapak kapandı, toplam 1 sa 42 dk; ikisi de yeniden sayım sırasında).
+  devtool süreleri monoton saatle ölçer (`Instant`, Linux'ta `CLOCK_MONOTONIC`): uykudaki süre sayılmaz. Duvar saatinde koşu
+  4 sa 5 dk sürdü; fark uykuyla tutar. Uykudan sonra koşu kaldığı yerden sürdü ve geçti.
+- **BabyBear⁸ koşusunun sonu kısıtlı işlemcide:** makine ikinci uykudan güç adaptörü takılı değilken uyandı (15:40). Yeniden
+  sayımın son ~42 dakikası, yayın, anket, son denetimler ve bağımsız doğrulayıcı pilde, işlemci kısıtlıyken koştu. Bu yüzden bu
+  satırlar BabyBear⁴'le karşılaştırılmaz: anket 49,4 s (BabyBear⁴'te 23,8 s), son denetimler 12,7 s (3,6 s), bağımsız doğrulayıcı
+  11,4–11,5 s (Faz 11b'de, yine AVX-512 ile, 7,4–7,6 s). Oylama penceresi (12:19–12:21) adaptör takılıyken ölçüldü.
+- **BabyBear⁸ raporunun `run.json`'ındaki commit yanlış:** `6ff4b38` yazar; servisler `96f2655`'ten derlendi (çalışma ağacındaki
+  değişiklikler yalnızca ölçüm araçlarındaydı). devtool commit'i koşunun sonunda okuyordu; artık başında okur.
+- **Faz 11b'nin BabyBear⁸ koşusuyla farkı** (taahhüt ve oy kararı p50 5,1 ve 7,7 s, istek 6.925): o koşuda durum sorgusu çok daha
+  fazlaydı (anket dahil adım başına istekler iki koşuda da ~4.110; kalan ~2.800 durum sorgusu, bu koşuda 527). Darboğaz aynı
+  (aşağıda); iki koşu arasındaki fark ayrıca incelenmedi.
+
+### BabyBear⁸'de kararların yavaşlığının nedeni
+
+Ölçüm: yukarıdaki iki koşunun oylama penceresinde servislerin `/metrics`'i saniyede bir, `pidstat` ve `vmstat` ile birlikte
+([`reports/2026-12-21-faz-12-olcumler/`](../reports/2026-12-21-faz-12-olcumler/), `tools/sample.sh` ve `tools/analyze.py`).
+Sunucudaki sürenin bölünmesi için oylama sunucusuna iki metrik eklendi (`submission_record_seconds`, `decision_wait_seconds`;
+yukarıda, "Oylama sunucusu") ve iki koşu bu metriklerle oylama bitene kadar yeniden koşturuldu (`-diag` klasörleri; kapanıştan
+sonrası yok). Tablo bu tanı koşularındandır (pencere ortalamaları).
+
+| Ölçüm (taahhütler · oylar) | BabyBear⁴ | BabyBear⁸ |
+|---|---:|---:|
+| Gelen gönderim | 37 · 40 /s | 36 · 39 /s |
+| İşçi kuyruğu, en çok iş | 4 · 4 | 24 · 28 |
+| İşçinin işi | 56 · 59 ms | 75 · 78 ms |
+| ↳ yalnızca ispat denetimi | 9,9 · 9,2 ms | 9,1 · 8,0 ms |
+| Sunucunun gönderim cevabı | 173 · 158 ms | 714 · 762 ms |
+| ↳ kayıt (işleyicinin başından commit'e) | 86 · 72 ms | 139 · 103 ms |
+| ↳ kararı bekleme (karar geldi) | 77 · 79 ms | 566 · 654 ms |
+| Postgres'in sanal makinesi, CPU (bir çekirdeğin %) | 162 · 170 | 209 · 228 |
+
+- **Doğrulama neden değil:** ispat denetimi iki profilde de ~8–10 ms. BabyBear⁸'de işçinin işi ~20 ms uzun; işin geri kalanı
+  satırın okunması ve kararın yazılmasıdır (ayrıca ölçülmedi; BabyBear⁸'in satırı ~3,3 kat büyük, ~400 KB).
+- **Sunucu tarafı:** işçi aynı anda 4 iş yapar. Aynı gelen hızda BabyBear⁴'te kuyruk 4'ü geçmez ve karar ~80 ms'de gelir;
+  BabyBear⁸'de kuyruk 24–28 işe çıkar ve karar ~0,6 s'de gelir. Bir gönderim sunucuda ~0,7–0,8 s sürer, bunun ~%85'i bekleme.
+  Tam koşularda (yukarıdaki tablo) sunucunun cevabı BabyBear⁸'de ortalama ~0,96–0,98 s, BabyBear⁴'te ~0,21–0,25 s'ydi.
+- **Ölçülen 3 ve 8 s'nin çoğu devtool'da:** devtool aynı anda en çok 32 istek gönderir (`limits::MAX_IN_FLIGHT`) ve karar süresinin
+  saatini sıraya girmeden önce başlatır (`device.rs`). Sunucu bir gönderime ~1 s verince 32 yer saniyede ~33 gönderime yeter;
+  tam koşunun oylar aşaması bu hızdaydı (33 s'de 1.054 oy). İspatı biten cihazlar yer bekler; 1 s'de karar gelmeyen cihaz
+  250 ms sonra durumu sorar ve o istek de sıraya girer (durum sorguları: BabyBear⁸'de 527, BabyBear⁴'te 0). Aktarıcı ve ağ geçidi
+  hiçbir isteği reddetmedi; istek sayısı adım başına bir istekle tutar (yeniden deneme yok).
+- **Sonuç:** BabyBear⁸'in yavaş kararları bu makinede, bu yükte işçinin kuyruğundan ve devtool'un istek sınırından gelir; kriptografi
+  ya da ispat boyutunun doğrulama süresi değildir. 256 seçmende (saniyede ~33–40 gönderim, `heavy.yml`) kararlar iki profilde de
+  ~40–50 ms'ydi. Gerçek sunucuda işçi sayısı ve eşzamanlılığı (`VERIFIER_CONCURRENCY`, bu koşularda 4) ve sanal makine dışında Postgres bu
+  süreyi belirler; bu ayarlarla ölçüm yapılmadı.
+- Tanı koşularında takas az (oylar penceresinde BabyBear⁸'de ortalama ~1 MB/s giriş, BabyBear⁴'te 0). İşlemci kısıtlıyken (güç
+  adaptörü) yapılan iki ön tanı koşusu kullanılmadı (ispat denetimi ~34 ms; koşular yarıda kaldı).

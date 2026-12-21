@@ -1,0 +1,102 @@
+{
+  "format": "zkv-devtool-spending/v1",
+  "transactions": [
+    {
+      "profile": "anvil",
+      "kind": "sstore2_write",
+      "hash": "0x52d535bfc6efd71d9a2a1b1b27c190ae2309c6aaf0a8f74ea6806b5dea2100e5",
+      "gas_used": 796887,
+      "gas_price_wei": "674366918",
+      "fee_wei": "537394230184266"
+    },
+    {
+      "profile": "anvil",
+      "kind": "register",
+      "hash": "0xfff1c6399316770fabd83eea23e8fbb40a38e3f0ff8817ece8125d1b339f6526",
+      "gas_used": 140809,
+      "gas_price_wei": "592310196",
+      "fee_wei": "83402606388564"
+    },
+    {
+      "profile": "anvil",
+      "kind": "nullifiers_record",
+      "hash": "0xf98d572c404108b7ada76c4ee6a19c41459f2d356fe1ca7d1ef911978083ce79",
+      "gas_used": 1640999,
+      "gas_price_wei": "518618933",
+      "fee_wei": "851053150434067"
+    },
+    {
+      "profile": "anvil",
+      "kind": "nullifiers_close",
+      "hash": "0x13058ffff3a0527d71c000fa718c11cc39324b4608e8d1d7602007c499f42173",
+      "gas_used": 31885,
+      "gas_price_wei": "457337622",
+      "fee_wei": "14582210077470"
+    }
+  ],
+  "uploads": [
+    {
+      "kind": "aggregate-proof",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "4569",
+      "winc": "0"
+    },
+    {
+      "kind": "ballot-list",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "63031",
+      "winc": "0"
+    },
+    {
+      "kind": "ballot-proof",
+      "items": 1014,
+      "uploaded": 1014,
+      "unrecorded": 0,
+      "bytes": "412084118",
+      "winc": "0"
+    },
+    {
+      "kind": "eligibility-tree",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "66006",
+      "winc": "0"
+    },
+    {
+      "kind": "manifest",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "10620",
+      "winc": "0"
+    },
+    {
+      "kind": "voting-tree",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "3531256",
+      "winc": "0"
+    }
+  ],
+  "totals": {
+    "transactions": 4,
+    "gas": "2610580",
+    "fee_wei": "1486432197084367",
+    "upload_bytes": "415759600",
+    "winc": "0"
+  },
+  "rates": {
+    "eth_usd": 1560.0,
+    "eth_source": "local",
+    "credit_usd": 3.31,
+    "credit_source": "local",
+    "read_at": null,
+    "local_date": "2026-12-20"
+  }
+}
