@@ -11,15 +11,52 @@
 //! The payload is an internal row number: it never leaves the system and says nothing about a voter.
 //! If the listening connection drops, notifications sent meanwhile are lost, so every waiting request
 //! is woken; each then reads its row anyway.
+//!
+//! Two histograms split a submission's time (docs/METRICS.md, phase 12): [`RECORD_SECONDS`], from the
+//! handler's start to the commit of the row and its job (checks, queries, insert), and
+//! [`DECISION_WAIT_SECONDS`], the wait that follows, by whether the decision came or the wait ran out.
+//! Their labels are fixed words: no row, election or voter value.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use zkv_metrics::{Histogram, SECONDS};
+
+/// From the start of a submission's handler to the commit of its row and job, by `kind`
+/// (`commitment`, `ballot`). Only submissions that were recorded: refusals before that are not timed.
+pub static RECORD_SECONDS: LazyLock<Histogram> = LazyLock::new(|| {
+    zkv_metrics::histogram(
+        "submission_record_seconds",
+        "Time from the start of a submission to the commit of its row and job, by kind, in seconds.",
+        &["kind"],
+        SECONDS,
+    )
+});
+
+/// A recorded submission's wait for the worker's decision, by `kind` and `result` (`decided`: woken by
+/// the decision or a lost connection; `timeout`: the wait ran out and the device asks again later).
+pub static DECISION_WAIT_SECONDS: LazyLock<Histogram> = LazyLock::new(|| {
+    zkv_metrics::histogram(
+        "decision_wait_seconds",
+        "Time a recorded submission waited for the worker's decision, by kind and result, in seconds.",
+        &["kind", "result"],
+        SECONDS,
+    )
+});
+
+/// The metric label of a table's submissions.
+fn kind_label(table: &str) -> &'static str {
+    match table {
+        "commitments" => "commitment",
+        "ballots" => "ballot",
+        _ => "other",
+    }
+}
 
 type Waiting = Arc<Mutex<HashMap<String, Arc<Notify>>>>;
 
@@ -50,6 +87,7 @@ impl Decisions {
         lock(&self.waiting).insert(key.clone(), notify.clone());
         Ticket {
             key,
+            kind: kind_label(table),
             notify,
             waiting: self.waiting.clone(),
         }
@@ -65,6 +103,8 @@ impl Drop for Decisions {
 /// One request's wait. Unregisters itself when dropped.
 pub struct Ticket {
     key: String,
+    /// The metric label (`commitment`, `ballot`).
+    kind: &'static str,
     notify: Arc<Notify>,
     waiting: Waiting,
 }
@@ -72,10 +112,20 @@ pub struct Ticket {
 impl Ticket {
     /// Returns `true` when the decision (or a lost connection) was signalled, `false` after `timeout`.
     /// A signal that came before this call is kept and makes it return at once.
+    /// The wait is observed in [`DECISION_WAIT_SECONDS`].
     pub async fn wait(&self, timeout: Duration) -> bool {
-        tokio::time::timeout(timeout, self.notify.notified())
+        let started = Instant::now();
+        let decided = tokio::time::timeout(timeout, self.notify.notified())
             .await
-            .is_ok()
+            .is_ok();
+        let result = if decided { "decided" } else { "timeout" };
+        DECISION_WAIT_SECONDS.observe(&[self.kind, result], started.elapsed().as_secs_f64());
+        decided
+    }
+
+    /// Notes that the submission's row and job were committed, `started` being the handler's start.
+    pub fn recorded(&self, started: Instant) {
+        RECORD_SECONDS.observe(&[self.kind], started.elapsed().as_secs_f64());
     }
 }
 

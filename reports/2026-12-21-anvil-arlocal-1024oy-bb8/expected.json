@@ -1,0 +1,21 @@
+{
+  "choices": [
+    "Aday 1",
+    "Aday 2",
+    "Boş oy"
+  ],
+  "election_id": "181f8e6bd51aeb3a4292b051ebabf600ac6cd23b3c7d292d419b503c",
+  "injections": {
+    "double": 10,
+    "invalid": 10,
+    "race": 10,
+    "unsigned": 10,
+    "wrong_root": 10
+  },
+  "tally": [
+    337,
+    340,
+    337
+  ],
+  "valid_ballots": 1014
+}

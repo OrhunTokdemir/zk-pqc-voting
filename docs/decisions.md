@@ -2584,3 +2584,63 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   `make bench`'in aynısı (x86-64-v3), raporlar 90 gün artifact. 256'nın 16 GB'a sığması ilk çalıştırmada ölçülür (task.md 8.1).
 - **`stats::Summary`'ye p95** eklendi (`#[serde(default)]`; eski özetlerde 0 okunur, rapor yüzdelikleri `timings.csv`'den yeniden
   hesaplar).
+
+### Turbo uyarı eşiği — karar (kullanıcı, 2026-12-21)
+- **Soru:** `WALLET_WARN_TURBO_WINC` (2 × 10¹² winc) BabyBear⁴'ün 1.024 oyluk bir oylamasını (~1,3 × 10¹², tahmin) karşılıyor,
+  BabyBear⁸'inkini (~4,4 × 10¹², tahmin) karşılamıyor. Seçenekler: olduğu gibi · BabyBear⁸'e göre yükselt (önerilen) · eşiği bir
+  sonraki oylamanın tahmini maliyetine bağla.
+- **Karar: yükseltildi, 5 × 10¹² winc** (~16,5 USD, 2026-12-20 kuru); iki profilin de bir oylamasını karşılar. `.env.example` ve
+  `.env.ci`. Kendi `.env`'ini proje sahibi elle günceller. Gerçek Turbo harcaması Faz 14'te ölçülür.
+
+### turbo-dev'de 1.024 oy — bulgu ve plan (kullanıcı, 2026-12-21)
+- **Soru (kullanıcı):** ArLocal'a yükleme yavaş; 1.024 oyluk koşular proje sahibinin Solana devnet cüzdanıyla turbo-dev'e yüklenemez mi?
+  Proje sahibinin cüzdanında 100'ü aşkın devnet SOL var.
+- **Bulgu:** bugün yapılamaz. `make e2e-turbo-dev` yazıcıyı `--allow-paid` olmadan başlatır (`scripts/e2e`); yazıcı ilk ücretli
+  yüklemede işi kaydedip durur (Faz 8 kararı). turbo-dev'in ücretsiz katmanı cüzdan (ve /24 IP bloğu) başına ömür boyu 100 MiB'tır;
+  1.024 oy bunu iki profilde de aşar (bu fazın koşuları: BabyBear⁸ ~411 MB, BabyBear⁴ ~152 MB). Ayrıca `--turbo-dev` ile `--bench`
+  birlikte kullanılamaz: turbo-dev koşusu `reports/` altına deney raporu yazmaz. turbo-dev'in ArLocal'dan hızlı olacağı ölçülmedi.
+- **Maliyet (tahmin, Turbo'nun herkese açık fiyatı, 2026-12-21 12:27):** 1 GiB ≈ 11,4 × 10¹² winc; 1 SOL, %35 altyapı ücreti düşülünce
+  ≈ 18,4 × 10¹² winc. BabyBear⁸ koşusu ~4,4 × 10¹² winc ≈ 0,24 SOL, BabyBear⁴ ~1,6 × 10¹² winc ≈ 0,09 SOL (ücretsiz 100 MiB
+  kullanılmamışsa ilk koşudan ~0,06 SOL düşer). Gerçek harcama koşunun `spending.json`'ına yazılır.
+- **Plan (önerilen, kullanıcı not edilmesini istedi):** Faz 14'ün ilk PR'ı. (1) turbo-dev koşusuna açıkça istenince ücretli yüklemeye
+  izin veren bir seçenek (onay sorusu bunu ve tahmini SOL'u gösterir; yalnızca turbo-dev, ana ağda yok); (2) `--bench` ile
+  `--turbo-dev` birlikte: aynı 1.024 ayarıyla deney raporu. Koşuları proje sahibi çalıştırır. Bu fazın 1.024 ölçümleri ArLocal'la kalır
+  ("1.024 oyluk ölçümün kapsamı").
+
+### 1.024 oyluk koşular ve BabyBear⁸ kararlarının yavaşlığı — teknik (PR 5, 2026-12-21)
+- **Faz sonu denetimleri:** `heavy.yml`'in ilk çalıştırması (elle, run 50700960949) dört işte de geçti; 256 seçmen 16 GB'a sığdı
+  (en çok 11,5 GB, BabyBear⁴), task.md 8.1'in sorusu gerekmedi. Plonky3-recursion PR #484 hâlâ açık; özyineleme sabiti aynı.
+- **Ölçüm yöntemi:** önce metrikler, sonra neden. Oylama penceresinde servislerin `/metrics`'i saniyede bir, `pidstat` ve `vmstat`
+  ile (`reports/2026-12-21-faz-12-olcumler/tools/`); örnekler `.txt` (`.gitignore` `*.log`'u dışlar). Postgres Docker Desktop'ın
+  sanal makinesinde çalıştığı için CPU'su `qemu-system-x86` olarak görünür.
+- **Yeni metrikler (oylama sunucusu):** `submission_record_seconds` (işleyicinin başından commit'e) ve `decision_wait_seconds`
+  (`result`: `decided` | `timeout`); etiketler sabit, seçmen değeri yok. Gönderimin sunucudaki süresini kayıt ve bekleme olarak böler.
+- **Bulgu:** ispat denetimi iki profilde de ~8–10 ms. BabyBear⁸'de işçinin işi ~20 ms uzun (büyük satır); işçi aynı anda 4 iş
+  yaptığı için aynı gelen hızda (~36–40/s) kuyruk 24–28 işe çıkar, karar ~0,6 s'de gelir (BabyBear⁴'te ~80 ms). devtool'un ölçtüğü
+  3 ve 8 s'nin çoğu devtool'un 32 isteklik sınırında sırada beklemektir (saat sıradan önce başlar). Ayrıntı METRICS'te.
+- **Değiştirilmedi:** kriptografi parametreleri, işçinin eşzamanlılığı (`VERIFIER_CONCURRENCY=4`) ve devtool'un istek sınırı. Bu
+  PR ölçer; gerçek kurulumun işçi ve Postgres ayarı gerçek ağ ölçümleriyle birlikte ele alınır (Faz 14).
+- **devtool:** `run.json`'ın commit'i koşunun başında okunur (eskiden sonunda; uzun koşuda arada yapılan commit yazılıyordu, BabyBear⁸
+  raporunda olduğu gibi). `make report-paper` varsayılan olarak yalnızca `summary.json`'ı olan klasörleri alır
+  (`reports/2026-12-11-stark-profilleri` başka bir ölçümün `run.json`'ını taşır).
+- **Geçersiz sayılan koşular:** işlemci güç adaptörü yüzünden kısıtlıyken (yükte ~800 MHz) yapılan iki tanı koşusu kullanılmadı.
+  BabyBear⁸'in tam koşusunun sonu (makine pilde uyandıktan sonra) METRICS'te ayrıca işaretlendi. Sıcaklık METRICS'e yazılmaz.
+
+### Raporlarda cihaz bilgisi ve okunaklılık — istek (kullanıcı, 2026-12-21)
+- **İstek:** deney raporları koşulan cihazın bilgisini göstersin: işlemci, RAM, model. Boyutlar okunaklı birimlerle, oyların kapladığı
+  toplam alan, test ağlarında da harcanan miktar ve USD karşılığı; rapor ekranları daha okunaklı. Faz 13'e alındı.
+- **Bugün olan:** `run.json` işlemci modelini, mantıksal çekirdek sayısını, toplam belleği, mimariyi, işletim sistemini ve AVX2 /
+  AVX-512'yi (işlemcide ve derlemede) kaydeder; rapor tablolarında yalnızca işlemci görünür. Cihaz modeli kaydedilmez.
+- **Yapılacak:** cihaz modeli (Linux'ta `/sys/class/dmi/id/` ürün adı ve sürümü, root gerekmez; CI'da runner türü), toplam RAM ve
+  işletim sistemi sürümü `run.json`'a ve raporun "Koşular" tablosuna (`summary.md`, `report.html`, `make report-paper`). Seri numarası,
+  makine adı ve kullanıcı adı yazılmaz.
+- **Önerilen, sorulacak:** bu fazın ölçüm sorunlarından çıkanlar: güç kaynağı (adaptör / pil) ve koşu boyunca işlemci hızı (kısılma
+  sayaçları), koşunun uykuya geçip geçmediği, Postgres'in nerede çalıştığı (Docker Desktop sanal makinesinin çekirdek ve belleği).
+  Sıcaklık rapora girmez.
+- **Boyutlar:** ispat ve paket boyutları bayt yerine kB / MB / GB ile (ondalık, METRICS gibi: 1 kB = 1.000 B); tam bayt CSV'lerde
+  kalır. Yeni satır: oyların kapladığı alan, gönderilen bütün oylar ve sayılan (geçerli) oylar için ayrı; Arweave'deki toplam yanında.
+- **Harcama, test ağlarında da:** Sepolia'da harcanan ETH (gas × ücret) ve Solana devnet'te / turbo-dev'de harcanan SOL ve Turbo
+  kredisi raporda gösterilir; USD karşılığı ana ağ kuruyla hesaplanır ve "test ağı, gerçek para değil; ana ağ kuruyla karşılığı
+  (tahmin)" diye işaretlenir. Sepolia'nın gas fiyatı ana ağınkinden farklıdır: ana ağdaki karşılık için ayrıca o günün ana ağ gas
+  fiyatıyla tahmin (karar Faz 13 planında).
+- **Okunaklılık:** `report.html` ve `summary.md` ekranları gözden geçirilir (tablo düzeni, birimler, başlıklar, grafiklerin etiketleri).

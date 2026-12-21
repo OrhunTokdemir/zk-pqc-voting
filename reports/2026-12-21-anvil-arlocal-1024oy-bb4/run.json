@@ -1,0 +1,41 @@
+{
+  "format": "zkv-devtool-runinfo/v1",
+  "started_utc": "2026-12-21T00:39:44Z",
+  "git": {
+    "commit": "20a0669ce5201a07a963f80870bcd0463979f5e0",
+    "dirty": true
+  },
+  "hardware": {
+    "cpu_model": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "logical_cores": 8,
+    "memory_gb": 30.56436538696289,
+    "cpu_avx2": true,
+    "cpu_avx512f": true,
+    "build_avx2": true,
+    "build_avx512f": true,
+    "arch": "x86_64",
+    "os": "linux"
+  },
+  "in_container": false,
+  "eth_profile": "anvil",
+  "arweave_profile": "arlocal",
+  "proof_profile": "BabyBear⁴",
+  "tree_depth": 10,
+  "group_size": 32,
+  "voters": 1024,
+  "candidates": 2,
+  "direct": false,
+  "injection_shares": {
+    "double": 0.01,
+    "invalid": 0.01,
+    "race": 0.01,
+    "unsigned": 0.01,
+    "wrong_root": 0.01
+  },
+  "seed": null,
+  "randomness": "no seed: voter secrets, the election id and waits come from the operating system's random source; the assignment of votes and injections is deterministic",
+  "memory": {
+    "used_at_start_gb": 13.333587646484375,
+    "peak_used_gb": 19.58802032470703
+  }
+}

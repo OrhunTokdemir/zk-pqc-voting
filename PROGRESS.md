@@ -30,7 +30,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 10 | Admin API ve paneli | bitti (PR #19, #20, #21, #22, #23) |
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
 | 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
-| 12 | Metrikler ve raporlama | sürüyor (PR #39) |
+| 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
 | 13 | Kurulum arayüzü | — |
 | 14 | Gerçek ağ denemeleri | — |
 | 15 | Uçtan uca testler, belgeler, sürüm | — |
@@ -504,7 +504,7 @@ kaydedilir ve oylama raporunda gösterilir (karar kaydı, "Oylama başına harca
 güncel metriklerle (karar kaydı, "1.024 oyluk ölçümün kapsamı"). BabyBear⁸'de taahhüt ve oy kararlarının
 yavaşlığının nedeni (1.024 oyda p50 5,1 ve 7,7 s; [`METRICS.md`](docs/METRICS.md), "Faz 11b ölçümleri").
 
-## Faz 12 — Metrikler ve raporlama (sürüyor)
+## Faz 12 — Metrikler ve raporlama (bitti)
 
 Kararlar karar kaydında ("Faz 12"); metriklerin tanımları [`docs/METRICS.md`](docs/METRICS.md), "Canlı metrikler".
 
@@ -552,4 +552,29 @@ Kararlar karar kaydında ("Faz 12"); metriklerin tanımları [`docs/METRICS.md`]
       (1.024 seçmen, AVX-512), makinede, Docker dışında; bağımsız doğrulayıcının çıktısı rapora giriyor.
 - [x] `heavy.yml`: 64 ve 256 seçmen, iki profil, elle ve haftalık, yalnızca `main`; raporlar artifact.
 
-**Sıradaki:** 5. PR 1.024 oyluk koşular (iki profil) ve BabyBear⁸ kararlarının yavaşlığı.
+**5. PR: 1.024 oyluk koşular ve kararların yavaşlığı** (bitti; PR #43. Karar kaydında "1.024 oyluk koşular ve BabyBear⁸
+kararlarının yavaşlığı")
+
+- [x] Faz sonu denetimleri: `heavy.yml`'in ilk çalıştırması dört işte geçti, 256 seçmen 16 GB'a sığdı (en çok 11,5 GB);
+      Plonky3-recursion PR #484 hâlâ açık.
+- [x] [`docs/METRICS.md`](docs/METRICS.md), "Faz 12 ölçümleri": `heavy.yml`'in 64 ve 256 seçmeni (GitHub, AVX2); yerelde 1.024
+      seçmen, iki profil (`make bench-heavy`, AVX-512) ve bağımsız yeniden sayımları. Raporlar
+      [`reports/2026-12-21-anvil-arlocal-1024oy-bb4/`](reports/2026-12-21-anvil-arlocal-1024oy-bb4/) ve `-bb8/`.
+- [x] BabyBear⁸ kararlarının yavaşlığının nedeni ölçüldü: işçinin kuyruğu ve devtool'un istek sınırı; doğrulama değil. Oylama
+      sunucusunda `submission_record_seconds` ve `decision_wait_seconds`; örnekleyici ve çözümleyici
+      [`reports/2026-12-21-faz-12-olcumler/`](reports/2026-12-21-faz-12-olcumler/).
+- [x] devtool `run.json`'ın commit'ini koşunun başında okuyor; `make report-paper` yalnızca deney klasörlerini alıyor.
+
+**Faz sonu özeti.** Servislerin canlı metrikleri, Prometheus ve Grafana panoları, oylama başına harcamalar ve panelde "Raporlar",
+devtool'un deney raporları (`make bench`, `make bench-heavy`, `make report-paper`, `heavy.yml`) hazır. 1.024 seçmende iki profil
+de 1.014 oyu doğru saydı; bağımsız doğrulayıcı ArLocal'dan BabyBear⁴'ü 14,8 s'de (bütün katmanlar ve yeniden sayım) doğruladı.
+BabyBear⁸'in yavaş kararları bu makinede işçinin kuyruğundan ve ölçüm düzeneğinin istek sınırından geliyor; 256 seçmende kararlar
+iki profilde ~40–50 ms. Yerel koşuların darboğazı ArLocal'a yükleme.
+
+Sonraki fazlara devredilenler:
+- 1.024 oyluk koşuların turbo-dev'e yüklenmesi → Faz 14'ün ilk PR'ı: turbo-dev'de açıkça istenen ücretli yükleme ve `--bench` ile
+  `--turbo-dev` birlikte (karar kaydı, "turbo-dev'de 1.024 oy"). Koşuları proje sahibi çalıştırır.
+- Deney raporları → Faz 13 (karar kaydı, "Raporlarda cihaz bilgisi ve okunaklılık"): koşulan cihazın bilgisi (model, işlemci, RAM,
+  işletim sistemi); boyutlar kB / MB / GB ile ve oyların kapladığı toplam alan; test ağlarında da harcanan ETH, SOL ve kredi, ana ağ
+  kuruyla USD karşılığı (tahmin); rapor ekranlarının okunaklılığı.
+- Gerçek kurulumda işçinin eşzamanlılığı ve Postgres'in ayarı (BabyBear⁸'in karar süresi buna bağlı) → Faz 14, gerçek ağ ölçümleriyle.

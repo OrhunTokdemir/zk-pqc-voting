@@ -592,8 +592,10 @@ async fn full_as<P: Run>(
 ) -> Result<(RunSummary, PathBuf), String> {
     // A fresh, random election id: every run is a new election, also in a reused database schema.
     let mut clock = Clock::new();
-    // run.json: when the run started, and the machine's memory use until it ends (runinfo.rs).
+    // run.json: when the run started, the commit it runs (read now: a long run must not record a commit
+    // made while it ran), and the machine's memory use until it ends (runinfo.rs).
     let started_utc = runinfo::now_utc();
+    let git = runinfo::git(root);
     let memory = runinfo::MemorySampler::start();
     let id = ElectionId::random().map_err(|e| e.to_string())?;
     let hex = id.to_hex();
@@ -1515,7 +1517,7 @@ async fn full_as<P: Run>(
     let run = RunInfo {
         format: runinfo::RUN_FORMAT.into(),
         started_utc,
-        git: runinfo::git(root),
+        git,
         hardware: runinfo::hardware(),
         in_container: runinfo::in_container(),
         eth_profile: summary.eth.clone(),

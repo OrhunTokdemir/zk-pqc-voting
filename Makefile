@@ -172,11 +172,12 @@ report: ## Experiment report of a run folder (RUN=, default the last e2e/bench r
 	cargo run --locked -q -p zk-pqc-voting-devtool -- report $(or $(RUN),data/e2e/run) $(if $(OUT),--out $(OUT))
 
 # Markdown tables for the written report: one column per experiment folder under reports/ (make e2e's own
-# reports/e2e/ left out), into data/report-paper.md.
+# reports/e2e/ left out), into data/report-paper.md. An experiment folder is one with devtool's summary.json:
+# other folders may hold a run.json of another measurement (reports/2026-12-11-stark-profilleri).
 report-paper: ## Markdown tables over the experiment reports under reports/ (REPORTS=folders) into data/report-paper.md
 	@mkdir -p data
 	cargo run --locked -q -p zk-pqc-voting-devtool -- report-paper --out data/report-paper.md \
-	  $(or $(REPORTS),$(filter-out reports/e2e,$(patsubst %/run.json,%,$(wildcard reports/*/run.json))))
+	  $(or $(REPORTS),$(filter-out reports/e2e,$(patsubst %/summary.json,%,$(wildcard reports/*/summary.json))))
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test
