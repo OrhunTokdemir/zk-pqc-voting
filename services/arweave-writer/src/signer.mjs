@@ -16,7 +16,7 @@
 // and are not trusted): every item's content is checked against ML-DSA signatures, digests and proofs.
 // Nothing here prints or logs key material; errors name the config key only.
 
-import { createPrivateKey, createPublicKey } from 'node:crypto';
+import { createPrivateKey, createPublicKey, sign as cryptoSign } from 'node:crypto';
 import bs58 from 'bs58';
 import { HexSolanaSigner } from '@dha-team/arbundles';
 import { ConfigError } from './config.mjs';
@@ -99,5 +99,58 @@ export function loadPublisher(config) {
     return publisherFromSecretKey(raw.toString('utf8'), 'SOLANA_PRIVATE_KEY_FILE');
   } finally {
     raw.fill(0);
+  }
+}
+
+/**
+ * A signer for a Solana TRANSACTION (the turbo-dev top-up, funding.mjs): plain Ed25519 over the message bytes,
+ * by Node's crypto. The data-item signer above cannot do this: arbundles' HexSolanaSigner signs the message's
+ * hex text, which is what ANS-104 type 4 wants and what a Solana transaction does not. The seed becomes a
+ * non-extractable key object and its bytes are zeroed; `getPublicKey` and `signData` are the two methods the
+ * Turbo SDK's Solana funding path calls.
+ * @param {Buffer} seed 32 bytes
+ */
+export function transactionSignerFromSeed(seed) {
+  const publicKey = publicKeyOfSeed(seed);
+  const der = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
+  let key;
+  try {
+    key = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  } finally {
+    der.fill(0);
+  }
+  return {
+    address: bs58.encode(publicKey),
+    getPublicKey: async () => Buffer.from(publicKey),
+    signData: async (data) => cryptoSign(null, Buffer.from(data), key),
+  };
+}
+
+/**
+ * The transaction signer of the configured turbo-dev wallet (SOLANA_PRIVATE_KEY_FILE): the same account that
+ * publishes. Only turbo-dev: the top-up spends devnet SOL and no other profile has one.
+ * @param {ReturnType<import('./config.mjs').writerConfig>} config
+ */
+export function loadTransactionSigner(config) {
+  if (config.profile !== 'turbo-dev') throw new ConfigError('a top-up is for turbo-dev only (devnet SOL)');
+  if (config.secret('SOLANA_PRIVATE_KEY')) throw new ConfigError(legacyMessage('SOLANA_PRIVATE_KEY', 'SOLANA_PRIVATE_KEY_FILE'));
+  if (!config.secret('SOLANA_PRIVATE_KEY_FILE')) {
+    throw new ConfigError('SOLANA_PRIVATE_KEY_FILE: not set (enter the key with make setup-ui; tests never need it)');
+  }
+  const raw = config.secretFile('SOLANA_PRIVATE_KEY_FILE');
+  let decoded;
+  try {
+    try { decoded = Buffer.from(bs58.decode(raw.toString('utf8').trim())); } catch { throw new ConfigError('SOLANA_PRIVATE_KEY_FILE: not base58'); }
+    if (decoded.length !== 64) throw new ConfigError('SOLANA_PRIVATE_KEY_FILE: not a 64-byte Solana secret key');
+    const seed = Buffer.from(decoded.subarray(0, 32));
+    try {
+      if (!publicKeyOfSeed(seed).equals(decoded.subarray(32))) throw new ConfigError('SOLANA_PRIVATE_KEY_FILE: its public half does not match its seed');
+      return transactionSignerFromSeed(seed);
+    } finally {
+      seed.fill(0);
+    }
+  } finally {
+    raw.fill(0);
+    decoded?.fill(0);
   }
 }

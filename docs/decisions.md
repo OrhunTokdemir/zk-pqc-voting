@@ -2807,3 +2807,20 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
 - **Karar (kullanıcı): tahminin 1,5 katı, ama sınıra gelince sorsun.** Koşunun başında tahmin hesaplanır; yazıcı o koşuda harcanan kredi
   sınıra ulaşınca işi kuyrukta bırakıp durur (çıkış kodu 3). `scripts/e2e` terminalde sınırı bir o kadar artırmak isteyip istemediğini
   sorar; "evet" derse yazıcı yeni sınırla yeniden başlar, demezse koşu durur.
+
+### turbo-dev'de ücretli yükleme ve ölçüm — teknik (PR 1, 2026-12-22)
+- **Yazıcı:** `estimate --voters N --profile P` (salt okunur): tahmini bayt = 4 MB + N × seçmen başına bayt (BabyBear⁴ 150 kB,
+  BabyBear⁸ 405 kB; Faz 12'nin 1.024 oyluk koşularından, yukarı yuvarlanmış), Turbo'nun bu bayt ve 1 SOL için fiyatı
+  (`payment.services.ar-io.dev/v1/price/bytes/…`, `/v1/price/solana/…`), SOL karşılığı ve 1,5 kat sınır. Ücretsiz 100 MiB
+  düşülmez. `run --allow-paid --max-winc N`: çalışmada harcanan kredi N'ye ulaşınca iş bitince durur (çıkış kodu 4).
+- **`topup --sol X`** (`src/funding.mjs`, `make turbo-dev-topup SOL=X`): Turbo SDK'nın `TurboAuthenticatedPaymentService.topUpWithTokens`'ı
+  ve `SolanaToken`'ı (yeni bağımlılık yok). İşlem imzası Node'un Ed25519'u ile (`transactionSignerFromSeed`): arbundles'ın
+  `HexSolanaSigner`'ı mesajın hex metnini imzalar, Solana işlemi için olmaz. Denetimler: yalnızca turbo-dev; Solana RPC'nin genesis
+  hash'i devnet'inki (`SOLANA_RPC_URL`, boşsa `api.devnet.solana.com`); bir seferde en çok 1 SOL; bakiye miktar + ücretten az değil;
+  terminalde "topup". `.claude/settings.json` hedefi ve komutu yapay zekâ araçlarına yasaklar.
+- **`scripts/e2e --turbo-dev [--bench N] [--allow-paid]`** (`make e2e-turbo-dev VOTERS=N PAID=1 PROFILE=…`): `--bench` ile ölçümün
+  oylaması ve deney raporu. Servisler durunca bağımsız doğrulayıcı Anvil'den ve turbo-dev ağ geçidinden okur; ağ geçidi öğeleri
+  hemen bulmayabilir, kısa denetim dakikada bir en çok on kez denenir. `--allow-paid`: tahmin onay sorusundan önce gösterilir;
+  yazıcı sınırda durursa betik "evet" ile yeni bir yazıcıyı aynı sınırla başlatır (bir sınır daha harcanabilir).
+- **Denenmedi:** gerçek turbo-dev koşusu ve gerçek `topup` (proje sahibi çalıştırır). Testler sahte servislerle.
+

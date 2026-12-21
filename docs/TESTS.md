@@ -736,11 +736,19 @@ yalnızca oy ispatındadır; N_e 64 (BabyBear⁴) ya da 120 (BabyBear⁸) küç�
 *Karar:* Faz 8, "Öğe biçimi", "Etiketler ve Kind değerleri"; Faz 11b.
 
 ### `services/arweave-writer/test/config.test.mjs`
-**Özet:** Profil uçları sabit; başka ağ geçidi, döngü dışı ArLocal ve CI/e2e'de arlocal dışı profil reddediliyor; sır dosyası 600 olmalı; ana ağ koruması ve komut satırı.
+**Özet:** Profil uçları sabit; başka ağ geçidi, döngü dışı ArLocal ve CI/e2e'de arlocal dışı profil reddediliyor; sır dosyası 600 olmalı; ana ağ koruması ve komut satırı; `estimate` ve `topup` turbo-dev dışında reddediliyor.
 
 Okuma ağ geçidi yalnızca aynı profilin listesindeki adrese değişebilir (benzer görünen alan adı da
 reddedilir). arweave-mainnet bütçesiz kapalıdır ve terminalde onay olmadan açılmaz. Testler gerçek `.env`'i
 açmaz: geçici kopyalar ya da `ZKV_CONFIG=e2e` kullanılır. *İş:* Node. *Karar:* Faz 8, "e2e ayarları"; CLAUDE.md §2.
+
+### `services/arweave-writer/test/funding.test.mjs`
+**Özet:** turbo-dev ücretleri: tahmin (bayt, kredi, SOL, 1,5 kat sınır), harcama sınırında durma, SOL miktarının denetimi, işlem imzası ve `topup`'ın reddettiği durumlar, sahte servislerle.
+
+Sahte Turbo fiyat servisi ve sahte Solana RPC döngü adresinde çalışır; anahtar test için üretilir, ağa hiçbir
+şey gönderilmez. `topup` turbo-dev dışında, terminalsiz, devnet olmayan ağda, yetersiz bakiyede ve yazılı onay
+olmadan reddedilir; onayla ödeme istemcisine tam istenen miktar gider, anahtar ekrana çıkmaz. SDK'nın Solana
+transferi bizim imzalayıcımızla doğrulanır. *İş:* Node. *Karar:* Faz 14, "turbo-dev'de kredi alma ve harcama sınırı".
 
 ### `services/arweave-writer/test/signer.test.mjs`
 **Özet:** Yayıncı anahtarı RFC 8032 vektörüyle doğru; bozuk cüzdan anahtarı yankılanmadan reddediliyor; turbo-dev anahtarı kendi 0600 dosyasından okunuyor, eski `.env` satırı reddediliyor; aynı öğe hep aynı veri öğesi kimliklerini veriyor.

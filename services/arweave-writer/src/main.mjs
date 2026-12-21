@@ -5,10 +5,17 @@
 // (ballot proofs in N_e order).
 //
 // Usage (from the repository root; settings from the env layers, see config.mjs):
-//   node services/arweave-writer/src/main.mjs run [--once] [--allow-paid]
+//   node services/arweave-writer/src/main.mjs run [--once] [--allow-paid [--max-winc N]]
 //       Take `arweave_upload` jobs until stopped (Ctrl+C finishes the current job first). --once stops when
 //       the queue is empty. A Turbo upload that was charged credits stops the writer (exit code 3) unless
-//       --allow-paid is given, which only turbo-dev accepts (devnet credits, no real money).
+//       --allow-paid is given, which only turbo-dev accepts (devnet credits, no real money). With --max-winc
+//       the writer stops (exit code 4) once this run's charges reach N winc; the job stays queued.
+//   node services/arweave-writer/src/main.mjs estimate --voters N --profile babybear4|babybear8
+//       Read only, turbo-dev: the estimated bytes, credits and devnet SOL of such an election, and the
+//       spending limit (1.5 × the estimate) scripts/e2e gives the writer (funding.mjs).
+//   node services/arweave-writer/src/main.mjs topup --sol X
+//       turbo-dev only, the OWNER's own command (make turbo-dev-topup): buys Turbo credits with X devnet SOL
+//       (at most 1) after showing the balances and the owner typing "topup" on a terminal.
 //   node services/arweave-writer/src/main.mjs address
 //       The publisher's Solana address (for the manifest) and its Arweave owner address (for GraphQL).
 //   node services/arweave-writer/src/main.mjs preflight
@@ -17,7 +24,8 @@
 // arweave-mainnet (permanent) also needs ARWEAVE_MAINNET_MAX_AR > 0 and the owner typing the profile name on a
 // terminal; this writer never pays for an upload there. Only the project owner runs it (CLAUDE.md §2).
 //
-// Exit codes: 0 done, 1 runtime error, 2 configuration or usage error, 3 stopped after a paid upload.
+// Exit codes: 0 done, 1 runtime error, 2 configuration or usage error, 3 stopped after a paid upload, 4 stopped
+// at the spending limit (--max-winc).
 // Output never contains a key, a password, an N_e or a ballot's data item id.
 
 import { createHash } from 'node:crypto';
@@ -28,6 +36,7 @@ import bs58 from 'bs58';
 import pg from 'pg';
 import { ConfigError, writerConfig } from './config.mjs';
 import { MAX_CHUNK_BYTES } from './format.mjs';
+import { SpendLimit, creditsText, estimate, topup } from './funding.mjs';
 import { profileLabel, serveMetrics, writerMetrics } from './metrics.mjs';
 import { Waiter, connectionConfig } from './queue.mjs';
 import { loadPublisher } from './signer.mjs';
@@ -43,11 +52,42 @@ class UsageError extends Error {}
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const flags = new Set(rest);
-  for (const f of flags) if (!['--once', '--allow-paid'].includes(f)) throw new UsageError(`unknown option ${f}`);
-  if (!['run', 'address', 'preflight'].includes(command)) throw new UsageError('usage: main.mjs run [--once] [--allow-paid] | address | preflight');
-  if (command !== 'run' && flags.size) throw new UsageError(`${command} takes no options`);
-  return { command, once: flags.has('--once'), allowPaid: flags.has('--allow-paid') };
+  const usage = 'usage: main.mjs run [--once] [--allow-paid [--max-winc N]] | address | preflight | estimate --voters N --profile P | topup --sol X';
+  if (!['run', 'address', 'preflight', 'estimate', 'topup'].includes(command)) throw new UsageError(usage);
+  // Options: flags, and options with one value.
+  const takesValue = { run: ['--max-winc'], estimate: ['--voters', '--profile'], topup: ['--sol'], address: [], preflight: [] }[command];
+  const flagsOf = { run: ['--once', '--allow-paid'], estimate: [], topup: [], address: [], preflight: [] }[command];
+  const flags = new Set();
+  const values = {};
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (flagsOf.includes(a)) {
+      flags.add(a);
+    } else if (takesValue.includes(a)) {
+      if (rest[i + 1] === undefined || rest[i + 1].startsWith('--')) throw new UsageError(`${a} needs a value`);
+      values[a] = rest[i + 1];
+      i += 1;
+    } else {
+      throw new UsageError(`${command}: unknown option ${a}`);
+    }
+  }
+  const out = { command, once: flags.has('--once'), allowPaid: flags.has('--allow-paid'), maxWinc: null };
+  if (values['--max-winc'] !== undefined) {
+    if (!/^[1-9]\d*$/.test(values['--max-winc'])) throw new UsageError('--max-winc: a whole number of winc above zero');
+    if (!out.allowPaid) throw new UsageError('--max-winc goes with --allow-paid');
+    out.maxWinc = BigInt(values['--max-winc']);
+  }
+  if (command === 'estimate') {
+    if (!/^[1-9]\d*$/.test(values['--voters'] ?? '')) throw new UsageError('estimate: --voters N (a whole number above zero)');
+    if (!['babybear4', 'babybear8'].includes(values['--profile'])) throw new UsageError('estimate: --profile babybear4 or babybear8');
+    out.voters = Number(values['--voters']);
+    out.profile = values['--profile'];
+  }
+  if (command === 'topup') {
+    if (values['--sol'] === undefined) throw new UsageError('topup: --sol X (devnet SOL, at most 1)');
+    out.sol = values['--sol'];
+  }
+  return out;
 }
 
 /** The guard for the permanent network: a budget switch and a typed confirmation on a terminal. */
@@ -97,7 +137,26 @@ async function reportWallet(pool, config, publisher, transport, metrics) {
   );
 }
 
-async function run(config, { once, allowPaid }) {
+/**
+ * After a finished job charged `winc`: null to go on, or the exit code to stop with: 3 for a paid upload
+ * without --allow-paid, 4 once the run's charges reach its limit (--max-winc). The job itself is done either
+ * way; the next one stays queued.
+ */
+export function afterCharge(winc, { allowPaid, limit }) {
+  if (winc > 0n && !allowPaid) {
+    log(`the upload was charged ${winc} winc (free tier used up?); stopping. Run with --allow-paid on turbo-dev to go on.`);
+    return 3;
+  }
+  limit.add(winc);
+  if (limit.reached) {
+    // scripts/e2e reads this line (spent and limit, winc) to ask the owner whether to go on.
+    log(`spending limit reached: spent ${limit.spent} of ${limit.max} winc; stopping (the next job stays queued)`);
+    return 4;
+  }
+  return null;
+}
+
+async function run(config, { once, allowPaid, maxWinc = null }) {
   if (allowPaid && config.profile !== 'turbo-dev') throw new ConfigError('--allow-paid is for turbo-dev only');
   await confirmMainnet(config);
   const publisher = loadPublisher(config);
@@ -124,6 +183,8 @@ async function run(config, { once, allowPaid }) {
 
   let code = 0;
   let done = 0;
+  const limit = new SpendLimit(maxWinc);
+  if (maxWinc !== null) log(`spending limit for this run: ${maxWinc} winc (${creditsText(maxWinc)} credits)`);
   const ctx = { profile: config.profile, publisher, transport, metrics };
   try {
     while (!stopping) {
@@ -141,9 +202,9 @@ async function run(config, { once, allowPaid }) {
       // Ballot proofs: no id in the log (the log is not where a ballot's item is looked up).
       const where = r.kind === 'ballot-proof' ? '' : ` index ${r.indexId}`;
       log(`item ${r.item} (${r.kind}): ${r.already ? 'already recorded' : `${r.sent}/${r.items} data items sent`}${where}`);
-      if (r.winc > 0n && !allowPaid) {
-        log(`the upload was charged ${r.winc} winc (free tier used up?); stopping. Run with --allow-paid on turbo-dev to go on.`);
-        code = 3;
+      const stopCode = afterCharge(r.winc, { allowPaid, limit });
+      if (stopCode !== null) {
+        code = stopCode;
         break;
       }
     }
@@ -196,6 +257,12 @@ async function main(argv) {
       return 0;
     }
     if (args.command === 'preflight') return await preflight(config);
+    if (args.command === 'estimate') {
+      if (config.profile !== 'turbo-dev') throw new ConfigError('estimate is for turbo-dev (ARWEAVE_PROFILE=turbo-dev)');
+      console.log(JSON.stringify(await estimate(config.endpoints, args.voters, args.profile)));
+      return 0;
+    }
+    if (args.command === 'topup') return await topup(config, args);
     return await run(config, args);
   } catch (e) {
     if (e instanceof ConfigError || e instanceof UsageError) {
