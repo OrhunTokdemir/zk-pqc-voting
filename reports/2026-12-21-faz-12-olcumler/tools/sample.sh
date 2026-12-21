@@ -7,12 +7,13 @@
 #   tools/sample.sh <out-dir>
 #
 # Writes into <out-dir>:
-#   metrics.log  "<unix s> <metric line>" for the queue, worker, voting server, relay and gateway metrics
+#   metrics.txt  "<unix s> <metric line>" for the queue, worker, voting server, relay and gateway metrics
 #                (loopback /metrics only; the metrics carry no voter value by design, docs/METRICS.md)
-#   cpu.log      pidstat: CPU per process of the run (services, devtool, Anvil, Node: ArLocal and the Arweave
+#   cpu.txt      pidstat: CPU per process of the run (services, devtool, Anvil, Node: ArLocal and the Arweave
 #                writer, whose threads are named "MainThread"; Postgres runs in Docker, and under Docker Desktop
 #                its CPU is the virtual machine's, "qemu-system-x86")
-#   vmstat.log   whole-machine CPU and run queue (r = runnable threads), with a time stamp
+#   vmstat.txt   whole-machine CPU and run queue (r = runnable threads), with a time stamp
+# The files are .txt, not .log: they are measurements kept with the report, and .gitignore keeps *.log out.
 # Temperature is not sampled here: it is not a measurement of the system.
 set -uo pipefail
 
@@ -35,9 +36,9 @@ trap 'exit 0' INT TERM
 
 # pidstat matches the command name (at most 15 characters, hence "verifier-worke" and "qemu-system-x86").
 LC_ALL=C pidstat -u -h -C 'voting-server|verifier-worke|aggregator|edevlet-mock|relay-mock|ohttp-gateway|devtool|postgres|anvil|node|MainThread|qemu-system-x86' 1 \
-  >"$out/cpu.log" &
+  >"$out/cpu.txt" &
 pids+=($!)
-LC_ALL=C vmstat -n -t 1 >"$out/vmstat.log" &
+LC_ALL=C vmstat -n -t 1 >"$out/vmstat.txt" &
 pids+=($!)
 
 while true; do
@@ -45,6 +46,6 @@ while true; do
   for port in 9102 9103 9104 9105; do
     curl -s --max-time 0.5 "http://127.0.0.1:$port/metrics" 2>/dev/null \
       | grep -E "$pattern" | sed "s/^/$now $port /"
-  done >>"$out/metrics.log"
+  done >>"$out/metrics.txt"
   sleep 1
 done

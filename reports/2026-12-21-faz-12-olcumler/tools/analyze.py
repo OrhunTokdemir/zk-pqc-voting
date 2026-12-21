@@ -106,10 +106,10 @@ def main():
     if len(sys.argv) != 2:
         sys.exit('usage: analyze.py <sample-dir>')
     d = Path(sys.argv[1])
-    series = read_metrics(d / 'metrics.log')
-    vm = read_vmstat(d / 'vmstat.log')
+    series = read_metrics(d / 'metrics.txt')
+    vm = read_vmstat(d / 'vmstat.txt')
     day = datetime.fromtimestamp(vm[0][0]).strftime('%Y-%m-%d') if vm else None
-    cpu = read_cpu(d / 'cpu.log', day) if day else []
+    cpu = read_cpu(d / 'cpu.txt', day) if day else []
 
     for kind, counter, route, status, job, verify in [
         ('Taahhütler', 'commitments_received_total', '/v1/commitments', '/v1/commitments/status',
