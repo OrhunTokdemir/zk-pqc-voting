@@ -675,9 +675,9 @@ oylama sunucusu kendileri doğrular.
 *İş:* Rust. *Karar:* Faz 10, "Sonuç imzası".
 
 ### `services/admin-api/src/prices.rs`
-**Özet:** Oylama raporunun USD kurları: Coinbase'in ve Turbo'nun cevapları okunuyor; okunamayan kur 2026-12-20'nin yerel değerine dönüyor ve "yerel" diye işaretleniyor; `PRICE_FEED=off` hiç istek atmıyor.
+**Özet:** Oylama raporunun USD kurları: Coinbase'in ve Turbo'nun cevapları okunuyor; okunamayan kur 2026-12-20'nin yerel değerine dönüyor ve "yerel" diye işaretleniyor; ana ağ fiyatları (Coinbase'in SOL kuru, Turbo'nun 1 SOL'a verdiği winc, JSON-RPC `eth_gasPrice`) okunuyor, bozuk ya da sıfır cevap reddediliyor, okunamayan değer 2026-12-22'nin yerel değerine dönüyor; `PRICE_FEED=off` hiç istek atmıyor.
 
-*İş:* Rust. *Karar:* Faz 12, "Harcamaların USD karşılığı", "Harcamaların kaydı".
+*İş:* Rust. *Karar:* Faz 12, "Harcamaların USD karşılığı", "Harcamaların kaydı"; Faz 13, "Rapor ekleri".
 
 ### `services/admin-api/tests/login.rs`
 **Özet:** Giriş bağlantısı iki dakika içinde tek oturum açıyor; oturum süreyle, boşta kalınca ve çıkışla bitiyor; yalnızca yönetimin imzası giriyor; başka hiçbir uç oturumsuz yanıt vermiyor.
@@ -1042,33 +1042,33 @@ Misafirin hesap dosyası 0600'dür; hesap dosyası ve eski fiş yeni koşudan ö
 Sahte oylama sayfasında (`make demo`) oylamayı bir kişi panelden yayımlayabilir. *İş:* Rust. *Karar:* Faz 10, "Elle deneme".
 
 ### `apps/devtool/src/report.rs`
-**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); oylamanın ispat profilini söylüyor; her grafiğin bir tablosu var; deney raporunun bütün dosyaları (`run.json`, `spending.json`, CSV'ler, `summary.md`, `charts/*.svg`) üretiliyor, PNG ve `voters.json` yok; aynı girdi bayt bayt aynı dosyaları veriyor (dosyalara yazılıp okunduktan sonra da), yalnızca süreleri farklı iki girdinin süre dışı tabloları aynı; klasör adı koşunun gününden ve profilden, başka oylamanın klasörünün üzerine yazılmıyor; `timings.csv` sırasız gidiş-dönüş yapıyor; açık dosyalara konmuş bir seçmen değeri bulunuyor.
+**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); oylamanın ispat profilini söylüyor; her grafiğin bir tablosu var; deney raporunun bütün dosyaları (`run.json`, `spending.json`, CSV'ler, `summary.md`, `charts/*.svg`) üretiliyor, PNG ve `voters.json` yok; aynı girdi bayt bayt aynı dosyaları veriyor (dosyalara yazılıp okunduktan sonra da), yalnızca süreleri farklı iki girdinin süre dışı tabloları aynı; klasör adı koşunun gününden ve profilden, başka oylamanın klasörünün üzerine yazılmıyor; `timings.csv` sırasız gidiş-dönüş yapıyor; açık dosyalara konmuş bir seçmen değeri bulunuyor; cihaz modeli, Postgres'in yeri, boyutlar kB/MB ile, oyların kapladığı alan ve ana ağ gas tahmini rapora giriyor; bu makinenin gerçek cihaz bilgisiyle üretilen `run.json` ve raporun hiçbir dosyası makinenin adını (hostname), kullanıcı adını ya da ev dizinini içermiyor (makinenin adı yalnızca cihaz modelinin bir kelimesiyse modelin içinde), başka yere konan ad bulunuyor.
 
 Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir; `make report` aynı klasörden aynı raporu üretir (task.md
-Faz 12 kabulü). *İş:* Rust. *Karar:* Faz 8, "devtool"; Faz 12, "Deney raporları".
+Faz 12 kabulü). *İş:* Rust. *Karar:* Faz 8, "devtool"; Faz 12, "Deney raporları"; Faz 13, "Rapor ekleri", "Cihaz modeli ve makinenin adı".
 
 ### `apps/devtool/src/charts.rs`
-**Özet:** Sayılar Türkçe biçimde (gruplu, ondalık virgül); ayrı SVG dosyası kendi başına açılıyor (ad alanı, başlık, renkleri yazılı, CSS değişkeni yok) ve kaçışlı.
+**Özet:** Sayılar Türkçe biçimde (gruplu, ondalık virgül); boyutlar ondalık birimlerle (B, kB, MB, GB; aralığın iki ucu tek birimde); ayrı SVG dosyası kendi başına açılıyor (ad alanı, başlık, renkleri yazılı, CSS değişkeni yok) ve kaçışlı.
 
 *İş:* Rust. *Karar:* Faz 12, "S12.1 Raporlama" (ayrı SVG, PNG yok).
 
 ### `apps/devtool/src/tables.rs`
-**Özet:** wei ve winc tam ondalık olarak yazılıyor; CSV alanları gerektiğinde tırnaklı; Markdown hücresinde `|` kaçışlı; doğrulayıcının sonuç satırı okunuyor.
+**Özet:** wei ve winc tam ondalık olarak yazılıyor; CSV alanları gerektiğinde tırnaklı; Markdown hücresinde `|` kaçışlı; doğrulayıcının sonuç satırı okunuyor; süreler dakika ve saatle okunaklı.
 
 *İş:* Rust. *Karar:* Faz 12, "Deney raporları".
 
 ### `apps/devtool/src/runinfo.rs`
-**Özet:** Unix saniyesi UTC tarihine doğru çevriliyor (artık gün dahil); işlemcinin modeli ve AVX2/AVX-512 bayrakları okunuyor; bu depoda commit okunuyor, git deposu olmayan yerde yok.
+**Özet:** Unix saniyesi UTC tarihine doğru çevriliyor (artık gün dahil); işlemcinin modeli ve AVX2/AVX-512 bayrakları okunuyor; bu depoda commit okunuyor, git deposu olmayan yerde yok; cihaz modeli firmware'in yer tutucuları ("To be filled by O.E.M.", "System Version", "1.0") atlanarak kuruluyor; `os-release` ve `docker info`'nun üç alanı okunuyor.
 
-`run.json`'un alanları; seed'in neden hep `null` olduğu modül belgesinde. *İş:* Rust. *Karar:* Faz 12, "Deney raporları".
+`run.json`'un alanları, okunan dosyalar ve seed'in neden hep `null` olduğu modül belgesinde. *İş:* Rust. *Karar:* Faz 12, "Deney raporları"; Faz 13, "Rapor ekleri".
 
 ### `apps/devtool/src/spending.rs`
-**Özet:** Harcama kaydının toplamları, ETH, kredi ve USD karşılıkları ve sayılan oy başına maliyet doğru; dosya gidiş-dönüş yapıyor; yerel kur "tahmin" diye etiketleniyor.
+**Özet:** Harcama kaydının toplamları, ETH, kredi ve USD karşılıkları ve sayılan oy başına maliyet doğru; kredinin SOL karşılığı ve gas'ın ana ağ gas fiyatıyla karşılığı doğru; dosya gidiş-dönüş yapıyor, Faz 13'ten önceki dosya da okunuyor; yerel kur "tahmin" diye etiketleniyor.
 
 *İş:* Rust. *Karar:* Faz 12, "Harcamaların USD karşılığı", "Deney raporları".
 
 ### `apps/devtool/src/paper.rs`
-**Özet:** `make report-paper`: her rapor klasörü bir sütun, her satırda her koşunun hücresi var; Faz 12'den önceki bir koşunun ölçülmeyen değerleri "–"; aynı klasörler aynı metni veriyor.
+**Özet:** `make report-paper`: her rapor klasörü bir sütun, her satırda her koşunun hücresi var; Faz 12'den önceki bir koşunun ölçülmeyen değerleri "–"; cihaz modeli, RAM, boyutlar (kB) ve ana ağ gas tahmini satırları var; aynı klasörler aynı metni veriyor.
 
 *İş:* Rust. *Karar:* Faz 12, "Deney raporları".
 

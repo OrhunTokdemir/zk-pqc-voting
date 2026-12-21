@@ -487,16 +487,25 @@ fn spending_check(s: &zkv_db::spending::Spending, usage: &ChainUsage) -> (bool, 
     )
 }
 
-/// The USD rates of the run's spending: admin-api's price feed, live unless `PRICE_FEED=off` (CI and
-/// `make e2e`; then no request leaves the machine and the project's local values are used).
-async fn usd_rates(config: &Config) -> Result<zkv_api::admin::UsdRates, String> {
+/// The USD rates of the run's spending and the main networks' prices for its estimates (SOL, winc per SOL,
+/// Ethereum mainnet's gas price): admin-api's price feed, live unless `PRICE_FEED=off` (CI and `make e2e`;
+/// then no request leaves the machine and the project's local values are used).
+async fn prices(
+    config: &Config,
+) -> Result<
+    (
+        zkv_api::admin::UsdRates,
+        zk_pqc_voting_admin_api::prices::MainnetPrices,
+    ),
+    String,
+> {
     use zk_pqc_voting_admin_api::prices::Prices;
     let prices = match config.get("PRICE_FEED").unwrap_or("live") {
         "off" => Prices::off(),
         "live" => Prices::live()?,
         _ => return Err("PRICE_FEED: live or off".into()),
     };
-    Ok(prices.rates().await)
+    Ok(tokio::join!(prices.rates(), prices.mainnet()))
 }
 
 /// Transactions and gas the institution's account spent in blocks after `from_block`.
@@ -1047,6 +1056,8 @@ async fn full_as<P: Run>(
     // counted ballot, for the end checks.
     clock.phase("oylar");
     let mut counted: Vec<(P::Nullifier, Vote, [u8; 32])> = Vec::new();
+    // The bytes of the counted ballots' Arweave items (the guest's is added when found).
+    let mut counted_bytes: u64 = 0;
     let mut injected_counted = 0usize;
     // The expected tally, with each race counted by the ballot that won it (see `Assignment::expected`),
     // and how many races each ballot (a, b) won.
@@ -1088,8 +1099,11 @@ async fn full_as<P: Run>(
                     let mut winner = None;
                     for (k, o) in outcomes.iter().enumerate() {
                         match o {
-                            BallotOutcome::Counted { item_sha256 } if winner.is_none() => {
-                                winner = Some((k, *item_sha256));
+                            BallotOutcome::Counted {
+                                item_sha256,
+                                item_bytes,
+                            } if winner.is_none() => {
+                                winner = Some((k, *item_sha256, *item_bytes));
                             }
                             BallotOutcome::Counted { .. } => injected_counted += 1,
                             BallotOutcome::Refused(code) => {
@@ -1097,8 +1111,9 @@ async fn full_as<P: Run>(
                             }
                         }
                     }
-                    let (k, item_sha256) =
+                    let (k, item_sha256, item_bytes) =
                         winner.ok_or("both ballots of a race were refused: one must count")?;
+                    counted_bytes += item_bytes as u64;
                     let vote = if k == 0 { a } else { b };
                     if k == 1 {
                         expected[a.0 as usize] -= 1;
@@ -1111,8 +1126,12 @@ async fn full_as<P: Run>(
             };
             for (k, o) in outcomes.iter().enumerate() {
                 match o {
-                    BallotOutcome::Counted { item_sha256 } if k == must_count => {
+                    BallotOutcome::Counted {
+                        item_sha256,
+                        item_bytes,
+                    } if k == must_count => {
                         counted.push((nullifier, vote, *item_sha256));
+                        counted_bytes += *item_bytes as u64;
                     }
                     BallotOutcome::Refused(code) if k != must_count => {
                         *summary.ballot_refusals.entry(code.clone()).or_default() += 1;
@@ -1252,6 +1271,7 @@ async fn full_as<P: Run>(
     // The guest's ballot: the published entry that no fake voter cast. From here on it is one of the
     // counted ballots, so every check below covers it like the others.
     let mut guest_nullifier = None;
+    let mut guest_sent_bytes: Option<u64> = None;
     if guest.is_some() {
         let items = items.as_ref().and_then(|i| i.as_ref().ok());
         let published = items
@@ -1275,6 +1295,9 @@ async fn full_as<P: Run>(
                 .ok_or("the guest's vote is not a choice")? += 1;
             guest_nullifier = Some(P::nullifier_hex(&nullifier));
             counted.push((nullifier, vote, digest(item)));
+            // The guest's ballot was sent and counted: its item's bytes go into both totals.
+            counted_bytes += item.len() as u64;
+            guest_sent_bytes = Some(item.len() as u64);
             counted.sort_by_key(|c| c.0);
             summary.ballots_counted = counted.len();
             summary.expected_tally = expected.clone();
@@ -1336,6 +1359,19 @@ async fn full_as<P: Run>(
         if let Some((lo, hi)) = timings.size_range(kind) {
             summary.sizes.insert(key.into(), format!("{lo}–{hi}"));
         }
+    }
+    // The space the ballots take (docs/decisions.md, "Raporlarda cihaz bilgisi ve okunaklılık"): every
+    // ballot sent (refused ones too) and the counted ones, each as its Arweave item (`BallotProofItem`).
+    let (mut sent, mut sent_bytes) = timings.size_total(Size::BallotItem);
+    if let Some(b) = guest_sent_bytes {
+        (sent, sent_bytes) = (sent + 1, sent_bytes + b);
+    }
+    for (key, value) in [
+        ("ballots_sent", sent as u64),
+        ("ballots_sent_bytes", sent_bytes),
+        ("ballots_counted_bytes", counted_bytes),
+    ] {
+        summary.sizes.insert(key.into(), value.to_string());
     }
 
     // The (N_e, vote) list this run expects to find published: the counted ballots, sorted by N_e.
@@ -1453,7 +1489,10 @@ async fn full_as<P: Run>(
         summary.check("harcamalar veritabanına kaydedildi", ok, detail);
     }
     let spending = match spent {
-        Ok(s) => Some(SpendingFile::new(s, usd_rates(config).await?)),
+        Ok(s) => {
+            let (rates, mainnet) = prices(config).await?;
+            Some(SpendingFile::new(s, rates, Some(mainnet)))
+        }
         Err(_) => None,
     };
 
@@ -1477,11 +1516,13 @@ async fn full_as<P: Run>(
     // identity and password) and no address. They are rendered, scanned, and only then written; the
     // check's own row carries counts only.
     // (The repository's path is scanned for too: it names the machine's user.)
+    // So are the machine's host name, the user's name and home folder (docs/decisions.md, "Rapor ekleri").
     let mut needles = vec![
         "127.0.0.1".to_owned(),
         "localhost".to_owned(),
         root.display().to_string(),
     ];
+    needles.extend(runinfo::private_names());
     // Both profiles' values: every device registered both K.
     for v in &voters {
         needles.extend([
@@ -1538,6 +1579,11 @@ async fn full_as<P: Run>(
         seed: None,
         randomness: runinfo::RANDOMNESS.into(),
         memory: memory.read(),
+        // `docker info` blocks: off the async threads.
+        postgres: tokio::task::spawn_blocking(runinfo::postgres_host)
+            .await
+            .ok()
+            .flatten(),
     };
     drop(memory);
     let mut inputs = Inputs {
@@ -1548,7 +1594,9 @@ async fn full_as<P: Run>(
         verifier: None,
     };
     let public = crate::report::files(&inputs)?;
-    let leaked = crate::report::leaks(&public, &needles);
+    // The device's model may hold the host name when it is a word of the model's name, and only there.
+    let leaked =
+        crate::report::leaks_outside(&public, &needles, &crate::report::allowed_texts(&inputs));
     inputs.summary.check(
         "açık dosyalarda seçmen değeri ve adres yok",
         leaked.is_empty(),

@@ -12,6 +12,7 @@
 //! spending, not what it would cost on a real network (phase 14 measures that).
 
 use serde::{Deserialize, Serialize};
+use zk_pqc_voting_admin_api::prices::MainnetPrices;
 use zkv_api::admin::{RateSource, ReportTotals, ReportTransaction, ReportUploads, UsdRates};
 use zkv_db::spending::Spending;
 
@@ -33,11 +34,16 @@ pub struct SpendingFile {
     pub uploads: Vec<ReportUploads>,
     pub totals: ReportTotals,
     pub rates: UsdRates,
+    /// SOL's rate, winc per SOL and Ethereum mainnet's gas price, read with the rates (docs/decisions.md,
+    /// "Rapor ekleri"): what a test-network run would cost on the main networks. `None` in runs from before
+    /// phase 13.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mainnet: Option<MainnetPrices>,
 }
 
 impl SpendingFile {
     /// The database's record with the rates read for it.
-    pub fn new(s: Spending, rates: UsdRates) -> Self {
+    pub fn new(s: Spending, rates: UsdRates, mainnet: Option<MainnetPrices>) -> Self {
         let n = |n: i64| u64::try_from(n).unwrap_or(0);
         Self {
             format: SPENDING_FORMAT.into(),
@@ -73,7 +79,23 @@ impl SpendingFile {
                 })
                 .collect(),
             rates,
+            mainnet,
         }
+    }
+
+    /// The Turbo credits spent, in SOL at Turbo's SOL price (what the credits cost in SOL); `None` without
+    /// [`MainnetPrices`].
+    pub fn sol(&self) -> Option<f64> {
+        let per_sol = amount(&self.mainnet.as_ref()?.winc_per_sol);
+        (per_sol > 0.0).then(|| amount(&self.totals.winc) / per_sol)
+    }
+
+    /// The run's gas at Ethereum mainnet's gas price: (ETH, USD at the ETH rate). An estimate: the gas is
+    /// what the contracts used, the price is mainnet's on the run's day.
+    pub fn mainnet_gas_estimate(&self) -> Option<(f64, f64)> {
+        let price = amount(&self.mainnet.as_ref()?.gas_price_wei);
+        let eth = amount(&self.totals.gas) * price / WEI_PER_ETH;
+        Some((eth, eth * self.rates.eth_usd))
     }
 
     /// The totals in ETH, credits and USD, and per counted ballot (`None` when nothing was counted).
@@ -136,12 +158,30 @@ pub struct Costs {
     pub per_ballot: Option<Cost>,
 }
 
-/// A rate's source in Turkish: "canlı" or "tahmin (yerel kur, <day>)".
+/// A USD rate's source in Turkish: "canlı" or "tahmin (yerel kur, <day>)".
 pub fn source_tr(source: RateSource, local_date: &str) -> String {
     match source {
         RateSource::Live => "canlı".into(),
         RateSource::Local => format!("tahmin (yerel kur, {local_date})"),
     }
+}
+
+/// Another value's source (a gas price, winc per SOL): "canlı" or "tahmin (yerel değer, <day>)".
+pub fn value_source_tr(source: RateSource, local_date: &str) -> String {
+    match source {
+        RateSource::Live => "canlı".into(),
+        RateSource::Local => format!("tahmin (yerel değer, {local_date})"),
+    }
+}
+
+/// Test networks: Sepolia and Anvil for Ethereum, turbo-dev and ArLocal for Arweave. Their spending is no
+/// real money; its USD value is at the main network's rate, an estimate.
+pub fn eth_is_test(profile: &str) -> bool {
+    profile != "mainnet"
+}
+
+pub fn arweave_is_test(profile: &str) -> bool {
+    profile != "arweave-mainnet"
 }
 
 #[cfg(test)]
@@ -187,6 +227,9 @@ pub(crate) mod tests {
                 read_at: None,
                 local_date: "2026-12-20".into(),
             },
+            Some(zk_pqc_voting_admin_api::prices::mainnet_prices(
+                None, None, None, 0,
+            )),
         )
     }
 
@@ -204,6 +247,17 @@ pub(crate) mod tests {
         let p = c.per_ballot.unwrap();
         assert!((p.credits - 0.5).abs() < 1e-12 && (p.usd() - 8.18 / 4.0).abs() < 1e-9);
         assert_eq!(s.costs(0).per_ballot, None);
+        // 2 credits at 18.738… × 10^12 winc per SOL; 10^6 gas at 0.1 gwei = 0.0001 ETH = 0.156 USD.
+        assert!((s.sol().unwrap() - 2e12 / 18_738_207_433_997.0).abs() < 1e-12);
+        let (eth, usd) = s.mainnet_gas_estimate().unwrap();
+        assert!((eth - 0.0001).abs() < 1e-15 && (usd - 0.156).abs() < 1e-9);
+        let mut old = s.clone();
+        old.mainnet = None;
+        assert_eq!((old.sol(), old.mainnet_gas_estimate()), (None, None));
+        // A file from before phase 13 has no "mainnet": it still reads.
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(!text.contains("mainnet"));
+        assert_eq!(serde_json::from_str::<SpendingFile>(&text).unwrap(), old);
     }
 
     #[test]

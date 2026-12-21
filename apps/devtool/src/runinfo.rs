@@ -10,7 +10,20 @@
 //! carries which injection and who votes for what follow from the options alone (largest remainder,
 //! round-robin; `scenario::assign`). `seed` is therefore always `null`, and `randomness` says why.
 //!
-//! Nothing here identifies a voter or the machine's user: no path, host name, address or account.
+//! **The device** (docs/decisions.md, "Rapor ekleri"): only its model (maker and model name), the CPU, the
+//! memory and the operating system, and where Postgres ran (Docker Engine on the machine, or Docker
+//! Desktop's virtual machine with its cores and memory). What is read, and nothing else:
+//! - `/sys/class/dmi/id/{sys_vendor,product_name,product_version}` (readable without root; the serial
+//!   number and the UUID beside them are never opened); on GitHub Actions the runner's kind instead
+//!   (`RUNNER_ENVIRONMENT`, `ImageOS`, `RUNNER_ARCH`);
+//! - `/proc/cpuinfo` (`model name`, `flags`) and `/proc/meminfo` (`MemTotal`, `MemAvailable`);
+//! - `/etc/os-release` (`PRETTY_NAME`) and `/proc/sys/kernel/osrelease`;
+//! - `docker info --format '{{.OperatingSystem}}|{{.NCPU}}|{{.MemTotal}}'`: three fields only (no
+//!   `docker inspect`, no `docker compose config`: they can print settings).
+//!
+//! Nothing here identifies a voter or the machine's user: no serial number, UUID, host name, user name,
+//! IP or MAC address, or home folder path. The report's test checks every file against this machine's
+//! own host name and user name ([`private_names`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -57,6 +70,9 @@ pub struct RunInfo {
     pub randomness: String,
     /// The whole machine's memory during the run (all processes, not only devtool's).
     pub memory: MemoryUse,
+    /// Where Postgres ran; `None` when Docker could not be asked (and in runs from before phase 13).
+    #[serde(default)]
+    pub postgres: Option<PostgresHost>,
 }
 
 /// The code the run used.
@@ -86,6 +102,31 @@ pub struct Hardware {
     /// `x86_64`, `aarch64`, …; `linux`, …
     pub arch: String,
     pub os: String,
+    /// The maker and model (`LENOVO ThinkPad X1 Carbon Gen 9 (20XW0055UK)`), or the CI runner's kind
+    /// (`GitHub Actions (github-hosted, ubuntu24, X64)`); `None` when neither is known (runs from before
+    /// phase 13 too).
+    #[serde(default)]
+    pub device_model: Option<String>,
+    /// The operating system's name and kernel (`Ubuntu 26.04.1 LTS, Linux 7.0.0-48-generic`).
+    #[serde(default)]
+    pub os_version: Option<String>,
+}
+
+/// Where the voting database ran: Docker Engine on this machine, or Docker Desktop's virtual machine.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PostgresHost {
+    /// `docker-desktop` or `docker-engine`.
+    pub engine: String,
+    /// The cores and the memory Docker reports: the virtual machine's on Docker Desktop, the machine's on
+    /// Docker Engine.
+    pub cpus: Option<u32>,
+    pub memory_bytes: Option<u64>,
+}
+
+impl PostgresHost {
+    pub fn is_desktop(&self) -> bool {
+        self.engine == "docker-desktop"
+    }
 }
 
 /// The machine's memory use: `MemTotal − MemAvailable`, sampled once a second.
@@ -132,7 +173,169 @@ pub fn hardware() -> Hardware {
         build_avx512f: cfg!(target_feature = "avx512f"),
         arch: std::env::consts::ARCH.into(),
         os: std::env::consts::OS.into(),
+        device_model: device_model(),
+        os_version: os_version(),
     }
+}
+
+/// The device's model: on GitHub Actions the runner's kind, elsewhere the firmware's maker and model.
+fn device_model() -> Option<String> {
+    if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        let parts: Vec<String> = ["RUNNER_ENVIRONMENT", "ImageOS", "RUNNER_ARCH"]
+            .iter()
+            .filter_map(|k| var(k))
+            .collect();
+        return Some(if parts.is_empty() {
+            "GitHub Actions".to_owned()
+        } else {
+            format!("GitHub Actions ({})", parts.join(", "))
+        });
+    }
+    let dmi = |f: &str| std::fs::read_to_string(Path::new("/sys/class/dmi/id").join(f)).ok();
+    model_name(
+        dmi("sys_vendor").as_deref(),
+        dmi("product_name").as_deref(),
+        dmi("product_version").as_deref(),
+    )
+}
+
+/// The firmware's strings as one name: `maker version (name)` when the version is the model's marketing
+/// name (Lenovo puts it there, and the machine type in the name), else `maker name`. The placeholders
+/// that firmware leaves in these fields ("To be filled by O.E.M.", "System Version", "1.0", …) are dropped.
+fn model_name(vendor: Option<&str>, name: Option<&str>, version: Option<&str>) -> Option<String> {
+    fn real(s: Option<&str>) -> Option<String> {
+        let s = s?.trim();
+        let low = s.to_ascii_lowercase();
+        let placeholder = s.is_empty()
+            || [
+                "none",
+                "default string",
+                "not applicable",
+                "not specified",
+                "not available",
+                "unknown",
+                "system product name",
+                "system version",
+                "system manufacturer",
+                "type1productconfigid",
+                "invalid",
+            ]
+            .contains(&low.as_str())
+            || low.contains("o.e.m")
+            || low.contains("filled by")
+            // Version numbers ("1.0", "0.1", "x.x"), not names.
+            || s.chars().all(|c| c.is_ascii_digit() || c == '.' || c == 'x' || c == 'X');
+        (!placeholder).then(|| s.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+    let (vendor, name, version) = (real(vendor), real(name), real(version));
+    let model = match (name, version) {
+        // The version holds letters and a space: a marketing name ("ThinkPad X1 Carbon Gen 9").
+        (Some(n), Some(v)) if v.contains(' ') && v != n => format!("{v} ({n})"),
+        (Some(n), _) => n,
+        (None, Some(v)) => v,
+        (None, None) => return vendor,
+    };
+    Some(match vendor {
+        Some(m) if !model.to_lowercase().starts_with(&m.to_lowercase()) => format!("{m} {model}"),
+        _ => model,
+    })
+}
+
+/// The operating system's `PRETTY_NAME` and the kernel's release.
+fn os_version() -> Option<String> {
+    let pretty = std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|t| pretty_name(&t));
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .ok()
+        .map(|k| k.trim().to_owned())
+        .filter(|k| !k.is_empty());
+    match (pretty, kernel) {
+        (Some(p), Some(k)) => Some(format!("{p}, Linux {k}")),
+        (Some(p), None) => Some(p),
+        (None, Some(k)) => Some(format!("Linux {k}")),
+        (None, None) => None,
+    }
+}
+
+/// `PRETTY_NAME="Ubuntu 26.04.1 LTS"` → `Ubuntu 26.04.1 LTS`.
+fn pretty_name(os_release: &str) -> Option<String> {
+    os_release
+        .lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// Where Postgres runs, from `docker info` (three fields; at most 10 s). `None` when Docker does not answer.
+pub fn postgres_host() -> Option<PostgresHost> {
+    let mut child = std::process::Command::new("docker")
+        .args([
+            "info",
+            "--format",
+            "{{.OperatingSystem}}|{{.NCPU}}|{{.MemTotal}}",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    // A stopped Docker Desktop can keep the client waiting: give it 10 s.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(_)) | Err(_) => return None,
+            Ok(None) if std::time::Instant::now() > deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
+    parse_docker_info(&out)
+}
+
+/// `Docker Desktop|8|7940894720` → Docker Desktop, 8 cores, 7.94 GB. The operating system's name only
+/// decides the engine; it is not kept.
+fn parse_docker_info(text: &str) -> Option<PostgresHost> {
+    let mut parts = text.trim().splitn(3, '|');
+    let os = parts.next()?.trim();
+    if os.is_empty() {
+        return None;
+    }
+    Some(PostgresHost {
+        engine: if os.contains("Docker Desktop") {
+            "docker-desktop"
+        } else {
+            "docker-engine"
+        }
+        .to_owned(),
+        cpus: parts.next().and_then(|n| n.trim().parse().ok()),
+        memory_bytes: parts.next().and_then(|n| n.trim().parse().ok()),
+    })
+}
+
+/// This machine's host name, user name and home folder: what must never be in a public file. Names shorter
+/// than 3 characters are left out (they would match ordinary words).
+pub fn private_names() -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(h) = std::fs::read_to_string("/proc/sys/kernel/hostname") {
+        names.push(h.trim().to_owned());
+    }
+    for var in ["USER", "LOGNAME", "HOME"] {
+        if let Ok(v) = std::env::var(var) {
+            names.push(v);
+        }
+    }
+    names.retain(|n| n.chars().count() >= 3 && n != "/root" && n != "root");
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// The first processor's model name and flags.
@@ -281,6 +484,70 @@ mod tests {
         assert_eq!(model.as_deref(), Some("Example CPU 9000"));
         assert!(flags.iter().any(|f| f == "avx2") && flags.iter().any(|f| f == "avx512f"));
         assert_eq!(parse_cpuinfo(""), (None, Vec::new()));
+    }
+
+    #[test]
+    fn device_models_skip_firmware_placeholders() {
+        assert_eq!(
+            model_name(
+                Some("LENOVO\n"),
+                Some("20XW0055UK\n"),
+                Some("ThinkPad X1 Carbon Gen 9\n")
+            )
+            .as_deref(),
+            Some("LENOVO ThinkPad X1 Carbon Gen 9 (20XW0055UK)")
+        );
+        assert_eq!(
+            model_name(Some("Dell Inc."), Some("XPS 13 9310"), Some("1.0")).as_deref(),
+            Some("Dell Inc. XPS 13 9310")
+        );
+        assert_eq!(
+            model_name(
+                Some("System manufacturer"),
+                Some("System Product Name"),
+                Some("System Version")
+            ),
+            None
+        );
+        assert_eq!(
+            model_name(
+                Some("ASUS"),
+                Some("To be filled by O.E.M."),
+                Some("Default string")
+            )
+            .as_deref(),
+            Some("ASUS")
+        );
+        // A maker already in the model's name is not repeated.
+        assert_eq!(
+            model_name(
+                Some("Microsoft Corporation"),
+                Some("Virtual Machine"),
+                Some("7.0")
+            )
+            .as_deref(),
+            Some("Microsoft Corporation Virtual Machine")
+        );
+        assert_eq!(
+            model_name(Some("HP"), Some("HP EliteBook 840 G8"), None).as_deref(),
+            Some("HP EliteBook 840 G8")
+        );
+    }
+
+    #[test]
+    fn os_release_and_docker_info_are_read() {
+        assert_eq!(
+            pretty_name("NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\nID=ubuntu\n")
+                .as_deref(),
+            Some("Ubuntu 26.04.1 LTS")
+        );
+        assert_eq!(pretty_name("ID=x\n"), None);
+        let d = parse_docker_info("Docker Desktop|8|7940894720\n").unwrap();
+        assert!(d.is_desktop());
+        assert_eq!((d.cpus, d.memory_bytes), (Some(8), Some(7_940_894_720)));
+        let e = parse_docker_info("Ubuntu 24.04.3 LTS|4|16772272128").unwrap();
+        assert_eq!(e.engine, "docker-engine");
+        assert_eq!(parse_docker_info(""), None);
     }
 
     #[test]

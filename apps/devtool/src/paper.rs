@@ -11,7 +11,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::charts::grouped;
+use crate::charts::{bytes, bytes_range, grouped};
 use crate::report::{self, Inputs};
 use crate::spending;
 use crate::stats::{Stage, Summary};
@@ -97,14 +97,9 @@ fn p50_95_max(x: Summary) -> String {
     format!("{} / {} / {}", md(x.p50, 0), md(x.p95, 0), md(x.max, 0))
 }
 
-/// A size of the summary, grouped (`117.949–121.213`).
+/// A size of the summary in decimal units (`117,9–121,2 kB`).
 fn size(i: &Inputs, key: &str) -> Option<String> {
-    i.summary.sizes.get(key).map(|v| {
-        v.split('–')
-            .map(|p| p.parse::<f64>().map_or(p.to_owned(), |x| md(x, 0)))
-            .collect::<Vec<_>>()
-            .join("–")
-    })
+    i.summary.sizes.get(key).map(|v| bytes_range(v, '.'))
 }
 
 fn render(runs: &[(String, Inputs)]) -> String {
@@ -135,6 +130,9 @@ fn render(runs: &[(String, Inputs)]) -> String {
     t.row("Sayılan oy", |i| {
         Some(md(i.summary.ballots_counted as f64, 0))
     });
+    t.row("Cihaz modeli", |i| {
+        i.run.as_ref().and_then(|r| r.hardware.device_model.clone())
+    });
     t.row("İşlemci", |i| {
         i.run.as_ref().map(|r| {
             format!(
@@ -143,6 +141,21 @@ fn render(runs: &[(String, Inputs)]) -> String {
                 r.hardware.logical_cores
             )
         })
+    });
+    t.row("RAM (GiB)", |i| {
+        i.run
+            .as_ref()
+            .and_then(|r| r.hardware.memory_gb)
+            .map(|g| md(g, 1))
+    });
+    t.row("İşletim sistemi", |i| {
+        i.run.as_ref().and_then(|r| r.hardware.os_version.clone())
+    });
+    t.row("Postgres", |i| {
+        i.run
+            .as_ref()
+            .and_then(|r| r.postgres.as_ref())
+            .map(|p| tables::postgres_text(Some(p), '.'))
     });
     t.row("Derleme: AVX2 / AVX-512", |i| {
         let yes = |b: bool| if b { "var" } else { "yok" };
@@ -174,8 +187,8 @@ fn render(runs: &[(String, Inputs)]) -> String {
     t.row("Oy ispatı (2. ispat)", |i| {
         stage(i, Stage::BallotProof).map(p50_95_max)
     });
-    t.row("İzin ispatı boyutu (B)", |i| size(i, "permit_proof"));
-    t.row("Oy ispatı boyutu (B)", |i| size(i, "ballot_proof"));
+    t.row("İzin ispatı boyutu", |i| size(i, "permit_proof"));
+    t.row("Oy ispatı boyutu", |i| size(i, "ballot_proof"));
     out.push_str(&t.text);
 
     let mut t = Table::new("Sunucu (ms; p50 / p95 / en kötü)", runs);
@@ -218,8 +231,14 @@ fn render(runs: &[(String, Inputs)]) -> String {
         });
     }
     t.row("Toplam (s)", |i| Some(md(i.summary.total_s, 1)));
-    t.row("Son ispat, final.bin (B)", |i| size(i, "final_proof"));
-    t.row("Zincirdeki paket (B)", |i| size(i, "aggregate_packet"));
+    t.row("Son ispat, final.bin", |i| size(i, "final_proof"));
+    t.row("Zincirdeki paket", |i| size(i, "aggregate_packet"));
+    t.row("Gönderilen bütün oyların alanı", |i| {
+        size(i, "ballots_sent_bytes")
+    });
+    t.row("Sayılan oyların alanı", |i| {
+        size(i, "ballots_counted_bytes")
+    });
     t.row("Bağımsız doğrulayıcı (yeniden sayım dahil)", |i| {
         i.verifier
             .as_deref()
@@ -258,6 +277,14 @@ fn render(runs: &[(String, Inputs)]) -> String {
             .as_ref()
             .map(|s| sig(s.costs(i.summary.ballots_counted).total.usd_eth, 4))
     });
+    t.row("Ana ağ gas fiyatıyla ETH / USD (tahmin)", |i| {
+        let sp = i.spending.as_ref()?;
+        if !spending::eth_is_test(&i.summary.eth) {
+            return None;
+        }
+        let (eth, usd) = sp.mainnet_gas_estimate()?;
+        Some(format!("{} / {}", sig(eth, 4), sig(usd, 4)))
+    });
     out.push_str(&t.text);
 
     let mut t = Table::new("Arweave", runs);
@@ -266,10 +293,10 @@ fn render(runs: &[(String, Inputs)]) -> String {
             .as_ref()
             .map(|s| md(s.uploads.iter().map(|u| u.uploaded as f64).sum(), 0))
     });
-    t.row("Bayt", |i| {
+    t.row("Boyut", |i| {
         i.spending
             .as_ref()
-            .map(|s| md(spending::amount(&s.totals.upload_bytes), 0))
+            .map(|s| bytes(spending::amount(&s.totals.upload_bytes), '.'))
     });
     t.row("Turbo kredisi", |i| {
         i.spending
@@ -280,6 +307,11 @@ fn render(runs: &[(String, Inputs)]) -> String {
         i.spending
             .as_ref()
             .map(|s| sig(s.costs(i.summary.ballots_counted).total.usd_credits, 4))
+    });
+    t.row("SOL karşılığı (tahmin)", |i| {
+        let sp = i.spending.as_ref()?;
+        (i.summary.arweave == "turbo-dev").then_some(())?;
+        sp.sol().map(|x| sig(x, 4))
     });
     out.push_str(&t.text);
 
@@ -295,7 +327,7 @@ fn render(runs: &[(String, Inputs)]) -> String {
     t.row("Kur: ETH / kredi (USD)", |i| {
         i.spending.as_ref().map(|s| {
             format!(
-                "{} ({}) / {} ({})",
+                "{}, {} / {}, {}",
                 md(s.rates.eth_usd, 2),
                 spending::source_tr(s.rates.eth_source, &s.rates.local_date),
                 md(s.rates.credit_usd, 2),
@@ -304,11 +336,17 @@ fn render(runs: &[(String, Inputs)]) -> String {
         })
     });
     out.push_str(&t.text);
-    if runs
-        .iter()
-        .any(|(_, i)| i.summary.eth == "anvil" || i.summary.arweave == "arlocal")
-    {
-        out.push_str("\nAnvil'in gas fiyatı yapaydır ve ArLocal ücret almaz: bu koşuların tutarları harcamanın biçimidir, gerçek ağdaki maliyet değildir.\n");
+    // What kind of money each run's spending is, once per kind of network.
+    let mut notes: Vec<&str> = Vec::new();
+    for (_, i) in runs {
+        for n in tables::network_notes(i) {
+            if !notes.contains(&n) {
+                notes.push(n);
+            }
+        }
+    }
+    if !notes.is_empty() {
+        let _ = writeln!(out, "\n{}", notes.join(" "));
     }
     out
 }
@@ -342,6 +380,12 @@ mod tests {
             text.contains("| Bağımsız doğrulayıcı (yeniden sayım dahil) | VALID (0.4 s) | – |")
         );
         assert!(text.contains("| İşlem | 2 | – |"));
+        assert!(text.contains("| Cihaz modeli | Example Maker Laptop 14 (EX-1400) | – |"));
+        assert!(text.contains("| RAM (GiB) | 31,2 | – |"));
+        assert!(text.contains("| Oy ispatı boyutu | 117,9–121,2 kB | 117,9–121,2 kB |"));
+        assert!(
+            text.contains("| Ana ağ gas fiyatıyla ETH / USD (tahmin) | 0,0001000 / 0,1560 | – |")
+        );
         // Every table row has a cell for each run.
         for line in text.lines().filter(|l| l.starts_with("| ")) {
             assert_eq!(line.matches(" |").count(), 3, "{line}");

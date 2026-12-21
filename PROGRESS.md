@@ -8,7 +8,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | Taş | İçerik | Fazlar | Durum |
 |---|---|---|---|
 | M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | bitti (PR #16) |
-| M2 | Arayüzler: seçmen, admin, doğrulama, sonuç, kurulum | 9–11, 13 | — |
+| M2 | Arayüzler: seçmen, admin, doğrulama, sonuç, kurulum | 9–11, 13 | bitti (PR #46) |
 | M3 | Gerçek ağ ölçümleri: Sepolia + turbo-dev, 64/256/1.024 oy | 12, 14 | — |
 | M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | — |
 | M5 | Ana ağ denemesi (yalnızca proje sahibi çalıştırır) | runbook | — |
@@ -31,7 +31,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 11 | Doğrulayıcı (web + CLI) ve anket | bitti (PR #24, #25, #28, #29) |
 | 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
 | 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
-| 13 | Kurulum arayüzü | sürüyor (PR #44, #45) |
+| 13 | Kurulum arayüzü | bitti (PR #44, #45, #46) |
 | 14 | Gerçek ağ denemeleri | — |
 | 15 | Uçtan uca testler, belgeler, sürüm | — |
 
@@ -579,7 +579,7 @@ Sonraki fazlara devredilenler:
   kuruyla USD karşılığı (tahmin); rapor ekranlarının okunaklılığı.
 - Gerçek kurulumda işçinin eşzamanlılığı ve Postgres'in ayarı (BabyBear⁸'in karar süresi buna bağlı) → Faz 14, gerçek ağ ölçümleriyle.
 
-## Faz 13 — Kurulum arayüzü ve deney raporları (sürüyor)
+## Faz 13 — Kurulum arayüzü ve deney raporları (bitti)
 
 Kararlar karar kaydında ("Faz 13"). Efor: ilk iki PR `xhigh` (sırları işliyor), raporlar `high`.
 
@@ -603,5 +603,23 @@ Kararlar karar kaydında ("Faz 13"). Efor: ilk iki PR `xhigh` (sırları işliyo
 - [x] Kaydedilen sır geri gösterilmez: yalnızca "ayarlı", adres ve bakiyeler (Sepolia ETH, devnet SOL, Turbo test kredisi).
 - [x] Testler: hiçbir yanıtta sır yok (gerçek tarayıcıda ağ trafiği kaydedilerek), 0600, yorumlar korunuyor, yalnızca yerel, CSRF.
 
-**3. PR: deney raporları** — sırada.
+**3. PR: deney raporları** (bitti; PR #46. Karar kaydında "Deney raporları — teknik (PR 3)", "Cihaz modeli ve makinenin adı")
+
+- [x] `run.json`'da cihaz modeli (üretici + model; CI'da runner türü), işletim sistemi ve Postgres'in yeri (Docker Engine ya da Docker
+      Desktop'ın sanal makinesi, çekirdek ve bellek); raporun "Koşu ve cihaz" tablosunda ve `make report-paper`'da.
+- [x] Gizlilik: koşunun son denetimi ve bir test, `run.json` ve raporun bütün dosyalarında makinenin adını, kullanıcı adını ve ev
+      dizinini arar (makinenin adı yalnızca cihaz modelinin bir kelimesiyse modelin içinde kalabilir).
+- [x] Boyutlar kB / MB / GB ile (ondalık), tam bayt CSV'de; oyların kapladığı alan: gönderilen bütün oylar ve sayılan oylar, Arweave
+      toplamının yanında.
+- [x] Test ağlarının harcaması "gerçek para değil; ana ağ kuruyla tahmin" diye; turbo-dev kredisinin SOL karşılığı; koşunun gas'ının
+      ana ağ gas fiyatıyla karşılığı (herkese açık RPC; CI'da ve `PRICE_FEED=off`'ta istek yok, yerel değer).
+- [x] `report.html` ve `summary.md`'nin okunaklılığı: tablo düzeni, birimler, başlıklar, toplam satırları, süreler.
+
+**Faz sonu özeti.** Cüzdan anahtarları kendi 0600 dosyalarında ve yalnızca kurulum arayüzünden (`make setup-ui`, 127.0.0.1) giriliyor;
+hiçbir yanıt sır taşımıyor. Deney raporları cihazın modelini, işlemcisini, RAM'ini, işletim sistemini ve Postgres'in yerini söylüyor,
+makinenin adını ve kullanıcıyı söylemiyor (testli); boyutlar okunaklı birimlerle, oyların kapladığı alan ayrı; test ağlarının harcaması
+ana ağ kuruyla ve ana ağ gas fiyatıyla tahmin ediliyor.
+
+Sonraki fazlara devredilenler (Faz 12'den kalanlar aynen): turbo-dev'de 1.024 oy ve `--bench` ile `--turbo-dev` (Faz 14'ün ilk PR'ı;
+koşuları proje sahibi çalıştırır); gerçek kurulumda işçinin eşzamanlılığı ve Postgres'in ayarı (Faz 14).
 

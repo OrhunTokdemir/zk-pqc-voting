@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::charts::{self, esc, group_range, num};
+use crate::charts::{self, esc, num};
 use crate::runinfo::RunInfo;
 use crate::scenario::RunSummary;
 use crate::spending::{self, SpendingFile};
@@ -190,15 +190,44 @@ pub fn write_all(dir: &Path, i: &Inputs) -> Result<(), String> {
 /// passes every fake voter's s, K, N_e and C_e (hex), identity and password, and the loopback address:
 /// none may appear in a file that leaves the machine.
 pub fn leaks<'a>(files: &'a [(String, Vec<u8>)], needles: &[String]) -> Vec<&'a str> {
+    leaks_outside(files, needles, &[])
+}
+
+/// [`leaks`], after taking `allowed` texts out of each file (as written and as escaped for HTML). The
+/// device's model is such a text (docs/decisions.md, "Cihaz modeli ve makinenin adı"): a host name that is
+/// a word of the model's name (a machine called "ThinkPad" that is a ThinkPad) may stand in the model and
+/// nowhere else.
+pub fn leaks_outside<'a>(
+    files: &'a [(String, Vec<u8>)],
+    needles: &[String],
+    allowed: &[String],
+) -> Vec<&'a str> {
+    let allowed: Vec<String> = allowed
+        .iter()
+        .filter(|a| !a.is_empty())
+        .flat_map(|a| [a.to_lowercase(), esc(a).to_lowercase()])
+        .collect();
     files
         .iter()
         .filter(|(_, bytes)| {
-            let text = String::from_utf8_lossy(bytes).to_lowercase();
+            let mut text = String::from_utf8_lossy(bytes).to_lowercase();
+            for a in &allowed {
+                text = text.replace(a.as_str(), " ");
+            }
             needles
                 .iter()
                 .any(|n| !n.is_empty() && text.contains(&n.to_lowercase()))
         })
         .map(|(name, _)| name.as_str())
+        .collect()
+}
+
+/// The texts [`leaks_outside`] may skip for a run: its device's model.
+pub fn allowed_texts(i: &Inputs) -> Vec<String> {
+    i.run
+        .as_ref()
+        .and_then(|r| r.hardware.device_model.clone())
+        .into_iter()
         .collect()
 }
 
@@ -354,7 +383,7 @@ pub fn charts(i: &Inputs) -> Charts {
                     &values,
                     "MB",
                     1,
-                    "Arweave'e yüklenen megabayt, öğe türüne göre",
+                    "Arweave'e yüklenen boyut (MB), öğe türüne göre",
                 ),
             );
         }
@@ -368,86 +397,49 @@ fn chart_title(key: &str, i: &Inputs) -> String {
         "tally" => "İspatlanan oylar, seçenek başına".to_owned(),
         "phases" => "Aşamalar, saniye".to_owned(),
         "gas" => "Gas, Ethereum işlem türüne göre".to_owned(),
-        "uploads" => "Arweave'e yüklenen megabayt, öğe türüne göre".to_owned(),
+        "uploads" => "Arweave'e yüklenen boyut (MB, 1 MB = 10⁶ bayt), öğe türüne göre".to_owned(),
         k => Stage::from_name(k).map_or(k.to_owned(), |s| format!("{}, milisaniye", s.label_tr())),
     };
     format!("{base} ({} sahte seçmen)", i.summary.voters)
 }
 
-/// The run.json rows of the machine table (nothing for a run from before phase 12).
-fn run_rows(h: &mut String, i: &Inputs) {
-    let Some(r) = &i.run else { return };
-    let hw = &r.hardware;
-    let yes = |b: bool| if b { "var" } else { "yok" };
-    let gb = |x: Option<f64>| x.map_or("–".to_owned(), |g| num(g, 1));
-    let rows = [
-        (
-            "İşlemci",
-            esc(hw.cpu_model.as_deref().unwrap_or("bilinmiyor")),
-        ),
-        ("Mantıksal çekirdek", hw.logical_cores.to_string()),
-        ("Bellek (GB)", gb(hw.memory_gb)),
-        (
-            "Makinenin en çok kullanılan belleği (GB; başta)",
-            format!(
-                "{} ({})",
-                gb(r.memory.peak_used_gb),
-                gb(r.memory.used_at_start_gb)
-            ),
-        ),
-        (
-            "AVX2 / AVX-512: işlemci",
-            format!("{} / {}", yes(hw.cpu_avx2), yes(hw.cpu_avx512f)),
-        ),
-        (
-            "AVX2 / AVX-512: derleme",
-            format!("{} / {}", yes(hw.build_avx2), yes(hw.build_avx512f)),
-        ),
-        (
-            "Konteyner",
-            if r.in_container {
-                "evet".into()
-            } else {
-                "hayır (makinede)".into()
-            },
-        ),
-        (
-            "Commit",
-            r.git.commit.as_deref().map_or("–".into(), |c| {
-                format!(
-                    "{}{}",
-                    esc(&c[..c.len().min(12)]),
-                    if r.git.dirty == Some(true) {
-                        " (değişiklikle)"
-                    } else {
-                        ""
-                    }
-                )
-            }),
-        ),
-        ("Başlangıç (UTC)", esc(&r.started_utc)),
-    ];
-    for (k, v) in rows {
-        let _ = write!(h, "<tr><td>{k}</td><td class=\"n\">{v}</td></tr>");
+/// A card with a two-column table (label, value) of [`tables::Row`]s, escaped; nothing when empty.
+fn rows_card(h: &mut String, title: &str, sub: &str, head: (&str, &str), rows: &[tables::Row]) {
+    if rows.is_empty() {
+        return;
     }
-}
-
-/// The spending card: transactions, uploads, costs and the rates used.
-fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
-    let Some(sp) = &i.spending else { return };
-    let r = &sp.rates;
-    let c = sp.costs(i.summary.ballots_counted);
     let _ = write!(
         h,
-        "<section class=\"card\"><h2>Harcamalar</h2><p class=\"sub\">Oylamanın veritabanındaki kaydından. Kurlar: 1 ETH = {} USD ({}); 1 Turbo kredisi = {} USD ({}).{}</p>",
-        num(r.eth_usd, 2),
-        esc(&spending::source_tr(r.eth_source, &r.local_date)),
-        num(r.credit_usd, 2),
-        esc(&spending::source_tr(r.credit_source, &r.local_date)),
-        if i.summary.eth == "anvil" || i.summary.arweave == "arlocal" {
-            " Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz: gerçek ağın maliyeti değildir."
+        "<section class=\"card\"><h2>{title}</h2>{}<table class=\"kv\"><tr><th>{}</th><th>{}</th></tr>",
+        if sub.is_empty() {
+            String::new()
         } else {
-            ""
+            format!("<p class=\"sub\">{sub}</p>")
+        },
+        head.0,
+        head.1
+    );
+    for (k, v) in rows {
+        let _ = write!(h, "<tr><td>{}</td><td>{}</td></tr>", esc(k), esc(v));
+    }
+    h.push_str("</table></section>");
+}
+
+/// The spending card: what kind of money it is, the costs, the transactions, the uploads, the rates used and
+/// the main networks' equivalents (estimates).
+fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
+    let Some(sp) = &i.spending else { return };
+    let s = &i.summary;
+    let c = sp.costs(s.ballots_counted);
+    let test = spending::eth_is_test(&s.eth) || spending::arweave_is_test(&s.arweave);
+    let notes = tables::network_notes(i);
+    let _ = write!(
+        h,
+        "<section class=\"card\"><h2>Harcamalar</h2><p class=\"sub\">Oylamanın veritabanındaki kaydından.{}</p>",
+        if notes.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", esc(&notes.join(" ")))
         }
     );
     h.push_str("<div class=\"tiles\">");
@@ -457,37 +449,56 @@ fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
             "<div class=\"tile\"><div class=\"label\">{label}</div><div class=\"value\">{value}</div></div>"
         );
     };
-    tile("Toplam USD", tables::sig(c.total.usd(), 4));
+    let est = if test { " (tahmin)" } else { "" };
+    tile(
+        &format!("Toplam USD{est}"),
+        tables::sig_sep(c.total.usd(), 4, '\u{202f}'),
+    );
     if let Some(p) = &c.per_ballot {
-        tile("Oy başına USD", tables::sig(p.usd(), 4));
-        tile("Oy başına ETH", tables::sig(p.eth, 4));
-        tile("Oy başına kredi", tables::sig(p.credits, 4));
+        tile(
+            &format!("Oy başına USD{est}"),
+            tables::sig_sep(p.usd(), 4, '\u{202f}'),
+        );
+        tile("Oy başına ETH", tables::sig_sep(p.eth, 4, '\u{202f}'));
+        tile(
+            "Oy başına Turbo kredisi",
+            tables::sig_sep(p.credits, 4, '\u{202f}'),
+        );
     }
     h.push_str("</div>");
     let _ = write!(
         h,
-        "<div class=\"grid2\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Ücret (ETH)</th></tr>",
+        "<h3>Ethereum işlemleri</h3><p class=\"sub\">Grafik: gas, işlem türüne göre toplam.</p><div class=\"grid2\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Gas fiyatı (gwei)</th><th class=\"n\">Ücret (ETH)</th></tr>",
         charts.get("gas").map_or("", String::as_str)
     );
     for (n, t) in sp.transactions.iter().enumerate() {
         let _ = write!(
             h,
-            "<tr><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
+            "<tr><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
             n + 1,
             esc(&t.kind),
             num(t.gas_used as f64, 0),
-            esc(&tables::sig(spending::eth(&t.fee_wei), 4))
+            esc(&tables::sig_sep(
+                spending::amount(&t.gas_price_wei) / 1e9,
+                4,
+                '\u{202f}'
+            )),
+            esc(&tables::sig_sep(spending::eth(&t.fee_wei), 4, '\u{202f}'))
         );
     }
     let _ = write!(
         h,
-        "<tr><th></th><th>toplam</th><th class=\"n\">{}</th><th class=\"n\">{}</th></tr></table></div>",
+        "<tr class=\"total\"><td></td><td>toplam</td><td class=\"n\">{}</td><td></td><td class=\"n\">{}</td></tr></table></div>",
         num(spending::amount(&sp.totals.gas), 0),
-        esc(&tables::sig(spending::eth(&sp.totals.fee_wei), 4))
+        esc(&tables::sig_sep(
+            spending::eth(&sp.totals.fee_wei),
+            4,
+            '\u{202f}'
+        ))
     );
     let _ = write!(
         h,
-        "<div class=\"grid2\"><div>{}</div><table><tr><th>Öğe türü</th><th class=\"n\">Öğe</th><th class=\"n\">Bayt</th><th class=\"n\">Kredi</th></tr>",
+        "<h3>Arweave yüklemeleri</h3><p class=\"sub\">Grafik: yüklenen boyut, MB (1 MB = 10⁶ bayt), öğe türüne göre.</p><div class=\"grid2\"><div>{}</div><table><tr><th>Öğe türü</th><th class=\"n\">Öğe</th><th class=\"n\">Boyut</th><th class=\"n\">Kredi</th></tr>",
         charts.get("uploads").map_or("", String::as_str)
     );
     for u in &sp.uploads {
@@ -496,11 +507,38 @@ fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
             "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
             esc(&u.kind),
             num(u.items as f64, 0),
-            num(spending::amount(&u.bytes), 0),
-            esc(&tables::sig(spending::credits(&u.winc), 4))
+            esc(&charts::bytes(spending::amount(&u.bytes), '\u{202f}')),
+            esc(&tables::sig_sep(spending::credits(&u.winc), 4, '\u{202f}'))
         );
     }
-    h.push_str("</table></div></section>");
+    let _ = write!(
+        h,
+        "<tr class=\"total\"><td>toplam</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr></table></div>",
+        num(sp.uploads.iter().map(|u| u.items as f64).sum(), 0),
+        esc(&charts::bytes(
+            spending::amount(&sp.totals.upload_bytes),
+            '\u{202f}'
+        )),
+        esc(&tables::sig_sep(
+            spending::credits(&sp.totals.winc),
+            4,
+            '\u{202f}'
+        ))
+    );
+    let _ = write!(
+        h,
+        "<p class=\"sub\">Kurlar: {}.</p>",
+        esc(&tables::rates_text(sp, '\u{202f}'))
+    );
+    let estimates = tables::mainnet_rows(i, '\u{202f}');
+    if !estimates.is_empty() {
+        h.push_str("<h3>Ana ağdaki karşılığı (tahmin)</h3><table class=\"kv\"><tr><th>Ölçüm</th><th>Değer</th></tr>");
+        for (k, v) in &estimates {
+            let _ = write!(h, "<tr><td>{}</td><td>{}</td></tr>", esc(k), esc(v));
+        }
+        h.push_str("</table>");
+    }
+    h.push_str("</section>");
 }
 
 /// The page's styles. The colours are the reference data-visualization palette: one series hue
@@ -519,6 +557,7 @@ body{margin:0}
 main{max-width:1040px;margin:0 auto}
 h1{font-size:22px;margin:0 0 4px}
 h2{font-size:16px;margin:0 0 2px}
+h3{font-size:14px;margin:16px 0 6px}
 .sub{color:var(--text-secondary);margin:0 0 12px}
 .card{background:var(--surface-1);border:1px solid var(--border);border-radius:8px;padding:16px 18px;margin:0 0 16px;break-inside:avoid}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:0 0 16px}
@@ -531,6 +570,11 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--grid);vertical-align:top}
 th{color:var(--text-secondary);font-weight:500}
 td.n,th.n{text-align:right}
+table.kv td:first-child{color:var(--text-secondary);width:38%}
+tr.total td{font-weight:600;border-top:1px solid var(--axis)}
+td.st{white-space:nowrap}
+.hist + h3{margin-top:20px}
+.tile .value{font-variant-numeric:proportional-nums}
 svg{display:block;max-width:100%;height:auto;overflow:visible}
 svg text{fill:var(--text-secondary);font-size:12px}
 svg .val{fill:var(--text-primary)}
@@ -556,9 +600,10 @@ fn status(ok: bool) -> String {
     }
 }
 
-/// The report page, top to bottom: title and run line, four headline tiles, the end checks, the tally
-/// (chart and expected-vs-proven table), the phase timeline, the duration histograms with their
-/// percentile table, the injections and refusal codes, sizes/gas/machine, and verifier-cli's output.
+/// The report page, top to bottom: title and run line, four headline tiles, the run and the device, the end
+/// checks, the tally (chart and expected-vs-proven table), the phase timeline, the duration histograms with
+/// their percentile table, the injections and refusal codes, the sizes and the ballots' space, the spending
+/// (with the main networks' estimates) and verifier-cli's output.
 pub fn html(i: &Inputs, charts: &Charts) -> String {
     let (s, timings) = (&i.summary, &i.timings);
     let passed = s.checks.iter().filter(|c| c.ok).count();
@@ -566,21 +611,17 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
     let _ = write!(
         h,
         "<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-         <title>devtool koşu raporu — {} seçmen</title><style>{CSS}</style></head><body class=\"viz-root\"><main>",
-        s.voters
+         <title>Deney raporu — {} sahte seçmen, {}</title><style>{CSS}</style></head><body class=\"viz-root\"><main>",
+        s.voters,
+        esc(tables::profile_name(i))
     );
     let _ = write!(
         h,
-        "<h1>devtool koşu raporu</h1><p class=\"sub\">Oylama <code>{}</code> · ispat profili {} · {} sahte seçmen · Ethereum {} · Arweave {} · {} · \
+        "<h1>Deney raporu</h1><p class=\"sub\">Oylama <code>{}</code> · ispat profili {} · {} sahte seçmen · Ethereum {} · Arweave {} · {} · \
          Testler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir.</p>",
         esc(&s.election_id),
-        // Runs from before the second profile were all BabyBear⁴ (their summary has no name).
-        if s.proof_profile.is_empty() {
-            "BabyBear⁴".to_owned()
-        } else {
-            esc(&s.proof_profile)
-        },
-        s.voters,
+        esc(tables::profile_name(i)),
+        num(s.voters as f64, 0),
         esc(&s.eth),
         esc(&s.arweave),
         if s.direct {
@@ -607,15 +648,28 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
         "Kabul edilen taahhüt",
         num(s.commitments_accepted as f64, 0),
     );
-    tile(&mut h, "Toplam süre", format!("{} s", num(s.total_s, 0)));
+    tile(
+        &mut h,
+        "Toplam süre",
+        tables::duration(s.total_s, '\u{202f}'),
+    );
     h.push_str("</div>");
+
+    // The run and the device (run.json), before the results, so the numbers below have their context.
+    rows_card(
+        &mut h,
+        "Koşu ve cihaz",
+        "",
+        ("Alan", "Değer"),
+        &tables::run_rows(i, '\u{202f}'),
+    );
 
     // Checks.
     h.push_str("<section class=\"card\"><h2>Son denetimler</h2><p class=\"sub\">Her biri bağımsız: ispatlar, zincir, Arweave, fişler.</p><table><tr><th>Denetim</th><th>Durum</th><th>Ayrıntı</th></tr>");
     for c in &s.checks {
         let _ = write!(
             h,
-            "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
+            "<tr><td>{}</td><td class=\"st\">{}</td><td>{}</td></tr>",
             esc(&c.name),
             status(c.ok),
             esc(&c.detail)
@@ -664,7 +718,7 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
     h.push_str("</table></section>");
 
     // Histograms and percentiles.
-    h.push_str("<section class=\"card\"><h2>Süre dağılımları</h2><p class=\"sub\">Milisaniye; kesikli çizgiler p50 ve p90.</p><div class=\"hist\">");
+    h.push_str("<section class=\"card\"><h2>Süre dağılımları</h2><p class=\"sub\">Yatay eksen milisaniye, dikey eksen ölçüm sayısı; kesikli çizgiler p50 ve p90.</p><div class=\"hist\">");
     let summaries = tables::stage_summaries(timings);
     for (stage, sum) in &summaries {
         let _ = write!(
@@ -675,7 +729,7 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
             charts.get(stage.as_str()).map_or("", String::as_str)
         );
     }
-    h.push_str("</div><table><tr><th>Ölçüm</th><th class=\"n\">n</th><th class=\"n\">p50</th><th class=\"n\">p90</th><th class=\"n\">p95</th><th class=\"n\">p99</th><th class=\"n\">en büyük</th><th class=\"n\">ortalama</th></tr>");
+    h.push_str("</div><h3>Yüzdelikler (milisaniye)</h3><table><tr><th>Ölçüm</th><th class=\"n\">n</th><th class=\"n\">p50</th><th class=\"n\">p90</th><th class=\"n\">p95</th><th class=\"n\">p99</th><th class=\"n\">en büyük</th><th class=\"n\">ortalama</th></tr>");
     for (stage, x) in &summaries {
         let _ = write!(
             h,
@@ -728,55 +782,21 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
     }
     h.push_str("</table></div></section>");
 
-    // Sizes, chain, machine.
-    h.push_str("<section class=\"card\"><h2>Boyutlar, zincir ve makine</h2><table><tr><th>Ölçüm</th><th class=\"n\">Değer</th></tr>");
-    let size_names = [
-        ("permit_proof", "İzin ispatı (bayt)"),
-        ("ballot_proof", "Oy ispatı (bayt)"),
-        ("final_proof", "Son ispat, final.bin (bayt)"),
-        ("aggregate_packet", "Zincirdeki paket (bayt)"),
-        ("arweave_items", "Arweave mantıksal öğe sayısı"),
-        ("arweave_bytes", "Arweave öğe baytları"),
-    ];
-    for (k, label) in size_names {
-        if let Some(v) = s.sizes.get(k) {
-            let _ = write!(
-                h,
-                "<tr><td>{label}</td><td class=\"n\">{}</td></tr>",
-                esc(&group_range(v))
-            );
-        }
-    }
-    if let Some(c) = &s.chain {
-        let _ = write!(
-            h,
-            "<tr><td>Zincir işlemleri (kurumun hesabı)</td><td class=\"n\">{}</td></tr><tr><td>Toplam gas</td><td class=\"n\">{}</td></tr>",
-            num(c.transactions as f64, 0),
-            num(c.gas as f64, 0)
-        );
-    }
-    let m = &s.machine;
-    let _ = write!(
-        h,
-        "<tr><td>Çekirdek</td><td class=\"n\">{}</td></tr><tr><td>Başlangıçta boş bellek (GB)</td><td class=\"n\">{}</td></tr>\
-         <tr><td>Aynı anda ispat</td><td class=\"n\">{}</td></tr><tr><td>Aynı anda istek</td><td class=\"n\">{}</td></tr>\
-         <tr><td>devtool tepe belleği (MiB)</td><td class=\"n\">{}</td></tr><tr><td>Ağaç derinliği / grup boyutu</td><td class=\"n\">{} / {}</td></tr>",
-        m.cores,
-        m.free_memory_gb.map_or("–".into(), |g| num(g, 1)),
-        m.proof_concurrency,
-        m.requests_in_flight,
-        s.peak_rss_mib.map_or("–".into(), |x| num(x, 0)),
-        s.tree_depth,
-        // BabyBear⁸ aggregates nothing: no group size.
-        if s.group_size == 0 {
-            "–".to_owned()
-        } else {
-            s.group_size.to_string()
-        }
+    // Sizes and the ballots' space (decimal units: 1 kB = 1.000 B; exact bytes in sizes.csv).
+    rows_card(
+        &mut h,
+        "Boyutlar",
+        "Ondalık birimler: 1 kB = 1.000 bayt; tam baytlar sizes.csv'de.",
+        ("Ölçüm", "Boyut"),
+        &tables::size_rows(i, '\u{202f}'),
     );
-
-    run_rows(&mut h, i);
-    h.push_str("</table></section>");
+    rows_card(
+        &mut h,
+        "Oyların kapladığı alan",
+        "Her oy Arweave öğesi olarak (ispat, oylama, N_e ve oy); Arweave toplamı bütün öğe türlerini içerir.",
+        ("Ölçüm", "Boyut"),
+        &tables::ballot_space_rows(i, '\u{202f}'),
+    );
     spending_section(&mut h, i, charts);
     if let Some(v) = &i.verifier {
         let _ = write!(
@@ -835,6 +855,11 @@ pub(crate) mod tests {
         };
         s.sizes
             .insert("ballot_proof".into(), "117949–121213".into());
+        s.sizes.insert("ballots_sent".into(), "9".into());
+        s.sizes
+            .insert("ballots_sent_bytes".into(), "1078000".into());
+        s.sizes
+            .insert("ballots_counted_bytes".into(), "838000".into());
         s.ballot_refusals.insert("invalid_proof".into(), 1);
         s.injections.insert("invalid".into(), 1);
         let run = RunInfo {
@@ -854,6 +879,8 @@ pub(crate) mod tests {
                 build_avx512f: false,
                 arch: "x86_64".into(),
                 os: "linux".into(),
+                device_model: Some("Example Maker Laptop 14 (EX-1400)".into()),
+                os_version: Some("Example OS 1.0, Linux 7.0.0".into()),
             },
             eth_profile: "anvil".into(),
             arweave_profile: "arlocal".into(),
@@ -864,6 +891,11 @@ pub(crate) mod tests {
                 used_at_start_gb: Some(4.0),
                 peak_used_gb: Some(9.5),
             },
+            postgres: Some(crate::runinfo::PostgresHost {
+                engine: "docker-desktop".into(),
+                cpus: Some(8),
+                memory_bytes: Some(7_940_894_720),
+            }),
             ..RunInfo::default()
         };
         Inputs {
@@ -903,6 +935,13 @@ pub(crate) mod tests {
         assert!(page.matches("<svg").count() >= 6);
         assert!(page.matches("<table").count() >= 7);
         assert!(page.contains("Example CPU") && page.contains("Harcamalar"));
+        // The device, the sizes in decimal units, the ballots' space and the mainnet estimate.
+        assert!(page.contains("Example Maker Laptop 14 (EX-1400)"));
+        assert!(page.contains("Docker Desktop'ın sanal makinesi: 8 çekirdek, 7,4 GiB"));
+        assert!(page.contains("117,9–121,2 kB"));
+        assert!(page.contains("Gönderilen bütün oylar (9 oy, reddedilenler dahil)"));
+        assert!(page.contains("1,1 MB") && page.contains("838,0 kB"));
+        assert!(page.contains("Ana ağdaki karşılığı (tahmin)"));
         assert!(page.contains("VALID (0,4 s)") || page.contains("VALID (0.4 s)"));
     }
 
@@ -929,6 +968,7 @@ pub(crate) mod tests {
             "uploads.csv",
             "costs.csv",
             "rates.csv",
+            "mainnet_prices.csv",
             "charts/tally.svg",
             "charts/phases.svg",
             "charts/ballot_proof.svg",
@@ -957,8 +997,27 @@ pub(crate) mod tests {
             Some("total")
         );
         let md = file(&f, "summary.md");
-        assert!(md.contains("| AVX2 / AVX-512 (derleme) | var / yok |"));
-        assert!(md.contains("tahmin (yerel kur, 2026-12-20)"));
+        assert!(md.contains("| AVX2 / AVX-512 | işlemcide var / var; derlemede var / yok |"));
+        assert!(md.contains("| Cihaz modeli | Example Maker Laptop 14 (EX-1400) |"));
+        assert!(md.contains("| İşletim sistemi | Example OS 1.0, Linux 7.0.0 |"));
+        assert!(
+            md.contains("| RAM | 31,2 GiB; koşuda en çok 9,5 GiB kullanıldı (başta 4,0 GiB) |")
+        );
+        assert!(md.contains("| Oy ispatı (en küçük–en büyük) | 117,9–121,2 kB |"));
+        assert!(md.contains("| Sayılan oylar (7 oy) | 838,0 kB |"));
+        assert!(md.contains("| Arweave'e yüklenen toplam (4 öğe, bütün türler) | 1,6 MB |"));
+        assert!(md.contains("1 ETH = 1.560,00 USD, tahmin (yerel kur, 2026-12-20)"));
+        // Anvil: the gas at mainnet's price (10^6 gas × 0.1 gwei); ArLocal: no SOL row.
+        assert!(md.contains(
+            "| Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla | 1.000.000 gas × 0,100 gwei = 0,0001000 ETH ≈ 0,1560 USD; gas fiyatı tahmin (yerel değer, 2026-12-22) |"
+        ));
+        assert!(!md.contains("SOL karşılığı"));
+        assert!(md.contains("Anvil yerel bir test zinciridir"));
+        assert!(
+            file(&f, "mainnet_prices.csv")
+                .contains("eth_mainnet_gas_price_wei,100000000,local,,2026-12-22")
+        );
+        assert!(file(&f, "sizes.csv").contains("ballots_counted_bytes,838000"));
         assert!(md.contains("**VALID (0.4 s)**"));
         assert!(md.contains("- `charts/gas.svg`") && md.contains("- `summary.md`"));
     }
@@ -1051,6 +1110,68 @@ pub(crate) mod tests {
                 .all(|w| (w[0].0, w[0].1) <= (w[1].0, w[1].1))
         );
         assert!(parse_timings("stage,ms\nwho,1\n").is_err());
+    }
+
+    /// A Sepolia + turbo-dev run: test-network money, the gas at mainnet's price and the credits in SOL.
+    #[test]
+    fn test_network_spending_is_marked_and_estimated() {
+        let mut i = sample();
+        i.summary.eth = "sepolia".into();
+        i.summary.arweave = "turbo-dev".into();
+        let f = files(&i).unwrap();
+        let md = file(&f, "summary.md");
+        assert!(md.contains("Sepolia test ağıdır, harcanan ETH gerçek para değildir"));
+        assert!(md.contains("turbo-dev'in kredisi Solana devnet SOL'uyla alınan test kredisidir"));
+        // 2 credits (four significant digits) at 18.738… credits per SOL = 0.1067 SOL ≈ 6.124 USD at 57.38 USD.
+        assert!(md.contains(
+            "| Turbo kredisinin SOL karşılığı | 2,000 kredi = 0,1067 SOL ≈ 6,124 USD; 1 SOL = 18,74 kredi, tahmin (yerel değer, 2026-12-22); 1 SOL = 57,38 USD, tahmin (yerel kur, 2026-12-22) |"
+        ));
+        assert!(md.contains("Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla"));
+        assert!(file(&f, "report.html").contains("Toplam USD (tahmin)"));
+        // On a main network itself: no estimate rows, no test-network note.
+        i.summary.eth = "mainnet".into();
+        i.summary.arweave = "arweave-mainnet".into();
+        let md = file(&files(&i).unwrap(), "summary.md").to_owned();
+        assert!(!md.contains("Ana ağdaki karşılığı") && !md.contains("gerçek para değil"));
+    }
+
+    /// docs/decisions.md, "Rapor ekleri": with this machine's own device, operating system and Postgres
+    /// (read as a run reads them), run.json and every file of the report hold neither the machine's host name
+    /// nor the user's name or home folder.
+    #[test]
+    fn no_file_names_this_machine_or_its_user() {
+        let names = crate::runinfo::private_names();
+        // The host name is read from /proc; the user from the environment (set in a shell and in CI).
+        assert!(!names.is_empty(), "no host name or user name to look for");
+        let mut i = sample();
+        let run = i.run.as_mut().unwrap();
+        run.hardware = crate::runinfo::hardware();
+        run.postgres = crate::runinfo::postgres_host();
+        run.git = crate::runinfo::git(Path::new(env!("CARGO_MANIFEST_DIR")));
+        let public = files(&i).unwrap();
+        assert!(public.iter().any(|(n, _)| n == "run.json"));
+        // Only the device's model may hold the host name, when it is a word of the model's name.
+        assert_eq!(
+            leaks_outside(&public, &names, &allowed_texts(&i)),
+            Vec::<&str>::new()
+        );
+        // The check itself finds such a name anywhere else.
+        let mut planted = i.clone();
+        planted.run.as_mut().unwrap().hardware.os_version = Some(names[0].clone());
+        let public = files(&planted).unwrap();
+        assert_eq!(
+            leaks_outside(&public, &names, &allowed_texts(&planted)),
+            vec!["report.html", "run.json", "summary.md"]
+        );
+        // The model is skipped as a whole, not the name: the same name beside it is found.
+        let model = "Maker Thing 5".to_owned();
+        let text = vec![("a.txt".to_owned(), b"Maker Thing 5; thing".to_vec())];
+        assert!(
+            leaks_outside(&text, &["Thing".into()], std::slice::from_ref(&model))
+                .contains(&"a.txt")
+        );
+        let text = vec![("a.txt".to_owned(), b"Maker Thing 5".to_vec())];
+        assert!(leaks_outside(&text, &["Thing".into()], &[model]).is_empty());
     }
 
     #[test]
