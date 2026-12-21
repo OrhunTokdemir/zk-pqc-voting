@@ -2795,3 +2795,15 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
 - **Karar: beş PR.** (1) turbo-dev'de açıkça istenen ücretli yükleme ve `--bench` ile `--turbo-dev` (xhigh); (2) devtool'da Sepolia
   profili, her denemeden önce `anvil-fork` tahmini ve onay sorusu (xhigh); (3) 64 / 256 / 1.024 oylu koşuların raporları ve S7.2
   (high); (4) işçinin eşzamanlılığı ve Postgres'in ayarı, gerçek ağ ölçümleriyle (high); (5) `docs/mainnet-runbook.md` (xhigh).
+
+### turbo-dev'de kredi alma ve harcama sınırı — soru (kullanıcı, 2026-12-22)
+- **Bulgu:** yazıcı Turbo'ya önceden imzalanmış öğeleri anahtarsız istemciyle yükler; ücret yayıncı cüzdanının Turbo kredi bakiyesinden
+  düşer. Yükleme sırasında SOL'dan otomatik kredi alma yoktur (SDK'nın `OnDemandFunding`'i yalnızca kimlikli yüklemelerde). 1.024 oyluk
+  ücretli koşudan önce cüzdana devnet SOL ile kredi yüklenmelidir.
+- **Kredi alma — seçenekler:** yazıcıya `topup` komutu (önerilen) · proje dışından, Turbo'nun kendi CLI'ıyla.
+- **Karar: yazıcıya `topup` komutu.** Yalnızca turbo-dev; Turbo SDK'nın `topUpWithTokens`'ı ile devnet SOL'dan kredi. Önce miktarı,
+  bakiyeyi ve karşılığı gösterir, terminalde yazılı onay ister, üst sınırı vardır. Proje sahibi çalıştırır (Claude'a engelli).
+- **Harcama sınırı — seçenekler:** tahminin 1,5 katı (önerilen) · ayarla verilen üst sınır · sınır yok.
+- **Karar (kullanıcı): tahminin 1,5 katı, ama sınıra gelince sorsun.** Koşunun başında tahmin hesaplanır; yazıcı o koşuda harcanan kredi
+  sınıra ulaşınca işi kuyrukta bırakıp durur (çıkış kodu 3). `scripts/e2e` terminalde sınırı bir o kadar artırmak isteyip istemediğini
+  sorar; "evet" derse yazıcı yeni sınırla yeniden başlar, demezse koşu durur.
