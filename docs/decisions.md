@@ -2769,3 +2769,29 @@ anahtarlarının kendi dosyalarına taşınması ve `.env`'e yazım (`cuzdan-dos
   alanı ayrı kartlarda, sabit sırada; kur satırındaki çift parantez kalktı; test ağının parası için açık not; süreler dakika ve saatle;
   yükleme tablosunda toplam satırı; `make report-paper`'a cihaz, RAM, işletim sistemi, Postgres, oyların alanı ve tahmin satırları.
   Grafikler aynı (tek seri, aynı palet); yüklemelerin grafiğinin başlığı birimini söylüyor.
+
+## Faz 14 — 2026-12-22
+
+Gerçek ağ denemeleri (Sepolia + turbo-dev). Dallar `faz-14-<kısa-ad>`. Sepolia ve turbo-dev koşularını proje sahibi çalıştırır;
+Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi çalıştırır.
+
+### Faz başı denetimleri (2026-12-22)
+- Faz 13'ün PR'ları (#44–#46) birleştirildi; `main` `b4ecda4`.
+- Plonky3-recursion PR #484 hâlâ açık (son güncelleme 2026-11-12); özyineleme sabiti değişmez.
+- devtool `--eth sepolia`'yı henüz kabul etmiyor ("phase 14"): Sepolia koşularından önce açılacak.
+
+### S14.1 Sepolia işlem cüzdanı — soru (kullanıcı, 2026-12-22)
+- **Seçenekler:** ana cüzdandan ayrı, deneme başına küçük miktar aktarılan bir işlem cüzdanı (önerilen) · ana Sepolia cüzdanı.
+- **Karar: ana Sepolia cüzdanı** (`SEPOLIA_PRIVATE_KEY_FILE`, kurulum arayüzünden). Her Sepolia denemesinden önce `anvil-fork` tahmini
+  (gas, SepoliaETH, USD karşılığı) gösterilir ve proje sahibinin onayı alınır; koşuyu proje sahibi çalıştırır.
+
+### S7.2 N_e kaydının Sepolia ölçümü — soru (kullanıcı, 2026-12-22)
+- **Bağlam:** Anvil'de 1.024 N_e: toplu kök + olay 1,69 M gas (karar), tek tek yuva 24,4 M. Bir oylamanın modu ilk yazımda sabitlenir.
+- **Seçenekler:** 64 oyda iki koşu (önerilen) · yalnızca `anvil-fork` tahmini · ölçülmez.
+- **Karar: 64 oyda iki koşu**, Sepolia'da bir kez toplu (`NULLIFIER_MODE=batch`), bir kez tek tek yuva (`slots`); gas, ücret ve dahil
+  edilme süresi karşılaştırılır. 256 ve 1.024 için `anvil-fork` tahmini.
+
+### PR planı — soru (kullanıcı, 2026-12-22)
+- **Karar: beş PR.** (1) turbo-dev'de açıkça istenen ücretli yükleme ve `--bench` ile `--turbo-dev` (xhigh); (2) devtool'da Sepolia
+  profili, her denemeden önce `anvil-fork` tahmini ve onay sorusu (xhigh); (3) 64 / 256 / 1.024 oylu koşuların raporları ve S7.2
+  (high); (4) işçinin eşzamanlılığı ve Postgres'in ayarı, gerçek ağ ölçümleriyle (high); (5) `docs/mainnet-runbook.md` (xhigh).
