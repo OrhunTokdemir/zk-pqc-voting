@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Heavy scenarios (task 8.1): elections of 64 and 256 fake voters in both proof profiles, each on its own
+# runner, with the measurement's settings (`make bench`: through the relay on Anvil + ArLocal, two candidates,
+# 1 % of each injection, then the independent verifier with its full recount). The experiment reports
+# (run.json with the runner's peak memory, spending.json, summary.md, CSV files, SVG charts, report.html) are
+# the artifacts. By hand (workflow_dispatch) and weekly, on main only. The 1,024-voter run is the owner's, on
+# their machine (`make bench-heavy`). Uses no secrets (only Anvil's public test key and keys made on the
+# runner); see docs/decisions.md for the workflow rules, enforced by scripts/check-workflows.mjs in guard.yml.
+name: heavy
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mondays, 03:17 UTC.
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heavy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ETH_PROFILE: anvil
+  ARWEAVE_PROFILE: arlocal
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # AVX2 build (x86-64-v3), like e2e.yml: the same release programs, so the same Rust cache.
+  RUSTFLAGS: -C target-cpu=x86-64-v3
+
+jobs:
+  scenario:
+    name: ${{ matrix.voters }} fake voters, ${{ matrix.profile }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        voters: [64, 256]
+        profile: [babybear4, babybear8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: x86-64-v3-e2e
+          save-if: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/arlocal/package-lock.json
+      - name: Install pinned Foundry (SHA-256 checked)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" scripts/install-tools foundry
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Install the Node packages (lockfiles; ArLocal's git dependency is pinned by commit)
+        run: |
+          npm ci
+          npm --prefix tools/arlocal ci --allow-git=all
+      # Random development keys and passwords under secrets/dev/; they exist only on this runner and are
+      # never printed.
+      - name: Generate the development keys
+        run: ZKV_CONFIG=e2e node scripts/keys-dev.mjs
+      - name: Election and independent verifier
+        id: bench
+        env:
+          VOTERS: ${{ matrix.voters }}
+          PROFILE: ${{ matrix.profile }}
+        run: make bench VOTERS="$VOTERS" PROFILE="$PROFILE" BENCH_OUT=reports/heavy
+      # The end checks, then the report's own summary (machine, memory, timings, spending).
+      - name: Summary
+        if: ${{ !cancelled() && steps.bench.outcome != 'skipped' }}
+        env:
+          VOTERS: ${{ matrix.voters }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          node scripts/test-summary.mjs --title "Heavy scenario: $VOTERS fake voters, $PROFILE (make bench)" devtool reports/heavy/summary.json >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f reports/heavy/summary.md ]]; then cat reports/heavy/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+      # The run's public report only (no fake voter's secret: those stay in data/, which is never uploaded).
+      - name: Upload the experiment report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: heavy-${{ matrix.voters }}-${{ matrix.profile }}
+          path: reports/heavy/
+          if-no-files-found: warn
+          retention-days: 90

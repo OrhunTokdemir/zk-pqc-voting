@@ -18,6 +18,13 @@
 #                                                  started by scripts/demo (make demo): the voter application
 #                                                  and admin-api together, no terminal; a line on standard
 #                                                  input ends it after the election
+#   ZKV_CONFIG=e2e scripts/e2e --bench N [devtool options]
+#                                                  make bench (N=64) and make bench-heavy (N=1024): a
+#                                                  measurement with N fake voters on this machine, never
+#                                                  inside a container; the independent verifier's output is
+#                                                  kept (verifier.txt) and the experiment report written
+#                                                  under reports/ (BENCH_OUT: another folder). The options
+#                                                  come after the measurement's own (the last one counts)
 #   scripts/e2e --turbo-dev [devtool options]      make e2e-turbo-dev: the OWNER's own run with .env
 #                                                  (ARWEAVE_PROFILE=turbo-dev, the owner's Solana devnet key);
 #                                                  asks for the word "turbo-dev" on a terminal. Never in CI.
@@ -26,7 +33,7 @@
 # Anvil (+ ArLocal) → contracts deployed on Anvil → the run's own database schemas reset (never
 # `public`) → release builds of every service started in their own process groups →
 # `devtool scenario full` (8 voters by default, group size 2, one voter of each injection) → the report's
-# public files copied to reports/e2e/ → every service stopped, and the election checked by the independent
+# public files written to reports/e2e/ → every service stopped, and the election checked by the independent
 # verifier (verifier-cli; with --web the verifier page in a browser as well) from Anvil and ArLocal alone
 # (not in the demo and --manual, not with turbo-dev) →
 # everything this script started is stopped (the Postgres container keeps running, like the other database
@@ -43,6 +50,7 @@ cd "$root"
 die() { echo "e2e: $*" >&2; exit 1; }
 
 turbo=0
+bench=0
 web=0
 admin=0
 manual=0
@@ -57,6 +65,15 @@ elif [[ "${1:-}" == "--demo" ]]; then
   demo=1
   shift
   (( $# )) || die "--demo needs devtool's options: start it with 'make demo'"
+elif [[ "${1:-}" == "--bench" ]]; then
+  bench="${2:-}"
+  [[ "$bench" =~ ^[1-9][0-9]*$ ]] || die "--bench needs the number of fake voters"
+  shift 2
+  # Measurements run on the machine itself (task 7.3; run.json records it too): inside a container the
+  # services would share its limits and the numbers would not be the machine's.
+  if [[ -f /.dockerenv || -f /run/.containerenv ]]; then
+    die "measurements run on the machine, not inside a container"
+  fi
 elif [[ "${1:-}" == "--web" ]]; then
   web=1
   shift
@@ -343,7 +360,9 @@ echo "e2e: every service is up; logs in $logs/"
 # copied to reports/e2e/ (the CI artifact).
 run="data/e2e/run"
 rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.html" \
+  "$run/run.json" "$run/spending.json" "$run/verifier.txt" "$run/summary.md" "$run"/*.csv \
   "$run/guest.json" "$run/guest-receipt.json" "$run/receipt.json"
+rm -rf "$run/charts"
 # The proof profile (docs/decisions.md, "Faz 11b"): devtool's own default (BabyBear⁴) unless E2E_PROFILE names
 # one. A BabyBear⁸ election aggregates nothing, so it has no group size.
 profile="${E2E_PROFILE:-}"
@@ -352,7 +371,11 @@ case "$profile" in
   *) die "PROFILE: babybear4 or babybear8" ;;
 esac
 args=("$@")
-if (( ! ${#args[@]} )); then
+if (( bench )); then
+  # The measurement's election: two candidates and 1 % of each injection, like phase 8's and 11b's
+  # 1,024-voter runs; extra options come after these and win.
+  args=(--voters "$bench" --candidates 2 --invalid 1% --double 1% --race 1% --wrong-root 1% --unsigned 1% "${args[@]}")
+elif (( ! ${#args[@]} )); then
   args=(--voters 8 --invalid 12.5% --double 12.5% --race 12.5% --wrong-root 12.5% --unsigned 12.5%)
   if [[ "$profile" != babybear8 ]]; then args+=(--group-size 2); fi
 fi
@@ -420,10 +443,12 @@ elif (( manual && status == 0 )); then
   read -r -p "e2e: the election is finished. Look at the result in the browser, then press Enter to stop everything. " _ || true
 fi
 
-mkdir -p reports/e2e
-for f in summary.json expected.json timings.csv report.html; do
-  if [[ -f "$run/$f" ]]; then cp "$run/$f" reports/e2e/; fi
-done
+# The report's public files (summary, timings, run.json, spending.json, tables, charts, report.html), never
+# the voters' secrets: devtool report writes only those.
+rm -rf reports/e2e
+if [[ -f "$run/summary.json" ]]; then
+  "$bin/devtool" report "$run" --out reports/e2e >/dev/null || echo "e2e: the report could not be written" >&2
+fi
 if (( status != 0 )); then
   show_logs
   echo "e2e: the run ended with status $status" >&2
@@ -432,6 +457,20 @@ fi
 if (( ! turbo && ! manual )); then
   echo "e2e: every service is stopped; the independent verifier reads Anvil and ArLocal"
   stop_services
-  verify_published
+  if (( bench )); then
+    # Its output goes into the report (the recount's time included), without the local addresses.
+    verify_published 2>&1 | tee "$run/verifier.raw"
+    sed -E 's#http://127\.0\.0\.1:[0-9]+#<yerel düğüm>#g' "$run/verifier.raw" > "$run/verifier.txt"
+    rm -f "$run/verifier.raw"
+  else
+    verify_published
+  fi
+fi
+if (( bench )); then
+  out=()
+  if [[ -n "${BENCH_OUT:-}" ]]; then out=(--out "$BENCH_OUT"); fi
+  folder="$("$bin/devtool" report "$run" "${out[@]}")" || die "the experiment report could not be written"
+  echo "e2e: every end check passed; experiment report: $folder/summary.md"
+  exit 0
 fi
 echo "e2e: every end check passed; report: reports/e2e/report.html"

@@ -2559,3 +2559,28 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   her öğenin maliyeti kayıtlı.
 - **`.env.example`'daki kredi notu:** "1.024 ispat yaklaşık 1,6 T winc tuttu" kaynaksızdı; bugünkü fiyatla tahmin olarak yeniden
   yazıldı (BabyBear⁴ ~1,3 × 10¹², BabyBear⁸ ~4,4 × 10¹² winc). Uyarı eşiği (2 × 10¹² winc) değişmedi.
+
+### Deney raporları — teknik (PR 4, 2026-12-21)
+- **Girdiler ve çıktılar:** `scenario full` koşu klasörüne `summary.json` ve `timings.csv`'nin yanına `run.json` (commit, işlemci,
+  bellek, AVX2/AVX-512 işlemcide ve derlemede, konteyner, profiller, derinlik, grup, seçmen, enjeksiyon payları, seed, makinenin
+  bellek kullanımı) ve `spending.json` (PR 3'ün kaydı + kullanılan kur) yazar. Raporun her dosyası (`summary.md`, CSV'ler,
+  `charts/*.svg`, `report.html`) bu girdilerin işlevidir: aynı klasör bayt bayt aynı raporu verir (testli; girdiler rapora bayt
+  bayt kopyalanır). `devtool report` eskiden yalnızca `report.html`'i yeniden yazıyordu; artık bütün raporu üretir.
+- **Seed yok (task.md 7.3'ten sapma):** sahte seçmen sırları, oylama kimliği ve beklemeler işletim sisteminin rastgele
+  kaynağından gelir; seed'li bir üreteç sırları tahmin edilebilir yapardı. Atama (kim hangi enjeksiyonu taşır, kime oy verir)
+  zaten seçeneklerden belirlenir. `run.json`'da `seed: null` ve nedeni yazılır.
+- **Klasör adı:** `reports/<gün>-<eth>-<arweave>-<N>oy-<bb4|bb8>/`; profil eki task.md'nin adına eklendi (aynı gün iki profilin
+  koşusu aynı klasöre düşmesin). Gün koşunun başladığı gündür (UTC, `run.json`), bugün değil. Klasörde başka oylamanın raporu
+  varsa yazılmaz (`--out` istenir).
+- **Bellek:** `run.json` makinenin tamamının belleğini saniyede bir örnekler (`MemTotal − MemAvailable`); `heavy.yml`'de 256
+  seçmenin 16 GB'a sığıp sığmadığı buradan okunur.
+- **USD kuru:** devtool yönetim API'sinin fiyat kaynağını kullanır (`zk-pqc-voting-admin-api` kitaplığı, yeni dış bağımlılık
+  yok); `PRICE_FEED=off`'ta (CI, `make e2e`) dışarıya istek yok.
+- **`make bench` / `make bench-heavy`:** `scripts/e2e --bench N`; iki aday, her enjeksiyondan %1 (Faz 8 ve 11b'nin 1.024 oyluk
+  koşularıyla aynı), konteyner içinde reddedilir. Bağımsız doğrulayıcının çıktısı yerel düğüm adresleri silinerek
+  `verifier.txt`'ye girer. `bench-heavy` servisleri `-C target-cpu=x86-64-v4` ile derler (AVX-512 yoksa durur;
+  `BENCH_CPU=x86-64-v3`). `make report-paper` tabloları `data/report-paper.md`'ye yazar (git dışı).
+- **`heavy.yml`:** 64 ve 256 seçmen × iki profil, dört ayrı runner; elle ve haftalık (pazartesi 03:17 UTC), yalnızca `main`;
+  `make bench`'in aynısı (x86-64-v3), raporlar 90 gün artifact. 256'nın 16 GB'a sığması ilk çalıştırmada ölçülür (task.md 8.1).
+- **`stats::Summary`'ye p95** eklendi (`#[serde(default)]`; eski özetlerde 0 okunur, rapor yüzdelikleri `timings.csv`'den yeniden
+  hesaplar).

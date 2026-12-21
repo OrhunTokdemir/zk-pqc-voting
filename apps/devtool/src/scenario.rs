@@ -29,6 +29,10 @@
 //! proof), and checks 3 and 4 use the wide ballot list and receipt commitment. Everything after the
 //! accounts is written once, generic over the profile ([`crate::profile::Run`]).
 //!
+//! The run folder gets the report's files (report.rs): besides the summary and the timings, `run.json` (the
+//! code, the machine and the profiles; runinfo.rs) and `spending.json` (the election's recorded spending and
+//! the USD rates; spending.rs).
+//!
 //! Tests and measurements use fake voters; the system is for real voters. Proofs, requests and checks
 //! are the voter application's; only the accounts and the administration's keys are development ones.
 
@@ -65,6 +69,9 @@ use crate::limits;
 use crate::net::Net;
 use crate::panel;
 use crate::profile::{Narrow, Run, Wide};
+use crate::report::Inputs;
+use crate::runinfo::{self, RunInfo};
+use crate::spending::SpendingFile;
 use crate::stats::{self, Stage};
 use crate::store::{self, StoredVoter};
 
@@ -444,14 +451,11 @@ fn hex_u64(v: &serde_json::Value) -> u64 {
         .unwrap_or(0)
 }
 
-/// Transactions and gas the institution's account spent in blocks after `from_block`.
-/// Compares the election's recorded spending with what the chain shows for the run: the same number of
-/// transactions and the same gas, and no uploaded Arweave item without its cost. `(passes, detail)`.
-async fn recorded_spending(
+/// The election's spending as the voting database recorded it (docs/decisions.md, "Harcamaların kaydı").
+async fn read_spending(
     config: &Config,
     id: &ElectionId,
-    usage: &ChainUsage,
-) -> Result<(bool, String), String> {
+) -> Result<zkv_db::spending::Spending, String> {
     let pool = zkv_db::connect(config, Database::Voting, 1)
         .await
         .map_err(|e| e.to_string())?;
@@ -459,13 +463,19 @@ async fn recorded_spending(
         .await
         .map_err(|e| e.to_string())?;
     pool.close().await;
+    Ok(s)
+}
+
+/// Compares the election's recorded spending with what the chain shows for the run: the same number of
+/// transactions and the same gas, and no uploaded Arweave item without its cost. `(passes, detail)`.
+fn spending_check(s: &zkv_db::spending::Spending, usage: &ChainUsage) -> (bool, String) {
     let uploaded: i64 = s.uploads.values().map(|u| u.uploaded).sum();
     let unrecorded: i64 = s.uploads.values().map(|u| u.unrecorded).sum();
     let ok = s.transactions.len() == usage.transactions
         && s.gas() == u128::from(usage.gas)
         && uploaded > 0
         && unrecorded == 0;
-    Ok((
+    (
         ok,
         format!(
             "kayıtlı {} işlem, {} gas (zincirde {} işlem, {} gas); yüklenen {uploaded} öğe, maliyeti kayıtsız {unrecorded}",
@@ -474,9 +484,22 @@ async fn recorded_spending(
             usage.transactions,
             usage.gas
         ),
-    ))
+    )
 }
 
+/// The USD rates of the run's spending: admin-api's price feed, live unless `PRICE_FEED=off` (CI and
+/// `make e2e`; then no request leaves the machine and the project's local values are used).
+async fn usd_rates(config: &Config) -> Result<zkv_api::admin::UsdRates, String> {
+    use zk_pqc_voting_admin_api::prices::Prices;
+    let prices = match config.get("PRICE_FEED").unwrap_or("live") {
+        "off" => Prices::off(),
+        "live" => Prices::live()?,
+        _ => return Err("PRICE_FEED: live or off".into()),
+    };
+    Ok(prices.rates().await)
+}
+
+/// Transactions and gas the institution's account spent in blocks after `from_block`.
 async fn chain_usage(
     rpc_client: &zkv_net::client::Client,
     from_block: u64,
@@ -569,6 +592,9 @@ async fn full_as<P: Run>(
 ) -> Result<(RunSummary, PathBuf), String> {
     // A fresh, random election id: every run is a new election, also in a reused database schema.
     let mut clock = Clock::new();
+    // run.json: when the run started, and the machine's memory use until it ends (runinfo.rs).
+    let started_utc = runinfo::now_utc();
+    let memory = runinfo::MemorySampler::start();
     let id = ElectionId::random().map_err(|e| e.to_string())?;
     let hex = id.to_hex();
     let dir = s.out.clone().unwrap_or_else(|| store::run_dir(root, &hex));
@@ -1415,13 +1441,19 @@ async fn full_as<P: Run>(
     }
     // The election's spending in the voting database (docs/decisions.md, "Harcamaların kaydı"): each of the
     // institution's transactions of the run, and the cost of each uploaded Arweave item. Counts only.
+    // The same record goes into spending.json with the USD rates used.
+    let spent = read_spending(config, &id).await;
     if let Some(usage) = summary.chain.clone() {
-        let (ok, detail) = match recorded_spending(config, &id, &usage).await {
-            Ok(r) => r,
-            Err(e) => (false, e),
+        let (ok, detail) = match &spent {
+            Ok(s) => spending_check(s, &usage),
+            Err(e) => (false, e.clone()),
         };
         summary.check("harcamalar veritabanına kaydedildi", ok, detail);
     }
+    let spending = match spent {
+        Ok(s) => Some(SpendingFile::new(s, usd_rates(config).await?)),
+        Err(_) => None,
+    };
 
     // Close the timeline, summarize the timings per stage and write the run folder's files.
     clock.close();
@@ -1480,9 +1512,42 @@ async fn full_as<P: Run>(
             }
         ),
     );
-    let public = crate::report::files(&summary, &all)?;
+    let run = RunInfo {
+        format: runinfo::RUN_FORMAT.into(),
+        started_utc,
+        git: runinfo::git(root),
+        hardware: runinfo::hardware(),
+        in_container: runinfo::in_container(),
+        eth_profile: summary.eth.clone(),
+        arweave_profile: summary.arweave.clone(),
+        proof_profile: summary.proof_profile.clone(),
+        tree_depth: summary.tree_depth,
+        group_size: summary.group_size,
+        voters: summary.voters,
+        candidates: summary.candidates,
+        direct: summary.direct,
+        injection_shares: BTreeMap::from([
+            ("invalid".to_owned(), s.injections.invalid),
+            ("wrong_root".to_owned(), s.injections.wrong_root),
+            ("double".to_owned(), s.injections.double),
+            ("race".to_owned(), s.injections.race),
+            ("unsigned".to_owned(), s.injections.unsigned),
+        ]),
+        seed: None,
+        randomness: runinfo::RANDOMNESS.into(),
+        memory: memory.read(),
+    };
+    drop(memory);
+    let mut inputs = Inputs {
+        summary,
+        timings: all,
+        run: Some(run),
+        spending,
+        verifier: None,
+    };
+    let public = crate::report::files(&inputs)?;
     let leaked = crate::report::leaks(&public, &needles);
-    summary.check(
+    inputs.summary.check(
         "açık dosyalarda seçmen değeri ve adres yok",
         leaked.is_empty(),
         format!(
@@ -1496,8 +1561,8 @@ async fn full_as<P: Run>(
             }
         ),
     );
-    crate::report::write_all(&dir, &summary, &all)?;
-    Ok((summary, dir))
+    crate::report::write_all(&dir, &inputs)?;
+    Ok((inputs.summary, dir))
 }
 
 /// A whole-number setting (the Argon2 cost); the error names the key, never the value.

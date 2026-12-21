@@ -1020,7 +1020,7 @@ Sırlar yalnızca git dışındaki `data/` altında kalır; raporlara ve loglara
 Tek makinede 1.024 sahte seçmen belleği tüketmemeli ve aktarıcıyı kendi kendine reddettirmemeli. *İş:* Rust.
 
 ### `apps/devtool/src/stats.rs`
-**Özet:** Yüzdelikler (p50, p90, p99) en yakın sıra yöntemiyle; histogram her değeri bir kez sayıyor; aşama adları gidiş-dönüşte korunuyor.
+**Özet:** Yüzdelikler (p50, p90, p95, p99) en yakın sıra yöntemiyle; histogram her değeri bir kez sayıyor; aşama adları gidiş-dönüşte korunuyor.
 
 Raporun sayıları bunlardan gelir. *İş:* Rust.
 
@@ -1041,9 +1041,35 @@ Misafirin hesap dosyası 0600'dür; hesap dosyası ve eski fiş yeni koşudan ö
 Sahte oylama sayfasında (`make demo`) oylamayı bir kişi panelden yayımlayabilir. *İş:* Rust. *Karar:* Faz 10, "Elle deneme".
 
 ### `apps/devtool/src/report.rs`
-**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); oylamanın ispat profilini söylüyor; her grafiğin bir tablosu var; `timings.csv` sırasız (olayların sırası kalmıyor) gidiş-dönüş yapıyor; sayılar Türkçe biçimde.
+**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); oylamanın ispat profilini söylüyor; her grafiğin bir tablosu var; deney raporunun bütün dosyaları (`run.json`, `spending.json`, CSV'ler, `summary.md`, `charts/*.svg`) üretiliyor, PNG ve `voters.json` yok; aynı girdi bayt bayt aynı dosyaları veriyor (dosyalara yazılıp okunduktan sonra da), yalnızca süreleri farklı iki girdinin süre dışı tabloları aynı; klasör adı koşunun gününden ve profilden, başka oylamanın klasörünün üzerine yazılmıyor; `timings.csv` sırasız gidiş-dönüş yapıyor; açık dosyalara konmuş bir seçmen değeri bulunuyor.
 
-Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir. *İş:* Rust. *Karar:* Faz 8, "devtool".
+Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir; `make report` aynı klasörden aynı raporu üretir (task.md
+Faz 12 kabulü). *İş:* Rust. *Karar:* Faz 8, "devtool"; Faz 12, "Deney raporları".
+
+### `apps/devtool/src/charts.rs`
+**Özet:** Sayılar Türkçe biçimde (gruplu, ondalık virgül); ayrı SVG dosyası kendi başına açılıyor (ad alanı, başlık, renkleri yazılı, CSS değişkeni yok) ve kaçışlı.
+
+*İş:* Rust. *Karar:* Faz 12, "S12.1 Raporlama" (ayrı SVG, PNG yok).
+
+### `apps/devtool/src/tables.rs`
+**Özet:** wei ve winc tam ondalık olarak yazılıyor; CSV alanları gerektiğinde tırnaklı; Markdown hücresinde `|` kaçışlı; doğrulayıcının sonuç satırı okunuyor.
+
+*İş:* Rust. *Karar:* Faz 12, "Deney raporları".
+
+### `apps/devtool/src/runinfo.rs`
+**Özet:** Unix saniyesi UTC tarihine doğru çevriliyor (artık gün dahil); işlemcinin modeli ve AVX2/AVX-512 bayrakları okunuyor; bu depoda commit okunuyor, git deposu olmayan yerde yok.
+
+`run.json`'un alanları; seed'in neden hep `null` olduğu modül belgesinde. *İş:* Rust. *Karar:* Faz 12, "Deney raporları".
+
+### `apps/devtool/src/spending.rs`
+**Özet:** Harcama kaydının toplamları, ETH, kredi ve USD karşılıkları ve sayılan oy başına maliyet doğru; dosya gidiş-dönüş yapıyor; yerel kur "tahmin" diye etiketleniyor.
+
+*İş:* Rust. *Karar:* Faz 12, "Harcamaların USD karşılığı", "Deney raporları".
+
+### `apps/devtool/src/paper.rs`
+**Özet:** `make report-paper`: her rapor klasörü bir sütun, her satırda her koşunun hücresi var; Faz 12'den önceki bir koşunun ölçülmeyen değerleri "–"; aynı klasörler aynı metni veriyor.
+
+*İş:* Rust. *Karar:* Faz 12, "Deney raporları".
 
 ### `apps/devtool/tests/cli.rs`
 **Özet:** `devtool` programı hiçbir servise dokunmadan reddediyor: ana ağ profilleri ve sepolia çıkış kodu 2; geliştirme dışında (CI ayarları) aktarıcısız gönderim ve `TEST-` hesapları çıkış kodu 2; kullanım hataları çıkış kodu 2.
@@ -1068,6 +1094,11 @@ biri bütün servislerin `/metrics` çıktısını okur: etiketler gizlilik kura
 değeri (s, K, N_e, C_e, kimlik, parola) ve adres yoktur. Bir başkası oylamanın veritabanındaki harcamalarını zincirle
 karşılaştırır: kurumun bu koşudaki her işlemi gas'ıyla kayıtlı, yüklenen her Arweave öğesinin maliyeti kayıtlı. *İş:* Uçtan uca
 (`make e2e`, e2e.yml `e2e`). *Karar:* Faz 8, "devtool"; Faz 11b, "PR 4b'nin bölünmesi".
+
+`make bench` (`scripts/e2e --bench N`) aynı düzenekle bir ölçümdür: N sahte seçmen, iki aday, her enjeksiyondan %1;
+konteyner içinde reddedilir; doğrulayıcının çıktısı (yerel adresler silinmiş) ve deney raporu `reports/` altına yazılır.
+GitHub'da `heavy.yml` 64 ve 256 seçmenle iki profilde koşar (elle ve haftalık, yalnızca `main`; raporlar artifact). *İş:*
+Uçtan uca (heavy.yml). *Karar:* Faz 12, "Deney raporları".
 
 ---
 

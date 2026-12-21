@@ -1,61 +1,195 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The run's files: `summary.json`, `expected.json`, `timings.csv` and `report.html`.
+//! The run's public files and the experiment report (task 7.3).
+//!
+//! **Inputs** ([`Inputs`]), written by `scenario full` into the run folder: `summary.json` (what the run
+//! saw), `timings.csv` (stage, milliseconds), `run.json` (code, machine, profiles; runinfo.rs),
+//! `spending.json` (what the election spent and the USD rates; spending.rs) and, after `make bench`,
+//! `verifier.txt` (the independent verifier's output). Older run folders lack the last three; the report
+//! leaves their parts out.
+//!
+//! **Outputs** ([`files`]), every one a function of the inputs alone, so the same folder always gives the
+//! same bytes (`devtool report` twice gives identical files; a rerun of the same experiment gives the same
+//! tables except the durations): the inputs themselves, `expected.json`, `summary.md`, CSV files (tables.rs),
+//! one SVG file per chart under `charts/` (charts.rs) and `report.html`.
 //!
 //! `report.html` is one self-contained file (inline CSS and SVG; no script, no font or CDN request), so
 //! it can be downloaded, archived next to a measurement and printed to PDF from the browser. Every chart
-//! has a table with the same numbers; hovering a mark shows its value (SVG `<title>`). Colours follow
-//! the reference data-visualization palette: one hue for every single-series chart, status colours only
+//! has a table with the same numbers. Colours: one hue for every single-series chart, status colours only
 //! with an icon and a word, a light and a dark set chosen separately.
 //!
+//! **Folders.** The run folder (`data/devtool/runs/<election>/`, or `--out`) holds the inputs, the outputs and,
+//! apart, the fake voters' secrets (`voters.json`). `devtool report <run folder>` writes the outputs into
+//! `reports/<day>-<eth>-<arweave>-<N>oy-<bb4|bb8>/` (or `--out`); the day is the run's, from `run.json`.
+//!
 //! Nothing in these files identifies a voter: no secret, K, N_e, C_e, identity or address; timings are
-//! (stage, milliseconds) only.
+//! (stage, milliseconds) only. The scenario scans every file for the fake voters' values before writing.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use crate::charts::{self, esc, group_range, num};
+use crate::runinfo::RunInfo;
 use crate::scenario::RunSummary;
-use crate::stats::{self, Stage};
+use crate::spending::{self, SpendingFile};
+use crate::stats::Stage;
+use crate::tables;
 
-/// The run folder's public files, by name: `summary.json`, `expected.json`, `timings.csv`, `report.html`
-/// (`voters.json`, the fake voters' secrets, is written apart, by the scenario).
-pub fn files(
-    s: &RunSummary,
-    timings: &[(Stage, f64)],
-) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
-    let expected = serde_json::json!({
-        "election_id": s.election_id,
-        "choices": s.choices,
-        "tally": s.expected_tally,
-        "valid_ballots": s.expected_tally.iter().sum::<u32>(),
-        "injections": s.injections,
-    });
-    Ok(vec![
-        (
-            "summary.json",
-            serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?,
-        ),
-        (
-            "expected.json",
-            serde_json::to_vec_pretty(&expected).map_err(|e| e.to_string())?,
-        ),
-        ("timings.csv", timings_csv(timings).into_bytes()),
-        ("report.html", html(s, timings).into_bytes()),
-    ])
+/// Everything a report is made from.
+#[derive(Clone, Debug, Default)]
+pub struct Inputs {
+    pub summary: RunSummary,
+    pub timings: Vec<(Stage, f64)>,
+    pub run: Option<RunInfo>,
+    pub spending: Option<SpendingFile>,
+    /// The independent verifier's output after the run (`scripts/e2e --bench`).
+    pub verifier: Option<String>,
 }
 
-/// Writes every public file of the run folder.
-pub fn write_all(dir: &Path, s: &RunSummary, timings: &[(Stage, f64)]) -> Result<(), String> {
-    for (name, bytes) in files(s, timings)? {
+/// The input files a report folder copies as they are (byte for byte, when read from a folder).
+const INPUTS: [&str; 5] = [
+    "summary.json",
+    "timings.csv",
+    "run.json",
+    "spending.json",
+    "verifier.txt",
+];
+
+/// The charts, by key: `tally`, `phases`, a stage's name, `gas`, `uploads` (inline SVG).
+pub type Charts = BTreeMap<String, String>;
+
+/// Reads a run folder's inputs. `summary.json` and `timings.csv` are required, the rest is optional.
+pub fn read(dir: &Path) -> Result<Inputs, String> {
+    let file = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let optional = |name: &str| -> Result<Option<Vec<u8>>, String> {
+        match std::fs::read(dir.join(name)) {
+            Ok(b) => Ok(Some(b)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{name}: {e}")),
+        }
+    };
+    fn json<T: serde::de::DeserializeOwned>(name: &str) -> impl Fn(Vec<u8>) -> Result<T, String> {
+        move |b| serde_json::from_slice(&b).map_err(|e| format!("{name}: {e}"))
+    }
+    let summary: RunSummary = json("summary.json")(file("summary.json")?)?;
+    if summary.format != crate::scenario::SUMMARY_FORMAT {
+        return Err(format!(
+            "summary.json: format \"{}\", expected \"{}\"",
+            summary.format,
+            crate::scenario::SUMMARY_FORMAT
+        ));
+    }
+    let timings = parse_timings(
+        &String::from_utf8(file("timings.csv")?).map_err(|_| "timings.csv: not UTF-8")?,
+    )?;
+    let run: Option<RunInfo> = optional("run.json")?.map(json("run.json")).transpose()?;
+    if let Some(r) = &run
+        && r.format != crate::runinfo::RUN_FORMAT
+    {
+        return Err(format!("run.json: format \"{}\"", r.format));
+    }
+    let spending: Option<SpendingFile> = optional("spending.json")?
+        .map(json("spending.json"))
+        .transpose()?;
+    if let Some(s) = &spending
+        && s.format != spending::SPENDING_FORMAT
+    {
+        return Err(format!("spending.json: format \"{}\"", s.format));
+    }
+    let verifier = optional("verifier.txt")?
+        .map(|b| String::from_utf8(b).map_err(|_| "verifier.txt: not UTF-8".to_owned()))
+        .transpose()?;
+    Ok(Inputs {
+        summary,
+        timings,
+        run,
+        spending,
+        verifier,
+    })
+}
+
+/// Every public file of a report, by path in the folder (`charts/…` for the charts), sorted by path.
+/// `voters.json`, the fake voters' secrets, is never among them (the scenario writes it apart).
+pub fn files(i: &Inputs) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let s = &i.summary;
+    let json = |v: &dyn erased::Json| v.pretty();
+    let mut out: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    out.insert("summary.json".into(), json(s)?);
+    out.insert(
+        "expected.json".into(),
+        json(&serde_json::json!({
+            "election_id": s.election_id,
+            "choices": s.choices,
+            "tally": s.expected_tally,
+            "valid_ballots": s.expected_tally.iter().sum::<u32>(),
+            "injections": s.injections,
+        }))?,
+    );
+    out.insert("timings.csv".into(), timings_csv(&i.timings).into_bytes());
+    if let Some(r) = &i.run {
+        out.insert("run.json".into(), json(r)?);
+    }
+    if let Some(sp) = &i.spending {
+        out.insert("spending.json".into(), json(sp)?);
+    }
+    if let Some(v) = &i.verifier {
+        out.insert("verifier.txt".into(), v.clone().into_bytes());
+    }
+    for (name, text) in tables::csv_files(i) {
+        out.insert(name, text.into_bytes());
+    }
+    let charts = charts(i);
+    for (key, svg) in &charts {
+        out.insert(
+            format!("charts/{key}.svg"),
+            charts::standalone(svg, &chart_title(key, i)).into_bytes(),
+        );
+    }
+    out.insert("report.html".into(), html(i, &charts).into_bytes());
+    // summary.md lists the folder's files, itself included.
+    let mut names: Vec<String> = out.keys().cloned().collect();
+    names.push("summary.md".into());
+    names.sort();
+    out.insert(
+        "summary.md".into(),
+        tables::summary_md(i, &names).into_bytes(),
+    );
+    Ok(out.into_iter().collect())
+}
+
+/// Pretty JSON of any serializable value, without a generic closure.
+mod erased {
+    pub trait Json {
+        fn pretty(&self) -> Result<Vec<u8>, String>;
+    }
+    impl<T: serde::Serialize> Json for T {
+        fn pretty(&self) -> Result<Vec<u8>, String> {
+            let mut v = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+            v.push(b'\n');
+            Ok(v)
+        }
+    }
+}
+
+/// Writes `files` into `dir` (and `dir/charts/`).
+pub fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    std::fs::create_dir_all(dir.join("charts")).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (name, bytes) in files {
         std::fs::write(dir.join(name), bytes).map_err(|e| format!("{name}: {e}"))?;
     }
     Ok(())
 }
 
+/// Writes every public file of the report into `dir`.
+pub fn write_all(dir: &Path, i: &Inputs) -> Result<(), String> {
+    write_files(dir, &files(i)?)
+}
+
 /// The public files (by name) that contain any of `needles`, compared case-insensitively. The scenario
 /// passes every fake voter's s, K, N_e and C_e (hex), identity and password, and the loopback address:
 /// none may appear in a file that leaves the machine.
-pub fn leaks<'a>(files: &'a [(&'static str, Vec<u8>)], needles: &[String]) -> Vec<&'a str> {
+pub fn leaks<'a>(files: &'a [(String, Vec<u8>)], needles: &[String]) -> Vec<&'a str> {
     files
         .iter()
         .filter(|(_, bytes)| {
@@ -64,7 +198,7 @@ pub fn leaks<'a>(files: &'a [(&'static str, Vec<u8>)], needles: &[String]) -> Ve
                 .iter()
                 .any(|n| !n.is_empty() && text.contains(&n.to_lowercase()))
         })
-        .map(|(name, _)| *name)
+        .map(|(name, _)| name.as_str())
         .collect()
 }
 
@@ -94,44 +228,279 @@ pub fn parse_timings(text: &str) -> Result<Vec<(Stage, f64)>, String> {
         .collect()
 }
 
-/// `devtool report <dir>`: rebuilds `report.html` from the folder's summary and timings.
-pub fn rebuild(dir: &Path) -> Result<(), String> {
-    let s: RunSummary = serde_json::from_slice(
-        &std::fs::read(dir.join("summary.json")).map_err(|e| format!("summary.json: {e}"))?,
-    )
-    .map_err(|e| format!("summary.json: {e}"))?;
-    let t = parse_timings(
-        &std::fs::read_to_string(dir.join("timings.csv"))
-            .map_err(|e| format!("timings.csv: {e}"))?,
-    )?;
-    std::fs::write(dir.join("report.html"), html(&s, &t)).map_err(|e| format!("report.html: {e}"))
-}
-
-/// Escapes text for HTML (element content and attribute values).
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-/// `1234.5` → `1 234,5` (Turkish grouping), `decimals` places.
-fn num(x: f64, decimals: usize) -> String {
-    let text = format!("{:.*}", decimals, x.abs());
-    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
-    let mut grouped = String::new();
-    for (i, ch) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            grouped.push('\u{202f}');
-        }
-        grouped.push(ch);
-    }
-    let sign = if x < 0.0 { "−" } else { "" };
-    if frac.is_empty() {
-        format!("{sign}{grouped}")
+/// The report folder's name: `<day>-<eth>-<arweave>-<N>oy-<bb4|bb8>` (task 7.3, with the proof profile
+/// added so the two profiles' runs of one day do not share a folder). Needs `run.json` (the day).
+pub fn folder_name(i: &Inputs) -> Result<String, String> {
+    let run = i
+        .run
+        .as_ref()
+        .ok_or("the run folder has no run.json (a run from before phase 12): give --out")?;
+    let day = run
+        .started_utc
+        .get(..10)
+        .filter(|d| d.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+        .ok_or("run.json: started_utc is not a date")?;
+    let profile = if i.summary.proof_profile == "BabyBear⁸" {
+        "bb8"
     } else {
-        format!("{sign}{grouped},{frac}")
+        "bb4"
+    };
+    let safe = |p: &str| {
+        p.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            .then(|| p.to_owned())
+            .ok_or_else(|| format!("summary.json: profile name \"{p}\""))
+    };
+    Ok(format!(
+        "{day}-{}-{}-{}oy-{profile}",
+        safe(&i.summary.eth)?,
+        safe(&i.summary.arweave)?,
+        i.summary.voters
+    ))
+}
+
+/// `devtool report <run folder> [--out DIR]`: the report of a run folder, in `out` or in
+/// `reports/<folder_name>/` under `root`. An existing folder is replaced only when it holds the same
+/// election's report (a rebuild); another election's report there is an error, never overwritten.
+pub fn build(run_dir: &Path, out: Option<&Path>, root: &Path) -> Result<PathBuf, String> {
+    let i = read(run_dir)?;
+    let dir = match out {
+        Some(o) => o.to_path_buf(),
+        None => root.join("reports").join(folder_name(&i)?),
+    };
+    if let Ok(existing) = std::fs::read(dir.join("summary.json")) {
+        let other: Option<RunSummary> = serde_json::from_slice(&existing).ok();
+        if other.is_none_or(|o| o.election_id != i.summary.election_id) {
+            return Err(format!(
+                "{}: holds another run's report; give --out",
+                dir.display()
+            ));
+        }
     }
+    let mut public = files(&i)?;
+    // The inputs are copied byte for byte, so a rebuild never changes them (a float read back and
+    // written again could differ in its last digit).
+    for (name, bytes) in &mut public {
+        if INPUTS.contains(&name.as_str())
+            && let Ok(raw) = std::fs::read(run_dir.join(name.as_str()))
+        {
+            *bytes = raw;
+        }
+    }
+    write_files(&dir, &public)?;
+    Ok(dir)
+}
+
+/// The charts of the report (inline SVG): the tally, the phases, one histogram per timed stage, the gas of
+/// each transaction kind and the uploaded megabytes of each item kind.
+pub fn charts(i: &Inputs) -> Charts {
+    let s = &i.summary;
+    let mut c = Charts::new();
+    if !s.proven_tally.is_empty() {
+        let proven: Vec<f64> = s.proven_tally.iter().map(|&v| f64::from(v)).collect();
+        c.insert(
+            "tally".into(),
+            charts::bar_chart(
+                &s.choices,
+                &proven,
+                "oy",
+                0,
+                "İspatlanan oylar, seçenek başına",
+            ),
+        );
+    }
+    if !s.phases.is_empty() {
+        c.insert("phases".into(), charts::timeline(&s.phases, s.total_s));
+    }
+    for (stage, sum) in tables::stage_summaries(&i.timings) {
+        let values: Vec<f64> = i
+            .timings
+            .iter()
+            .filter(|t| t.0 == stage)
+            .map(|t| t.1)
+            .collect();
+        c.insert(
+            stage.as_str().into(),
+            charts::histogram(&values, &sum, stage.label_tr()),
+        );
+    }
+    if let Some(sp) = &i.spending {
+        // Gas by transaction kind, in the order the kinds first appear.
+        let mut kinds: Vec<(String, f64)> = Vec::new();
+        for t in &sp.transactions {
+            match kinds.iter_mut().find(|(k, _)| *k == t.kind) {
+                Some((_, g)) => *g += t.gas_used as f64,
+                None => kinds.push((t.kind.clone(), t.gas_used as f64)),
+            }
+        }
+        if !kinds.is_empty() {
+            let (labels, values): (Vec<String>, Vec<f64>) = kinds.into_iter().unzip();
+            c.insert(
+                "gas".into(),
+                charts::bar_chart(&labels, &values, "gas", 0, "Gas, işlem türüne göre"),
+            );
+        }
+        if !sp.uploads.is_empty() {
+            let labels: Vec<String> = sp.uploads.iter().map(|u| u.kind.clone()).collect();
+            let values: Vec<f64> = sp
+                .uploads
+                .iter()
+                .map(|u| spending::amount(&u.bytes) / 1e6)
+                .collect();
+            c.insert(
+                "uploads".into(),
+                charts::bar_chart(
+                    &labels,
+                    &values,
+                    "MB",
+                    1,
+                    "Arweave'e yüklenen megabayt, öğe türüne göre",
+                ),
+            );
+        }
+    }
+    c
+}
+
+/// A chart file's title.
+fn chart_title(key: &str, i: &Inputs) -> String {
+    let base = match key {
+        "tally" => "İspatlanan oylar, seçenek başına".to_owned(),
+        "phases" => "Aşamalar, saniye".to_owned(),
+        "gas" => "Gas, Ethereum işlem türüne göre".to_owned(),
+        "uploads" => "Arweave'e yüklenen megabayt, öğe türüne göre".to_owned(),
+        k => Stage::from_name(k).map_or(k.to_owned(), |s| format!("{}, milisaniye", s.label_tr())),
+    };
+    format!("{base} ({} sahte seçmen)", i.summary.voters)
+}
+
+/// The run.json rows of the machine table (nothing for a run from before phase 12).
+fn run_rows(h: &mut String, i: &Inputs) {
+    let Some(r) = &i.run else { return };
+    let hw = &r.hardware;
+    let yes = |b: bool| if b { "var" } else { "yok" };
+    let gb = |x: Option<f64>| x.map_or("–".to_owned(), |g| num(g, 1));
+    let rows = [
+        (
+            "İşlemci",
+            esc(hw.cpu_model.as_deref().unwrap_or("bilinmiyor")),
+        ),
+        ("Mantıksal çekirdek", hw.logical_cores.to_string()),
+        ("Bellek (GB)", gb(hw.memory_gb)),
+        (
+            "Makinenin en çok kullanılan belleği (GB; başta)",
+            format!(
+                "{} ({})",
+                gb(r.memory.peak_used_gb),
+                gb(r.memory.used_at_start_gb)
+            ),
+        ),
+        (
+            "AVX2 / AVX-512: işlemci",
+            format!("{} / {}", yes(hw.cpu_avx2), yes(hw.cpu_avx512f)),
+        ),
+        (
+            "AVX2 / AVX-512: derleme",
+            format!("{} / {}", yes(hw.build_avx2), yes(hw.build_avx512f)),
+        ),
+        (
+            "Konteyner",
+            if r.in_container {
+                "evet".into()
+            } else {
+                "hayır (makinede)".into()
+            },
+        ),
+        (
+            "Commit",
+            r.git.commit.as_deref().map_or("–".into(), |c| {
+                format!(
+                    "{}{}",
+                    esc(&c[..c.len().min(12)]),
+                    if r.git.dirty == Some(true) {
+                        " (değişiklikle)"
+                    } else {
+                        ""
+                    }
+                )
+            }),
+        ),
+        ("Başlangıç (UTC)", esc(&r.started_utc)),
+    ];
+    for (k, v) in rows {
+        let _ = write!(h, "<tr><td>{k}</td><td class=\"n\">{v}</td></tr>");
+    }
+}
+
+/// The spending card: transactions, uploads, costs and the rates used.
+fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
+    let Some(sp) = &i.spending else { return };
+    let r = &sp.rates;
+    let c = sp.costs(i.summary.ballots_counted);
+    let _ = write!(
+        h,
+        "<section class=\"card\"><h2>Harcamalar</h2><p class=\"sub\">Oylamanın veritabanındaki kaydından. Kurlar: 1 ETH = {} USD ({}); 1 Turbo kredisi = {} USD ({}).{}</p>",
+        num(r.eth_usd, 2),
+        esc(&spending::source_tr(r.eth_source, &r.local_date)),
+        num(r.credit_usd, 2),
+        esc(&spending::source_tr(r.credit_source, &r.local_date)),
+        if i.summary.eth == "anvil" || i.summary.arweave == "arlocal" {
+            " Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz: gerçek ağın maliyeti değildir."
+        } else {
+            ""
+        }
+    );
+    h.push_str("<div class=\"tiles\">");
+    let mut tile = |label: &str, value: String| {
+        let _ = write!(
+            h,
+            "<div class=\"tile\"><div class=\"label\">{label}</div><div class=\"value\">{value}</div></div>"
+        );
+    };
+    tile("Toplam USD", tables::sig(c.total.usd(), 4));
+    if let Some(p) = &c.per_ballot {
+        tile("Oy başına USD", tables::sig(p.usd(), 4));
+        tile("Oy başına ETH", tables::sig(p.eth, 4));
+        tile("Oy başına kredi", tables::sig(p.credits, 4));
+    }
+    h.push_str("</div>");
+    let _ = write!(
+        h,
+        "<div class=\"grid2\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Ücret (ETH)</th></tr>",
+        charts.get("gas").map_or("", String::as_str)
+    );
+    for (n, t) in sp.transactions.iter().enumerate() {
+        let _ = write!(
+            h,
+            "<tr><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
+            n + 1,
+            esc(&t.kind),
+            num(t.gas_used as f64, 0),
+            esc(&tables::sig(spending::eth(&t.fee_wei), 4))
+        );
+    }
+    let _ = write!(
+        h,
+        "<tr><th></th><th>toplam</th><th class=\"n\">{}</th><th class=\"n\">{}</th></tr></table></div>",
+        num(spending::amount(&sp.totals.gas), 0),
+        esc(&tables::sig(spending::eth(&sp.totals.fee_wei), 4))
+    );
+    let _ = write!(
+        h,
+        "<div class=\"grid2\"><div>{}</div><table><tr><th>Öğe türü</th><th class=\"n\">Öğe</th><th class=\"n\">Bayt</th><th class=\"n\">Kredi</th></tr>",
+        charts.get("uploads").map_or("", String::as_str)
+    );
+    for u in &sp.uploads {
+        let _ = write!(
+            h,
+            "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
+            esc(&u.kind),
+            num(u.items as f64, 0),
+            num(spending::amount(&u.bytes), 0),
+            esc(&tables::sig(spending::credits(&u.winc), 4))
+        );
+    }
+    h.push_str("</table></div></section>");
 }
 
 /// The page's styles. The colours are the reference data-visualization palette: one series hue
@@ -178,233 +547,6 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--text-secondary);margin:0}
 @media print{.viz-root{background:#fff;padding:0}.card,.tile{border-color:#ddd}}
 "#;
 
-/// A horizontal bar: square at the baseline (`x`), 4px rounded at the data end.
-///
-/// An SVG path: right along the top, a quarter-circle arc down the rounded end, back along the bottom.
-/// A zero-width bar draws nothing (the value label still shows 0).
-fn hbar(x: f64, y: f64, w: f64, h: f64) -> String {
-    if w <= 0.0 {
-        return String::new();
-    }
-    let r = 4f64.min(w).min(h / 2.0);
-    format!(
-        "M{x:.1},{y:.1}h{:.1}a{r},{r} 0 0 1 {r},{r}v{:.1}a{r},{r} 0 0 1 -{r},{r}h-{:.1}z",
-        w - r,
-        h - 2.0 * r,
-        w - r
-    )
-}
-
-/// A column: square at the baseline (`base`), 4px rounded at the top.
-fn column(x: f64, base: f64, w: f64, h: f64) -> String {
-    if h <= 0.0 || w <= 0.0 {
-        return String::new();
-    }
-    let r = 4f64.min(h).min(w / 2.0);
-    format!(
-        "M{x:.1},{base:.1}v-{:.1}a{r},{r} 0 0 1 {r},-{r}h{:.1}a{r},{r} 0 0 1 {r},{r}v{:.1}z",
-        h - r,
-        w - 2.0 * r,
-        h - r
-    )
-}
-
-/// Rounded axis maximum and tick step for values up to `max`.
-/// The step is a "nice" number (1, 2 or 5 × 10^k, stats.rs) so the gridlines fall on round values.
-fn scale(max: f64, ticks: usize) -> (f64, f64) {
-    let step = stats::nice_step((max.max(1e-9)) / ticks as f64);
-    ((max / step).ceil().max(1.0) * step, step)
-}
-
-/// Horizontal bars with the value at the tip (one series).
-fn bar_chart(labels: &[String], values: &[f64], unit: &str, decimals: usize, aria: &str) -> String {
-    // Layout in SVG units, drawn at this width so the text keeps its size (it shrinks only on a narrower
-    // screen): label column on the left, room for the value at the bar's tip on the right, 32 per row
-    // with 18-high bars (thin marks).
-    let (w, left, right, row, bar) = (640.0, 150.0, 70.0, 32.0, 18.0);
-    let plot = w - left - right;
-    let h = row * labels.len() as f64 + 24.0;
-    // Vertical gridlines at round values, labelled below the plot.
-    let max = values.iter().copied().fold(0.0, f64::max);
-    let (top, step) = scale(max, 4);
-    let mut svg = format!(
-        "<svg width=\"{w}\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"{}\">",
-        esc(aria)
-    );
-    let mut t = 0.0;
-    while t <= top + 1e-9 {
-        let x = left + plot * t / top;
-        let _ = write!(
-            svg,
-            "<line class=\"gridline\" x1=\"{x:.1}\" x2=\"{x:.1}\" y1=\"0\" y2=\"{:.1}\"/><text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{}</text>",
-            h - 20.0,
-            h - 6.0,
-            num(t, 0)
-        );
-        t += step;
-    }
-    for (i, (label, &v)) in labels.iter().zip(values).enumerate() {
-        let y = i as f64 * row + (row - bar) / 2.0;
-        let bw = plot * v / top;
-        let _ = write!(
-            svg,
-            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" class=\"val\">{}</text><path class=\"bar\" d=\"{}\"><title>{}: {} {unit}</title></path><text x=\"{:.1}\" y=\"{:.1}\" class=\"val\">{}</text>",
-            left - 8.0,
-            y + bar / 2.0 + 4.0,
-            esc(label),
-            hbar(left, y, bw, bar),
-            esc(label),
-            num(v, decimals),
-            left + bw + 6.0,
-            y + bar / 2.0 + 4.0,
-            num(v, decimals)
-        );
-    }
-    let _ = write!(
-        svg,
-        "<line class=\"axis\" x1=\"{left}\" x2=\"{left}\" y1=\"0\" y2=\"{:.1}\"/></svg>",
-        h - 20.0
-    );
-    svg
-}
-
-/// The run's phases on one time axis: each bar starts when its phase started.
-fn timeline(s: &RunSummary) -> String {
-    let (w, left, right, row, bar) = (640.0, 230.0, 60.0, 28.0, 16.0);
-    let plot = w - left - right;
-    let h = row * s.phases.len() as f64 + 24.0;
-    let (top, step) = scale(s.total_s.max(1.0), 5);
-    let mut svg = format!(
-        "<svg width=\"{w}\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"Aşamaların zaman çizelgesi, saniye\">"
-    );
-    let mut t = 0.0;
-    while t <= top + 1e-9 {
-        let x = left + plot * t / top;
-        let _ = write!(
-            svg,
-            "<line class=\"gridline\" x1=\"{x:.1}\" x2=\"{x:.1}\" y1=\"0\" y2=\"{:.1}\"/><text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{} s</text>",
-            h - 20.0,
-            h - 6.0,
-            num(t, 0)
-        );
-        t += step;
-    }
-    for (i, p) in s.phases.iter().enumerate() {
-        let y = i as f64 * row + (row - bar) / 2.0;
-        let x0 = left + plot * p.start_s / top;
-        let bw = (plot * (p.end_s - p.start_s) / top).max(2.0);
-        let d = p.end_s - p.start_s;
-        let _ = write!(
-            svg,
-            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" class=\"val\">{}</text><path class=\"bar\" d=\"{}\"><title>{}: {} s</title></path><text x=\"{:.1}\" y=\"{:.1}\" class=\"val\">{} s</text>",
-            left - 8.0,
-            y + bar / 2.0 + 4.0,
-            esc(&p.name),
-            hbar(x0, y, bw, bar),
-            esc(&p.name),
-            num(d, 1),
-            x0 + bw + 6.0,
-            y + bar / 2.0 + 4.0,
-            num(d, 1)
-        );
-    }
-    svg.push_str("</svg>");
-    svg
-}
-
-/// Histogram of one stage (milliseconds) with p50 and p90 reference lines.
-///
-/// At most 24 bins of equal width (stats.rs); each column's tooltip gives its range and count. The
-/// dashed lines mark the median and the 90th percentile, labelled on two rows so close values do not
-/// overlap.
-fn histogram(values: &[f64], summary: &stats::Summary, label: &str) -> String {
-    let bins = stats::histogram(values, bin_count(values.len()));
-    let (w, h, left, bottom, top_pad) = (420.0, 190.0, 40.0, 24.0, 16.0);
-    let plot_w = w - left - 10.0;
-    let plot_h = h - bottom - top_pad;
-    let (lo, hi) = (bins[0].0, bins[bins.len() - 1].1);
-    let max_count = bins.iter().map(|b| b.2).max().unwrap_or(1) as f64;
-    let (ymax, ystep) = scale(max_count, 3);
-    let x_of = |ms: f64| left + plot_w * (ms - lo) / (hi - lo);
-    let base = top_pad + plot_h;
-    let mut svg = format!(
-        "<svg width=\"{w}\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"{}: histogram, milisaniye\">",
-        esc(label)
-    );
-    let mut t = 0.0;
-    while t <= ymax + 1e-9 {
-        let y = base - plot_h * t / ymax;
-        let _ = write!(
-            svg,
-            "<line class=\"gridline\" x1=\"{left}\" x2=\"{:.1}\" y1=\"{y:.1}\" y2=\"{y:.1}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\">{}</text>",
-            w - 10.0,
-            left - 6.0,
-            y + 4.0,
-            num(t, 0)
-        );
-        t += ystep;
-    }
-    let slot = plot_w / bins.len() as f64;
-    for (a, b, c) in &bins {
-        let x = x_of(*a) + 1.0;
-        let bh = plot_h * *c as f64 / ymax;
-        let _ = write!(
-            svg,
-            "<path class=\"bar\" d=\"{}\"><title>{}–{} ms: {c}</title></path>",
-            column(x, base, (slot - 2.0).clamp(1.0, 24.0), bh),
-            num(*a, 1),
-            num(*b, 1)
-        );
-    }
-    let _ = write!(
-        svg,
-        "<line class=\"axis\" x1=\"{left}\" x2=\"{:.1}\" y1=\"{base:.1}\" y2=\"{base:.1}\"/>",
-        w - 10.0
-    );
-    for (name, v) in [("p50", summary.p50), ("p90", summary.p90)] {
-        let x = x_of(v);
-        let _ = write!(
-            svg,
-            "<line class=\"ref\" x1=\"{x:.1}\" x2=\"{x:.1}\" y1=\"{top_pad}\" y2=\"{base:.1}\"><title>{name}: {} ms</title></line><text x=\"{:.1}\" y=\"{:.1}\">{name} {}</text>",
-            num(v, 1),
-            x + 3.0,
-            // The two labels on separate lines, so close percentiles do not overlap.
-            if name == "p50" {
-                top_pad - 4.0
-            } else {
-                top_pad + 10.0
-            },
-            num(v, 0)
-        );
-    }
-    for (x, v) in [(left, lo), (w - 10.0, hi)] {
-        let _ = write!(
-            svg,
-            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{}\">{} ms</text>",
-            h - 6.0,
-            if x == left { "start" } else { "end" },
-            num(v, 0)
-        );
-    }
-    svg.push_str("</svg>");
-    svg
-}
-
-/// A size as stored in the summary ("1250464" or "117949–121213"), with grouped digits; anything that
-/// is not a number is kept as it is.
-fn group_range(v: &str) -> String {
-    v.split('–')
-        .map(|part| part.parse::<f64>().map_or(part.to_owned(), |x| num(x, 0)))
-        .collect::<Vec<_>>()
-        .join("–")
-}
-
-/// Bins for `n` values: about 2·∛n (the Rice rule), from 4 to 24. Few values get few, wide bins (8 → 4),
-/// a 1,024-voter run about 20.
-fn bin_count(n: usize) -> usize {
-    ((2.0 * (n as f64).cbrt()).ceil() as usize).clamp(4, 24)
-}
-
 /// A check's status: a coloured dot, an icon and a word (never colour alone).
 fn status(ok: bool) -> String {
     if ok {
@@ -417,7 +559,8 @@ fn status(ok: bool) -> String {
 /// The report page, top to bottom: title and run line, four headline tiles, the end checks, the tally
 /// (chart and expected-vs-proven table), the phase timeline, the duration histograms with their
 /// percentile table, the injections and refusal codes, sizes/gas/machine, and verifier-cli's output.
-pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
+pub fn html(i: &Inputs, charts: &Charts) -> String {
+    let (s, timings) = (&i.summary, &i.timings);
     let passed = s.checks.iter().filter(|c| c.ok).count();
     let mut h = String::with_capacity(64 * 1024);
     let _ = write!(
@@ -481,21 +624,13 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
     h.push_str("</table></section>");
 
     // Tally.
-    let proven: Vec<f64> = s.proven_tally.iter().map(|&v| f64::from(v)).collect();
     let _ = write!(
         h,
         "<section class=\"card\"><h2>Sayım</h2><p class=\"sub\">İspatlanan oylar, seçenek başına; tablo beklenenle karşılaştırır.</p><div class=\"grid2\"><div>{}</div><table><tr><th>Seçenek</th><th class=\"n\">Beklenen</th><th class=\"n\">İspatlanan</th><th>Eşit</th></tr>",
-        if proven.is_empty() {
-            String::from("<p class=\"sub\">İspatlanan sonuç yok.</p>")
-        } else {
-            bar_chart(
-                &s.choices,
-                &proven,
-                "oy",
-                0,
-                "İspatlanan oylar, seçenek başına",
-            )
-        }
+        charts
+            .get("tally")
+            .cloned()
+            .unwrap_or_else(|| String::from("<p class=\"sub\">İspatlanan sonuç yok.</p>"))
     );
     for (i, name) in s.choices.iter().enumerate() {
         let e = s.expected_tally.get(i).copied();
@@ -515,7 +650,7 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
     let _ = write!(
         h,
         "<section class=\"card\"><h2>Aşamalar</h2><p class=\"sub\">Koşunun başından saniye; çubuk aşamanın sürdüğü aralık.</p>{}<table><tr><th>Aşama</th><th class=\"n\">Başlangıç (s)</th><th class=\"n\">Süre (s)</th></tr>",
-        timeline(s)
+        charts.get("phases").map_or("", String::as_str)
     );
     for p in &s.phases {
         let _ = write!(
@@ -530,37 +665,30 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
 
     // Histograms and percentiles.
     h.push_str("<section class=\"card\"><h2>Süre dağılımları</h2><p class=\"sub\">Milisaniye; kesikli çizgiler p50 ve p90.</p><div class=\"hist\">");
-    for stage in Stage::ALL {
-        let values: Vec<f64> = timings
-            .iter()
-            .filter(|t| t.0 == stage)
-            .map(|t| t.1)
-            .collect();
-        if let Some(sum) = stats::summarize(&values) {
-            let _ = write!(
-                h,
-                "<div><h2>{}</h2><p class=\"sub\">n = {}</p>{}</div>",
-                stage.label_tr(),
-                num(sum.count as f64, 0),
-                histogram(&values, &sum, stage.label_tr())
-            );
-        }
+    let summaries = tables::stage_summaries(timings);
+    for (stage, sum) in &summaries {
+        let _ = write!(
+            h,
+            "<div><h2>{}</h2><p class=\"sub\">n = {}</p>{}</div>",
+            stage.label_tr(),
+            num(sum.count as f64, 0),
+            charts.get(stage.as_str()).map_or("", String::as_str)
+        );
     }
-    h.push_str("</div><table><tr><th>Ölçüm</th><th class=\"n\">n</th><th class=\"n\">p50</th><th class=\"n\">p90</th><th class=\"n\">p99</th><th class=\"n\">en büyük</th><th class=\"n\">ortalama</th></tr>");
-    for stage in Stage::ALL {
-        if let Some(x) = s.stages.get(stage.as_str()) {
-            let _ = write!(
-                h,
-                "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
-                stage.label_tr(),
-                num(x.count as f64, 0),
-                num(x.p50, 1),
-                num(x.p90, 1),
-                num(x.p99, 1),
-                num(x.max, 1),
-                num(x.mean, 1)
-            );
-        }
+    h.push_str("</div><table><tr><th>Ölçüm</th><th class=\"n\">n</th><th class=\"n\">p50</th><th class=\"n\">p90</th><th class=\"n\">p95</th><th class=\"n\">p99</th><th class=\"n\">en büyük</th><th class=\"n\">ortalama</th></tr>");
+    for (stage, x) in &summaries {
+        let _ = write!(
+            h,
+            "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>",
+            stage.label_tr(),
+            num(x.count as f64, 0),
+            num(x.p50, 1),
+            num(x.p90, 1),
+            num(x.p95, 1),
+            num(x.p99, 1),
+            num(x.max, 1),
+            num(x.mean, 1)
+        );
     }
     h.push_str("</table></section>");
 
@@ -632,7 +760,7 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
         h,
         "<tr><td>Çekirdek</td><td class=\"n\">{}</td></tr><tr><td>Başlangıçta boş bellek (GB)</td><td class=\"n\">{}</td></tr>\
          <tr><td>Aynı anda ispat</td><td class=\"n\">{}</td></tr><tr><td>Aynı anda istek</td><td class=\"n\">{}</td></tr>\
-         <tr><td>devtool tepe belleği (MiB)</td><td class=\"n\">{}</td></tr><tr><td>Ağaç derinliği / grup boyutu</td><td class=\"n\">{} / {}</td></tr></table></section>",
+         <tr><td>devtool tepe belleği (MiB)</td><td class=\"n\">{}</td></tr><tr><td>Ağaç derinliği / grup boyutu</td><td class=\"n\">{} / {}</td></tr>",
         m.cores,
         m.free_memory_gb.map_or("–".into(), |g| num(g, 1)),
         m.proof_concurrency,
@@ -647,6 +775,17 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
         }
     );
 
+    run_rows(&mut h, i);
+    h.push_str("</table></section>");
+    spending_section(&mut h, i, charts);
+    if let Some(v) = &i.verifier {
+        let _ = write!(
+            h,
+            "<section class=\"card\"><h2>Bağımsız doğrulayıcı (servisler durduktan sonra)</h2><p class=\"sub\">{}</p><pre>{}</pre></section>",
+            esc(tables::verifier_result(v).unwrap_or("sonuç satırı yok")),
+            esc(v)
+        );
+    }
     if !s.verifier.is_empty() {
         let _ = write!(
             h,
@@ -659,22 +798,28 @@ pub fn html(s: &RunSummary, timings: &[(Stage, f64)]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::runinfo::{Git, Hardware, MemoryUse};
     use crate::scenario::{Check, PhaseSpan};
 
-    fn sample() -> (RunSummary, Vec<(Stage, f64)>) {
+    /// An 8-voter BabyBear⁸ run with every input.
+    pub(crate) fn sample() -> Inputs {
         let timings: Vec<(Stage, f64)> = (0..50)
             .map(|i| (Stage::BallotProof, 80.0 + f64::from(i % 7) * 3.0))
             .chain((0..50).map(|i| (Stage::Request, 5.0 + f64::from(i))))
             .collect();
         let mut s = RunSummary {
+            format: crate::scenario::SUMMARY_FORMAT.into(),
             election_id: "ab".repeat(28),
             proof_profile: "BabyBear⁸".into(),
             voters: 8,
-            choices: vec!["Aday 1".into(), "Aday 2".into(), "Boş oy".into()],
+            eth: "anvil".into(),
+            arweave: "arlocal".into(),
+            choices: vec!["Aday 1".into(), "Aday, 2".into(), "Boş oy".into()],
             expected_tally: vec![3, 2, 2],
             proven_tally: vec![3, 2, 2],
+            ballots_counted: 7,
             phases: vec![PhaseSpan {
                 name: "oylar <&>".into(),
                 start_s: 1.0,
@@ -688,23 +833,65 @@ mod tests {
             total_s: 12.0,
             ..RunSummary::default()
         };
-        for stage in Stage::ALL {
-            let v: Vec<f64> = timings
-                .iter()
-                .filter(|t| t.0 == stage)
-                .map(|t| t.1)
-                .collect();
-            if let Some(x) = stats::summarize(&v) {
-                s.stages.insert(stage.as_str().into(), x);
-            }
+        s.sizes
+            .insert("ballot_proof".into(), "117949–121213".into());
+        s.ballot_refusals.insert("invalid_proof".into(), 1);
+        s.injections.insert("invalid".into(), 1);
+        let run = RunInfo {
+            format: crate::runinfo::RUN_FORMAT.into(),
+            started_utc: "2026-12-21T09:30:15Z".into(),
+            git: Git {
+                commit: Some("0123456789abcdef0123456789abcdef01234567".into()),
+                dirty: Some(false),
+            },
+            hardware: Hardware {
+                cpu_model: Some("Example CPU".into()),
+                logical_cores: 16,
+                memory_gb: Some(31.2),
+                cpu_avx2: true,
+                cpu_avx512f: true,
+                build_avx2: true,
+                build_avx512f: false,
+                arch: "x86_64".into(),
+                os: "linux".into(),
+            },
+            eth_profile: "anvil".into(),
+            arweave_profile: "arlocal".into(),
+            proof_profile: "BabyBear⁸".into(),
+            voters: 8,
+            randomness: crate::runinfo::RANDOMNESS.into(),
+            memory: MemoryUse {
+                used_at_start_gb: Some(4.0),
+                peak_used_gb: Some(9.5),
+            },
+            ..RunInfo::default()
+        };
+        Inputs {
+            summary: s,
+            timings,
+            run: Some(run),
+            spending: Some(crate::spending::tests::sample()),
+            verifier: Some("ok    manifest\nresult: VALID (0.4 s)\n".into()),
         }
-        (s, timings)
+    }
+
+    fn file<'a>(files: &'a [(String, Vec<u8>)], name: &str) -> &'a str {
+        let (_, b) = files.iter().find(|(n, _)| n == name).expect(name);
+        std::str::from_utf8(b).unwrap()
+    }
+
+    /// A fresh, empty folder under the system's temporary folder.
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("zkv-devtool-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
     }
 
     #[test]
     fn the_page_is_self_contained_and_escaped() {
-        let (s, t) = sample();
-        let page = html(&s, &t);
+        let i = sample();
+        let page = html(&i, &charts(&i));
         assert!(page.starts_with("<!DOCTYPE html>"));
         assert!(
             !page.contains("<script") && !page.contains("http://") && !page.contains("https://")
@@ -712,14 +899,148 @@ mod tests {
         assert!(page.contains("oylar &lt;&amp;&gt;"));
         assert!(page.contains("sahte seçmen"));
         assert!(page.contains("ispat profili BabyBear⁸"));
-        // Every chart has its table: the tally, the phases, the percentiles.
-        assert!(page.matches("<svg").count() >= 4);
-        assert!(page.matches("<table").count() >= 5);
+        // Every chart has its table: the tally, the phases, the percentiles, the spending.
+        assert!(page.matches("<svg").count() >= 6);
+        assert!(page.matches("<table").count() >= 7);
+        assert!(page.contains("Example CPU") && page.contains("Harcamalar"));
+        assert!(page.contains("VALID (0,4 s)") || page.contains("VALID (0.4 s)"));
+    }
+
+    #[test]
+    fn every_file_of_the_report_is_there() {
+        let f = files(&sample()).unwrap();
+        let names: Vec<&str> = f.iter().map(|(n, _)| n.as_str()).collect();
+        for want in [
+            "summary.json",
+            "expected.json",
+            "timings.csv",
+            "run.json",
+            "spending.json",
+            "verifier.txt",
+            "summary.md",
+            "report.html",
+            "stages.csv",
+            "phases.csv",
+            "tally.csv",
+            "refusals.csv",
+            "injections.csv",
+            "sizes.csv",
+            "transactions.csv",
+            "uploads.csv",
+            "costs.csv",
+            "rates.csv",
+            "charts/tally.svg",
+            "charts/phases.svg",
+            "charts/ballot_proof.svg",
+            "charts/request.svg",
+            "charts/gas.svg",
+            "charts/uploads.svg",
+        ] {
+            assert!(names.contains(&want), "{want}");
+        }
+        // No PNG (S12.1) and never the voters' secrets.
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.ends_with(".png") || *n == "voters.json")
+        );
+        // A name with a comma is quoted; the stage table has p95.
+        assert!(file(&f, "tally.csv").contains("\"Aday, 2\",2,2"));
+        assert!(file(&f, "stages.csv").starts_with("stage,count,p50_ms,p90_ms,p95_ms,"));
+        assert_eq!(
+            file(&f, "costs.csv")
+                .lines()
+                .nth(1)
+                .unwrap()
+                .split(',')
+                .next(),
+            Some("total")
+        );
+        let md = file(&f, "summary.md");
+        assert!(md.contains("| AVX2 / AVX-512 (derleme) | var / yok |"));
+        assert!(md.contains("tahmin (yerel kur, 2026-12-20)"));
+        assert!(md.contains("**VALID (0.4 s)**"));
+        assert!(md.contains("- `charts/gas.svg`") && md.contains("- `summary.md`"));
+    }
+
+    #[test]
+    fn the_same_inputs_give_the_same_bytes() {
+        let i = sample();
+        assert_eq!(files(&i).unwrap(), files(&i).unwrap());
+        // Through the files: written, read back and built twice, byte for byte the same.
+        let run = temp("run");
+        write_all(&run, &i).unwrap();
+        let root = temp("root");
+        let a = build(&run, None, &root).unwrap();
+        assert!(a.ends_with("reports/2026-12-21-anvil-arlocal-8oy-bb8"));
+        let first: Vec<_> = files(&read(&a).unwrap()).unwrap();
+        let again = build(&run, None, &root).unwrap();
+        assert_eq!(a, again);
+        for (name, bytes) in &first {
+            assert_eq!(&std::fs::read(a.join(name)).unwrap(), bytes, "{name}");
+        }
+        // Another election's report in the way is never overwritten.
+        let mut other = i.clone();
+        other.summary.election_id = "cd".repeat(28);
+        let run2 = temp("run2");
+        write_all(&run2, &other).unwrap();
+        assert!(
+            build(&run2, None, &root)
+                .unwrap_err()
+                .contains("another run")
+        );
+        let _ = std::fs::remove_dir_all(&run);
+        let _ = std::fs::remove_dir_all(&run2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_durations_change_between_two_runs_of_one_experiment() {
+        let a = sample();
+        let mut b = a.clone();
+        for t in &mut b.timings {
+            t.1 *= 1.7;
+        }
+        b.summary.total_s = 99.0;
+        b.summary.phases[0].end_s = 30.0;
+        let (fa, fb) = (files(&a).unwrap(), files(&b).unwrap());
+        for name in [
+            "tally.csv",
+            "refusals.csv",
+            "injections.csv",
+            "sizes.csv",
+            "transactions.csv",
+            "uploads.csv",
+            "costs.csv",
+            "rates.csv",
+            "expected.json",
+            "charts/tally.svg",
+            "charts/gas.svg",
+        ] {
+            assert_eq!(file(&fa, name), file(&fb, name), "{name}");
+        }
+        assert_ne!(file(&fa, "stages.csv"), file(&fb, "stages.csv"));
+    }
+
+    #[test]
+    fn folder_names_need_the_run_day() {
+        let mut i = sample();
+        assert_eq!(folder_name(&i).unwrap(), "2026-12-21-anvil-arlocal-8oy-bb8");
+        i.summary.proof_profile = "BabyBear⁴".into();
+        i.summary.voters = 1024;
+        assert_eq!(
+            folder_name(&i).unwrap(),
+            "2026-12-21-anvil-arlocal-1024oy-bb4"
+        );
+        i.summary.eth = "../x".into();
+        assert!(folder_name(&i).is_err());
+        i.run = None;
+        assert!(folder_name(&i).unwrap_err().contains("--out"));
     }
 
     #[test]
     fn timings_round_trip_without_order() {
-        let (_, t) = sample();
+        let t = sample().timings;
         let csv = timings_csv(&t);
         assert!(csv.starts_with("stage,ms\n"));
         let back = parse_timings(&csv).unwrap();
@@ -734,30 +1055,17 @@ mod tests {
 
     #[test]
     fn a_voter_value_in_a_public_file_is_found() {
-        let (s, t) = sample();
-        let public = files(&s, &t).unwrap();
-        assert_eq!(public.len(), 4);
+        let i = sample();
+        let public = files(&i).unwrap();
         let secret = "9f".repeat(32);
         assert!(leaks(&public, &[secret.clone(), "TEST-ab-1".into()]).is_empty());
         // The same value planted in a check's detail shows up, whatever its case.
-        let mut planted = s.clone();
-        planted.checks[0].detail = secret.to_uppercase();
-        let public = files(&planted, &t).unwrap();
+        let mut planted = i.clone();
+        planted.summary.checks[0].detail = secret.to_uppercase();
+        let public = files(&planted).unwrap();
         assert_eq!(
             leaks(&public, &[secret]),
-            vec!["summary.json", "report.html"]
+            vec!["report.html", "summary.json", "summary.md"]
         );
-    }
-
-    #[test]
-    fn numbers_are_grouped_the_turkish_way() {
-        assert_eq!(num(1234.5, 1), "1\u{202f}234,5");
-        assert_eq!(num(12.0, 0), "12");
-        assert_eq!(num(-3.25, 2), "−3,25");
-        assert_eq!(
-            group_range("117949–121213"),
-            "117\u{202f}949–121\u{202f}213"
-        );
-        assert_eq!(group_range("12"), "12");
     }
 }

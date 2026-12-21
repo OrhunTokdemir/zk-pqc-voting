@@ -541,5 +541,15 @@ Kararlar karar kaydında ("Faz 12"); metriklerin tanımları [`docs/METRICS.md`]
 - [x] `wallet_balance` metriği ve maliyet panosunda bakiyeler; `.env.example`'daki kredi notu tahmin olarak düzeltildi.
 - [x] Uçtan uca testte yeni son denetim: harcamalar veritabanına kaydedildi.
 
-**Sıradakiler:** 4. PR deney
-raporları, `make bench`, `heavy.yml`; 5. PR 1.024 oyluk koşular (iki profil) ve BabyBear⁸ kararlarının yavaşlığı.
+**4. PR: deney raporları** (bitti; PR #42. Karar kaydında "Deney raporları")
+
+- [x] Faz başı denetimi: #41 birleştirildi; Plonky3-recursion PR #484 hâlâ açık.
+- [x] Koşu klasöründe `run.json` (commit, işlemci, bellek, AVX2/AVX-512 işlemcide ve derlemede, konteyner dışı, profiller, derinlik,
+      grup, seçmen, seed yok ve nedeni, makinenin bellek kullanımı) ve `spending.json` (PR 3'ün harcama kaydı ve kullanılan kur).
+- [x] `devtool report`: `reports/<gün>-<eth>-<arweave>-<N>oy-<bb4|bb8>/` altında `summary.md`, CSV'ler (aşamalar, yüzdelikler p95
+      dahil, sayım, ret, işlemler, yüklemeler, oy başına maliyet, kurlar), ayrı SVG grafikler, `report.html`; aynı girdi aynı bayt.
+- [x] `make report`, `make report-paper` (deneyler yan yana Markdown tablolar), `make bench` (64 seçmen), `make bench-heavy`
+      (1.024 seçmen, AVX-512), makinede, Docker dışında; bağımsız doğrulayıcının çıktısı rapora giriyor.
+- [x] `heavy.yml`: 64 ve 256 seçmen, iki profil, elle ve haftalık, yalnızca `main`; raporlar artifact.
+
+**Sıradaki:** 5. PR 1.024 oyluk koşular (iki profil) ve BabyBear⁸ kararlarının yavaşlığı.

@@ -7785,6 +7785,7 @@ dependencies = [
  "sha2 0.11.3",
  "sqlx",
  "tokio",
+ "zk-pqc-voting-admin-api",
  "zk-pqc-voting-admin-cli",
  "zk-pqc-voting-aggregator",
  "zk-pqc-voting-api",

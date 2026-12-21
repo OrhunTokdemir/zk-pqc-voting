@@ -1,6 +1,7 @@
 # Metrikler
 
-Her metriğin tanımı, birimi ve gizlilik notu: servislerin canlı metrikleri (Faz 12, aşağıda "Canlı metrikler") ve
+Her metriğin tanımı, birimi ve gizlilik notu: servislerin canlı metrikleri (Faz 12, aşağıda "Canlı metrikler"), deney
+raporlarının dosyaları (Faz 12, "Deney raporları") ve
 çevrim dışı ölçümler (Faz 2: ispatlar ve birleştirme; Faz 6: OHTTP aktarıcı; Faz 7: Ethereum'a yazımın gas'ı; Faz 8: uçtan
 uca oylama; Faz 9: seçmenin tarayıcısı; Faz 11b: iki ispat profili yan yana).
 
@@ -158,6 +159,58 @@ make metrics-down    # durdurur; Prometheus'un verisi (Docker birimi) kalır
   (5 s) bitip son değeriyle ilk kez görünürse `rate`/`increase` 0 olur; o yüzden yüzdelik ve ortalama panelleri boş kalır.
   Saatlerce süren bir oylamada etkisi yoktur. Hiç gerçekleşmeyen olayların (yeniden deneme, geri dönen işlem, ret) panelleri
   de boştur.
+
+## Deney raporları
+
+Bir koşunun ölçümleri, bir insanın ve bir programın okuyacağı biçimde (task.md 7.3). Ölçümler sahte seçmenlerle yapılır;
+sistem gerçek seçmenler içindir.
+
+```sh
+make bench                      # 64 sahte seçmen (VOTERS=N), BabyBear⁴ (PROFILE=babybear8), makinede, Docker dışında
+make bench-heavy                # 1.024 sahte seçmen, servisler AVX-512 derlemesiyle (BENCH_CPU=x86-64-v3: AVX-512'siz işlemci)
+make report                     # son koşunun (RUN=klasör) raporu yeniden; aynı klasör aynı dosyaları verir
+make report-paper               # reports/ altındaki deneylerin Markdown tabloları, yan yana (data/report-paper.md)
+```
+
+- `make bench` ve `make bench-heavy` `make e2e`'nin düzeneğidir (aktarıcı, Anvil, ArLocal, servisler makinede, sürüm
+  derlemesi): iki aday, her enjeksiyondan %1 (Faz 8 ve 11b'nin 1.024 oyluk koşularıyla aynı); `ARGS` devtool seçeneği ekler.
+  Konteyner içinde çalışmaz. Oylamadan sonra servisler durur ve bağımsız doğrulayıcı (yeniden sayım dahil) yalnızca Anvil ve
+  ArLocal'dan okur; çıktısı rapora girer.
+- Rapor `reports/<gün>-<eth>-<arweave>-<N>oy-<bb4|bb8>/` altına yazılır (gün koşunun başladığı gün, UTC; `BENCH_OUT`/`OUT` başka
+  klasör). Klasörde başka bir oylamanın raporu varsa üzerine yazılmaz.
+- GitHub'da `heavy.yml` 64 ve 256 seçmeni iki profilde koşar (elle ve haftalık, yalnızca `main`); raporlar artifact'tir.
+
+| Dosya | İçerik | Birim |
+|---|---|---|
+| `run.json` | Commit (ve kaydedilmemiş değişiklik), işlemci modeli, mantıksal çekirdek, bellek, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GB |
+| `summary.json` | devtool'un özeti: aşamalar, aşama başına yüzdelikler, boyutlar, ret kodları, sayımlar, son denetimler | ms, s, bayt |
+| `timings.csv` | Ham süreler: `(aşama, ms)`; sıralı, olayların sırası kalmaz | ms |
+| `spending.json` | Oylamanın veritabanındaki harcama kaydı (işlem başına gas, etkin gas fiyatı, ücret; öğe türüne göre bayt ve Turbo kredisi) ve kullanılan USD kurları | wei, winc, bayt |
+| `verifier.txt` | Bağımsız doğrulayıcının çıktısı (yalnızca `make bench`); yerel düğüm adresleri silinmiş | s |
+| `stages.csv` | Aşama başına n, p50, p90, p95, p99, en kötü, ortalama (`timings.csv`'den) | ms |
+| `phases.csv` | Koşunun aşamaları: başlangıç ve süre | s |
+| `tally.csv`, `refusals.csv`, `injections.csv`, `sizes.csv` | Beklenen ve ispatlanan sayım; ret kodları; enjeksiyonlar; ispat, paket ve Arweave boyutları | adet, bayt |
+| `transactions.csv` | İşlem başına tür, gas, etkin gas fiyatı, ücret (wei, tam ETH), USD | gas, wei, ETH, USD |
+| `uploads.csv` | Öğe türü başına öğe, yüklenen, maliyeti kayıtsız, bayt, winc, kredi, USD | bayt, winc, USD |
+| `costs.csv` | Toplam ve sayılan oy başına: ETH, Turbo kredisi, USD | ETH, kredi, USD |
+| `rates.csv` | Kullanılan kurlar: canlı (okunma zamanı) ya da yerel değer (tarihi) | USD |
+| `summary.md` | İnsan için özet: yukarıdakilerin tabloları, kurlar, doğrulayıcının sonucu | — |
+| `charts/*.svg` | Her grafik ayrı dosya (S12.1; PNG yok): sayım, aşamalar, aşama başına histogram (p50, p90), gas ve yüklenen bayt türüne göre | — |
+| `report.html` | Tek dosya (betik ve dış istek yok), her grafiğin tablosuyla | — |
+
+- **Tekrar üretilebilirlik:** raporun her dosyası koşu klasöründeki girdilerin (`summary.json`, `timings.csv`, `run.json`,
+  `spending.json`, `verifier.txt`) işlevidir; aynı klasörden iki kez üretilen rapor bayt bayt aynıdır ve yalnızca süreleri
+  farklı iki girdinin süre dışı tabloları aynıdır (ikisi de testli). Aynı deneyin yeniden koşusunda ise yarışa bağlı
+  sayılar da oynar: aynı anda gönderilen iki oydan hangisinin sayıldığı, ispat baytlarına bağlı boyutlar ve gas.
+- **Seed yok:** seçmen sırları, oylama kimliği ve bekleme süreleri işletim sisteminin rastgele kaynağından gelir (gerçek
+  cihazdaki gibi; seed'li bir üreteç sırları tahmin edilebilir yapardı). Kimin hangi enjeksiyonu taşıdığı ve kime oy verdiği
+  seçeneklerden belirlenir (en büyük kalan, sırayla dağıtım); seed'in sabitleyeceği başka bir şey yok.
+- **Bellek:** `run.json`'daki bellek makinenin tamamınındır (`MemTotal − MemAvailable`, saniyede bir örnek): servisler, Postgres,
+  ArLocal ve diğer süreçler dahil. devtool'un kendi tepe belleği `summary.json`'da.
+- **Harcama:** Anvil'in gas fiyatı yapaydır, ArLocal ücret almaz; yerel koşuların tutarları harcamanın biçimidir. USD kuru
+  `PRICE_FEED`'e göre canlı ya da yerel değerdir (CI ve `make e2e`'de `off`: dışarıya istek yok); kullanılan kur rapora yazılır.
+- **Gizlilik:** koşu, bütün açık dosyaları yazmadan önce sahte seçmenlerin değerleri (s, K, N_e, C_e, kimlik, parola), loopback
+  adresi ve deponun yolu için tarar. Seçmen sırları (`voters.json`) koşu klasöründe kalır, rapora girmez.
 
 ## Faz 2 ölçümleri — tanımlar
 

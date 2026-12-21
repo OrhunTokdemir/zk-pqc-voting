@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -150,6 +150,33 @@ e2e-admin: disk-check wasm-pkg voter-web verifier-web admin-web ## Whole mock el
 # preflight and asks for the word "turbo-dev" on a terminal. Never in CI; AI tools are denied this target.
 e2e-turbo-dev: disk-check ## (owner only) The same election with its items uploaded to turbo-dev; asks first
 	scripts/e2e --turbo-dev $(ARGS)
+
+# Measurements (task 7.3): one election with fake voters on this machine, never inside a container, then the
+# independent verifier from Anvil and ArLocal alone; the experiment report (run.json, spending.json,
+# summary.md, CSV files, SVG charts, report.html) goes to reports/<day>-<eth>-<arweave>-<N>oy-<bb4|bb8>/
+# (BENCH_OUT: another folder). Two candidates and 1 % of each injection; ARGS adds devtool options.
+bench: disk-check ## Measurement: 64 fake voters (VOTERS=N) on this machine, outside Docker; report under reports/ (PROFILE=babybear8)
+	ZKV_CONFIG=e2e E2E_PROFILE="$(PROFILE)" BENCH_OUT="$(BENCH_OUT)" scripts/e2e --bench $(or $(VOTERS),64) $(ARGS)
+
+# The 1,024-voter measurement with the services built for AVX-512 (x86-64-v4; docs/decisions.md, "1.024 oyluk
+# ölçümün kapsamı"); BENCH_CPU=x86-64-v3 on a CPU without it. One to two hours, several GB of memory.
+bench-heavy: disk-check ## Measurement: 1,024 fake voters, AVX-512 build (BENCH_CPU=x86-64-v3 without it); report under reports/ (PROFILE=babybear8)
+	@cpu="$(or $(BENCH_CPU),x86-64-v4)"; \
+	if [[ "$$cpu" == x86-64-v4 ]] && ! grep -qw avx512f /proc/cpuinfo; then \
+	  echo "bench-heavy: this CPU has no AVX-512; run it with BENCH_CPU=x86-64-v3" >&2; exit 1; fi; \
+	RUSTFLAGS="-C target-cpu=$$cpu" ZKV_CONFIG=e2e E2E_PROFILE="$(PROFILE)" BENCH_OUT="$(BENCH_OUT)" \
+	  scripts/e2e --bench 1024 $(ARGS)
+
+# The experiment report of a run folder, again: the same folder always gives the same files.
+report: ## Experiment report of a run folder (RUN=, default the last e2e/bench run) under reports/<day>-<eth>-<arweave>-<N>oy-<profile>/ (OUT=)
+	cargo run --locked -q -p zk-pqc-voting-devtool -- report $(or $(RUN),data/e2e/run) $(if $(OUT),--out $(OUT))
+
+# Markdown tables for the written report: one column per experiment folder under reports/ (make e2e's own
+# reports/e2e/ left out), into data/report-paper.md.
+report-paper: ## Markdown tables over the experiment reports under reports/ (REPORTS=folders) into data/report-paper.md
+	@mkdir -p data
+	cargo run --locked -q -p zk-pqc-voting-devtool -- report-paper --out data/report-paper.md \
+	  $(or $(REPORTS),$(filter-out reports/e2e,$(patsubst %/run.json,%,$(wildcard reports/*/run.json))))
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test
