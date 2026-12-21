@@ -2706,3 +2706,31 @@ anahtarlarının kendi dosyalarına taşınması ve `.env`'e yazım (`cuzdan-dos
   adlandırılır; sonuç 0600. Bağlantı olan `.env`, CI ve uçtan uca katmanları reddedilir. Değer, okuyucunun aynen geri okuyacağı biçimde
   yazılır (gerekirse tek ya da çift tırnak); satır sonu ya da iki tür tırnak içeren değer yazılamaz.
 
+### Kurulum arayüzü — teknik (PR 2, 2026-12-21)
+- **`make setup-ui`** (`apps/setup-ui`, Node, yeni bağımlılık yok): yalnızca `127.0.0.1:SETUP_UI_PORT`'ta dinler; başka adres ayarı yoktur.
+  CI ve uçtan uca katmanlarında başlamaz. Terminale `http://127.0.0.1:<port>/#login=<belirteç>` yazar: belirteç parçada (fragment)
+  olduğu için istek adreslerine ve Referer'a girmez; sayfa onu bir kez `/api/login`'e gönderir. Yalnızca belirtecin SHA-256'sı
+  tutulur; bağlantı bir kez ve 5 dakika çalışır, Enter yenisini verir (eskisi geçersiz olur). Admin panelinin (`admin-cli panel`)
+  deseni.
+- **Oturum:** `zkv_setup` çerezi (`HttpOnly; SameSite=Strict; Path=/api`); 30 dakika kullanılmazsa biter. **Başka siteler:** her
+  istekte `Host` bu sunucu olmalı (DNS rebinding); tarayıcının `Sec-Fetch-Site`'ı same-origin olmalı; her POST bu sunucunun `Origin`'i,
+  JSON gövde ve oturumun CSRF belirtecini (`X-CSRF-Token`) ister. Gövde en çok 64 KiB. Her yanıt `no-store`, sıkı CSP, çerçeve yok,
+  Referer yok.
+- **Hiçbir yanıt sır taşımaz:** durum yanıtı alan başına "ayarlı / boş", sorun (değersiz neden), cüzdanlar için türetilen açık adres,
+  sır olmayan ayarlar için değerin kendisi (bütçeler, imzalayıcı, keystore yolu). Bakiyeler (Sepolia ETH, devnet SOL, Turbo test
+  kredisi: `payment.services.ar-io.dev/v1/account/balance/solana`) açık adresle sorulur; ayarlı RPC adresi kullanılır ama yanıta
+  girmez, başarısız soru "okunamadı" olur (hata metni aktarılmaz). Hiçbir şey loglanmaz.
+- **Kayıt:** bütün değerler önce denetlenir (doctor'ın adres türetmeleri, URL, ondalık, Etherscan anahtarı); biri bozuksa hiçbir şey
+  yazılmaz. Cüzdan anahtarı `secrets/wallets/` altındaki 0600 dosyaya (ayarlıysa yalnızca sayfadaki onayla, geçici dosya +
+  yeniden adlandırma ile değiştirilir), yolu ve öteki ayarlar `.env`'e (`updateEnvFile`). Aynı cüzdanın eski `.env` satırları
+  silinir. Yalnızca listelenen anahtarlar yazılır; ana ağ özel anahtarı için alan yoktur ve keystore yolu alanı özel anahtar
+  biçimindeki değeri reddeder. Yalnızca boş bırakılabilen ayarlar (RPC adresleri, Etherscan, keystore yolu) boşaltılabilir.
+- **Gruplar:** Ethereum (Sepolia), Ana ağ, Solana devnet, Arweave (JWK dosyası içe aktarma), ML-DSA, OHTTP, Grafana ve Veritabanı
+  (task.md'nin listesine eklendi: `make keys-dev`'in ürettiği parolalar). Geliştirme anahtarı gruplarında "Eksikleri üret" yalnızca o
+  grubun eksik dosyalarını üretir, var olana dokunmaz. Eski `.env` cüzdan satırları sayfadan da taşınır (`make wallets-migrate`'in aynısı).
+- **Sayfa:** sade HTML ve JS (derleme yok), Türkçe + İngilizce; veriler yalnızca `textContent` ile yazılır; sır alanları
+  `type=password`, `autocomplete="off"`, gönderilir gönderilmez boşaltılır. Panelin "Cüzdanlar" ekranı anahtarların burada değil,
+  `make setup-ui` ile girildiğini söyler.
+- **Claude için engelli:** `make setup-ui` ve `node apps/setup-ui/src/main.mjs` (`.claude/settings.json`). Testler geçici repo
+  kopyasında, sunucuyu kod içinden başlatır.
+

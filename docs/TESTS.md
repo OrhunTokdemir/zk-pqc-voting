@@ -1295,6 +1295,27 @@ reddettiğinde nedeni, sonraki oylamayı kabul edene kadar sayfada görünür.
 
 ---
 
+## Kurulum arayüzü: `apps/setup-ui`
+
+Sırları elle `.env`'e yazmak yerine yalnızca bu bilgisayarda açılan bir sayfadan girmek için (`make setup-ui`).
+
+### `apps/setup-ui/test/server.test.mjs`
+**Özet:** Sunucu yalnızca 127.0.0.1'de; terminalin bağlantısı bir kez ve kısa süre çalışıyor; başka bir sitenin isteği (yanlış `Host`, `Origin`, `Sec-Fetch-Site`, CSRF belirteci) reddediliyor; kaydedilen hiçbir sır hiçbir yanıtta yok; cüzdanlar 0600 dosyalarda, `.env` 0600 ve yorumlarıyla; ana ağ özel anahtarı alınmıyor.
+
+Değerler önce denetlenir; biri bozuksa hiçbir şey yazılmaz ve hata yanıtı değeri taşımaz. Ayarlı bir cüzdan yalnızca onayla
+değiştirilir. Bakiye sorularında dışarı yalnızca açık adres çıkar, yapılandırılmış RPC adresi yanıta girmez. Geliştirme
+anahtarı düğmesi yalnızca eksik dosyaları üretir. Boşta kalan oturum biter; "Kapat" sunucuyu durdurur. Ağ ve saat sahtedir.
+*İş:* Node. *Karar:* Faz 13, "Kurulum arayüzü".
+
+### `apps/setup-ui/browser/network.test.mjs`
+**Özet:** Gerçek tarayıcıda sayfadan girilen ve içe aktarılan sırlar tarayıcının aldığı hiçbir yanıtta yok (Faz 13'ün kabulü: "ağ sekmesinde hiçbir yanıt sır içermez"); alanlar kayıttan sonra boşalıyor; bağlantısız açılan sekme hiçbir şey görmüyor.
+
+Tarayıcının aldığı her yanıtın başlıkları ve gövdesi kaydedilir ve sırlar (JWK'nin özel alanları tek tek) aranır. Ayarlı
+cüzdanı değiştirmek önce sorar; "hayır" denince istek gitmez. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13,
+"Kurulum arayüzü".
+
+---
+
 ## Repo betikleri: `scripts/test`
 
 ### `scripts/test/check-workflows.test.mjs`
