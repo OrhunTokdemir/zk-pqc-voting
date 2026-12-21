@@ -9,9 +9,9 @@
 
 use std::fmt::Write as _;
 
-use crate::charts::grouped;
+use crate::charts::{bytes, bytes_range, grouped};
 use crate::report::Inputs;
-use crate::spending::{self, Cost};
+use crate::spending::{self, Cost, SpendingFile};
 use crate::stats::{self, Stage};
 
 /// The percentiles of every stage that has timings, from `timings.csv` (not from `summary.json`, which
@@ -195,7 +195,13 @@ pub fn csv_files(i: &Inputs) -> Vec<(String, String)> {
             ),
         ));
         let c = sp.costs(s.ballots_counted);
-        let row = |name: &str, c: &Cost| {
+        // The estimates for the main networks (empty in runs from before phase 13): the credits in SOL,
+        // and the run's gas at Ethereum mainnet's gas price, in ETH and USD.
+        let (sol, gas) = (sp.sol(), sp.mainnet_gas_estimate());
+        let row = |name: &str, c: &Cost, per: f64| {
+            let opt = |x: Option<f64>, places: usize| {
+                x.map_or(String::new(), |x| format!("{:.*}", places, x / per))
+            };
             vec![
                 name.to_owned(),
                 format!("{:.18}", c.eth),
@@ -203,11 +209,14 @@ pub fn csv_files(i: &Inputs) -> Vec<(String, String)> {
                 format!("{:.6}", c.usd_eth),
                 format!("{:.6}", c.usd_credits),
                 format!("{:.6}", c.usd()),
+                opt(sol, 12),
+                opt(gas.map(|g| g.0), 18),
+                opt(gas.map(|g| g.1), 6),
             ]
         };
-        let mut rows = vec![row("total", &c.total)];
+        let mut rows = vec![row("total", &c.total, 1.0)];
         if let Some(p) = &c.per_ballot {
-            rows.push(row("per_counted_ballot", p));
+            rows.push(row("per_counted_ballot", p, s.ballots_counted as f64));
         }
         files.push((
             "costs.csv".to_owned(),
@@ -219,6 +228,9 @@ pub fn csv_files(i: &Inputs) -> Vec<(String, String)> {
                     "usd_eth",
                     "usd_credits",
                     "usd",
+                    "sol_for_credits",
+                    "eth_at_mainnet_gas_price",
+                    "usd_at_mainnet_gas_price",
                 ],
                 rows,
             ),
@@ -251,6 +263,37 @@ pub fn csv_files(i: &Inputs) -> Vec<(String, String)> {
                 ],
             ),
         ));
+        if let Some(m) = &sp.mainnet {
+            let read_at = m.read_at.map_or(String::new(), crate::runinfo::utc);
+            let row = |name: &str, value: String, src| {
+                vec![
+                    name.to_owned(),
+                    value,
+                    source(src).to_owned(),
+                    read_at.clone(),
+                    m.local_date.clone(),
+                ]
+            };
+            files.push((
+                "mainnet_prices.csv".to_owned(),
+                csv(
+                    &["measure", "value", "source", "read_at_utc", "local_date"],
+                    [
+                        row("sol_usd", format!("{}", m.sol_usd), m.sol_source),
+                        row(
+                            "turbo_winc_per_sol",
+                            m.winc_per_sol.clone(),
+                            m.winc_per_sol_source,
+                        ),
+                        row(
+                            "eth_mainnet_gas_price_wei",
+                            m.gas_price_wei.clone(),
+                            m.gas_price_source,
+                        ),
+                    ],
+                ),
+            ));
+        }
     }
     files
 }
@@ -262,11 +305,16 @@ fn md(x: f64, decimals: usize) -> String {
 
 /// About `digits` significant digits, at most 12 places (amounts from 10^-9 ETH to thousands of USD).
 pub fn sig(x: f64, digits: i32) -> String {
+    sig_sep(x, digits, '.')
+}
+
+/// [`sig`] with `sep` between digit groups (a narrow space in report.html).
+pub fn sig_sep(x: f64, digits: i32, sep: char) -> String {
     if x == 0.0 || !x.is_finite() {
         return "0".into();
     }
     let places = (digits - 1 - x.abs().log10().floor() as i32).clamp(0, 12) as usize;
-    md(x, places)
+    grouped(x, places, sep)
 }
 
 /// A Markdown table cell: no pipe and no line break.
@@ -278,79 +326,73 @@ fn yes(b: bool) -> &'static str {
     if b { "var" } else { "yok" }
 }
 
-/// A size's Turkish name (the summary's key otherwise).
-pub fn size_label(key: &str) -> &str {
-    match key {
-        "permit_proof" => "İzin ispatı (bayt)",
-        "ballot_proof" => "Oy ispatı (bayt)",
-        "final_proof" => "Son ispat, final.bin (bayt)",
-        "aggregate_packet" => "Zincirdeki paket (bayt)",
-        "arweave_items" => "Arweave mantıksal öğe sayısı",
-        "arweave_bytes" => "Arweave öğe baytları",
-        k => k,
-    }
-}
+/// A row of a two-column report table: a label and its value, as plain text (summary.md puts it in a
+/// Markdown cell, report.html escapes it).
+pub type Row = (String, String);
 
-/// The result line (`result: VALID (7.6 s)`) of the independent verifier's full recount: the first run
-/// after a command line with `--recount` (scripts/e2e prints each command), or else the first result.
-pub fn verifier_result(text: &str) -> Option<&str> {
-    fn result<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-        lines
-            .find_map(|l| l.strip_prefix("result: "))
-            .map(str::trim)
-    }
-    let after = text
-        .lines()
-        .skip_while(|l| !(l.starts_with("e2e: verifier-cli") && l.contains("--recount")));
-    result(after).or_else(|| result(text.lines()))
-}
-
-/// `summary.md`.
-pub fn summary_md(i: &Inputs, files: &[String]) -> String {
-    let s = &i.summary;
-    let profile = if s.proof_profile.is_empty() {
+/// The proof profile's name; runs from before the second profile were all BabyBear⁴ (their summary has none).
+pub fn profile_name(i: &Inputs) -> &str {
+    if i.summary.proof_profile.is_empty() {
         "BabyBear⁴"
     } else {
-        &s.proof_profile
-    };
-    let mut m = String::new();
-    let _ = writeln!(
-        m,
-        "# Deney raporu: {} sahte seçmen, {profile}, {} + {}\n",
-        s.voters, s.eth, s.arweave
-    );
-    let mut line = Vec::new();
-    if let Some(r) = &i.run {
-        line.push(r.started_utc.clone());
-        if let Some(c) = &r.git.commit {
-            line.push(format!(
-                "commit `{}`{}",
-                &c[..c.len().min(12)],
-                if r.git.dirty == Some(true) {
-                    " (kaydedilmemiş değişiklikle)"
-                } else {
-                    ""
-                }
-            ));
-        }
+        &i.summary.proof_profile
     }
-    line.push(format!("oylama `{}`", s.election_id));
-    let _ = writeln!(
-        m,
-        "{}\n\nTestler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir.\n",
-        line.join(" · ")
-    );
+}
 
-    // The run: what run.json says.
-    m.push_str("## Koşu\n\n| Alan | Değer |\n|---|---|\n");
-    let mut row = |k: &str, v: String| {
-        let _ = writeln!(m, "| {k} | {} |", cell(&v));
+/// Seconds as `3.108 s (51 dk 48 s)`; under a minute `12,3 s`.
+pub fn duration(secs: f64, sep: char) -> String {
+    if secs < 60.0 {
+        return format!("{} s", grouped(secs, 1, sep));
+    }
+    let whole = secs.round() as u64;
+    let (h, m, s) = (whole / 3600, whole % 3600 / 60, whole % 60);
+    let parts = if h > 0 {
+        format!("{h} sa {m} dk")
+    } else {
+        format!("{m} dk {s} s")
     };
-    row("İspat profili", profile.to_owned());
+    format!("{} s ({parts})", grouped(secs, 0, sep))
+}
+
+/// GiB with one decimal (the memory: what the operating system reports, in binary units).
+fn gib(x: Option<f64>, sep: char) -> String {
+    x.map_or("–".to_owned(), |g| format!("{} GiB", grouped(g, 1, sep)))
+}
+
+/// Where Postgres ran, in words.
+pub fn postgres_text(p: Option<&crate::runinfo::PostgresHost>, sep: char) -> String {
+    let Some(p) = p else {
+        return "–".to_owned();
+    };
+    let size = |p: &crate::runinfo::PostgresHost| {
+        let mut parts = Vec::new();
+        if let Some(c) = p.cpus {
+            parts.push(format!("{c} çekirdek"));
+        }
+        if let Some(b) = p.memory_bytes {
+            parts.push(gib(Some(b as f64 / (1024.0 * 1024.0 * 1024.0)), sep));
+        }
+        parts.join(", ")
+    };
+    if p.is_desktop() {
+        format!("Docker Desktop'ın sanal makinesi: {}", size(p))
+    } else {
+        format!("Docker Engine, makinenin kendisinde ({})", size(p))
+    }
+}
+
+/// The run and the device: the "Koşu" table of summary.md and report.html (what run.json says; a run from
+/// before phase 12 has only the summary's part).
+pub fn run_rows(i: &Inputs, sep: char) -> Vec<Row> {
+    let s = &i.summary;
+    let n = |x: f64, d: usize| grouped(x, d, sep);
+    let mut rows: Vec<Row> = Vec::new();
+    let mut row = |k: &str, v: String| rows.push((k.to_owned(), v));
+    row("İspat profili", profile_name(i).to_owned());
     row("Ethereum / Arweave", format!("{} / {}", s.eth, s.arweave));
     row(
         "Seçmen / aday",
-        format!("{} / {}", md(s.voters as f64, 0), s.candidates),
+        format!("{} / {}", n(s.voters as f64, 0), s.candidates),
     );
     row(
         "Ağaç derinliği / grup boyutu",
@@ -379,79 +421,310 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
             s.machine.proof_concurrency, s.machine.requests_in_flight
         ),
     );
-    if let Some(r) = &i.run {
-        let shares: Vec<String> = r
-            .injection_shares
-            .iter()
-            .filter(|(_, v)| **v > 0.0)
-            .map(|(k, v)| format!("{k} %{}", md(v * 100.0, 1)))
-            .collect();
-        row(
-            "Enjeksiyon payları",
-            if shares.is_empty() {
-                "yok".into()
-            } else {
-                shares.join(", ")
-            },
-        );
-        let h = &r.hardware;
-        row(
-            "İşlemci",
-            format!(
-                "{}, {} mantıksal çekirdek ({} {})",
-                h.cpu_model.as_deref().unwrap_or("bilinmiyor"),
-                h.logical_cores,
-                h.arch,
-                h.os
-            ),
-        );
-        row(
-            "AVX2 / AVX-512 (işlemci)",
-            format!("{} / {}", yes(h.cpu_avx2), yes(h.cpu_avx512f)),
-        );
-        row(
-            "AVX2 / AVX-512 (derleme)",
-            format!("{} / {}", yes(h.build_avx2), yes(h.build_avx512f)),
-        );
-        let gb = |x: Option<f64>| x.map_or("–".to_owned(), |g| md(g, 1));
-        row(
-            "Bellek (GB): toplam; koşuda en çok kullanılan (başta)",
-            format!(
-                "{}; {} ({})",
-                gb(h.memory_gb),
-                gb(r.memory.peak_used_gb),
-                gb(r.memory.used_at_start_gb)
-            ),
-        );
-        row(
-            "Konteyner",
-            if r.in_container {
-                "evet (konteyner içinde)".into()
-            } else {
-                "hayır (makinede, Docker dışında)".into()
-            },
-        );
-        row(
-            "Rastgelelik",
-            match &r.seed {
-                Some(seed) => format!("seed {seed}"),
-                None => "seed yok: seçmen sırları, oylama kimliği ve beklemeler işletim sisteminin rastgele kaynağından; \
-                         oyların ve enjeksiyonların dağılımı seçeneklerden belirlenir"
-                    .into(),
-            },
-        );
+    match &i.run {
+        Some(r) => {
+            let shares: Vec<String> = r
+                .injection_shares
+                .iter()
+                .filter(|(_, v)| **v > 0.0)
+                .map(|(k, v)| format!("{k} %{}", n(v * 100.0, 1)))
+                .collect();
+            row(
+                "Enjeksiyon payları",
+                if shares.is_empty() {
+                    "yok".into()
+                } else {
+                    shares.join(", ")
+                },
+            );
+            let h = &r.hardware;
+            row(
+                "Cihaz modeli",
+                h.device_model.clone().unwrap_or_else(|| "–".into()),
+            );
+            row(
+                "İşlemci",
+                format!(
+                    "{}, {} mantıksal çekirdek ({})",
+                    h.cpu_model.as_deref().unwrap_or("bilinmiyor"),
+                    h.logical_cores,
+                    h.arch
+                ),
+            );
+            row(
+                "RAM",
+                format!(
+                    "{}; koşuda en çok {} kullanıldı (başta {})",
+                    gib(h.memory_gb, sep),
+                    gib(r.memory.peak_used_gb, sep),
+                    gib(r.memory.used_at_start_gb, sep)
+                ),
+            );
+            row(
+                "İşletim sistemi",
+                h.os_version.clone().unwrap_or_else(|| h.os.clone()),
+            );
+            row("Postgres", postgres_text(r.postgres.as_ref(), sep));
+            row(
+                "AVX2 / AVX-512",
+                format!(
+                    "işlemcide {} / {}; derlemede {} / {}",
+                    yes(h.cpu_avx2),
+                    yes(h.cpu_avx512f),
+                    yes(h.build_avx2),
+                    yes(h.build_avx512f)
+                ),
+            );
+            row(
+                "Konteyner",
+                if r.in_container {
+                    "evet (konteyner içinde)".into()
+                } else {
+                    "hayır (makinede, Docker dışında)".into()
+                },
+            );
+            row(
+                "Rastgelelik",
+                match &r.seed {
+                    Some(seed) => format!("seed {seed}"),
+                    None => "seed yok: seçmen sırları, oylama kimliği ve beklemeler işletim sisteminin rastgele kaynağından; \
+                             oyların ve enjeksiyonların dağılımı seçeneklerden belirlenir"
+                        .into(),
+                },
+            );
+            row(
+                "Commit",
+                r.git.commit.as_deref().map_or("–".into(), |c| {
+                    format!(
+                        "{}{}",
+                        &c[..c.len().min(12)],
+                        if r.git.dirty == Some(true) {
+                            " (kaydedilmemiş değişiklikle)"
+                        } else {
+                            ""
+                        }
+                    )
+                }),
+            );
+            row("Başlangıç (UTC)", r.started_utc.clone());
+        }
+        None => row("Mantıksal çekirdek", s.machine.cores.to_string()),
     }
     row(
-        "devtool tepe belleği (MiB)",
-        s.peak_rss_mib.map_or("–".into(), |x| md(x, 0)),
+        "devtool tepe belleği",
+        s.peak_rss_mib
+            .map_or("–".into(), |x| format!("{} MiB", n(x, 0))),
     );
-    row("Toplam süre (s)", md(s.total_s, 1));
+    row("Toplam süre", duration(s.total_s, sep));
+    rows
+}
+
+/// The proofs' and the packet's sizes, in decimal units (the exact bytes are in sizes.csv).
+pub fn size_rows(i: &Inputs, sep: char) -> Vec<Row> {
+    let sizes = &i.summary.sizes;
+    [
+        ("permit_proof", "İzin ispatı (en küçük–en büyük)"),
+        ("ballot_proof", "Oy ispatı (en küçük–en büyük)"),
+        ("final_proof", "Son ispat (final.bin)"),
+        ("aggregate_packet", "Zincirdeki paket"),
+    ]
+    .into_iter()
+    .filter_map(|(k, label)| {
+        sizes
+            .get(k)
+            .map(|v| (label.to_owned(), bytes_range(v, sep)))
+    })
+    .collect()
+}
+
+/// The space the ballots take, next to the Arweave total: every ballot sent (refused ones too) and the
+/// counted ones, each as its Arweave item; what was uploaded to Arweave in all (every kind of item); what
+/// was read back from ArLocal.
+pub fn ballot_space_rows(i: &Inputs, sep: char) -> Vec<Row> {
+    let s = &i.summary;
+    let get = |k: &str| s.sizes.get(k).and_then(|v| v.parse::<f64>().ok());
+    let n = |x: f64| grouped(x, 0, sep);
+    let mut rows = Vec::new();
+    if let (Some(count), Some(b)) = (get("ballots_sent"), get("ballots_sent_bytes")) {
+        rows.push((
+            format!(
+                "Gönderilen bütün oylar ({} oy, reddedilenler dahil)",
+                n(count)
+            ),
+            bytes(b, sep),
+        ));
+    }
+    if let Some(b) = get("ballots_counted_bytes") {
+        rows.push((
+            format!("Sayılan oylar ({} oy)", n(s.ballots_counted as f64)),
+            bytes(b, sep),
+        ));
+    }
+    if let Some(sp) = &i.spending {
+        let items: u64 = sp.uploads.iter().map(|u| u.uploaded).sum();
+        rows.push((
+            format!(
+                "Arweave'e yüklenen toplam ({} öğe, bütün türler)",
+                n(items as f64)
+            ),
+            bytes(spending::amount(&sp.totals.upload_bytes), sep),
+        ));
+    }
+    if let (Some(items), Some(b)) = (get("arweave_items"), get("arweave_bytes")) {
+        rows.push((
+            format!("Arweave'den geri okunan ({} mantıksal öğe)", n(items)),
+            bytes(b, sep),
+        ));
+    }
+    rows
+}
+
+/// The rates line: `1 ETH = 1.560,00 USD, tahmin (yerel kur, 2026-12-20); 1 Turbo kredisi …`.
+pub fn rates_text(sp: &SpendingFile, sep: char) -> String {
+    let r = &sp.rates;
+    let mut text = format!(
+        "1 ETH = {} USD, {}; 1 Turbo kredisi (10¹² winc) = {} USD, {}",
+        grouped(r.eth_usd, 2, sep),
+        spending::source_tr(r.eth_source, &r.local_date),
+        grouped(r.credit_usd, 2, sep),
+        spending::source_tr(r.credit_source, &r.local_date)
+    );
+    if let Some(t) = r.read_at {
+        let _ = write!(text, "; canlı kur {} UTC'de okundu", crate::runinfo::utc(t));
+    }
+    text
+}
+
+/// What the run's test-network spending is, in words: no real money, and how its USD value was found.
+pub fn network_notes(i: &Inputs) -> Vec<&'static str> {
+    let s = &i.summary;
+    let mut notes = Vec::new();
+    match s.eth.as_str() {
+        "anvil" => notes.push(
+            "Anvil yerel bir test zinciridir ve gas fiyatı yapaydır: ETH tutarları bu koşunun harcamasının biçimidir, \
+             gerçek maliyet değildir.",
+        ),
+        "sepolia" => notes.push(
+            "Sepolia test ağıdır, harcanan ETH gerçek para değildir: USD karşılığı ana ağ kuruyla hesaplanmış bir tahmindir. \
+             Sepolia'nın gas fiyatı ana ağınkinden farklıdır; ana ağdaki karşılık ayrıca, koşu günündeki ana ağ gas fiyatıyla tahmin edilir.",
+        ),
+        _ => {}
+    }
+    match s.arweave.as_str() {
+        "arlocal" => notes.push("ArLocal yerel bir Arweave benzeridir ve ücret almaz."),
+        "turbo-dev" => notes.push(
+            "turbo-dev'in kredisi Solana devnet SOL'uyla alınan test kredisidir, gerçek para değildir: SOL ve USD karşılıkları \
+             ana ağ fiyatlarıyla hesaplanmış tahminlerdir.",
+        ),
+        _ => {}
+    }
+    notes
+}
+
+/// The main networks' equivalents of a test-network run (estimates): the run's gas at Ethereum mainnet's
+/// gas price, and the Turbo credits in SOL. Empty without the prices (runs from before phase 13) and for
+/// spending on a main network itself.
+pub fn mainnet_rows(i: &Inputs, sep: char) -> Vec<Row> {
+    let s = &i.summary;
+    let Some(sp) = &i.spending else {
+        return Vec::new();
+    };
+    let Some(m) = &sp.mainnet else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    if spending::eth_is_test(&s.eth)
+        && let Some((eth, usd)) = sp.mainnet_gas_estimate()
+    {
+        rows.push((
+            "Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla".to_owned(),
+            format!(
+                "{} gas × {} gwei ({}) = {} ETH ≈ {} USD",
+                grouped(spending::amount(&sp.totals.gas), 0, sep),
+                sig_sep(spending::amount(&m.gas_price_wei) / 1e9, 3, sep),
+                spending::value_source_tr(m.gas_price_source, &m.local_date),
+                sig_sep(eth, 4, sep),
+                sig_sep(usd, 4, sep)
+            ),
+        ));
+    }
+    if spending::arweave_is_test(&s.arweave)
+        && s.arweave != "arlocal"
+        && let Some(sol) = sp.sol()
+    {
+        let credits_per_sol = spending::amount(&m.winc_per_sol) / 1e12;
+        rows.push((
+            "Turbo kredisinin SOL karşılığı".to_owned(),
+            format!(
+                "{} kredi = {} SOL (1 SOL = {} kredi, {}) ≈ {} USD (1 SOL = {} USD, {})",
+                sig_sep(spending::credits(&sp.totals.winc), 4, sep),
+                sig_sep(sol, 4, sep),
+                grouped(credits_per_sol, 2, sep),
+                spending::value_source_tr(m.winc_per_sol_source, &m.local_date),
+                sig_sep(sol * m.sol_usd, 4, sep),
+                grouped(m.sol_usd, 2, sep),
+                spending::source_tr(m.sol_source, &m.local_date)
+            ),
+        ));
+    }
+    rows
+}
+
+/// The result line (`result: VALID (7.6 s)`) of the independent verifier's full recount: the first run
+/// after a command line with `--recount` (scripts/e2e prints each command), or else the first result.
+pub fn verifier_result(text: &str) -> Option<&str> {
+    fn result<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+        lines
+            .find_map(|l| l.strip_prefix("result: "))
+            .map(str::trim)
+    }
+    let after = text
+        .lines()
+        .skip_while(|l| !(l.starts_with("e2e: verifier-cli") && l.contains("--recount")));
+    result(after).or_else(|| result(text.lines()))
+}
+
+/// `summary.md`.
+pub fn summary_md(i: &Inputs, files: &[String]) -> String {
+    let s = &i.summary;
+    let mut m = String::new();
+    let _ = writeln!(
+        m,
+        "# Deney raporu: {} sahte seçmen, {}, {} + {}\n",
+        md(s.voters as f64, 0),
+        profile_name(i),
+        s.eth,
+        s.arweave
+    );
+    let mut line = Vec::new();
+    if let Some(r) = &i.run {
+        line.push(r.started_utc.clone());
+        if let Some(model) = &r.hardware.device_model {
+            line.push(model.clone());
+        }
+    }
+    line.push(format!("oylama `{}`", s.election_id));
+    let _ = writeln!(
+        m,
+        "{}\n\nTestler ve ölçümler sahte seçmenlerle yapılır; sistem gerçek seçmenler içindir.\n",
+        line.join(" · ")
+    );
+
+    // The run and the device: what run.json says.
+    let table = |m: &mut String, title: &str, rows: Vec<Row>| {
+        let _ = writeln!(m, "## {title}\n\n| Alan | Değer |\n|---|---|");
+        for (k, v) in rows {
+            let _ = writeln!(m, "| {} | {} |", cell(&k), cell(&v));
+        }
+        m.push('\n');
+    };
+    table(&mut m, "Koşu ve cihaz", run_rows(i, '.'));
 
     // Checks.
     let passed = s.checks.iter().filter(|c| c.ok).count();
     let _ = writeln!(
         m,
-        "\n## Son denetimler ({passed} / {} geçti)\n\n| Denetim | Durum | Ayrıntı |\n|---|---|---|",
+        "## Son denetimler ({passed} / {} geçti)\n\n| Denetim | Durum | Ayrıntı |\n|---|---|---|",
         s.checks.len()
     );
     for c in &s.checks {
@@ -492,7 +765,7 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
             md(p.end_s - p.start_s, 1)
         );
     }
-    m.push_str("\n## Süreler (ms)\n\n| Ölçüm | n | p50 | p90 | p95 | p99 | en kötü | ortalama |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
+    m.push_str("\n## Süreler (milisaniye)\n\n| Ölçüm | n | p50 | p90 | p95 | p99 | en kötü | ortalama |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
     for (stage, x) in stage_summaries(&i.timings) {
         let _ = writeln!(
             m,
@@ -508,7 +781,7 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
         );
     }
 
-    // Refusals and sizes.
+    // Refusals.
     m.push_str("\n## Ret nedenleri\n\n| Ret | Sayı |\n|---|---:|\n");
     let refusals: Vec<_> = s
         .commitment_refusals
@@ -526,19 +799,24 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
     for (k, v) in refusals {
         let _ = writeln!(m, "| {} | {} |", cell(&k), md(*v as f64, 0));
     }
-    m.push_str("\n## Boyutlar\n\n| Ölçüm | Değer |\n|---|---:|\n");
-    for (k, v) in &s.sizes {
-        let pretty = v
-            .split('–')
-            .map(|p| p.parse::<f64>().map_or(p.to_owned(), |x| md(x, 0)))
-            .collect::<Vec<_>>()
-            .join("–");
-        let _ = writeln!(m, "| {} | {} |", cell(size_label(k)), cell(&pretty));
-    }
+
+    // Sizes and the ballots' space (decimal units; exact bytes in sizes.csv and uploads.csv).
+    let sized = |m: &mut String, title: &str, rows: Vec<Row>| {
+        if rows.is_empty() {
+            return;
+        }
+        let _ = writeln!(m, "\n## {title}\n\n| Ölçüm | Boyut |\n|---|---:|");
+        for (k, v) in rows {
+            let _ = writeln!(m, "| {} | {} |", cell(&k), cell(&v));
+        }
+    };
+    sized(&mut m, "Boyutlar", size_rows(i, '.'));
+    sized(&mut m, "Oyların kapladığı alan", ballot_space_rows(i, '.'));
 
     // Spending.
     if let Some(sp) = &i.spending {
         let r = &sp.rates;
+        let test = spending::eth_is_test(&s.eth) || spending::arweave_is_test(&s.arweave);
         m.push_str("\n## Ethereum işlemleri\n\n| # | Tür | Gas | Gas fiyatı (gwei) | Ücret (ETH) | USD |\n|---:|---|---:|---:|---:|---:|\n");
         for (n, t) in sp.transactions.iter().enumerate() {
             let fee = spending::eth(&t.fee_wei);
@@ -561,7 +839,7 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
             sig(spending::eth(&sp.totals.fee_wei), 4),
             sig(spending::eth(&sp.totals.fee_wei) * r.eth_usd, 4)
         );
-        m.push_str("\n## Arweave yüklemeleri\n\n| Öğe türü | Öğe | Yüklenen | Maliyeti kayıtsız | Bayt | Kredi | USD |\n|---|---:|---:|---:|---:|---:|---:|\n");
+        m.push_str("\n## Arweave yüklemeleri\n\n| Öğe türü | Öğe | Yüklenen | Maliyeti kayıtsız | Boyut | Kredi | USD |\n|---|---:|---:|---:|---:|---:|---:|\n");
         for u in &sp.uploads {
             let c = spending::credits(&u.winc);
             let _ = writeln!(
@@ -571,7 +849,7 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
                 md(u.items as f64, 0),
                 md(u.uploaded as f64, 0),
                 md(u.unrecorded as f64, 0),
-                md(spending::amount(&u.bytes), 0),
+                bytes(spending::amount(&u.bytes), '.'),
                 sig(c, 4),
                 sig(c * r.credit_usd, 4)
             );
@@ -579,7 +857,12 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
         let c = sp.costs(s.ballots_counted);
         let _ = writeln!(
             m,
-            "\n## Maliyet\n\n| | ETH | Turbo kredisi | USD (ETH) | USD (kredi) | USD |\n|---|---:|---:|---:|---:|---:|"
+            "\n## Maliyet{}\n\n| | ETH | Turbo kredisi | USD (ETH) | USD (kredi) | USD |\n|---|---:|---:|---:|---:|---:|",
+            if test {
+                " (test ağı: gerçek para değil; USD ana ağ kuruyla, tahmin)"
+            } else {
+                ""
+            }
         );
         let mut cost_row = |name: String, c: &Cost| {
             let _ = writeln!(
@@ -599,20 +882,17 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
                 p,
             );
         }
-        let _ = writeln!(
-            m,
-            "\nKurlar: 1 ETH = {} USD ({}); 1 Turbo kredisi (10¹² winc) = {} USD ({}){}.",
-            md(r.eth_usd, 2),
-            spending::source_tr(r.eth_source, &r.local_date),
-            md(r.credit_usd, 2),
-            spending::source_tr(r.credit_source, &r.local_date),
-            r.read_at.map_or(String::new(), |t| format!(
-                "; canlı kur {} UTC'de okundu",
-                crate::runinfo::utc(t)
-            ))
-        );
-        if s.eth == "anvil" || s.arweave == "arlocal" {
-            m.push_str("\nAnvil'in gas fiyatı yapaydır ve ArLocal ücret almaz: tutarlar bu koşunun harcamasının biçimidir, gerçek ağdaki maliyet değildir (gerçek ağ ölçümleri Faz 14'te).\n");
+        let _ = writeln!(m, "\nKurlar: {}.", rates_text(sp, '.'));
+        let estimates = mainnet_rows(i, '.');
+        if !estimates.is_empty() {
+            m.push_str("\n## Ana ağdaki karşılığı (tahmin)\n\n| Ölçüm | Değer |\n|---|---|\n");
+            for (k, v) in estimates {
+                let _ = writeln!(m, "| {} | {} |", cell(&k), cell(&v));
+            }
+        }
+        let notes = network_notes(i);
+        if !notes.is_empty() {
+            let _ = writeln!(m, "\n{}", notes.join(" "));
         }
     }
 
@@ -646,6 +926,9 @@ mod tests {
         assert_eq!(sig(0.000_123_456, 3), "0,000123");
         assert_eq!(sig(1_234.4, 4), "1.234");
         assert_eq!(sig(0.0, 4), "0");
+        assert_eq!(duration(12.34, '.'), "12,3 s");
+        assert_eq!(duration(3108.3, '.'), "3.108 s (51 dk 48 s)");
+        assert_eq!(duration(7_300.0, '.'), "7.300 s (2 sa 1 dk)");
     }
 
     #[test]

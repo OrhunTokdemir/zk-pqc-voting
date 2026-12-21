@@ -53,6 +53,8 @@ pub struct Timings {
 pub enum Size {
     PermitProof,
     BallotProof,
+    /// A sent ballot's Arweave item (`BallotProofItem`: the proof with its election, N_e and vote).
+    BallotItem,
 }
 
 impl Timings {
@@ -69,6 +71,15 @@ impl Timings {
 
     pub fn all(&self) -> Vec<(Stage, f64)> {
         self.durations.lock().expect("timings").clone()
+    }
+
+    /// How many sizes of `kind` were measured and their sum, bytes.
+    pub fn size_total(&self, kind: Size) -> (usize, u64) {
+        let sizes = self.sizes.lock().expect("sizes");
+        sizes
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .fold((0, 0), |(n, sum), (_, b)| (n + 1, sum + *b as u64))
     }
 
     /// (smallest, largest) size of `kind`, if any was measured.
@@ -131,6 +142,8 @@ pub enum BallotOutcome {
     /// system must publish for it (`BallotProofItem` of exactly what was sent).
     Counted {
         item_sha256: [u8; 32],
+        /// The item's length, bytes.
+        item_bytes: usize,
     },
     Refused(String),
 }
@@ -411,8 +424,11 @@ async fn cast<P: Run>(
 ) -> Result<BallotOutcome, String> {
     let id = c.election;
     c.timings.size(Size::BallotProof, proof.len());
-    let item_sha256: [u8; 32] =
-        Sha256::digest(P::ballot_item(id, nullifier, vote, proof.clone())).into();
+    let item = P::ballot_item(id, nullifier, vote, proof.clone());
+    let item_bytes = item.len();
+    c.timings.size(Size::BallotItem, item_bytes);
+    let item_sha256: [u8; 32] = Sha256::digest(&item).into();
+    drop(item);
     let started = Instant::now();
     let request = P::ballot_request(id, nullifier, vote, ProofBytes(proof));
     let answer = c.send(Target::Voting, "/v1/ballots", &request).await?;
@@ -446,7 +462,10 @@ async fn cast<P: Run>(
                     {
                         let _ = c.receipt.set(json); // only the first one is kept
                     }
-                    Ok(BallotOutcome::Counted { item_sha256 })
+                    Ok(BallotOutcome::Counted {
+                        item_sha256,
+                        item_bytes,
+                    })
                 }
                 // The rival ballot of the same N_e counted (its receipt, signed by the server):
                 // this one lost the race.

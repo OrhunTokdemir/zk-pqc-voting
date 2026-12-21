@@ -290,13 +290,41 @@ pub fn histogram(values: &[f64], summary: &stats::Summary, label: &str) -> Strin
     svg
 }
 
-/// A size as stored in the summary ("1250464" or "117949–121213"), with grouped digits; anything that
-/// is not a number is kept as it is.
-pub fn group_range(v: &str) -> String {
-    v.split('–')
-        .map(|part| part.parse::<f64>().map_or(part.to_owned(), |x| num(x, 0)))
-        .collect::<Vec<_>>()
-        .join("–")
+/// A size in decimal units (docs/METRICS.md: 1 kB = 1,000 B): `512 B`, `117,9 kB`, `125,0 MB`, `1,25 GB`
+/// (one decimal; two in GB), `sep` between digit groups. The exact bytes stay in the CSV files.
+pub fn bytes(x: f64, sep: char) -> String {
+    let (value, unit, decimals) = scale_bytes(x, x);
+    format!("{} {unit}", grouped(value, decimals, sep))
+}
+
+/// The unit for sizes up to `max`, and `x` in it.
+fn scale_bytes(x: f64, max: f64) -> (f64, &'static str, usize) {
+    match max.abs() {
+        m if m < 1e3 => (x, "B", 0),
+        m if m < 1e6 => (x / 1e3, "kB", 1),
+        m if m < 1e9 => (x / 1e6, "MB", 1),
+        _ => (x / 1e9, "GB", 2),
+    }
+}
+
+/// A size as stored in the summary (`1250464`, or `117949–121213` for smallest–largest) in decimal units,
+/// one unit for both ends (`117,9–121,2 kB`); anything that is not a number is kept as it is.
+pub fn bytes_range(v: &str, sep: char) -> String {
+    let parts: Vec<Option<f64>> = v.split('–').map(|p| p.trim().parse().ok()).collect();
+    if parts.iter().any(Option::is_none) {
+        return v.to_owned();
+    }
+    let values: Vec<f64> = parts.into_iter().flatten().collect();
+    let max = values.iter().copied().fold(0.0, f64::max);
+    let unit = scale_bytes(max, max).1;
+    let text: Vec<String> = values
+        .iter()
+        .map(|&x| {
+            let (value, _, decimals) = scale_bytes(x, max);
+            grouped(value, decimals, sep)
+        })
+        .collect();
+    format!("{} {unit}", text.join("–"))
 }
 
 /// Bins for `n` values: about 2·∛n (the Rice rule), from 4 to 24. Few values get few, wide bins (8 → 4),
@@ -316,11 +344,19 @@ mod tests {
         assert_eq!(num(-3.25, 2), "−3,25");
         assert_eq!(num(-0.0001, 2), "0,00");
         assert_eq!(grouped(80_012_345.0, 0, '.'), "80.012.345");
-        assert_eq!(
-            group_range("117949–121213"),
-            "117\u{202f}949–121\u{202f}213"
-        );
-        assert_eq!(group_range("12"), "12");
+    }
+
+    #[test]
+    fn sizes_are_shown_in_decimal_units() {
+        assert_eq!(bytes(512.0, '.'), "512 B");
+        assert_eq!(bytes(117_949.0, '.'), "117,9 kB");
+        assert_eq!(bytes(125_029_228.0, '.'), "125,0 MB");
+        assert_eq!(bytes(1_250_000_000.0, '.'), "1,25 GB");
+        assert_eq!(bytes_range("117949–121213", '.'), "117,9–121,2 kB");
+        // One unit for both ends, the larger one's.
+        assert_eq!(bytes_range("900–1200", '.'), "0,9–1,2 kB");
+        assert_eq!(bytes_range("368612", '.'), "368,6 kB");
+        assert_eq!(bytes_range("yok", '.'), "yok");
     }
 
     #[test]
