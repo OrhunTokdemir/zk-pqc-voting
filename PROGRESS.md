@@ -553,3 +553,7 @@ Kararlar karar kaydında ("Faz 12"); metriklerin tanımları [`docs/METRICS.md`]
 - [x] `heavy.yml`: 64 ve 256 seçmen, iki profil, elle ve haftalık, yalnızca `main`; raporlar artifact.
 
 **Sıradaki:** 5. PR 1.024 oyluk koşular (iki profil) ve BabyBear⁸ kararlarının yavaşlığı.
+
+Sonraki fazlara devredilenler:
+- 1.024 oyluk koşuların turbo-dev'e yüklenmesi → Faz 14'ün ilk PR'ı: turbo-dev'de açıkça istenen ücretli yükleme ve `--bench` ile
+  `--turbo-dev` birlikte (karar kaydı, "turbo-dev'de 1.024 oy"). Koşuları proje sahibi çalıştırır.

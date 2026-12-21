@@ -2591,3 +2591,18 @@ oylama başına harcamalar ve panelin "Raporlar" sayfası (`harcamalar`); deney 
   sonraki oylamanın tahmini maliyetine bağla.
 - **Karar: yükseltildi, 5 × 10¹² winc** (~16,5 USD, 2026-12-20 kuru); iki profilin de bir oylamasını karşılar. `.env.example` ve
   `.env.ci`. Kendi `.env`'ini proje sahibi elle günceller. Gerçek Turbo harcaması Faz 14'te ölçülür.
+
+### turbo-dev'de 1.024 oy — bulgu ve plan (kullanıcı, 2026-12-21)
+- **Soru (kullanıcı):** ArLocal'a yükleme yavaş; 1.024 oyluk koşular proje sahibinin Solana devnet cüzdanıyla turbo-dev'e yüklenemez mi?
+  Proje sahibinin cüzdanında 100'ü aşkın devnet SOL var.
+- **Bulgu:** bugün yapılamaz. `make e2e-turbo-dev` yazıcıyı `--allow-paid` olmadan başlatır (`scripts/e2e`); yazıcı ilk ücretli
+  yüklemede işi kaydedip durur (Faz 8 kararı). turbo-dev'in ücretsiz katmanı cüzdan (ve /24 IP bloğu) başına ömür boyu 100 MiB'tır;
+  1.024 oy bunu iki profilde de aşar (bu fazın koşuları: BabyBear⁸ ~411 MB, BabyBear⁴ ~152 MB). Ayrıca `--turbo-dev` ile `--bench`
+  birlikte kullanılamaz: turbo-dev koşusu `reports/` altına deney raporu yazmaz. turbo-dev'in ArLocal'dan hızlı olacağı ölçülmedi.
+- **Maliyet (tahmin, Turbo'nun herkese açık fiyatı, 2026-12-21 12:27):** 1 GiB ≈ 11,4 × 10¹² winc; 1 SOL, %35 altyapı ücreti düşülünce
+  ≈ 18,4 × 10¹² winc. BabyBear⁸ koşusu ~4,4 × 10¹² winc ≈ 0,24 SOL, BabyBear⁴ ~1,6 × 10¹² winc ≈ 0,09 SOL (ücretsiz 100 MiB
+  kullanılmamışsa ilk koşudan ~0,06 SOL düşer). Gerçek harcama koşunun `spending.json`'ına yazılır.
+- **Plan (önerilen, kullanıcı not edilmesini istedi):** Faz 14'ün ilk PR'ı. (1) turbo-dev koşusuna açıkça istenince ücretli yüklemeye
+  izin veren bir seçenek (onay sorusu bunu ve tahmini SOL'u gösterir; yalnızca turbo-dev, ana ağda yok); (2) `--bench` ile
+  `--turbo-dev` birlikte: aynı 1.024 ayarıyla deney raporu. Koşuları proje sahibi çalıştırır. Bu fazın 1.024 ölçümleri ArLocal'la kalır
+  ("1.024 oyluk ölçümün kapsamı").
