@@ -15,6 +15,8 @@
 #                <WAL fsyncs>|<checkpoints>": Postgres's own counters
 #   rtt.txt      "<unix s>|<connect ms>|<first answer ms>|<round trip ms>": one round trip to Postgres, ten times a
 #                second, without logging in (rtt.py)
+#   heat.txt     "<unix s>|<processor °C>|<mean MHz of the cores>|<times the package was throttled, since boot>|
+#                <power mode>", once a second
 #   vmstat.txt   whole-machine CPU and run queue, with a time stamp
 #   cpu.txt      pidstat: CPU per process (Postgres is inside Docker; under Docker Desktop it is part of
 #                "qemu-system-x86")
@@ -67,6 +69,19 @@ SQL
 pids+=($!)
 
 python3 "$(dirname "${BASH_SOURCE[0]}")/rtt.py" >"$out/rtt.txt" 2>/dev/null &
+pids+=($!)
+
+zone=""
+for t in /sys/class/thermal/thermal_zone*/type; do
+  if [[ "$(cat "$t")" == x86_pkg_temp ]]; then zone="${t%type}temp"; fi
+done
+while true; do
+  mhz="$(awk '{ s += $1 } END { printf "%d", s / NR / 1000 }' /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq)"
+  printf '%s|%s|%s|%s|%s\n' "$(date +%s.%3N)" "$(( $(cat "$zone" 2>/dev/null || echo 0) / 1000 ))" "$mhz" \
+    "$(cat /sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count 2>/dev/null)" \
+    "$(cat /sys/firmware/acpi/platform_profile 2>/dev/null)"
+  sleep 1
+done >"$out/heat.txt" &
 pids+=($!)
 
 while true; do

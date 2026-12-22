@@ -130,6 +130,13 @@ def run(folder, job):
             rows.append(('Postgres’e bir gidiş geliş, ortanca / p90 (ms)',
                          f'{fmt(trips[len(trips) // 2], 2)} / {fmt(trips[int(len(trips) * 0.9)], 2)}'))
 
+    if (d / 'heat.txt').exists():
+        heat = [x.split('|') for x in (d / 'heat.txt').read_text().splitlines() if x.count('|') == 4]
+        heat = [x for x in heat if lo <= float(x[0]) <= hi]
+        if heat:
+            rows.append(('İşlemci: en yüksek °C / ortalama MHz / güç modu',
+                         f'{max(int(x[1]) for x in heat)} / {round(sum(int(x[2]) for x in heat) / len(heat))} / {heat[-1][4]}'))
+
     wal = [list(map(float, x.split('|'))) for x in (d / 'wal.txt').read_text().splitlines() if x.count('|') == 7]
     inside = [r for r in wal if lo - 1 <= r[0] <= hi + 1]
     if len(inside) > 1:
