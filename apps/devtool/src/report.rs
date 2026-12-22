@@ -491,7 +491,7 @@ fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
     h.push_str("</table>");
     let _ = write!(
         h,
-        "<h3>Ethereum işlemleri</h3><p class=\"sub\">Grafik: gas, işlem türüne göre toplam.</p><div class=\"grid2\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Gas fiyatı (gwei)</th><th class=\"n\">Ücret ({unit})</th></tr>",
+        "<h3>Ethereum işlemleri</h3><p class=\"sub\">Grafik: gas, işlem türüne göre toplam.</p><div class=\"stack\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Gas fiyatı (gwei)</th><th class=\"n\">Ücret ({unit})</th></tr>",
         charts.get("gas").map_or("", String::as_str)
     );
     for (n, t) in sp.transactions.iter().enumerate() {
@@ -610,6 +610,7 @@ svg .val{fill:var(--text-primary)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
 .dot.ok{background:var(--good)} .dot.bad{background:var(--critical)}
 pre{white-space:pre-wrap;font-size:12px;color:var(--text-secondary);margin:0}
+.stack>div{max-width:640px;margin-bottom:12px}
 .hist{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:16px}
 @media print{.viz-root{background:#fff;padding:0}.card,.tile{border-color:#ddd}}
 "#;
