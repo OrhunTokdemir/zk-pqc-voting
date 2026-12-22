@@ -108,6 +108,8 @@ pub struct Case {
     pub sepolia: Parts,
     /// The same writes under Osaka's rules (mainnet today).
     pub osaka: Parts,
+    /// The Sepolia gas at the price now, with the guard's 20 % margin, wei: what the wallet needs.
+    pub cost_wei: String,
 }
 
 /// The whole estimate (`--json FILE`).
@@ -217,6 +219,8 @@ pub async fn run(config: &Config, root: &Path, e: &Estimate) -> Result<EstimateF
                     packet_bytes: packet_bytes(profile, voters),
                     sepolia,
                     osaka,
+                    cost_wei: margin(u128::from(sepolia.total().gas) * copy.gas_price_wei)
+                        .to_string(),
                 });
             }
         }
@@ -419,6 +423,7 @@ mod tests {
                 packet_bytes: 369_772,
                 sepolia: parts,
                 osaka: Parts::default(),
+                cost_wei: "0".into(),
             }],
             rates: rates(Some(1_000.0), None, 0),
             mainnet: mainnet_prices(None, None, Some(1_000_000_000), 0),

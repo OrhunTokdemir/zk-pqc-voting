@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev wallets-migrate setup-ui dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev turbo-dev-topup bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev e2e-sepolia estimate-sepolia turbo-dev-topup bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -160,6 +160,23 @@ e2e-admin: disk-check wasm-pkg voter-web verifier-web admin-web ## Whole mock el
 e2e-turbo-dev: disk-check ## (owner only) The election with its items on turbo-dev (VOTERS=N: measurement, PAID=1: paid uploads); asks first
 	E2E_PROFILE="$(PROFILE)" BENCH_OUT="$(BENCH_OUT)" scripts/e2e --turbo-dev \
 	  $(if $(VOTERS),--bench $(VOTERS)) $(if $(filter 1,$(PAID)),--allow-paid) $(ARGS)
+
+# What writing an election to Sepolia takes: every write on a local copy of the network (anvil-fork), read-only
+# towards the network, no key. VOTERS, PROFILE and NULLIFIERS may be lists (64,256,1024; batch,slots).
+estimate-sepolia: disk-check ## Estimate an election's Sepolia writes (gas, SepoliaETH, USD, mainnet) on a local copy; sends nothing
+	cd contracts && forge build
+	cargo build --locked --release -p zk-pqc-voting-devtool
+	target/release/devtool estimate --voters "$(or $(VOTERS),64)" --profile "$(or $(PROFILE),babybear4)" \
+	  --nullifiers "$(or $(NULLIFIERS),batch)" $(ARGS)
+
+# The OWNER's own run on Sepolia with their wallet (ETH_PROFILE=sepolia in .env; docs/decisions.md, "Sepolia
+# harcama sınırı"). Shows the estimate and the wallet, then asks for the word "sepolia". VOTERS=N makes it the
+# measurement with N fake voters and its report; NULLIFIERS=slots the other way of recording the N_e; TURBO=1
+# (with ARWEAVE_PROFILE=turbo-dev) also puts the items on turbo-dev, PAID=1 as in e2e-turbo-dev.
+e2e-sepolia: disk-check ## (owner only) The election with its result on Sepolia (VOTERS=N, NULLIFIERS=batch|slots, TURBO=1); asks first
+	E2E_PROFILE="$(PROFILE)" BENCH_OUT="$(BENCH_OUT)" scripts/e2e --sepolia \
+	  $(if $(filter 1,$(TURBO)),--turbo-dev) $(if $(VOTERS),--bench $(VOTERS)) \
+	  $(if $(NULLIFIERS),--nullifiers $(NULLIFIERS)) $(if $(filter 1,$(PAID)),--allow-paid) $(ARGS)
 
 turbo-dev-topup: ## (owner only) Buy Turbo credits on turbo-dev with SOL=X devnet SOL (at most 1); asks first
 	@[[ -n "$(SOL)" ]] || { echo "turbo-dev-topup: give the amount, e.g. make turbo-dev-topup SOL=0.3" >&2; exit 2; }
