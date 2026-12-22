@@ -908,7 +908,10 @@ async fn full_as<P: Run>(
         };
         panel::wait_for_election(&net, keys.admin.public_key(), &need).await?
     } else {
-        let extra = s.guest_secs.unwrap_or(0);
+        // `--voting-only` runs measure a machine under full load, where a proof can take several times as long as
+        // the probe above: a minute more in each window. It costs only waiting before the voting starts, since
+        // such a run ends with its last decision.
+        let extra = s.guest_secs.unwrap_or(if s.voting_only { 60 } else { 0 });
         let (prep_secs, vote_secs) = (prep_secs + extra, vote_secs + extra);
         // The schedule (Unix seconds). The cutoff is 15 s away (time to publish the manifest), or as far as
         // `--register` says; then
