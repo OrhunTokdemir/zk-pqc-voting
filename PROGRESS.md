@@ -399,7 +399,7 @@ verilebilecek, kolay ayrılan işlerdir.
   - Plonky3-recursion'daki açık düzeltme (PR #484, hiding doğrulayıcıda eksik kısıt): birleşik ispata tek başına dayanan denetimi
     etkiler, tam yeniden sayım etkilenmez. Bilinen sınır ve imza öncesi yeniden sayım → Faz 11b; sürüm yükseltmesi upstream
     birleştirince (proje sahibinin onayıyla), birleştirmenin yeniden ölçümü Faz 12'de.
-  - Dependabot'un Arweave yükleyicisi güncellemeleri (#26, #27, büyük sürüm) → Faz 14'ün başında.
+  - Dependabot'un Arweave yükleyicisi güncellemeleri (#26, #27, büyük sürüm) → Faz 14'te yapıldı (PR #48).
 
 ## Faz 11b — BabyBear⁸ ispat profili (bitti)
 
@@ -631,13 +631,17 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 - [x] Faz başı denetimleri: Faz 13 birleştirildi (`main` `b4ecda4`); Plonky3-recursion PR #484 hâlâ açık.
 - [x] S14.1 (ana Sepolia cüzdanı, her denemeden önce tahmin ve onay), S7.2'nin Sepolia ölçümü (64 oyda iki koşu), PR planı.
 
-**1. PR: turbo-dev'de ücretli yükleme ve `--bench` ile `--turbo-dev`** — açıldı (PR #47).
+**1. PR: turbo-dev'de ücretli yükleme ve `--bench` ile `--turbo-dev`** (bitti; PR #47)
 
 - [x] Yazıcı: `estimate` (tahmini bayt, kredi, devnet SOL), `run --allow-paid --max-winc N` (sınırda çıkış kodu 4), `topup --sol X`
   (yalnızca turbo-dev, devnet doğrulanır, en çok 1 SOL, terminalde onay; `make turbo-dev-topup`).
 - [x] `make e2e-turbo-dev VOTERS=N PAID=1 PROFILE=…`: ölçüm, deney raporu, turbo-dev ağ geçidinden bağımsız doğrulama; tahmin onay
   sorusundan önce, sınırda "devam?" sorusu.
 - [x] Sahte servislerle testler (`funding.test.mjs`); `make e2e` geçti. Gerçek turbo-dev koşusu proje sahibinin.
+
+**Ara PR: yazıcının iki bağımlılığı** — açıldı (PR #48).
+
+- [x] `bs58` 6.0.0 ve `arweave` 3.1.0 (Dependabot #26, #27); issue #2 ve #4 kısa notla kapatıldı.
 
 **2. PR: devtool'da Sepolia profili, `anvil-fork` tahmini ve onay** — sırada.
 
