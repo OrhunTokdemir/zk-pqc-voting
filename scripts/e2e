@@ -409,6 +409,10 @@ if (( turbo )); then
   [[ -t 0 ]] || die "--turbo-dev asks for confirmation; run it from a terminal"
   echo "e2e: turbo-dev uploads the election's items with your Solana devnet key (the data is deleted after"
   echo "     about three days). What the writer sees first (read only):"
+  # The writer looks into the database for items that still wait: Postgres has to run (both steps are repeated
+  # below for every kind of run; they change nothing the second time).
+  node scripts/keys-dev.mjs < /dev/null
+  scripts/dev db-up
   node services/arweave-writer/src/main.mjs preflight || die "preflight failed"
   if (( paid )); then
     # Read only: Turbo's prices for the estimated bytes and for one SOL. Shown before the question.

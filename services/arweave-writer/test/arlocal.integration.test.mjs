@@ -12,7 +12,8 @@
 //   - a job run twice, or run again after a crash that happened after sending, uploads each data item once;
 //   - a bit flipped in a stored payload is refused before anything is sent, and a chunk changed on the way
 //     back is refused by the reader;
-//   - an election whose manifest names another publisher or profile is refused.
+//   - an election whose manifest names another publisher or profile is refused;
+//   - the look before a run (preflight) also works before the first run, when the schema has no tables.
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -27,7 +28,7 @@ import pg from 'pg';
 import { ROOT, writerConfig } from '../src/config.mjs';
 import { checkIndex, reassemble, sha256Hex } from '../src/format.mjs';
 import { signItem } from '../src/items.mjs';
-import { ownerAddress } from '../src/main.mjs';
+import { ownerAddress, pendingUploads } from '../src/main.mjs';
 import { connectionConfig } from '../src/queue.mjs';
 import { publisherFromSeed } from '../src/signer.mjs';
 import { indexFilter } from '../src/tags.mjs';
@@ -51,6 +52,7 @@ let arlocal;
 let arlocalDir;
 let gateway;
 let pool;
+let emptyPool; // a schema that was never made: the state before the first run
 let schema;
 let transport;
 const publisher = publisherFromSeed(randomBytes(32));
@@ -85,6 +87,7 @@ before(async () => {
   await admin.query(`CREATE SCHEMA "${schema}"`);
   await admin.end();
   pool = new pg.Pool({ ...connectionConfig({ ...config.db, schema }, password), max: 4 });
+  emptyPool = new pg.Pool({ ...connectionConfig({ ...config.db, schema: `${schema}_never_made` }, password), max: 1 });
   for (const sql of MIGRATIONS) await pool.query(sql);
   await pool.query(
     `INSERT INTO elections (election_id, manifest, registration_cutoff, preparation_start, preparation_end,
@@ -100,6 +103,7 @@ after(async () => {
     await pool.query(`DROP SCHEMA "${schema}" CASCADE`).catch(() => {});
     await pool.end();
   }
+  await emptyPool?.end();
   arlocal?.kill('SIGTERM');
   if (arlocalDir) rmSync(arlocalDir, { recursive: true, force: true });
 });
@@ -116,6 +120,17 @@ async function queueItem(kind, bytes, proofId = null, election = ELECTION, layer
 }
 const requeue = (item) => pool.query("INSERT INTO jobs (kind, payload) VALUES ('arweave_upload', $1)", [{ item: Number(item) }]);
 const ctx = () => ({ profile: 'arlocal', publisher, transport });
+
+test('before the first run nothing waits and the answer says why; afterwards waiting items are counted', { skip: !ENABLED }, async () => {
+  assert.deepEqual(await pendingUploads(emptyPool), { pendingItems: 0, pendingDataItems: 0, pendingBytesApprox: 0, database: 'no tables yet' });
+  assert.deepEqual(await pendingUploads(pool), { pendingItems: 0, pendingDataItems: 0, pendingBytesApprox: 0 });
+  const id = await queueItem('manifest', randomBytes(1000));
+  // One data item for the payload and one for its index document.
+  assert.deepEqual(await pendingUploads(pool), { pendingItems: 1, pendingDataItems: 2, pendingBytesApprox: 1000 + 2 * 1500 });
+  // Removed again: the tests below count their own items.
+  await pool.query("DELETE FROM jobs WHERE payload->>'item' = $1", [String(id)]);
+  await pool.query('DELETE FROM arweave_items WHERE id = $1', [id]);
+});
 
 /** Everything a reader does: find the index by owner + tags, check it, fetch and check the chunks. */
 async function readBack({ kind, proofId, layer, sha256 }) {
