@@ -2893,3 +2893,24 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
   serbest.** Repodadırlar ve sır içermezler (`scripts/test/env-files.test.mjs`); genel kural dosyası değişmez.
 - **`make doctor`** — seçenekler: her seferinde sor (önerilen) · yalnızca ilk seferde · her oturumda bir kez. **Karar: her seferinde
   sorulur.** Değer basmaz, ama `.env`'i ve sır dosyalarını açar.
+
+### İşçinin eşzamanlılığı ve Postgres ayarı — teknik (PR 4, 2026-12-22)
+Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzamanlılığı ve Postgres ayarı".
+- **Karar: `VERIFIER_CONCURRENCY=8`** (`.env.example`, `.env.ci`; önceden 4; artırılmasını proje sahibi onayladı) — denenenler: 4 · 8 · 16 · 32.
+  Kural ölçümden önce kondu: iki profilde de p90'ı %10'dan fazla iyileştirmeyi bıraktığı yerdeki en küçük değer. 1.024 seçmende
+  BabyBear⁸'de p90 oylarda 1.494 → 783 ms, taahhütlerde 1.176 → 555 ms; 16 ek kazanç getirmez. BabyBear⁴ değişmez (243 → 226 ms).
+- **Karar: Postgres'te yalnızca `max_connections=150`** (`deploy/docker-compose.yml`). `shared_buffers`, `wal_buffers` ve `max_wal_size` tek tek
+  denendi, 256 seçmende fark çıkmadı. `fsync`, `synchronous_commit` ve `full_page_writes` kapatılmaz: seçmene verilen fiş çökmede
+  kaybolmamalıdır; bir test bunu ve bağlantı sayısını denetler.
+- **Geçici:** değerler proje sahibinin gerçek ağ koşularıyla (3. PR) doğrulanır.
+- **Neden yavaş:** işçinin işi altı adıma bölündü (`job_phase_seconds`: alma, okuma, denetim, imza, karar yazma, commit). Süre Postgres'le
+  gidiş gelişlerde geçer, ispat denetiminde değil; işlemci doluyken bir gidiş geliş 0,24 ms'den 4–10 ms'ye çıkar. `NOTIFY`'lı commit'lerin
+  sırası (Postgres 18, `async.c`) görünür ama küçüktür; kuyruk protokolüne dokunulmadı.
+- **Açık öneri, yapılmadı:** kalan süreyi kısaltmanın yolu bir işin Postgres'le daha az konuşmasıdır (sorguları birleştirmek). Karar zincirine
+  dokunduğu için ayrıca sorulur.
+- **devtool'un saati:** karar süresi artık istek gönderilirken başlar; devtool'un kendi istek sırası ayrı bir aşamadır (`request_wait`). Önceki
+  raporlar sırayı içerir ve öyle işaretlenir.
+- **`--voting-only`:** oylama son kararla biter; zincire yazım, birleştirme ve deney raporu yoktur. Yalnızca Anvil ve ArLocal ile. Pencereleri
+  bir dakika uzundur: takvim, boş makinede üretilen tek ispattan hesaplanır ve yük altında kısa kaldığı görüldü (1.006/1.024 taahhüt).
+- **Ölçümün koşulları:** adaptör takılı, tek güç modu, koşular arasında soğuma; koşu sırasında değişen güç modu koşuyu geçersiz kılar. İlk
+  1.024'lük tur bu yüzden sayılmadı.

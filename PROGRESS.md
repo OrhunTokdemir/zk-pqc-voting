@@ -652,8 +652,14 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 - [x] Rapor: SepoliaETH, kaleme göre harcama ve dahil edilme süresi. Yerel zincirde uçtan uca prova.
 - Gerçek Sepolia koşuları proje sahibinindir (önce cüzdan `make setup-ui`, sonra `make deploy-contracts ARGS="--network sepolia"`).
 
-**3. PR: 64 / 256 / 1.024 oylu koşuların raporları ve S7.2** — sırada.
+**3. PR: 64 / 256 / 1.024 oylu koşuların raporları ve S7.2** — proje sahibinin Sepolia ve turbo-dev koşularını bekliyor.
 
-**4. PR: işçinin eşzamanlılığı ve Postgres'in ayarı** — sırada.
+**4. PR: işçinin eşzamanlılığı ve Postgres'in ayarı** (bitti; PR #50. 3. PR'dan önce yapıldı)
+
+- [x] İşçinin süresi altı adıma bölündü (`job_phase_seconds`); devtool'un karar saati istek gönderilirken başlar; `--voting-only`.
+- [x] `VERIFIER_CONCURRENCY` 4 → 8: 4, 8, 16, 32 ölçüldü (256 seçmen), 4, 8, 16 iki profilde 1.024 seçmenle.
+- [x] Postgres: `max_connections=150`; üç bellek/WAL ayarı fark yaratmadı; dayanıklılık ayarları testle açık tutulur.
+- [x] Gerçek kurulum için öneri ([`METRICS.md`](docs/METRICS.md), "Faz 14 ölçümleri").
+- Değerler geçici: gerçek ağ koşularıyla 3. PR'da doğrulanacak.
 
 **5. PR: `docs/mainnet-runbook.md`** — sırada.
