@@ -645,10 +645,10 @@ Reddedilen hiçbir istek veritabanına girmez; tablo yalnızca (oylama, N_e, yan
 İspatlar gerçektir (stark_bb8). *İş:* PostgreSQL. *Karar:* Faz 11b, "Servisler — teknik (PR 3b)".
 
 ### `services/verifier-worker/src/metrics.rs`
-**Özet:** Kuyruktaki en eski işin yaşı, veritabanına zaman yazmadan, örneklerin en büyük iş numarasından doğru hesaplanıyor.
+**Özet:** Kuyruktaki en eski işin yaşı, veritabanına zaman yazmadan, örneklerin en büyük iş numarasından doğru hesaplanıyor; bir işin süresinin her anı tam bir adıma yazılıyor (alma, okuma, ispat denetimi, imza, karar, commit).
 
 `jobs` tablosu bilerek zaman tutmaz (oy başına zaman kaydı yok); yaş bellekteki örnek noktalarından çıkarılır, bir örnek
-aralığı içinde doğrudur. *İş:* Rust. *Karar:* Faz 12, "Canlı metrikler".
+aralığı içinde doğrudur. *İş:* Rust. *Karar:* Faz 12, "Canlı metrikler"; Faz 14, "İşçinin eşzamanlılığı ve Postgres ayarı".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.

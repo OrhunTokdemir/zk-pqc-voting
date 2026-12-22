@@ -44,7 +44,7 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -137,6 +137,7 @@ where
 /// is completed, retried or dropped. Dropping it without either rolls back: the job becomes available
 /// again with its attempt count unchanged, exactly as after a crash.
 pub async fn take(pool: &PgPool, kinds: &[JobKind]) -> Result<Option<Job>> {
+    let started = Instant::now();
     let names: Vec<&'static str> = kinds.iter().map(|k| k.as_str()).collect();
     let mut tx = pool.begin().await?;
 
@@ -167,6 +168,7 @@ pub async fn take(pool: &PgPool, kinds: &[JobKind]) -> Result<Option<Job>> {
         kind,
         payload,
         attempts,
+        take_time: started.elapsed(),
         tx,
     }))
 }
@@ -250,6 +252,8 @@ pub struct Job {
     kind: JobKind,
     payload: serde_json::Value,
     attempts: i32,
+    /// How long the successful [`take`] took.
+    take_time: Duration,
     /// Open transaction holding the job row's lock, with the `job_work` savepoint set.
     tx: Transaction<'static, Postgres>,
 }
@@ -285,6 +289,12 @@ impl Job {
     /// Failed attempts before this one.
     pub fn attempts(&self) -> i32 {
         self.attempts
+    }
+
+    /// How long taking this job took: a pooled connection, `BEGIN`, the row lock and the savepoint. The time
+    /// the worker slept before it, with nothing to do, is not part of it. For metrics.
+    pub fn take_time(&self) -> Duration {
+        self.take_time
     }
 
     /// The payload, decoded as `T`.

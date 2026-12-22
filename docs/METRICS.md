@@ -71,6 +71,7 @@ başlangıcından beri tutulur, bellekte kalır, diske yazılmaz.
 | `commitment_verify_seconds` | histogram | `profile` (`babybear4`, `babybear8`) | s | Yalnızca denetim: izin imzası ve izin ispatı. |
 | `ballot_verify_seconds` | histogram | `profile` | s | Yalnızca oy ispatının doğrulanması. |
 | `job_duration_seconds` | histogram | `job` | s | İşin alınmasından bitmesine: doğrulama, satır okuma ve yazma, kilitler, kesinleştirme. |
+| `job_phase_seconds` | histogram | `job`, `phase` | s | Aynı işin adımları: `take` (işin kuyruktan alınması; boşta bekleme dahil değil), `read` (satırın okunması), `verify` (ispat ve izin denetimi), `sign` (fişin imzası), `decide` (kilitler ve kararın yazılması), `commit` (işlemin kapanması). `take` dışındakilerin toplamı `job_duration_seconds`'tır. |
 | `job_retries_total` | sayaç | `job` | iş | Başarısız denemeden sonra kuyruğa dönen işler. |
 | `queue_depth` | gösterge | `job` (her iş türü) | iş | Bekleyen ya da yürüyen işler (5 s'de bir örneklenir). |
 | `jobs_failed` | gösterge | `job` | iş | Bütün denemeleri başarısız olmuş, paneli bekleyen işler. |

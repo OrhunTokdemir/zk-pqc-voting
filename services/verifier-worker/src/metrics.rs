@@ -7,6 +7,8 @@
 //! - the time of a proof verification alone (on its blocking thread, by proof profile), and of a whole
 //!   job (verification, row reads and writes, locks, commit), so a slow decision can be traced to the
 //!   proof or to the rest;
+//! - the same job split into [`Phase`]s by a [`Stopwatch`] that charges every moment to exactly one of them:
+//!   the phases of a job, without `take`, add up to its `job_duration_seconds`;
 //! - the queue, sampled every [`SAMPLE_EVERY`] from the `jobs` table: jobs waiting or running per kind,
 //!   failed jobs, and how long the oldest one has been there.
 //!
@@ -61,11 +63,20 @@ pub(crate) static BALLOT_VERIFY: LazyLock<Histogram> = LazyLock::new(|| {
     )
 });
 
-pub(crate) static JOB_DURATION: LazyLock<Histogram> = LazyLock::new(|| {
+static JOB_DURATION: LazyLock<Histogram> = LazyLock::new(|| {
     zkv_metrics::histogram(
         "job_duration_seconds",
         "Time from taking a job to finishing it (work, database, locks, commit), by job kind, in seconds.",
         &["job"],
+        SECONDS,
+    )
+});
+
+static JOB_PHASE: LazyLock<Histogram> = LazyLock::new(|| {
+    zkv_metrics::histogram(
+        "job_phase_seconds",
+        "Time a job spent in one phase (take, read, verify, sign, decide, commit), by job kind, in seconds.",
+        &["job", "phase"],
         SECONDS,
     )
 });
@@ -103,6 +114,94 @@ static PENDING_AGE: LazyLock<Gauge> = LazyLock::new(|| {
     )
 });
 
+/// What a job's time is spent on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Phase {
+    /// Taking the job from the queue: a pooled connection, `BEGIN`, the row lock, the savepoint. Before the
+    /// job starts, so not part of `job_duration_seconds`; the idle wait for a job is in neither.
+    Take,
+    /// Reading the row (the proof included) and decoding what stands beside the proof.
+    Read,
+    /// The proof check, with the wait for a thread to run on (`*_verify_seconds` is the check alone).
+    Verify,
+    /// Signing the receipt.
+    Sign,
+    /// The lock on the N_e or C_e, the queries of the rule and the decision's update.
+    Decide,
+    /// Removing the job from the queue and the commit: the decision is on disk after it.
+    Commit,
+}
+
+impl Phase {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Take,
+        Self::Read,
+        Self::Verify,
+        Self::Sign,
+        Self::Decide,
+        Self::Commit,
+    ];
+
+    /// The metric label.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Take => "take",
+            Self::Read => "read",
+            Self::Verify => "verify",
+            Self::Sign => "sign",
+            Self::Decide => "decide",
+            Self::Commit => "commit",
+        }
+    }
+}
+
+/// Splits a job's time into [`Phase`]s: each [`Stopwatch::lap`] charges the time since the previous one to a
+/// phase, so nothing falls between two phases and nothing is counted twice.
+pub(crate) struct Stopwatch {
+    since: Instant,
+    /// Per phase, in the order of [`Phase::ALL`]; `None` for a phase this job did not go through.
+    spent: [Option<Duration>; Phase::ALL.len()],
+}
+
+impl Stopwatch {
+    /// Starts now, for a job that took `take` to get from the queue.
+    pub(crate) fn start(take: Duration) -> Self {
+        let mut watch = Self {
+            since: Instant::now(),
+            spent: [None; Phase::ALL.len()],
+        };
+        watch.charge(Phase::Take, take);
+        watch
+    }
+
+    fn charge(&mut self, phase: Phase, time: Duration) {
+        let spent = &mut self.spent[phase as usize];
+        *spent = Some(spent.unwrap_or_default() + time);
+    }
+
+    /// Everything since the last lap (or the start) was `phase`.
+    pub(crate) fn lap(&mut self, phase: Phase) {
+        let now = Instant::now();
+        self.charge(phase, now.duration_since(self.since));
+        self.since = now;
+    }
+
+    /// The job's own time so far: every phase but [`Phase::Take`].
+    fn job_time(&self) -> Duration {
+        self.spent.iter().skip(1).flatten().sum()
+    }
+
+    /// Observes the finished job: its phases and their sum, the job's duration.
+    pub(crate) fn observe(&self, job: &'static str) {
+        for phase in Phase::ALL {
+            if let Some(time) = self.spent[phase as usize] {
+                JOB_PHASE.observe(&[job, phase.as_str()], time.as_secs_f64());
+            }
+        }
+        JOB_DURATION.observe(&[job], self.job_time().as_secs_f64());
+    }
+}
+
 /// A decision of one job, recorded once the job committed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Decision {
@@ -133,6 +232,7 @@ pub fn register(pool: PgPool) {
     LazyLock::force(&COMMITMENT_VERIFY);
     LazyLock::force(&BALLOT_VERIFY);
     LazyLock::force(&JOB_DURATION);
+    LazyLock::force(&JOB_PHASE);
     LazyLock::force(&JOB_RETRIES);
     tokio::spawn(async move {
         let mut checkpoints = Checkpoints::new();
@@ -199,6 +299,32 @@ async fn sample(pool: &PgPool, checkpoints: &mut Checkpoints) -> Result<(), sqlx
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_moment_of_a_job_belongs_to_one_phase() {
+        let ms = Duration::from_millis;
+        // The labels follow the order the times are kept in.
+        for (i, phase) in Phase::ALL.into_iter().enumerate() {
+            assert_eq!(phase as usize, i, "{}", phase.as_str());
+        }
+        let started = Instant::now();
+        let mut watch = Stopwatch::start(ms(40));
+        std::thread::sleep(ms(5));
+        watch.lap(Phase::Read);
+        std::thread::sleep(ms(5));
+        watch.lap(Phase::Decide);
+        // Two laps of one phase add up.
+        std::thread::sleep(ms(5));
+        watch.lap(Phase::Decide);
+        let elapsed = started.elapsed();
+        assert_eq!(watch.spent[Phase::Take as usize], Some(ms(40)));
+        assert!(watch.spent[Phase::Read as usize].unwrap() >= ms(5));
+        assert!(watch.spent[Phase::Decide as usize].unwrap() >= ms(10));
+        // A phase the job did not go through is not observed as zero.
+        assert_eq!(watch.spent[Phase::Sign as usize], None);
+        // The job's time is the time that passed since the start, without the taking.
+        assert!(watch.job_time() >= ms(15) && watch.job_time() <= elapsed);
+    }
 
     #[test]
     fn the_age_is_counted_from_the_first_sample_that_saw_the_job() {
