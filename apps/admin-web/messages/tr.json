@@ -112,7 +112,17 @@
     "voting": "Oylama açık. Bitiş: <time></time>. Şimdi yapmanız gereken bir şey yok.",
     "counting": "Oylama kapandı. İspatlar birleştiriliyor; ardından sonucu imzalayacaksınız.",
     "sign_result": "Sonuç hazır. Denetleyip imzalayınca ilan edilir.",
+    "publishing": "Sonuç imzalandı. Ethereum’a ve Arweave’e yazılıyor; bitince ilan edilir.",
     "final": "Oylama bitti, sonucu ilan edildi."
+  },
+  "spending": {
+    "title": "Sepolia harcaması",
+    "limit": "İzin verilen",
+    "spent": "Harcanan",
+    "needed": "Kalan yazımların tahmini",
+    "waits": "Yazım onayınızı bekliyor",
+    "text": "Sonucun Ethereum’a yazımı harcama sınırında durdu. Yazılanlar yerinde; onaylarsanız kaldığı yerden sürer. Tahmin %20 pay içerir. SepoliaETH test parasıdır, gerçek para değildir.",
+    "allow": "<step></step> daha izin ver"
   },
   "gates": {
     "title": "İmzalar",
@@ -287,6 +297,7 @@
     "last_error": "Son hata",
     "action": "Karar",
     "requeue": "Yeniden dene",
+    "at_limit": "Harcama onayını aç",
     "kind_verify_commitment": "Taahhüt doğrulama",
     "kind_verify_ballot": "Oy ispatı doğrulama",
     "kind_arweave_upload": "Arweave’e yükleme",
@@ -421,6 +432,7 @@
     "alert_cutoff": "“{name}” için kayıt yakında kapanıyor: <time></time>.",
     "alert_wallet_low": "{role}: bakiye uyarı sınırının altında. Yayın durmadan önce yükleme yapın.",
     "alert_wallet_unread": "{role}: bakiye okunamıyor; yetip yetmediği şu anda bilinmiyor.",
+    "alert_spending": "“{name}”: sonucun Ethereum’a yazımı harcama sınırında durdu ve onayınızı bekliyor.",
     "alert_jobs": "{count, plural, one {# iş} other {# iş}} başarısız oldu ve kararınızı bekliyor.",
     "go_draft": "Taslağı aç",
     "go_election": "Oylamayı aç",
@@ -453,6 +465,7 @@
     "action_create_draft": "Taslak oluşturuldu",
     "action_discard_draft": "Taslak silindi",
     "action_requeue_job": "Başarısız iş yeniden denendi",
+    "action_allow_spending": "Ek Sepolia harcamasına izin verildi",
     "action_publish_election": "Bildirge imzalandı, oylama yayımlandı",
     "action_end_preparation": "Hazırlığın erken bitişi imzalandı",
     "action_sign_voting_root": "Oylama kökü imzalandı",

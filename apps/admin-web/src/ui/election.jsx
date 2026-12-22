@@ -3,11 +3,13 @@
 
 import { useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
-import { Code, Notice, Screen, Time, useNow } from '../../../voter-web/src/ui/parts.jsx';
+import { useLanguage } from '../../../voter-web/src/ui/i18n.jsx';
+import { Code, ErrorNotice, Notice, Screen, Time, useNow } from '../../../voter-web/src/ui/parts.jsx';
+import { amount } from '../core/amounts.mjs';
 import { earlyEnds, inForce, isClosed, nextStep, rejected } from '../core/steps.mjs';
 import { Timeline } from './audit.jsx';
 import { Ballot, Voters } from './manifest.jsx';
-import { useLive } from './panel.jsx';
+import { useLive, usePanel } from './panel.jsx';
 import { Bar, Facts, Loading, Schedule, usePercent, usePhaseName } from './pieces.jsx';
 import { SignButton } from './sign.jsx';
 
@@ -33,6 +35,7 @@ export function Election({ id, back, onBack, copy, openResult, openAudit }) {
             <span className={`phase ${election.phase}`}>{phaseName(election, now)}</span>
           </p>
           <Next election={election} id={id} now={now} refresh={live.refresh} />
+          <Spending spending={election.spending} id={id} refresh={live.refresh} />
           {isClosed(election) && (
             <button type="button" className="primary" onClick={openResult}>
               {t('open_result')}
@@ -77,6 +80,60 @@ function Next({ election, id, now, refresh }) {
       <p>{at === undefined ? t(key) : t.rich(key, { time: () => <Time seconds={at} /> })}</p>
       {sign && <SignButton kind={sign} id={id} onSigned={refresh} />}
     </Notice>
+  );
+}
+
+/** An amount of Sepolia's test money, cut and never rounded up. */
+function Test({ wei }) {
+  const { language } = useLanguage();
+  const { value, name } = amount(wei, 'sepolia');
+  return (
+    <span className="money">
+      {language === 'tr' ? value.replace('.', ',') : value} {name}
+    </span>
+  );
+}
+
+/**
+ * What the election may spend on Sepolia and what it spent. While its write waits at the limit, a button
+ * allows one more step. The request names the limit on the screen: a second click, or an approval given on the
+ * terminal in the meantime, allows nothing twice.
+ */
+function Spending({ spending, id, refresh }) {
+  const t = useTranslations('spending');
+  const { ask } = usePanel();
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  if (!spending) return null;
+  const { limit_wei: limit, spent_wei: spent, needed_wei: needed, step_wei: step } = spending;
+
+  async function allow() {
+    setBusy(true);
+    setError(null);
+    await ask(`/v1/admin/elections/${id}/allow-spending`, { body: { limit_wei: limit } }).catch(setError);
+    await refresh();
+    setBusy(false);
+  }
+  return (
+    <>
+      <h2>{t('title')}</h2>
+      <ErrorNotice code={error?.message} detail={error?.detail} />
+      <Facts
+        rows={[
+          [t('limit'), <Test key="limit" wei={limit} />],
+          [t('spent'), <Test key="spent" wei={spent} />],
+          ...(needed === null ? [] : [[t('needed'), <Test key="needed" wei={needed} />]]),
+        ]}
+      />
+      {needed !== null && (
+        <Notice kind="warning" title={t('waits')}>
+          <p>{t('text')}</p>
+          <button type="button" className="primary" disabled={busy} onClick={allow}>
+            {t.rich('allow', { step: () => <Test wei={step} /> })}
+          </button>
+        </Notice>
+      )}
+    </>
   );
 }
 

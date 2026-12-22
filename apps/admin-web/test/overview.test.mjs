@@ -51,6 +51,11 @@ test('a balance that is low or unknown is a warning, an unknown one only where i
   assert.deepEqual(keys({ wallets: [wallet('solana', 'turbo-dev', null, true)] }), ['wallet_low']);
   assert.deepEqual(alerts({ jobs: [{}, {}] }, NOW), [{ key: 'jobs', kind: 'warning', count: 2, go: { at: 'jobs' } }]);
   assert.deepEqual(keys({ jobs: [] }), []);
+  // A write that waits at its spending limit leads to its election, and is not counted as a failed job.
+  const held = { kind: 'chain_write', election_id: ID, last_error: 'spending_limit' };
+  assert.deepEqual(alerts({ jobs: [held] }, NOW), [{ key: 'spending', kind: 'warning', name: ID, go: { at: 'election', id: ID } }]);
+  const named = alerts({ jobs: [held, {}], elections: [election('counting', [-9, -9, -8, -7, -6])] }, NOW);
+  assert.deepEqual(named.map((a) => [a.key, a.name ?? a.count]), [['spending', 'Deneme'], ['jobs', 1]]);
   // Nothing loaded yet: nothing is claimed. And the worst stands first.
   assert.deepEqual(keys({}), []);
   const root = election('preparation', [-9, -9, -5, -1, 4], { gates: { voting_root: 'waiting', result: 'not_ready' } });

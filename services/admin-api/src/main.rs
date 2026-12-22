@@ -111,6 +111,7 @@ fn state_config(config: &Config, root: &Path) -> Result<StateConfig, String> {
         session: session_limits(config)?,
         template,
         wallets: Wallets::new(nodes, warnings)?,
+        sepolia_step_wei: amount(config, "SEPOLIA_BUDGET_ETH", units::ETH)?,
         // USD rates of the election report: live from public price services, or the local values only.
         prices: match config.get("PRICE_FEED").unwrap_or("live") {
             "live" | "" => Prices::live()?,

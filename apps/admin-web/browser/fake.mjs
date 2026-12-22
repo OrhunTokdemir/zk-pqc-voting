@@ -53,6 +53,7 @@ export function world(now) {
     eligible: 8,
     commitments: counts(0),
     ballots: counts(0),
+    spending: null,
     publication: { v: 1, on_ethereum: false, items: [{ kind: 'manifest', sha256: hex(7), arweave_id: 'arweave-id-1' }], ballot_proofs: { total: 0, uploaded: 0 }, layer_proofs: { total: 0, uploaded: 0 } },
     ...rest,
   });
@@ -162,6 +163,14 @@ function answer(w, method, path, body, query) {
   if (area === 'drafts') return draft(id) ? ok({ manifest: draft(id).manifest, images: draft(id).images }) : missing;
   if (area === 'elections' && rest[0] === 'tally') {
     return ['counting', 'final'].includes(election(id)?.phase) ? ok(w.tally) : refusal(403, 'forbidden');
+  }
+  if (area === 'elections' && rest[0] === 'allow-spending') {
+    // As the server: one step more for exactly the limit that was shown, and only while a write waits.
+    const s = election(id)?.spending;
+    if (!s || s.needed_wei === null || body.limit_wei !== s.limit_wei) return refusal(409, 'conflict');
+    Object.assign(s, { limit_wei: String(BigInt(s.limit_wei) + BigInt(s.step_wei)), needed_wei: null });
+    w.jobs = w.jobs.filter((j) => j.last_error !== 'spending_limit');
+    return ok();
   }
   if (area === 'elections') return election(id) ? ok(election(id)) : missing;
   if (path === '/v1/admin/jobs/failed') return ok({ jobs: w.jobs });

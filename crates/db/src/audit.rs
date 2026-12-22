@@ -26,6 +26,8 @@ pub enum Action {
     CreateDraft,
     DiscardDraft,
     RequeueJob,
+    /// One more step of spending on Sepolia was allowed for an election (`detail.limit_wei`: the new limit).
+    AllowSpending,
     /// The administration's signed manifest was accepted.
     PublishElection,
     /// Its signed early end of the preparation was accepted.
@@ -41,13 +43,14 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::LoginLink,
         Self::Login,
         Self::Logout,
         Self::CreateDraft,
         Self::DiscardDraft,
         Self::RequeueJob,
+        Self::AllowSpending,
         Self::PublishElection,
         Self::EndPreparation,
         Self::SignVotingRoot,
@@ -70,6 +73,7 @@ impl Action {
             Self::CreateDraft => "create_draft",
             Self::DiscardDraft => "discard_draft",
             Self::RequeueJob => "requeue_job",
+            Self::AllowSpending => "allow_spending",
             Self::PublishElection => "publish_election",
             Self::EndPreparation => "end_preparation",
             Self::SignVotingRoot => "sign_voting_root",

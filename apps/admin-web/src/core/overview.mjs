@@ -21,6 +21,9 @@ const ORDER = ['danger', 'warning', 'info'];
  */
 const unread = ({ chain, profile, balance }) => balance === null && (chain === 'ethereum' || (chain === 'solana' && profile === 'turbo-dev'));
 
+/** Whether a failed job is a write that waits at its election's spending limit (`zkv_db::spending::AT_LIMIT`). */
+export const atLimit = ({ last_error: error, election_id: id }) => error === 'spending_limit' && Boolean(id);
+
 /**
  * What needs attention at `now`: `[{ key, kind, go, name?, role?, count?, at? }]`, the worst first. `key` names
  * the sentence and `go` the screen that helps. A list that is not there yet (or could not be read) is left
@@ -46,7 +49,13 @@ export function alerts({ drafts, elections, wallets, jobs }, now) {
     if (w.low) out.push({ key: 'wallet_low', kind: 'warning', role: w.role, go: { at: 'wallets' } });
     else if (unread(w)) out.push({ key: 'wallet_unread', kind: 'warning', role: w.role, go: { at: 'wallets' } });
   }
-  if (jobs?.length > 0) out.push({ key: 'jobs', kind: 'warning', count: jobs.length, go: { at: 'jobs' } });
+  // A write that stopped at its spending limit did not go wrong: it waits for an approval on its election's
+  // screen, and trying it again would only stop it again.
+  const [held, broken] = [jobs?.filter(atLimit) ?? [], jobs?.filter((j) => !atLimit(j)) ?? []];
+  for (const { election_id: id } of held) {
+    out.push({ key: 'spending', kind: 'warning', name: elections?.find((e) => e.election_id === id)?.name ?? id, go: { at: 'election', id } });
+  }
+  if (broken.length > 0) out.push({ key: 'jobs', kind: 'warning', count: broken.length, go: { at: 'jobs' } });
   return out.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 }
 

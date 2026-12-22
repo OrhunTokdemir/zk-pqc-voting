@@ -143,6 +143,7 @@ test('the next step says who has to act, and until when', () => {
   assert.deepEqual(step('voting', 3_100, { voting_root: 'signed' }), { key: 'voting', at: 4_000 });
   assert.deepEqual(step('counting', 4_100, { voting_root: 'signed' }), { key: 'counting' });
   assert.deepEqual(step('counting', 4_200, { voting_root: 'signed', result: 'waiting' }), { key: 'sign_result', sign: 'result' });
+  assert.deepEqual(step('counting', 4_300, { voting_root: 'signed', result: 'signed' }), { key: 'publishing' });
   assert.deepEqual(step('final', 4_300, { voting_root: 'signed', result: 'signed' }), { key: 'final' });
 });
 

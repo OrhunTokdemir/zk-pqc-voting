@@ -54,6 +54,9 @@ pub const IDLE: u64 = 1_800;
 /// Part of the stand-in node's addresses, as a provider's API key would be. Never in an answer.
 pub const NODE_KEY: &str = "v2/Not-A-Real-Api-Key-0123456789";
 
+/// `SEPOLIA_BUDGET_ETH` of the tests: 0.1 SepoliaETH.
+pub const STEP_WEI: u128 = 100_000_000_000_000_000;
+
 /// Public test keys from fixed seeds: 1 = e-Devlet, 2 = admin, 3 = voting server.
 pub fn key(b: u8) -> SigningKey {
     SigningKey::from_seed(&Seed::from_bytes([b; 32])).unwrap()
@@ -140,6 +143,7 @@ impl Harness {
                 e_devlet: key(1).public_key().clone(),
                 server: key(3).public_key().clone(),
             },
+            sepolia_step_wei: STEP_WEI,
             // Never a request to a price service from a test.
             prices: zk_pqc_voting_admin_api::prices::Prices::off(),
             wallets: Wallets::new(

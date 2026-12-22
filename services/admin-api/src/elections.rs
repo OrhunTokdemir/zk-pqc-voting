@@ -1,27 +1,31 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! What the panel shows of the published elections: phase, gates, counts and publication. Reading only;
-//! every answer is made of totals, never of one voter's row.
+//! What the panel shows of the published elections: phase, gates, counts and publication. Every answer is
+//! made of totals, never of one voter's row. One request changes something: the approval of more spending on
+//! Sepolia.
 
 use std::sync::Arc;
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use sqlx::PgPool;
 use zkv_api::admin::{
-    ElectionDetail, ElectionReport, ElectionSummaries, ElectionSummary, Gates, ReportTotals,
-    ReportTransaction, ReportUploads, SignatureGate, SignedResult, SubmissionCounts, SurveyCounts,
-    TallyResponse,
+    AllowSpendingRequest, ElectionDetail, ElectionReport, ElectionSummaries, ElectionSummary,
+    Gates, ReportTotals, ReportTransaction, ReportUploads, SignatureGate, SignedResult,
+    SpendingLimit, SubmissionCounts, SurveyCounts, TallyResponse,
 };
 use zkv_api::voting::ElectionPhase;
-use zkv_api::{API_VERSION, ErrorCode};
+use zkv_api::{API_VERSION, Ack, ErrorCode};
 use zkv_core::ElectionId;
 use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::{Manifest, ProofProfile, SignedManifest};
 use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed};
+use zkv_db::audit::{self, Action};
 use zkv_db::spending;
 use zkv_db::voting::{self, Counts};
 use zkv_net::http::error::{AppError, AppResult};
+use zkv_net::http::parse_body;
 
 use crate::AppState;
 use crate::drafts::parse_election_id;
@@ -185,6 +189,9 @@ pub async fn detail(
         .await
         .map_err(bad)?;
     let publication = voting::publication(&state.pool, &id).await.map_err(bad)?;
+    let limit = spending::limit(&state.pool, &id.to_bytes())
+        .await
+        .map_err(bad)?;
     Ok(Json(ElectionDetail {
         v: API_VERSION,
         manifest: e.manifest,
@@ -195,7 +202,53 @@ pub async fn detail(
         commitments: submissions(turnout.commitments),
         ballots: submissions(turnout.ballots),
         publication,
+        spending: limit.map(|l| SpendingLimit {
+            limit_wei: l.limit_wei.to_string(),
+            spent_wei: l.spent_wei.to_string(),
+            needed_wei: l.needed_wei.map(|n| n.to_string()),
+            step_wei: state.sepolia_step_wei.to_string(),
+        }),
     }))
+}
+
+/// `POST /v1/admin/elections/{election_id}/allow-spending`: allows one more step of spending on Sepolia for
+/// an election whose write waits at its limit, and puts that write back into the queue. It signs nothing and
+/// sends nothing: the aggregator holds the wallet's key and keeps to the limit.
+pub async fn allow_spending(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+    body: Bytes,
+) -> AppResult<Json<Ack>> {
+    let id = parse_election_id(&election_id)?;
+    let request = parse_body(&body, |r: &AllowSpendingRequest| r.v)?;
+    let shown: u128 = request
+        .limit_wei
+        .parse()
+        .map_err(|_| AppError::malformed())?;
+    let bad = |_| AppError::internal();
+    // An unknown election is a 404, not a conflict.
+    load(&state.pool, &id).await?;
+    let mut tx = state.pool.begin().await?;
+    let raised = spending::allow_more(&mut tx, &id.to_bytes(), shown, state.sepolia_step_wei)
+        .await
+        .map_err(bad)?
+        .ok_or_else(|| {
+            AppError::new(
+                ErrorCode::Conflict,
+                "the limit has changed, or no write waits for an approval",
+            )
+        })?;
+    audit::record(
+        &mut *tx,
+        Some(&state.admin_hash),
+        Action::AllowSpending,
+        Some(&id),
+        &[("limit_wei", &raised.to_string())],
+    )
+    .await
+    .map_err(bad)?;
+    tx.commit().await?;
+    Ok(Json(Ack::default()))
 }
 
 /// `GET /v1/admin/elections/{election_id}/report`: the election's open report ([`ElectionReport`]): counts,

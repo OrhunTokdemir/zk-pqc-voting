@@ -212,6 +212,7 @@ async fn nothing_else_answers_without_a_session() {
         "drafts".into(),
         format!("drafts/{id}/discard"),
         "jobs/1/requeue".into(),
+        format!("elections/{id}/allow-spending"),
     ];
     let wrong = format!("zkv_admin={}", "ab".repeat(32));
     for cookie in [None, Some(wrong.as_str())] {
