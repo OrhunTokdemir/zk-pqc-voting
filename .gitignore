@@ -59,6 +59,16 @@ data/
 # make e2e'nin son koşusunun raporu (CI'da artifact olarak yüklenir; yayımlanan ölçüm raporları reports/'ın
 # başka klasörlerindedir ve commit edilir)
 reports/e2e/
+# Raporların ham ölçüm dosyaları: git'te her rapor klasörünün raw.tar.gz arşivi durur (make reports-pack,
+# make reports-unpack). Liste scripts/reports-raw.mjs'dekiyle aynıdır.
+/reports/**/timings.csv
+/reports/**/metrics.txt
+/reports/**/cpu.txt
+/reports/**/vmstat.txt
+/reports/**/waits.txt
+/reports/**/wal.txt
+/reports/**/rtt.txt
+/reports/**/heat.txt
 *.dump
 post-processing*/
 
