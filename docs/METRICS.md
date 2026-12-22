@@ -188,6 +188,9 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
   bulana dek dakikada bir, en çok on kez dener). `PAID=1` ücretli yüklemeye izin verir: onay sorusundan önce tahmini bayt, kredi
   ve devnet SOL gösterilir; yazıcı tahminin 1,5 katında durur ve betik devam edip etmeyeceğini sorar. Kredi
   `make turbo-dev-topup SOL=X` ile alınır (Faz 14, "turbo-dev'de kredi alma ve harcama sınırı").
+- Sepolia'da ölçüm (yalnızca proje sahibi, `ETH_PROFILE=sepolia`): `make e2e-sepolia VOTERS=64 NULLIFIERS=batch` (ya da `slots`;
+  `TURBO=1` ile öğeler turbo-dev'de). Önce tahmin ve cüzdan gösterilir. Yalnızca tahmin: `make estimate-sepolia` (Faz 14,
+  "Sepolia harcama sınırı").
 
 | Dosya | İçerik | Birim |
 |---|---|---|
@@ -200,6 +203,7 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 | `phases.csv` | Koşunun aşamaları: başlangıç ve süre | s |
 | `tally.csv`, `refusals.csv`, `injections.csv`, `sizes.csv` | Beklenen ve ispatlanan sayım; ret kodları; enjeksiyonlar; ispat, paket ve Arweave boyutları, gönderilen ve sayılan oyların toplam boyutu (`ballots_sent`, `ballots_sent_bytes`, `ballots_counted_bytes`) | adet, bayt |
 | `transactions.csv` | İşlem başına tür, gas, etkin gas fiyatı, ücret (wei, tam ETH), USD | gas, wei, ETH, USD |
+| `spending_items.csv` | Ethereum harcaması kaleme göre (sonuç paketi, kayıt, N_e listesi): işlem, gas, ücret, ortalama dahil edilme süresi (gönderimden makbuza) | gas, wei, s |
 | `uploads.csv` | Öğe türü başına öğe, yüklenen, maliyeti kayıtsız, bayt, winc, kredi, USD | bayt, winc, USD |
 | `costs.csv` | Toplam ve sayılan oy başına: ETH, Turbo kredisi, USD; kredinin SOL karşılığı, gas'ın ana ağ gas fiyatıyla ETH ve USD karşılığı (tahmin) | ETH, kredi, SOL, USD |
 | `rates.csv` | Kullanılan kurlar: canlı (okunma zamanı) ya da yerel değer (tarihi) | USD |
@@ -405,7 +409,7 @@ gider.
 - 1.024 N_e'de toplu mod, yalnızca olaya göre Osaka'da %27, Amsterdam'da %1,5 pahalıdır (64 N_e'de
   kapanış işleminin sabit maliyeti yüzünden 2–3 kat); karşılığında sıra denetimi, sayı ve SHA-256 zinciri
   zincirde kalır. Tek tek yuva 1.024 N_e'de toplu moddan Osaka'da 14, Amsterdam'da 53 kat pahalıdır.
-- Gerçek ağ ölçümleri (Sepolia, ücretler ve onay süreleri) Faz 14'te yapılır.
+- Sepolia'nın canlı durumu üzerindeki tahmin aşağıda, "Faz 14 tahminleri"; gerçek koşular Faz 14'ün 3. PR'ındadır.
 
 ## Faz 8 ölçümleri — 1.024 oyluk birleştirme ve sahte seçmenlerle uçtan uca oylama (2026-12-14 ve 16)
 
@@ -752,3 +756,33 @@ sonrası yok). Tablo bu tanı koşularındandır (pencere ortalamaları).
   süreyi belirler; bu ayarlarla ölçüm yapılmadı.
 - Tanı koşularında takas az (oylar penceresinde BabyBear⁸'de ortalama ~1 MB/s giriş, BabyBear⁴'te 0). İşlemci kısıtlıyken (güç
   adaptörü) yapılan iki ön tanı koşusu kullanılmadı (ispat denetimi ~34 ms; koşular yarıda kaldı).
+
+## Faz 14 tahminleri — bir oylamanın Sepolia'ya yazımı (2026-12-22)
+
+`make estimate-sepolia VOTERS=64,256,1024 PROFILE=babybear4,babybear8 NULLIFIERS=batch,slots` (40 s). **Tahmindir:** yazımlar Sepolia'nın
+12386717. bloğunun yerel kopyasında (Amsterdam kuralları) ve boş bir Osaka zincirinde çalıştırıldı, ağa bir şey gönderilmedi. Paket boyutu
+ölçülen en büyük değerdir, baytları rastgeledir.
+
+| Kalem | İşlem | Sepolia: gas | Ana ağ kuralları bugün: gas |
+|---|---:|---:|---:|
+| Birleşik ispat paketi, BabyBear⁴ (369.772 B; 64, 256 ve 1.024 oy) | 16 | 575.412.001 | 80.836.924 |
+| Kayıt (`ProofRegistry`), BabyBear⁴ | 1 | 2.287.273 | 526.549 |
+| Sonuç paketi, BabyBear⁸, ispatsız (3.413 B) | 1 | 5.496.109 | 797.247 |
+| Kayıt, BabyBear⁸ | 1 | 575.221 | 140.821 |
+| N_e listesi, `batch`: 64 · 256 · 1.024 oy | 2 · 2 · 2 | 478.387 · 765.382 · 2.151.637 | 219.127 · 506.122 · 1.690.099 |
+| N_e listesi, `slots`: 64 · 256 · 1.024 oy | 2 · 2 · 5 | 7.525.750 · 28.961.200 · 114.864.064 | 1.633.310 · 6.168.920 · 24.425.864 |
+
+| Oylamanın toplamı | Sepolia: gas | Sınır (0,1 SepoliaETH) hangi fiyata yeter | Ana ağ bugün | Glamsterdam sonrası |
+|---|---:|---:|---:|---:|
+| 64 oy, BabyBear⁴, `batch` | 578.177.661 | 0,144 gwei | 0,00554 ETH ≈ 8,23 USD | 0,0392 ETH ≈ 58,3 USD |
+| 64 oy, BabyBear⁴, `slots` | 585.225.024 | 0,142 gwei | 0,00563 ETH ≈ 8,37 USD | 0,0397 ETH ≈ 59,0 USD |
+| 256 oy, BabyBear⁴, `batch` | 578.464.644 | 0,144 gwei | 0,00556 ETH ≈ 8,25 USD | 0,0393 ETH ≈ 58,3 USD |
+| 1.024 oy, BabyBear⁴, `batch` | 579.850.911 | 0,144 gwei | 0,00564 ETH ≈ 8,37 USD | 0,0394 ETH ≈ 58,5 USD |
+| 1.024 oy, BabyBear⁴, `slots` | 692.563.338 | 0,120 gwei | 0,00718 ETH ≈ 10,7 USD | 0,0470 ETH ≈ 69,8 USD |
+| 64 oy, BabyBear⁸, `batch` | 6.549.717 | 12,7 gwei | 0,0000785 ETH ≈ 0,117 USD | 0,000445 ETH ≈ 0,660 USD |
+| 1.024 oy, BabyBear⁸, `batch` | 8.222.967 | 10,1 gwei | 0,000178 ETH ≈ 0,265 USD | 0,000558 ETH ≈ 0,829 USD |
+
+- **Fiyatlar o anındır:** ana ağ 0,0679 gwei, 1 ETH = 1.485,32 USD (canlı). Sepolia'nın gas fiyatı 0,000143 gwei'di (64 oy, `batch`: %20 payla
+  0,0000993 SepoliaETH); dakikalar içinde kat kat değişebilir. SepoliaETH gerçek para değildir. "Sınır" sütunu %20 payı içerir.
+- Gas, Faz 7'nin boş zincirde ölçtükleriyle birkaç yüz gas içinde aynıdır: Sepolia'nın canlı durumu yazımın maliyetini değiştirmez.
+- Sözleşmeler Sepolia'da henüz yok; bir kez dağıtılırlar: 3 işlem, 9.425.623 gas.

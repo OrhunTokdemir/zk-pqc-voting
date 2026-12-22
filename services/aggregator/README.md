@@ -13,6 +13,7 @@ bir son ispatta birleştirir (merge) ve sonucu Ethereum'a yazar. Ayrıntılar ve
 
 ```bash
 target/release/aggregator run      # depo kökünden; Ctrl+C eldeki işi bitirip durur
+target/release/aggregator preflight   # Sepolia: cüzdan, bakiye, sözleşmeler, gas fiyatı; salt okunur
 ```
 
 Oylama sunucusunun kuyruğundan iki iş alır, birer birer (bir birleştirme makinenin çekirdeklerinin ve
@@ -21,10 +22,15 @@ belleğinin çoğunu kullanır):
 1. **`aggregate`**: oylama `counting` aşamasında ve bütün oy ispatları Arweave'e yüklenmişken. Sayılan
    oyları N_e sırasıyla gruplara böler, her grubu ve birleştirmeyi ispatlar, sonuç klasörünü yazar,
    `results` satırını ekler. Yönetim bu klasörü verifier-cli ile doğrulayıp sonucu imzalar.
-2. **`chain_write`**: imzalı sonuç geldiğinde. `result.bin`'i klasöre yazar, paketi Anvil'e yazıp geri okur,
+2. **`chain_write`**: imzalı sonuç geldiğinde. `result.bin`'i klasöre yazar, paketi Ethereum'a yazıp geri okur,
    aynı paketi `aggregate-proof`, son ispatın altındaki bütün ispatları `layer-proof` öğeleri olarak Arweave
-   kuyruğuna koyar. Döngü yalnızca `anvil`'e yazar;
-   Sepolia Faz 14'te, ana ağ yalnızca sahibin kendi komutuyla (aşağıda).
+   kuyruğuna koyar. Döngü `anvil`'e ve izin verilen sınıra kadar `sepolia`'ya yazar; ana ağ yalnızca sahibin
+   kendi komutuyla (aşağıda).
+
+**Sepolia'da harcama sınırı:** oylama başına, `SEPOLIA_BUDGET_ETH`'lik adımlarla. `run --allow-sepolia` ilk adımı verir (yalnızca proje
+sahibi, `make e2e-sepolia`); bu bayrak olmadan yazım panelden onay bekler. Sınırda iş durur; `aggregator allow-more` (terminalde "evet") ya
+da paneldeki düğme bir adım daha verir ve yazım kaldığı yerden sürer. `--allow-sepolia` ile başlayan döngü sınırda çıkış kodu 4 ile
+biter, `allow-more` izin verilmezse 3 ile. `run --nullifiers slots|batch`, `NULLIFIER_MODE`'un yerine geçer.
 
 Ayarlar (`.env.example`'da açıklamalı):
 

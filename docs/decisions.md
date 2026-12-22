@@ -2830,9 +2830,49 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
   #4'ün sayfası PR #41 ile geldi; devtool'un deney raporları panelde değil, `reports/` altında kalır.
 - **Dependabot #26 (`bs58` 5 → 6) ve #27 (`arweave` 1.15.7 → 3.1.0) — seçenekler:** 2. PR'dan önce ayrı küçük bir PR (önerilen) ·
   Dependabot yeniden temellendirsin · Faz 15'e bırak.
-- **Karar: ayrı küçük PR** (dal `faz-14-writer-deps`), sürümler tam sabit. İkisi de MIT; yeni kopyalar yalnızca `services/arweave-writer`
+- **Karar: ayrı küçük PR** (#48, dal `faz-14-writer-deps`), sürümler tam sabit. İkisi de MIT; yeni kopyalar yalnızca `services/arweave-writer`
   altında, Turbo SDK ve arbundles kendi eski sürümlerini kullanmayı sürdürür.
 - **İnceleme:** `bs58` 6 yalnızca paket biçimini değiştirir (ES modülü, `base-x` 5); çözdüğü baytlar zaten `Buffer.from` ile sarılıydı.
   `arweave` 3 WebCrypto'ya geçti: kripto sonuçları `Buffer` değil `Uint8Array`, `timeout` (20 s) yeniden işliyor. Yazıcı bu paketi yalnızca
   ArLocal taşıyıcısında kullanır (geçici anahtar, işlem imzası, gönderme); turbo-dev yolu ve oylama öğelerinin imzası etkilenmez. Kod
   değişmedi.
+
+### Sepolia harcama sınırı — soru (kullanıcı, 2026-12-22)
+- **Bağlam:** `SEPOLIA_BUDGET_ETH` (0,1) tek yazımın sınırıydı; birleştiricinin döngüsü Sepolia'ya yazmıyordu. Paket Sepolia'da ~575 M
+  gas'tır: 0,1 SepoliaETH ancak ~0,14 gwei'e kadar yeter.
+- **Seçenekler:** koşunun bütün yazımları `SEPOLIA_BUDGET_ETH` ile sınırlı, sınırda yazıcı durur ve betik terminalde sorar (önerilen) ·
+  her işlemden önce sormak · yalnızca gas fiyatı tavanı.
+- **Karar (kullanıcı): birincisi, ama yönetim panelinden de denetlenebilsin.**
+- **Sınır oylamanındır** (göç `0010`, `spending_limits`): izin verilen toplam ve beklerken kalan yazımların tahmini. Harcanan ayrıca
+  tutulmaz, `chain_transactions`'taki Sepolia ücretlerinin toplamıdır; yarıda kalan yazım sayılır. Her onay bir adım
+  (`SEPOLIA_BUDGET_ETH`) ekler. `SEPOLIA_MAX_GAS_GWEI` ayrıca geçerlidir ve onayla artmaz.
+- **Kim izin verir:** `aggregator run --allow-sepolia` (`scripts/e2e`, sahibin yazdığı "sepolia" sözcüğünden sonra) ilk adımı baştan verir.
+  Bu bayrak olmadan sınır 0'dır: yazım hemen bekler. Sınırda iş `spending_limit` sözcüğüyle durur; devamı için ya terminalde
+  `aggregator allow-more` ("evet") ya da panelde oylamanın "Sepolia harcaması" bölümündeki düğme
+  (`POST /v1/admin/elections/{id}/allow-spending`, denetim kaydında `allow_spending`). Panel ilk adımı da verebilir.
+- **Bir onay bir kez sayılır:** onay, kişinin ekranda gördüğü sınırı taşır; sınır o arada değiştiyse ya da yazım beklemiyorsa hiçbir şey
+  olmaz (panelde 409). İki yerden aynı anda verilen onay iki adım eklemez.
+- **Panel para harcamaz:** yönetim API'sinde cüzdan anahtarı yoktur; yalnızca sınırı yükseltir ve işi kuyruğa geri koyar. Ana ağa döngü
+  hiç yazmaz.
+
+### Sepolia koşusu ve `anvil-fork` tahmini — teknik (PR 2, 2026-12-22)
+- **`devtool estimate`** (`make estimate-sepolia VOTERS=64,256,1024 PROFILE=babybear4,babybear8 NULLIFIERS=batch,slots`): Sepolia'nın o
+  anki bloğundan yerel kopya (Amsterdam kuralları) ve boş bir Osaka zinciri; aynı yazım (paket, kayıt, N_e listesi) ikisinde de çalışır.
+  Kaleme göre işlem, gas, SepoliaETH (%20 payla), USD karşılığı, ana ağ bugün (Osaka gas'ı) ve Glamsterdam sonrası. Anahtar okumaz, ağa bir
+  şey göndermez. Paket boyutu ölçülen en büyük değerlerdir (en az iki grup 369.772 B, tek grup 432.380 B, BabyBear⁸ 3.413 B), baytlar rastgele.
+- **`make e2e-sepolia VOTERS=64 NULLIFIERS=batch|slots`** (yalnızca proje sahibi; `ETH_PROFILE=sepolia`, `APP_ENV=dev`, `public` dışı
+  şemalar): tahmin, cüzdanın bakiyesi ve sözleşmeler (`aggregator preflight`, salt okunur), sonra "sepolia" sözcüğü. `TURBO=1` öğeleri
+  turbo-dev'e yükler. Servisler durunca bağımsız doğrulayıcı sonucu sahibin düğümünden değil, herkese açık bir düğümden okur.
+- **S7.2 koşuları BabyBear⁴ iledir** (kullanıcı): paket Sepolia'da yalnızca bu profilde büyüktür; BabyBear⁸ için tahmin yeter.
+- **Bulgu, fiyat:** bütçe denetimleri `eth_gasPrice`'a bakıyordu; gönderilen işlemin bahşişi (priority fee) ise ücret geçmişinden gelir.
+  Sepolia'da taban ücret çoğu zaman sıfıra yakındır ve bahşiş ücretin çoğudur: aynı anda `eth_gasPrice` 12.880 wei iken bahşiş 1.309 wei ile
+  0,05 gwei arasındaydı. Denetim gerçek harcamayı küçük görebilirdi. **Düzeltildi:** tahmin, tavan ve sınır taban ücret + bahşişle hesaplanır;
+  işlemin azami ücreti (max fee) de kalan sınıra göre kısılır, yani ücret × gas sınırı onaylananı aşamaz. Sözleşme dağıtımı da böyledir.
+- **Bulgu, eski olaylar:** herkese açık Sepolia düğümü (publicnode) olayları (`eth_getLogs`) yalnızca son ~10.000 blok için tutar. Yazıcı ve
+  panelin son işlemler listesi artık yeniden eskiye arar ve düğümün silmiş olduğu yerde durur; süren bir yazım kendi parçalarını bulur.
+- **Bekleyen işlem varken yazım başlamaz:** cüzdanın onaylanmamış bir işlemi varsa (yarıda kesilen koşu) yeni işlem gönderilmez, iş sonra yeniden
+  denenir; aynı parça iki kez ödenmez.
+- **Rapor:** `summary.md`, `report.html` ve `spending_items.csv` harcamayı kaleme göre verir (paket, kayıt, N_e listesi), birim SepoliaETH'dir,
+  her kalemin ortalama dahil edilme süresi (gönderimden makbuza) yanındadır.
+- **Prova:** bütün akış, zincir kimliği 11155111 olan yerel bir Anvil'e karşı Anvil'in açık test anahtarıyla koşuldu (8 seçmen, `slots`, sınır
+  bilerek küçük): yazım sınırda durdu, onaydan sonra sürdü, bağımsız doğrulayıcı VALID dedi. Gerçek Sepolia'ya işlem gönderilmedi.

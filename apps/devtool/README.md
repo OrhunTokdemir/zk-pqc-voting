@@ -74,7 +74,7 @@ git'e girmez. `--max-delay MS` uygulamanın istekler arasındaki rastgele beklem
 | `--jitter S` | her cihazın isteklerinden önce 0–S saniye rastgele bekleme (varsayılan 0) |
 | `--guest S` | bir misafir seçmen: oyunu tarayıcıdan, seçmen uygulamasıyla verir; hazırlık ve oylama S saniye (10–3.600) uzar. `make e2e-web` kullanır |
 | `--direct` | aktarıcı yerine doğrudan servislere (yalnızca geliştirme) |
-| `--eth anvil` | Ethereum profili; yalnızca `anvil` (sepolia Faz 14'te gelir) |
+| `--eth anvil\|sepolia` | Ethereum profili; servislerin ayarıyla (`ETH_PROFILE`) aynı olmalı. `sepolia` yalnızca proje sahibinindir (`make e2e-sepolia`) |
 | `--arweave arlocal\|turbo-dev` | Arweave profili; yazıcının ayarıyla aynı olmalı |
 | `--out DIR` | koşu klasörü (varsayılan `data/devtool/runs/<oylama-hex>`) |
 
@@ -86,6 +86,10 @@ Aynı anda gönderilen iki oyda (`--race`) sunucuya **önce varan** geçerli oy 
 yüzden beklenen sayım o seçmen için cihazın aldığı, sunucu imzalı fişteki oyu sayar (sonuçtan bağımsız).
 Bir seçmenin iki kez sayılmasını her durumda birleşik ispat (N_e'ler kesin artan) ve zincirdeki
 `NullifierRegistry` engeller.
+
+`devtool estimate` bir oylamanın Sepolia'ya yazımını yerel bir kopyada çalıştırır ve kaleme göre gas'ı, SepoliaETH'i ve ana ağ
+karşılığını yazar (`make estimate-sepolia`): `--voters N,…`, `--profile babybear4,babybear8`, `--nullifiers batch,slots`,
+`--json DOSYA`. Foundry ister; anahtar okumaz, ağa bir şey göndermez, CI'da çalışmaz.
 
 ## Ne denetlenir
 
@@ -134,7 +138,9 @@ reddedilen profil ya da geliştirme dışında istenen bir kolaylık.
 - **turbo-dev** yalnızca proje sahibinin kendi denemesidir: `make e2e-turbo-dev`, `.env`'deki Solana devnet
   anahtarıyla; önce yazıcının `preflight`'ını gösterir ve terminalde "turbo-dev" yazılmasını ister. Veri
   yaklaşık üç gün kalır; ücretsiz katman cüzdan başına 100 MiB'tır (1.024 oyluk bir oylama bunu aşar).
-  turbo-dev'de Arweave'den geri okuma yapılmaz (Faz 14).
+  turbo-dev'de Arweave'den geri okuma yapılmaz; bunu koşudan sonra bağımsız doğrulayıcı yapar.
+- **Sepolia** yalnızca proje sahibinindir: `make e2e-sepolia`; tahmin ve cüzdan gösterilir, "sepolia" yazılması istenir, harcama
+  sınırında yeniden sorulur.
 
 ## Testler
 
