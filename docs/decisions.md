@@ -2876,3 +2876,41 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
   her kalemin ortalama dahil edilme süresi (gönderimden makbuza) yanındadır.
 - **Prova:** bütün akış, zincir kimliği 11155111 olan yerel bir Anvil'e karşı Anvil'in açık test anahtarıyla koşuldu (8 seçmen, `slots`, sınır
   bilerek küçük): yazım sınırda durdu, onaydan sonra sürdü, bağımsız doğrulayıcı VALID dedi. Gerçek Sepolia'ya işlem gönderilmedi.
+
+### PR sırası: işçi ve Postgres, raporlardan önce — karar (kullanıcı, 2026-12-22)
+- **Bağlam:** 3. PR (64 / 256 / 1.024 oylu koşuların raporları ve S7.2) proje sahibinin Sepolia ve turbo-dev koşularını bekliyor.
+- **Karar: 4. PR (işçinin eşzamanlılığı ve Postgres'in ayarı) önce yapılır.** Değerler yerelde, Anvil ve ArLocal'la ölçülerek seçilir ve
+  proje sahibinin gerçek ağ koşularıyla 3. PR'da doğrulanır; o zamana kadar geçicidir.
+
+### Çelişen dört kural — soru (kullanıcı, 2026-12-22)
+- **`target/debug` 30 GB'ı aşınca** (CLAUDE.md "önce sorulur" diyordu, 2026-12-17'deki istek birikmesine izin vermemekti) — seçenekler:
+  sormadan temizle ve haber ver (önerilen) · her seferinde sor. **Karar: sormadan temizle, haber ver.** Yalnızca `target/debug`, derleme
+  yokken.
+- **BlueOak-1.0.0** (Faz 0'dan beri `scripts/licenses.mjs` ve `deny.toml`'da izinli, belgelerde eksikti) — seçenekler: belgelere ekle
+  (önerilen) · ekleme. **Karar: CLAUDE.md ve CONTRIBUTING.md'ye eklendi.** Denetimler değişmedi.
+- **`.env.ci` ve `.env.e2e`'nin okunması** (proje sahibinin genel kuralı `.env.*`'ı yasaklıyor, projenin kuralı `.env.ci`'ye izin
+  veriyordu) — seçenekler: bu projede ikisi de serbest (önerilen) · genel kurala da yaz · her seferinde sor. **Karar: bu projede ikisi de
+  serbest.** Repodadırlar ve sır içermezler (`scripts/test/env-files.test.mjs`); genel kural dosyası değişmez.
+- **`make doctor`** — seçenekler: her seferinde sor (önerilen) · yalnızca ilk seferde · her oturumda bir kez. **Karar: her seferinde
+  sorulur.** Değer basmaz, ama `.env`'i ve sır dosyalarını açar.
+
+### İşçinin eşzamanlılığı ve Postgres ayarı — teknik (PR 4, 2026-12-22)
+Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzamanlılığı ve Postgres ayarı".
+- **Karar: `VERIFIER_CONCURRENCY=8`** (`.env.example`, `.env.ci`; önceden 4; artırılmasını proje sahibi onayladı) — denenenler: 4 · 8 · 16 · 32.
+  Kural ölçümden önce kondu: iki profilde de p90'ı %10'dan fazla iyileştirmeyi bıraktığı yerdeki en küçük değer. 1.024 seçmende
+  BabyBear⁸'de p90 oylarda 1.494 → 783 ms, taahhütlerde 1.176 → 555 ms; 16 ek kazanç getirmez. BabyBear⁴ değişmez (243 → 226 ms).
+- **Karar: Postgres'te yalnızca `max_connections=150`** (`deploy/docker-compose.yml`). `shared_buffers`, `wal_buffers` ve `max_wal_size` tek tek
+  denendi, 256 seçmende fark çıkmadı. `fsync`, `synchronous_commit` ve `full_page_writes` kapatılmaz: seçmene verilen fiş çökmede
+  kaybolmamalıdır; bir test bunu ve bağlantı sayısını denetler.
+- **Geçici:** değerler proje sahibinin gerçek ağ koşularıyla (3. PR) doğrulanır.
+- **Neden yavaş:** işçinin işi altı adıma bölündü (`job_phase_seconds`: alma, okuma, denetim, imza, karar yazma, commit). Süre Postgres'le
+  gidiş gelişlerde geçer, ispat denetiminde değil; işlemci doluyken bir gidiş geliş 0,24 ms'den 4–10 ms'ye çıkar. `NOTIFY`'lı commit'lerin
+  sırası (Postgres 18, `async.c`) görünür ama küçüktür; kuyruk protokolüne dokunulmadı.
+- **Açık öneri, yapılmadı:** kalan süreyi kısaltmanın yolu bir işin Postgres'le daha az konuşmasıdır (sorguları birleştirmek). Karar zincirine
+  dokunduğu için ayrıca sorulur.
+- **devtool'un saati:** karar süresi artık istek gönderilirken başlar; devtool'un kendi istek sırası ayrı bir aşamadır (`request_wait`). Önceki
+  raporlar sırayı içerir ve öyle işaretlenir.
+- **`--voting-only`:** oylama son kararla biter; zincire yazım, birleştirme ve deney raporu yoktur. Yalnızca Anvil ve ArLocal ile. Pencereleri
+  bir dakika uzundur: takvim, boş makinede üretilen tek ispattan hesaplanır ve yük altında kısa kaldığı görüldü (1.006/1.024 taahhüt).
+- **Ölçümün koşulları:** adaptör takılı, tek güç modu, koşular arasında soğuma; koşu sırasında değişen güç modu koşuyu geçersiz kılar. İlk
+  1.024'lük tur bu yüzden sayılmadı.

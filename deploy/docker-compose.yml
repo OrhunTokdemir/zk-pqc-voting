@@ -32,7 +32,11 @@ services:
     # Root-run wrapper: copies the two role passwords to a tmpfs readable by the postgres user, only on the
     # first start (deploy/postgres/entrypoint.sh); the init script deletes the copies after use.
     entrypoint: ["/zkv/entrypoint.sh"]
-    command: ["postgres"]
+    # Settings (docs/decisions.md, "Faz 14"; scripts/test/postgres-settings.test.mjs checks them). max_connections:
+    # every service's pool with the most jobs at once the worker accepts (VERIFIER_CONCURRENCY=64) needs 122.
+    # fsync, synchronous_commit and full_page_writes stay on, as they are by default: a voter's receipt must
+    # survive a crash.
+    command: ["postgres", "-c", "max_connections=150"]
     tmpfs:
       - /run/zkv-init:size=64k,mode=0700
     volumes:

@@ -1,0 +1,61 @@
+{
+  "format": "zkv-devtool-runinfo/v1",
+  "started_utc": "2026-12-22T12:28:34Z",
+  "git": {
+    "commit": "d0406abfa4056dcfb5c878f34f3a9ab9efdbfd15",
+    "dirty": false
+  },
+  "hardware": {
+    "cpu_model": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "logical_cores": 8,
+    "memory_gb": 30.56436538696289,
+    "cpu_avx2": true,
+    "cpu_avx512f": true,
+    "build_avx2": true,
+    "build_avx512f": true,
+    "arch": "x86_64",
+    "os": "linux",
+    "device_model": "LENOVO ThinkPad X1 Carbon Gen 9 (20XW0055UK)",
+    "os_version": "Ubuntu 26.04.1 LTS, Linux 7.0.0-48-generic"
+  },
+  "in_container": false,
+  "eth_profile": "anvil",
+  "arweave_profile": "arlocal",
+  "proof_profile": "BabyBear⁸",
+  "tree_depth": 9,
+  "group_size": 0,
+  "voters": 256,
+  "candidates": 2,
+  "direct": false,
+  "injection_shares": {
+    "double": 0.01,
+    "invalid": 0.01,
+    "race": 0.01,
+    "unsigned": 0.01,
+    "wrong_root": 0.01
+  },
+  "seed": null,
+  "randomness": "no seed: voter secrets, the election id and waits come from the operating system's random source; the assignment of votes and injections is deterministic",
+  "memory": {
+    "used_at_start_gb": 7.307491302490234,
+    "peak_used_gb": 8.652088165283203
+  },
+  "postgres": {
+    "engine": "docker-desktop",
+    "cpus": 8,
+    "memory_bytes": 7940882432
+  },
+  "services": {
+    "verifier_concurrency": 4,
+    "postgres": {
+      "fsync": "on",
+      "full_page_writes": "on",
+      "max_connections": "150",
+      "max_wal_size": "1GB",
+      "server_version": "18.7",
+      "shared_buffers": "128MB",
+      "synchronous_commit": "on",
+      "wal_buffers": "4MB"
+    }
+  }
+}

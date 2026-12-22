@@ -645,10 +645,10 @@ Reddedilen hiçbir istek veritabanına girmez; tablo yalnızca (oylama, N_e, yan
 İspatlar gerçektir (stark_bb8). *İş:* PostgreSQL. *Karar:* Faz 11b, "Servisler — teknik (PR 3b)".
 
 ### `services/verifier-worker/src/metrics.rs`
-**Özet:** Kuyruktaki en eski işin yaşı, veritabanına zaman yazmadan, örneklerin en büyük iş numarasından doğru hesaplanıyor.
+**Özet:** Kuyruktaki en eski işin yaşı, veritabanına zaman yazmadan, örneklerin en büyük iş numarasından doğru hesaplanıyor; bir işin süresinin her anı tam bir adıma yazılıyor (alma, okuma, ispat denetimi, imza, karar, commit).
 
 `jobs` tablosu bilerek zaman tutmaz (oy başına zaman kaydı yok); yaş bellekteki örnek noktalarından çıkarılır, bir örnek
-aralığı içinde doğrudur. *İş:* Rust. *Karar:* Faz 12, "Canlı metrikler".
+aralığı içinde doğrudur. *İş:* Rust. *Karar:* Faz 12, "Canlı metrikler"; Faz 14, "İşçinin eşzamanlılığı ve Postgres ayarı".
 
 ### `services/verifier-worker/tests/crash.rs`
 **Özet:** İşçi işin ortasında SIGKILL ile öldürülüp yeniden başlatılınca hiçbir iş kaybolmuyor, her şey kurala göre karara bağlanıyor ve çıktısında N_e/C_e yok.
@@ -1018,10 +1018,16 @@ yapılır. Sahte seçmenin cihazı, seçmen uygulamasının isteklerini, ispatla
 varsayılan olarak aktarıcı (OHTTP relay) üzerinden gider.
 
 ### `apps/devtool/src/args.rs`
-**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2); seçenekler ve `estimate`'in listeleri tam okunuyor (`--profile babybear8` dahil), yazım hataları, sınır dışı değerler ve BabyBear⁸'de grup boyutu reddediliyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
+**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2); seçenekler ve `estimate`'in listeleri tam okunuyor (`--profile babybear8` dahil), yazım hataları, sınır dışı değerler ve BabyBear⁸'de grup boyutu reddediliyor; `--voting-only` panel, misafir ve raporla birlikte kullanılamıyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
 
 Kolaylıklar: aktarıcısız gönderim (`--direct`), beklemesiz istekler ve `TEST-` hesapları. Üretim
 profilleri gerçek seçmenler için tasarlanan sınırları korur. *İş:* Rust. *Karar:* Faz 8, "devtool".
+
+### `apps/devtool/src/device.rs`
+**Özet:** Kararın süresi isteğin gönderilmesinden sayılıyor: devtool'un kendi istek sırasında beklemesi süreden düşülüyor ve ayrı bir aşamaya yazılıyor.
+
+Sıra (aynı anda en çok 32 istek) bütün sahte seçmenlerin aynı makineden gelmesinin sonucudur; gerçek seçmende yoktur. *İş:* Rust.
+*Karar:* Faz 14, "İşçinin eşzamanlılığı ve Postgres ayarı".
 
 ### `apps/devtool/src/store.rs`
 **Özet:** Sahte seçmen sırlarının klasörü 0700, dosyaları 0600; bir seçmen kaydı Debug çıktısında hiçbir değerini göstermiyor.
@@ -1039,7 +1045,7 @@ Tek makinede 1.024 sahte seçmen belleği tüketmemeli ve aktarıcıyı kendi ke
 Raporun sayıları bunlardan gelir. *İş:* Rust.
 
 ### `apps/devtool/src/scenario.rs`
-**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar (aynı anda iki oy dahil) her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki bir ana ağ profili de reddediliyor.
+**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar (aynı anda iki oy dahil) her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki bir ana ağ profili de reddediliyor; `--voting-only` yalnızca Anvil ve ArLocal'da çalışıyor.
 
 Beklenen sayım (`expected.json`) ispatlanan sayımla karşılaştırılır; bu yüzden atamanın kendisi
 sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".
@@ -1055,7 +1061,7 @@ Misafirin hesap dosyası 0600'dür; hesap dosyası ve eski fiş yeni koşudan ö
 Sahte oylama sayfasında (`make demo`) oylamayı bir kişi panelden yayımlayabilir. *İş:* Rust. *Karar:* Faz 10, "Elle deneme".
 
 ### `apps/devtool/src/report.rs`
-**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); oylamanın ispat profilini söylüyor; her grafiğin bir tablosu var; deney raporunun bütün dosyaları (`run.json`, `spending.json`, CSV'ler, `summary.md`, `charts/*.svg`) üretiliyor, PNG ve `voters.json` yok; aynı girdi bayt bayt aynı dosyaları veriyor (dosyalara yazılıp okunduktan sonra da), yalnızca süreleri farklı iki girdinin süre dışı tabloları aynı; klasör adı koşunun gününden ve profilden, başka oylamanın klasörünün üzerine yazılmıyor; `timings.csv` sırasız gidiş-dönüş yapıyor; açık dosyalara konmuş bir seçmen değeri bulunuyor; cihaz modeli, Postgres'in yeri, boyutlar kB/MB ile, oyların kapladığı alan ve ana ağ gas tahmini rapora giriyor; bu makinenin gerçek cihaz bilgisiyle üretilen `run.json` ve raporun hiçbir dosyası makinenin adını (hostname), kullanıcı adını ya da ev dizinini içermiyor (makinenin adı yalnızca cihaz modelinin bir kelimesiyse modelin içinde), başka yere konan ad bulunuyor.
+**Özet:** `report.html` kendi başına yeterli (betik, dış adres yok) ve kaçışlı (escaped); oylamanın ispat profilini söylüyor; her grafiğin bir tablosu var; deney raporunun bütün dosyaları (`run.json`, `spending.json`, CSV'ler, `summary.md`, `charts/*.svg`) üretiliyor, PNG ve `voters.json` yok; aynı girdi bayt bayt aynı dosyaları veriyor (dosyalara yazılıp okunduktan sonra da), yalnızca süreleri farklı iki girdinin süre dışı tabloları aynı; klasör adı koşunun gününden ve profilden, başka oylamanın klasörünün üzerine yazılmıyor; `timings.csv` sırasız gidiş-dönüş yapıyor; işçinin adımları toplamlarıyla ve Postgres'in ayarları raporda; Faz 14'ten önceki koşular okunuyor ve karar sürelerinin sıra beklemesini içerdiği yazılıyor; `--voting-only` koşusu neyin eksik olduğunu söylüyor; açık dosyalara konmuş bir seçmen değeri bulunuyor; cihaz modeli, Postgres'in yeri, boyutlar kB/MB ile, oyların kapladığı alan ve ana ağ gas tahmini rapora giriyor; bu makinenin gerçek cihaz bilgisiyle üretilen `run.json` ve raporun hiçbir dosyası makinenin adını (hostname), kullanıcı adını ya da ev dizinini içermiyor (makinenin adı yalnızca cihaz modelinin bir kelimesiyse modelin içinde), başka yere konan ad bulunuyor.
 
 Rapor indirilebilir, arşivlenebilir ve tarayıcıdan PDF'e basılabilir; `make report` aynı klasörden aynı raporu üretir (task.md
 Faz 12 kabulü). *İş:* Rust. *Karar:* Faz 8, "devtool"; Faz 12, "Deney raporları"; Faz 13, "Rapor ekleri", "Cihaz modeli ve makinenin adı".
@@ -1087,12 +1093,12 @@ Tahminin kendisi yerel zincir kopyası ve ağ ister; bu testler istemez. *İş:*
 tahmini".
 
 ### `apps/devtool/src/net.rs`
-**Özet:** İşlemlerin dahil edilme süresi, birleştiricinin metriğindeki toplam ve sayılardan türüne göre okunuyor.
+**Özet:** İşlemlerin dahil edilme süresi, birleştiricinin metriğindeki toplam ve sayılardan türüne göre okunuyor; işçinin adım süreleri de iş ve adım etiketleriyle.
 
 *İş:* Rust.
 
 ### `apps/devtool/src/paper.rs`
-**Özet:** `make report-paper`: her rapor klasörü bir sütun, her satırda her koşunun hücresi var; Faz 12'den önceki bir koşunun ölçülmeyen değerleri "–"; cihaz modeli, RAM, boyutlar (kB) ve ana ağ gas tahmini satırları var; aynı klasörler aynı metni veriyor.
+**Özet:** `make report-paper`: her rapor klasörü bir sütun, her satırda her koşunun hücresi var; Faz 12'den önceki bir koşunun ölçülmeyen değerleri "–"; cihaz modeli, RAM, boyutlar (kB), ana ağ gas tahmini, işçinin eşzamanlılığı ve karar süresinin nereden sayıldığı satırları var; aynı klasörler aynı metni veriyor.
 
 *İş:* Rust. *Karar:* Faz 12, "Deney raporları".
 
@@ -1417,6 +1423,12 @@ sırasında üretilir. *İş:* Node. *Karar:* Faz 13, "Cüzdan anahtarlarının 
 **Özet:** `metrics` profili: Prometheus'un hedef listesi yalnızca loopback'te (Docker Desktop'ta `host.docker.internal`); dört Grafana panosu geçerli, sabit veri kaynağını kullanıyor ve yalnızca `docs/METRICS.md`'de tanımlı metrikleri okuyor.
 
 *İş:* Node. *Karar:* Faz 12, "Prometheus ve Grafana".
+
+### `scripts/test/postgres-settings.test.mjs`
+**Özet:** Postgres hiçbir dayanıklılık ayarı kapatılmadan başlatılıyor (`fsync`, `synchronous_commit`, `full_page_writes`); bütün servislerin bağlantıları, işçinin izin verilen en yüksek eşzamanlılığında da `max_connections`'a sığıyor.
+
+Fiş alan seçmenin oyu bir çökmeden sonra da yerinde olmalıdır. Havuzların boyu kaynak koddan okunur: yeni ya da büyüyen bir havuz
+kendiliğinden sayılır. *İş:* Node. *Karar:* Faz 14, "İşçinin eşzamanlılığı ve Postgres ayarı".
 
 ### `scripts/test/test-summary.test.mjs`
 **Özet:** CI test özeti: cargo, node ve forge çıktısındaki testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.

@@ -71,6 +71,7 @@ başlangıcından beri tutulur, bellekte kalır, diske yazılmaz.
 | `commitment_verify_seconds` | histogram | `profile` (`babybear4`, `babybear8`) | s | Yalnızca denetim: izin imzası ve izin ispatı. |
 | `ballot_verify_seconds` | histogram | `profile` | s | Yalnızca oy ispatının doğrulanması. |
 | `job_duration_seconds` | histogram | `job` | s | İşin alınmasından bitmesine: doğrulama, satır okuma ve yazma, kilitler, kesinleştirme. |
+| `job_phase_seconds` | histogram | `job`, `phase` | s | Aynı işin adımları: `take` (işin kuyruktan alınması; boşta bekleme dahil değil), `read` (satırın okunması), `verify` (ispat ve izin denetimi), `sign` (fişin imzası), `decide` (kilitler ve kararın yazılması), `commit` (işlemin kapanması). `take` dışındakilerin toplamı `job_duration_seconds`'tır. |
 | `job_retries_total` | sayaç | `job` | iş | Başarısız denemeden sonra kuyruğa dönen işler. |
 | `queue_depth` | gösterge | `job` (her iş türü) | iş | Bekleyen ya da yürüyen işler (5 s'de bir örneklenir). |
 | `jobs_failed` | gösterge | `job` | iş | Bütün denemeleri başarısız olmuş, paneli bekleyen işler. |
@@ -182,6 +183,8 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
   ArLocal'dan okur; çıktısı rapora girer.
 - Rapor `reports/<gün>-<eth>-<arweave>-<N>oy-<bb4|bb8>/` altına yazılır (gün koşunun başladığı gün, UTC; `BENCH_OUT`/`OUT` başka
   klasör). Klasörde başka bir oylamanın raporu varsa üzerine yazılmaz.
+- Yalnızca kararların süresi ölçülecekse `ARGS=--voting-only`: koşu bütün oylar karara bağlanınca durur. Sayım, yayın, bağımsız
+  doğrulama ve `reports/` altında rapor yoktur; süreler `data/e2e/run/`'dadır. Yalnızca Anvil ve ArLocal'da çalışır.
 - GitHub'da `heavy.yml` 64 ve 256 seçmeni iki profilde koşar (elle ve haftalık, yalnızca `main`); raporlar artifact'tir.
 - turbo-dev'de ölçüm (yalnızca proje sahibi, `.env` ile): `make e2e-turbo-dev VOTERS=1024 PAID=1 PROFILE=babybear8`. Aynı
   ayarlarla oylama; öğeler turbo-dev'e yüklenir, bağımsız doğrulayıcı turbo-dev ağ geçidinden (`ar-io.dev`) okur (öğeleri
@@ -194,12 +197,13 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 
 | Dosya | İçerik | Birim |
 |---|---|---|
-| `run.json` | Commit (ve kaydedilmemiş değişiklik), cihaz modeli (üretici + model; CI'da runner türü), işlemci modeli, mantıksal çekirdek, RAM, işletim sistemi ve çekirdek sürümü, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, Postgres'in yeri (Docker Engine ya da Docker Desktop'ın sanal makinesi; çekirdek ve bellek), profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GiB, bayt |
+| `run.json` | Commit (ve kaydedilmemiş değişiklik), cihaz modeli (üretici + model; CI'da runner türü), işlemci modeli, mantıksal çekirdek, RAM, işletim sistemi ve çekirdek sürümü, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, Postgres'in yeri (Docker Engine ya da Docker Desktop'ın sanal makinesi; çekirdek ve bellek), işçinin eşzamanlılığı ve Postgres'in kendisinden okunan ayarları (boyutlar, `max_connections`, dayanıklılık), profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GiB, bayt |
 | `summary.json` | devtool'un özeti: aşamalar, aşama başına yüzdelikler, boyutlar, ret kodları, sayımlar, son denetimler | ms, s, bayt |
 | `timings.csv` | Ham süreler: `(aşama, ms)`; sıralı, olayların sırası kalmaz | ms |
 | `spending.json` | Oylamanın veritabanındaki harcama kaydı (işlem başına gas, etkin gas fiyatı, ücret; öğe türüne göre bayt ve Turbo kredisi), kullanılan USD kurları ve ana ağ fiyatları (SOL kuru, 1 SOL'un winc'i, Ethereum ana ağının gas fiyatı) | wei, winc, bayt |
 | `verifier.txt` | Bağımsız doğrulayıcının çıktısı (`make bench` ve turbo-dev ölçümü); yerel düğüm adresleri silinmiş | s |
 | `stages.csv` | Aşama başına n, p50, p90, p95, p99, en kötü, ortalama (`timings.csv`'den) | ms |
+| `worker_steps.csv` | Doğrulama işçisinin iş türü ve adım başına iş sayısı ve toplam süresi (koşunun sonunda `job_phase_seconds`'tan) | adet, s |
 | `phases.csv` | Koşunun aşamaları: başlangıç ve süre | s |
 | `tally.csv`, `refusals.csv`, `injections.csv`, `sizes.csv` | Beklenen ve ispatlanan sayım; ret kodları; enjeksiyonlar; ispat, paket ve Arweave boyutları, gönderilen ve sayılan oyların toplam boyutu (`ballots_sent`, `ballots_sent_bytes`, `ballots_counted_bytes`) | adet, bayt |
 | `transactions.csv` | İşlem başına tür, gas, etkin gas fiyatı, ücret (wei, tam ETH), USD | gas, wei, ETH, USD |
@@ -219,6 +223,10 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 - **Seed yok:** seçmen sırları, oylama kimliği ve bekleme süreleri işletim sisteminin rastgele kaynağından gelir (gerçek
   cihazdaki gibi; seed'li bir üreteç sırları tahmin edilebilir yapardı). Kimin hangi enjeksiyonu taşıdığı ve kime oy verdiği
   seçeneklerden belirlenir (en büyük kalan, sırayla dağıtım); seed'in sabitleyeceği başka bir şey yok.
+- **Karar süresi:** cihazın gönderiyi yolladığı andan kararı aldığı ana kadar, iki durum sorgusu arasındaki bekleyiş dahil. devtool'un
+  kendi istek sırası (aynı anda en çok 32 istek; bu makinenin sınırıdır, seçmenin değil) düşülür ve ayrı bir ölçümdür
+  (`request_wait`). Faz 14'ten önceki koşularda saat sıraya girerken başlıyordu, sıra beklemesi sürenin içindeydi; rapor ve
+  `make report-paper` hangi saatin kullanıldığını yazar.
 - **Bellek:** `run.json`'daki bellek makinenin tamamınındır (`MemTotal − MemAvailable`, saniyede bir örnek): servisler, Postgres,
   ArLocal ve diğer süreçler dahil. devtool'un kendi tepe belleği `summary.json`'da.
 - **Boyutlar:** raporun tablolarında ondalık birimler (1 kB = 1.000 B, 1 MB = 10⁶ B, 1 GB = 10⁹ B); tam baytlar CSV'lerde. Bellek
@@ -753,7 +761,7 @@ sonrası yok). Tablo bu tanı koşularındandır (pencere ortalamaları).
 - **Sonuç:** BabyBear⁸'in yavaş kararları bu makinede, bu yükte işçinin kuyruğundan ve devtool'un istek sınırından gelir; kriptografi
   ya da ispat boyutunun doğrulama süresi değildir. 256 seçmende (saniyede ~33–40 gönderim, `heavy.yml`) kararlar iki profilde de
   ~40–50 ms'ydi. Gerçek sunucuda işçi sayısı ve eşzamanlılığı (`VERIFIER_CONCURRENCY`, bu koşularda 4) ve sanal makine dışında Postgres bu
-  süreyi belirler; bu ayarlarla ölçüm yapılmadı.
+  süreyi belirler; bu ayarların ölçümü aşağıda, "Faz 14 ölçümleri".
 - Tanı koşularında takas az (oylar penceresinde BabyBear⁸'de ortalama ~1 MB/s giriş, BabyBear⁴'te 0). İşlemci kısıtlıyken (güç
   adaptörü) yapılan iki ön tanı koşusu kullanılmadı (ispat denetimi ~34 ms; koşular yarıda kaldı).
 
@@ -786,3 +794,86 @@ sonrası yok). Tablo bu tanı koşularındandır (pencere ortalamaları).
   0,0000993 SepoliaETH); dakikalar içinde kat kat değişebilir. SepoliaETH gerçek para değildir. "Sınır" sütunu %20 payı içerir.
 - Gas, Faz 7'nin boş zincirde ölçtükleriyle birkaç yüz gas içinde aynıdır: Sepolia'nın canlı durumu yazımın maliyetini değiştirmez.
 - Sözleşmeler Sepolia'da henüz yok; bir kez dağıtılırlar: 3 işlem, 9.425.623 gas.
+
+## Faz 14 ölçümleri — işçinin eşzamanlılığı ve Postgres ayarı (2026-12-22)
+
+**Seçilen:** `VERIFIER_CONCURRENCY=8` (önceden 4), Postgres'te `max_connections=150`; öteki Postgres ayarları varsayılanında, dayanıklılık
+ayarları (`fsync`, `synchronous_commit`, `full_page_writes`) açık. **Değerler geçicidir:** proje sahibinin gerçek ağ koşularıyla (Sepolia ve
+turbo-dev) doğrulanacak.
+
+Düzenek: `make bench`'in sahte seçmenleri, `--voting-only` (son karardan sonra durur), AVX-512 derlemesi, i7-1165G7 dizüstü (4 çekirdek,
+8 iş parçacığı), Postgres 18.7 Docker Desktop'ın sanal makinesinde. Araçlar ve ham sonuçlar:
+[`reports/2026-12-22-faz-14-isci/`](../reports/2026-12-22-faz-14-isci/). Karar süresinin saati isteğin gönderildiği anda başlar; devtool'un
+kendi istek sırası dahil değildir, bu yüzden Faz 12'nin değerleriyle karşılaştırılmaz.
+
+### İşçinin aynı anda yaptığı iş
+
+256 seçmen, BabyBear⁸, her değer iki kez (4→32, sonra 32→4); iki koşunun değerleri:
+
+| Aynı anda yapılan iş | Oy kararı p50 (ms) | Oy kararı p90 (ms) | Taahhüt kararı p90 (ms) | Bir oyun işi (ms) | Oyun kuyrukta beklemesi (ms, türetilen) |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 754 · 792 | 905 · 883 | 813 · 873 | 84 · 84 | 457 · 452 |
+| **8** | 637 · 654 | 706 · 711 | 561 · 605 | 154 · 156 | 242 · 222 |
+| 16 | 654 · 638 | 737 · 725 | 585 · 615 | 206 · 203 | 0 · 0 |
+| 32 | 659 · 638 | 732 · 731 | 694 · 660 | 218 · 215 | 0 · 0 |
+
+1.024 seçmen, iki profil, birer kez (`balanced` güç modu, koşular arasında soğuma beklenerek). 256'lık koşular daha hızlı bir güç
+modundaydı; iki tablonun süreleri birbiriyle karşılaştırılmaz:
+
+| Profil, aynı anda yapılan iş | Oy kararı p50 (ms) | Oy kararı p90 (ms) | Taahhüt kararı p90 (ms) | Bir oyun işi (ms) | ↳ ispat denetimi (ms) | Gelen oy (1/s) |
+|---|---:|---:|---:|---:|---:|---:|
+| BabyBear⁸, 4 | 929 | 1.494 | 1.176 | 119 | 11,1 | 33 |
+| **BabyBear⁸, 8** | 537 | 783 | 555 | 203 | 13,8 | 30 |
+| BabyBear⁸, 16 | 643 | 840 | 601 | 235 | 12,5 | 35 |
+| BabyBear⁴, 4 | 195 | 243 | 247 | 88 | 12,6 | 30 |
+| **BabyBear⁴, 8** | 184 | 226 | 238 | 88 | 12,3 | 32 |
+| BabyBear⁴, 16 | sayılmadı | sayılmadı | 258 | sayılmadı | sayılmadı | sayılmadı |
+
+- **Seçim kuralı** (ölçümden önce kondu): iki profilde de p90'ı %10'dan fazla iyileştirmeyi bıraktığı yerdeki en küçük değer. BabyBear⁸'de
+  4'ten 8'e p90 oylarda %48, taahhütlerde %53 düşer; 16 ikisini de iyileştirmez. BabyBear⁴'e 4 de yeterdi, 8 onu kötüleştirmez.
+  Yeniden denenen iş yok.
+- **Neden 8:** aynı anda gereken iş sayısı ≈ saniyede gelen oy × bir işin süresi (Little yasası). BabyBear⁸'de 30 × 0,203 s ≈ 6: 4 yetmez,
+  8 yeter. BabyBear⁴'te 30 × 0,088 s ≈ 2,6: 4 de yeter.
+- **Süre Postgres'le konuşmada geçiyor:** bir oyun işinde (BabyBear⁸, 8 iş) alma 47, okuma 48, karar yazma 60, commit 34 ms; ispat denetimi 14,
+  fişin imzası 0,8 ms. Postgres'in oturumları çoğunlukla işçinin sıradaki komutunu bekler. Postgres'e tek bir gidiş geliş makine boştayken
+  0,24 ms, oylar gelirken (işlemci %95–97 dolu) ortanca 4–10 ms sürer. Dolu işlemcinin ve Docker Desktop'ın payı bu düzenekte ayrılamadı.
+- **`NOTIFY` kilidi küçük:** Postgres, `NOTIFY` içeren commit'leri tek bir kilitle sıraya sokar (`async.c`, `PreCommit_Notify`). 1.024
+  seçmende 8 işle ortalama 0,1–0,2 oturum bu kilidi bekler; 256 seçmende 16 ve 32 işle 0,4–1,9.
+- **Sayılmayanlar:** BabyBear⁴, 16 iş koşusunda oylar gelirken işlemci ~20 saniye ~850 MHz'e düştü (öteki koşularda ortalama ~2.300–2.450);
+  oy süreleri makinenindir. 1.024'lük turun ilk denemesi de sayılmadı (güç modu koşu sırasında değişti; `not-counted/`).
+
+### Postgres ayarları
+
+256 seçmen, BabyBear⁸, 8 iş; her seferinde tek ayar, ikişer koşu:
+
+| Ayar | Oy kararı p90 (ms) | Taahhüt kararı p90 (ms) | Bir oyun işi (ms) |
+|---|---:|---:|---:|
+| Varsayılan (`shared_buffers` 128 MB, `wal_buffers` 4 MB, `max_wal_size` 1 GB) | 754 · 738 | 581 · 607 | 160 · 162 |
+| `shared_buffers` 2 GB | 726 · 673 | 628 · 649 | 160 · 157 |
+| `wal_buffers` 16 MB | 717 · 758 | 653 · 600 | 160 · 163 |
+| `max_wal_size` 4 GB | 675 · 760 | 604 · 647 | 160 · 162 |
+
+- **Fark yok:** ayarlar arasındaki fark, aynı ayarın iki koşusu arasındaki kadar. Üçü de varsayılanında kaldı.
+- **Sınırı:** bu koşularda oylar gelirken hiç checkpoint olmadı ve WAL tamponu dolmadı. 1.024 seçmende evrelerin yarısında bir checkpoint
+  oldu; ayarlar o yükte ayrıca denenmedi.
+- **Bağlantılar:** bütün servislerin havuzları, işçinin izin verilen en büyük değeriyle (64) 122 bağlantı ister; Postgres'in varsayılanı 100'dür.
+  `max_connections=150` bunu karşılar (`scripts/test/postgres-settings.test.mjs`).
+
+### Gerçek kurulum için öneri
+
+**Ölçülen** yalnızca 8 iş parçacıklı satırdır; sahte seçmenler, servisler ve Postgres aynı dizüstündeydi. **Öteki satırlar tahmindir** ve
+kurulduğu makinede ölçülmelidir. Gerçek ağ koşuları da aynı dizüstünde olacağı için ayrı sunucu satırları onlardan sonra da tahmin kalır.
+
+| Sunucu (iş parçacığı, RAM) | `VERIFIER_CONCURRENCY` | `shared_buffers` | `max_wal_size` | `max_connections` |
+|---|---:|---:|---:|---:|
+| 4, 8 GB | 4 | 2 GB | 2 GB | 150 |
+| **8, 16 GB** | **8** | 4 GB | 4 GB | 150 |
+| 16, 32 GB | 16 | 8 GB | 8 GB | 150 |
+| 32, 64 GB | 32 | 16 GB | 16 GB | 150 |
+
+- **`VERIFIER_CONCURRENCY`:** iş parçacığı sayısıyla başlanır, sonra beklenen oy/s × (`job_duration_seconds` + `take` adımı) ile denetlenir.
+  `queue_depth` uzun süre bu değerin üstünde kalıyor ve işlemci boşsa artırılır; işlemci doluysa artırmak işe yaramaz.
+- **`shared_buffers`:** Postgres'e ayrılan RAM'in dörtte biri (Postgres belgelerinin başlangıç önerisi). Bu ölçümde etkisi görülmedi.
+- **`max_wal_size`:** bir BabyBear⁸ oyu ~0,42 MB, bir BabyBear⁴ oyu ~0,13 MB WAL yazar; 1 GB ~2.400 BabyBear⁸ oyunda dolar. Büyük değer
+  checkpoint'leri seyreltir, çökmeden sonra açılışı uzatır.
+- **Disk:** her karar diske yazılmayı bekler; `fsync`'i hızlı bir SSD, bellekten daha çok işe yarar (ölçülmedi).

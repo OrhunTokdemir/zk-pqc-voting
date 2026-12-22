@@ -34,7 +34,7 @@
 pub mod metrics;
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Deserialize;
 use sqlx::PgConnection;
@@ -53,7 +53,7 @@ use zkv_core::{Commitment, ElectionId, Nullifier, Vote};
 use zkv_db::{Job, JobKind, Waiter};
 use zkv_pq_crypto::mldsa::SigningKey;
 
-use crate::metrics::{BALLOT_VERIFY, COMMITMENT_VERIFY, Decision, profile_label};
+use crate::metrics::{BALLOT_VERIFY, COMMITMENT_VERIFY, Decision, Phase, Stopwatch, profile_label};
 
 /// The jobs this worker takes.
 pub const KINDS: [JobKind; 2] = [JobKind::VerifyCommitment, JobKind::VerifyBallot];
@@ -144,28 +144,39 @@ pub async fn process_one(worker: &Worker) -> Result<bool, zkv_db::Error> {
     }
 }
 
+/// What a job leaves for the metrics.
+struct Trace {
+    /// What it decided; counted only once its transaction committed.
+    decisions: Vec<Decision>,
+    /// Where its time went.
+    watch: Stopwatch,
+}
+
 /// Finishes `job`: completes it, or puts it back with an error kind.
 pub async fn handle(worker: &Worker, mut job: Job) {
-    let started = Instant::now();
-    // What the job decided; counted only once its transaction committed.
-    let mut decisions = Vec::new();
+    let mut trace = Trace {
+        decisions: Vec::new(),
+        watch: Stopwatch::start(job.take_time()),
+    };
     let result = match job.kind() {
         JobKind::VerifyCommitment => match job.payload::<CommitmentJob>() {
-            Ok(p) => commitment(job.conn(), p.id, &mut decisions).await,
+            Ok(p) => commitment(job.conn(), p.id, &mut trace).await,
             Err(_) => Err(Failure::Row("bad_payload")),
         },
         JobKind::VerifyBallot => match job.payload::<BallotJob>() {
-            Ok(p) => ballot(worker, job.conn(), p.seq, &mut decisions).await,
+            Ok(p) => ballot(worker, job.conn(), p.seq, &mut trace).await,
             Err(_) => Err(Failure::Row("bad_payload")),
         },
         _ => Err(Failure::Row("wrong_kind")),
     };
+    // What is left since the job's last lap: the end of its decision (nothing, for a row decided before).
+    trace.watch.lap(Phase::Decide);
     let kind = job.kind();
     let finished = match result {
         Ok(()) => {
             let done = job.complete().await;
             if done.is_ok() {
-                metrics::record(&decisions);
+                metrics::record(&trace.decisions);
             }
             done
         }
@@ -175,7 +186,8 @@ pub async fn handle(worker: &Worker, mut job: Job) {
             job.retry(failure.kind()).await.map(drop)
         }
     };
-    metrics::JOB_DURATION.observe(&[kind.as_str()], started.elapsed().as_secs_f64());
+    trace.watch.lap(Phase::Commit);
+    trace.watch.observe(kind.as_str());
     if finished.is_err() {
         // The transaction is rolled back with the connection: the job is taken again later.
         (worker.log)(&format!("{kind}: finishing the job failed (database)"));
@@ -315,11 +327,7 @@ fn check_commitment(
 }
 
 /// Decides commitment `id`.
-async fn commitment(
-    conn: &mut PgConnection,
-    id: i64,
-    decisions: &mut Vec<Decision>,
-) -> Result<(), Failure> {
+async fn commitment(conn: &mut PgConnection, id: i64, trace: &mut Trace) -> Result<(), Failure> {
     type Row = (
         Vec<u8>,
         Vec<u8>,
@@ -337,6 +345,7 @@ async fn commitment(
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
+    trace.watch.lap(Phase::Read);
     // Gone, or decided already (a job that ran twice): nothing to do.
     let Some((election, c, permit, proof, state, manifest_bytes, root)) = row else {
         return Ok(());
@@ -348,6 +357,7 @@ async fn commitment(
     let refused = if is_wide(&signed) {
         let root: Signed<wide_statement::EligibilityRoot> = stored(root.as_deref())?;
         let commitment = wide::Commitment(wide_digest(&c)?);
+        trace.watch.lap(Phase::Read);
         blocking(move || {
             COMMITMENT_VERIFY.time(&[profile_label(true)], || {
                 check_commitment_wide(&permit, proof.as_deref(), &signed, &root, commitment)
@@ -357,6 +367,7 @@ async fn commitment(
     } else {
         let root: Signed<EligibilityRoot> = stored(root.as_deref())?;
         let commitment = Commitment(digest(&c)?);
+        trace.watch.lap(Phase::Read);
         blocking(move || {
             COMMITMENT_VERIFY.time(&[profile_label(false)], || {
                 check_commitment(&permit, proof.as_deref(), &signed, &root, commitment)
@@ -364,6 +375,8 @@ async fn commitment(
         })
         .await?
     };
+
+    trace.watch.lap(Phase::Verify);
 
     // One decision at a time per (election, C_e): two copies verified at once cannot both be accepted.
     zkv_db::locks::commitment(conn, &election, &c).await?;
@@ -394,7 +407,9 @@ async fn commitment(
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() == 1 {
-        decisions.push(Decision::Commitment(reason.unwrap_or("accepted")));
+        trace
+            .decisions
+            .push(Decision::Commitment(reason.unwrap_or("accepted")));
     }
     Ok(())
 }
@@ -425,7 +440,7 @@ async fn ballot(
     worker: &Worker,
     conn: &mut PgConnection,
     seq: i64,
-    decisions: &mut Vec<Decision>,
+    trace: &mut Trace,
 ) -> Result<(), Failure> {
     type Row = (
         Vec<u8>,
@@ -445,6 +460,7 @@ async fn ballot(
     .bind(seq)
     .fetch_optional(&mut *conn)
     .await?;
+    trace.watch.lap(Phase::Read);
     let Some((election, n, vote, proof, state, known, manifest_bytes, root)) = row else {
         return Ok(());
     };
@@ -468,26 +484,31 @@ async fn ballot(
     let valid = match known {
         Some(valid) => Some(valid),
         None if is_counted(conn, &election, &n).await? => None,
-        None => Some(match nullifier {
-            ProfiledNullifier::Narrow(nullifier) => {
-                let root: Signed<VotingRoot> = stored(root.as_deref())?;
-                blocking(move || {
-                    BALLOT_VERIFY.time(&[profile_label(false)], || {
-                        check_ballot(proof.as_deref(), &signed, &root, nullifier, vote)
+        None => {
+            trace.watch.lap(Phase::Read);
+            let valid = match nullifier {
+                ProfiledNullifier::Narrow(nullifier) => {
+                    let root: Signed<VotingRoot> = stored(root.as_deref())?;
+                    blocking(move || {
+                        BALLOT_VERIFY.time(&[profile_label(false)], || {
+                            check_ballot(proof.as_deref(), &signed, &root, nullifier, vote)
+                        })
                     })
-                })
-                .await?
-            }
-            ProfiledNullifier::Wide(nullifier) => {
-                let root: Signed<wide_statement::VotingRoot> = stored(root.as_deref())?;
-                blocking(move || {
-                    BALLOT_VERIFY.time(&[profile_label(true)], || {
-                        check_ballot_wide(proof.as_deref(), &signed, &root, nullifier, vote)
+                    .await?
+                }
+                ProfiledNullifier::Wide(nullifier) => {
+                    let root: Signed<wide_statement::VotingRoot> = stored(root.as_deref())?;
+                    blocking(move || {
+                        BALLOT_VERIFY.time(&[profile_label(true)], || {
+                            check_ballot_wide(proof.as_deref(), &signed, &root, nullifier, vote)
+                        })
                     })
-                })
-                .await?
-            }
-        }),
+                    .await?
+                }
+            };
+            trace.watch.lap(Phase::Verify);
+            Some(valid)
+        }
     };
 
     // Everything below happens one N_e at a time. The voting server records ballots under the same lock, so
@@ -498,16 +519,7 @@ async fn ballot(
         .bind(valid)
         .execute(&mut *conn)
         .await?;
-    decide_chain(
-        worker,
-        conn,
-        &election,
-        &n,
-        election_id,
-        nullifier,
-        decisions,
-    )
-    .await
+    decide_chain(worker, conn, &election, &n, election_id, nullifier, trace).await
 }
 
 /// Whether a ballot of this N_e already counts.
@@ -530,7 +542,7 @@ async fn decide_chain(
     n: &[u8],
     election_id: ElectionId,
     nullifier: ProfiledNullifier,
-    decisions: &mut Vec<Decision>,
+    trace: &mut Trace,
 ) -> Result<(), Failure> {
     let pending: Vec<(i64, i32, Option<bool>)> = sqlx::query_as(
         "SELECT seq, vote, proof_valid FROM ballots \
@@ -545,16 +557,18 @@ async fn decide_chain(
     let mut blocked = false;
     for (seq, vote, valid) in pending {
         match valid {
-            Some(false) => reject(conn, seq, "invalid_proof", decisions).await?,
+            Some(false) => reject(conn, seq, "invalid_proof", trace).await?,
             // Verified or not: the N_e is used up.
-            _ if counted => reject(conn, seq, "duplicate", decisions).await?,
+            _ if counted => reject(conn, seq, "duplicate", trace).await?,
             None => blocked = true,
             Some(true) if blocked => {}
             Some(true) => {
                 let vote = Vote(u32::try_from(vote).map_err(|_| Failure::Row("bad_row"))?);
+                trace.watch.lap(Phase::Decide);
                 let receipt = nullifier
                     .receipt(election_id, vote, &worker.signer)
                     .ok_or(Failure::Row("signing_failed"))?;
+                trace.watch.lap(Phase::Sign);
                 let updated = sqlx::query(
                     "UPDATE ballots SET state = 'verified', receipt = $2 \
                      WHERE seq = $1 AND state = 'pending'",
@@ -564,7 +578,7 @@ async fn decide_chain(
                 .execute(&mut *conn)
                 .await?;
                 if updated.rows_affected() == 1 {
-                    decisions.push(Decision::Ballot("verified"));
+                    trace.decisions.push(Decision::Ballot("verified"));
                 }
                 counted = true;
             }
@@ -578,7 +592,7 @@ async fn reject(
     conn: &mut PgConnection,
     seq: i64,
     reason: &'static str,
-    decisions: &mut Vec<Decision>,
+    trace: &mut Trace,
 ) -> Result<(), Failure> {
     let updated = sqlx::query(
         "UPDATE ballots SET state = 'rejected', reject_reason = $2 WHERE seq = $1 AND state = 'pending'",
@@ -588,7 +602,7 @@ async fn reject(
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() == 1 {
-        decisions.push(Decision::Ballot(reason));
+        trace.decisions.push(Decision::Ballot(reason));
     }
     Ok(())
 }
