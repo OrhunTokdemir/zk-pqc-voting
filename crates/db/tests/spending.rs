@@ -2,7 +2,9 @@
 
 //! What an election spent (migration 0009, `zk_pqc_voting_db::spending`; docs/decisions.md, "Faz 12",
 //! "Harcamaların kaydı"): Ethereum fees and Arweave credits are recorded once, read back exactly (amounts
-//! beyond a bigint too), and the database refuses rows that break the rules.
+//! beyond a bigint too), and the database refuses rows that break the rules. And what an election may spend on
+//! Sepolia (migration 0010; "Sepolia harcama sınırı"): an approval counts once, for the limit that was shown, and
+//! puts the stopped write back into the queue.
 
 mod common;
 
@@ -11,8 +13,11 @@ use common::{
     election_id, test_db,
 };
 use sqlx::PgPool;
-use zk_pqc_voting_db::Database;
-use zk_pqc_voting_db::spending::{ChainTx, Uploads, election_spending, record_chain_tx};
+use zk_pqc_voting_db::spending::{
+    AT_LIMIT, ChainTx, Limit, Uploads, allow_more, election_spending, limit, limit_or,
+    record_chain_tx, wait_at_limit, waiting_at_limit,
+};
+use zk_pqc_voting_db::{Database, JobKind, enqueue, take};
 
 const GWEI: u128 = 1_000_000_000;
 
@@ -191,6 +196,105 @@ async fn arweave_costs_are_summed_by_kind() {
             .await,
             CHECK_VIOLATION,
         );
+    }
+    t.cleanup().await.unwrap();
+}
+
+/// The stopped write of an election at its limit, as the aggregator leaves it.
+async fn stopped_write(pool: &PgPool, e: &[u8], needed: u128) {
+    let hex: String = e.iter().map(|b| format!("{b:02x}")).collect();
+    enqueue(
+        pool,
+        JobKind::ChainWrite,
+        &serde_json::json!({ "election_id": hex }),
+    )
+    .await
+    .unwrap();
+    let job = take(pool, &[JobKind::ChainWrite]).await.unwrap().unwrap();
+    wait_at_limit(pool, e, needed).await.unwrap();
+    job.stop(AT_LIMIT).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn an_approval_raises_the_limit_once_and_requeues_the_write() {
+    const STEP: u128 = 100_000_000 * GWEI; // 0.1 ETH
+    let t = test_db(Database::Voting).await;
+    let (e, other) = (election_id(1), election_id(2));
+    add_election(&t.pool, &e).await;
+    add_election(&t.pool, &other).await;
+    assert_eq!(limit(&t.pool, &e).await.unwrap(), None);
+
+    // The first write makes the row; a later one keeps the limit it finds.
+    let first = limit_or(&t.pool, &e, 0).await.unwrap();
+    assert_eq!(first, Limit::default());
+    assert_eq!(limit_or(&t.pool, &e, STEP).await.unwrap(), first);
+    limit_or(&t.pool, &other, STEP).await.unwrap();
+
+    // Not waiting: there is nothing to approve.
+    let mut conn = t.pool.acquire().await.unwrap();
+    assert_eq!(allow_more(&mut conn, &e, 0, STEP).await.unwrap(), None);
+
+    stopped_write(&t.pool, &e, 3 * STEP).await;
+    stopped_write(&t.pool, &other, STEP).await;
+    assert!(take(&t.pool, &JobKind::ALL).await.unwrap().is_none());
+    assert_eq!(waiting_at_limit(&t.pool).await.unwrap().len(), 2);
+
+    // Another limit than the one shown: refused, nothing changes.
+    assert_eq!(allow_more(&mut conn, &e, STEP, STEP).await.unwrap(), None);
+    // The right one counts; pressing the button twice does not count twice.
+    assert_eq!(
+        allow_more(&mut conn, &e, 0, STEP).await.unwrap(),
+        Some(STEP)
+    );
+    assert_eq!(allow_more(&mut conn, &e, 0, STEP).await.unwrap(), None);
+    assert_eq!(allow_more(&mut conn, &e, STEP, STEP).await.unwrap(), None);
+    // Only this election's write runs again; the other one still waits.
+    let job = take(&t.pool, &JobKind::ALL).await.unwrap().unwrap();
+    assert_eq!(job.attempts(), 0);
+    job.complete().await.unwrap();
+    assert!(take(&t.pool, &JobKind::ALL).await.unwrap().is_none());
+    assert_eq!(waiting_at_limit(&t.pool).await.unwrap(), vec![other]);
+
+    // Only Sepolia fees count as spent.
+    let mut fee = tx(1, "register", 100_000, 3 * GWEI);
+    record_chain_tx(&t.pool, &e, &fee).await.unwrap();
+    fee.profile = "sepolia".into();
+    fee.tx_hash[0] = 2;
+    record_chain_tx(&t.pool, &e, &fee).await.unwrap();
+    let now = limit(&t.pool, &e).await.unwrap().unwrap();
+    assert_eq!(
+        now,
+        Limit {
+            limit_wei: STEP,
+            spent_wei: fee.fee_wei,
+            needed_wei: None
+        }
+    );
+    assert_eq!(now.remaining_wei(), STEP - fee.fee_wei);
+    drop(conn);
+    t.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn limits_that_break_the_rules_are_refused() {
+    let t = test_db(Database::Voting).await;
+    let e = election_id(1);
+    add_election(&t.pool, &e).await;
+    for (election, wei, state) in [
+        (&e, "-1", CHECK_VIOLATION),
+        (&e, "0.5", CHECK_VIOLATION),
+        (&election_id(9), "1", FOREIGN_KEY_VIOLATION),
+    ] {
+        let refused = sqlx::query(
+            "INSERT INTO spending_limits (election_id, limit_wei) VALUES ($1, $2::numeric)",
+        )
+        .bind(election)
+        .bind(wei)
+        .execute(&t.pool)
+        .await;
+        assert_sql_state(refused, state);
     }
     t.cleanup().await.unwrap();
 }

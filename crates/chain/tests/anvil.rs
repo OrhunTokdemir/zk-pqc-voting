@@ -12,7 +12,9 @@
 //! - the mainnet profile does not run without its caps, flags, a terminal and the typed word, even
 //!   against a node that says it is chain 1; with all of them it signs through `cast` (keystore);
 //! - nullifiers in both modes, with resume and the checks of the reader;
-//! - the anvil-fork preview copies a local Anvil and sends nothing to it.
+//! - the anvil-fork preview copies a local Anvil and sends nothing to it;
+//! - a node that dropped its old events: a cut-off write still resumes from what the node has, and the plan says
+//!   from which block on.
 
 use std::path::{Path, PathBuf};
 
@@ -231,7 +233,7 @@ async fn budget_cuts_a_write_off_and_the_next_run_resumes() {
     let err = writer::write_packet(&chain, &c, plan, &policy)
         .await
         .unwrap_err();
-    assert!(matches!(err, Error::Refused(_)), "{err}");
+    assert!(matches!(err, Error::OverBudget { .. }), "{err}");
 
     // The next run keeps the pointers already written (checked against their chunks) and finishes.
     let resumed = writer::plan_packet(&chain, &c, &id, bytes.clone())
@@ -250,6 +252,110 @@ async fn budget_cuts_a_write_off_and_the_next_run_resumes() {
         .await
         .unwrap();
     assert_eq!(read.bytes, bytes);
+}
+
+/// A JSON-RPC proxy on 127.0.0.1 in front of `upstream` that has no events of blocks before `first`, like a
+/// pruned public node (EIP-4444): `eth_getLogs` from an earlier block gets error 4444, the rest passes.
+async fn pruned_node(upstream: String, first: u64) -> String {
+    use http_body_util::{BodyExt, Full};
+    use hyper::body::{Bytes as Body, Incoming};
+    use hyper::{Request, Response};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let client = alloy::transports::http::reqwest::Client::new();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (client, upstream) = (client.clone(), upstream.clone());
+            let serve = hyper::service::service_fn(move |req: Request<Incoming>| {
+                let (client, upstream) = (client.clone(), upstream.clone());
+                async move {
+                    let body = req.into_body().collect().await.unwrap().to_bytes();
+                    let call: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                    let from = call["params"][0]["fromBlock"]
+                        .as_str()
+                        .and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok());
+                    let gone = call["method"] == "eth_getLogs" && from.is_some_and(|b| b < first);
+                    let answer = if gone {
+                        Body::from(
+                            serde_json::json!({"jsonrpc": "2.0", "id": call["id"], "error":
+                                {"code": 4444, "message": "pruned history unavailable"}})
+                            .to_string(),
+                        )
+                    } else {
+                        let r = client.post(&upstream).body(body.to_vec());
+                        let r = r.header("content-type", "application/json").send().await;
+                        r.unwrap().bytes().await.unwrap()
+                    };
+                    Ok::<_, std::convert::Infallible>(Response::new(Full::new(answer)))
+                }
+            });
+            tokio::spawn(
+                hyper::server::conn::http1::Builder::new()
+                    .serve_connection(hyper_util::rt::TokioIo::new(stream), serve),
+            );
+        }
+    });
+    url
+}
+
+#[tokio::test]
+#[ignore = "needs anvil and forge build (make test-chain)"]
+async fn a_write_resumes_on_a_node_without_old_events() {
+    let anvil = spawn(Fork::Osaka, &[]);
+    let direct = connect(&anvil, 0, Fork::Osaka).await;
+    let c = contracts::deploy_all(&direct, &out_dir()).await.unwrap();
+    // The deployment is far behind what the node keeps, as on Sepolia after a day and a half.
+    let mine = |n: u64| {
+        let p = direct.provider().clone();
+        async move {
+            p.raw_request::<_, ()>("anvil_mine".into(), [n])
+                .await
+                .unwrap()
+        }
+    };
+    mine(25_000).await;
+    let id = ElectionId::random().unwrap();
+    let bytes = packet(id, 150_000, 2); // 7 chunks
+    let whole = writer::plan_packet(&direct, &c, &id, bytes.clone())
+        .await
+        .unwrap();
+    assert_eq!(whole.history_from, None, "this node has every event");
+
+    let kept_from = direct.provider().get_block_number().await.unwrap() - 3_000;
+    let url = pruned_node(anvil.endpoint(), kept_from).await;
+    let key: PrivateKeySigner = anvil.keys()[0].clone().into();
+    let pruned = Chain::connect_with(&Secret::new(url), 31_337, Fork::Osaka, Some(key))
+        .await
+        .unwrap();
+    // The first transaction goes through, the budget stops the second.
+    let plan = writer::plan_packet(&pruned, &c, &id, bytes.clone())
+        .await
+        .unwrap();
+    let from = plan.history_from.expect("the node said its history is cut");
+    assert!((kept_from..kept_from + 500).contains(&from), "{from}");
+    let price = pruned.gas_price().await.unwrap();
+    let first = u128::from(plan.batches[0].1) * price;
+    let mut policy = unlimited();
+    policy.budget_wei = Some(zk_pqc_voting_chain::guard::margin(first));
+    let err = writer::write_packet(&pruned, &c, plan, &policy).await;
+    assert!(matches!(err, Err(Error::OverBudget { .. })), "{err:?}");
+    // Its two chunks are recent, so they are found: nothing is paid twice.
+    let resumed = writer::plan_packet(&pruned, &c, &id, bytes.clone())
+        .await
+        .unwrap();
+    assert_eq!((resumed.found.len(), resumed.batches.len()), (2, 3));
+    writer::write_packet(&pruned, &c, resumed, &unlimited())
+        .await
+        .unwrap();
+    let read = reader::read_packet(&pruned, &c, pruned.sender().unwrap(), &id)
+        .await
+        .unwrap();
+    assert_eq!(read.bytes, bytes);
+    // The wallet page's list shows what the node still has instead of failing.
+    let recent = reader::recent_transactions(&pruned, &c, pruned.sender().unwrap(), 50)
+        .await
+        .unwrap();
+    assert_eq!(recent.len(), 5);
 }
 
 #[tokio::test]
@@ -276,7 +382,7 @@ async fn budget_and_price_cap_refuse_before_anything_is_sent() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&err, Error::Refused(m) if m.contains("budget")),
+        matches!(&err, Error::OverBudget { message, .. } if message.contains("budget")),
         "{err}"
     );
     assert_eq!(state(&chain, me).await, before);
@@ -642,6 +748,27 @@ async fn fork_preview_sends_nothing_to_the_source() {
     .unwrap();
     std::fs::remove_dir_all(&empty).unwrap();
     assert!(report.deployed_fresh);
+    // The same writes on an empty chain under the same rules take about the same gas: the figures for a network
+    // that is not copied (mainnet's rules) come from there. The packet's bytes are the same; the difference is
+    // the election id's zero bytes in the calldata.
+    let empty_chain = preview::Preview::empty(Fork::Osaka, &out_dir())
+        .await
+        .unwrap();
+    assert_eq!(empty_chain.deployment.as_ref().unwrap().txs.len(), 3);
+    assert!(
+        empty_chain
+            .deployment
+            .as_ref()
+            .unwrap()
+            .txs
+            .iter()
+            .all(|t| t.kind == "deploy")
+    );
+    let same = empty_chain
+        .write_packet(&id, packet(id, 50_000, 4))
+        .await
+        .unwrap();
+    assert!(same.gas().abs_diff(report.packet.gas()) < 5_000);
     assert_eq!(report.chain_id, 31_337);
     assert!(report.packet.gas() > 0 && report.nullifiers.gas() > 0);
     assert!(report.cost_wei() > 0);

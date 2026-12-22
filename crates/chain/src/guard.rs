@@ -11,6 +11,9 @@
 //!   `--max-gas-price`, both within those caps, a terminal, and the word `mainnet` typed in (`--yes` does
 //!   not count). Only the project owner runs it.
 //!
+//! An election written by the aggregator's loop on Sepolia has a limit of its own in the voting database, which
+//! the owner raises step by step (docs/decisions.md, "Sepolia harcama sınırı"): [`Policy::sepolia_with_limit`].
+//!
 //! The writer then checks before **every** transaction: the node's current gas price is within the cap,
 //! and what was spent so far plus the next estimate (with a 20 % margin) is within the budget.
 
@@ -155,6 +158,27 @@ impl Policy {
         })
     }
 
+    /// Sepolia with `remaining_wei` still to spend: what an election's limit in the database leaves. The owner
+    /// approved that amount on the terminal or in the panel, so nothing is asked again, and it may be above
+    /// `SEPOLIA_BUDGET_ETH` (each approval adds one such step). The gas price cap of the configuration holds.
+    pub fn sepolia_with_limit(settings: &Settings, remaining_wei: u128) -> Result<Self, Error> {
+        // The configuration's own checks first: CI, a budget or a price cap of 0.
+        let base = Self::new(settings, EthProfile::Sepolia, Flags::default())?;
+        Ok(Self {
+            budget_wei: Some(remaining_wei),
+            question: Question::None,
+            ..base
+        })
+    }
+
+    /// The policy for what comes after `spent_wei` was spent under it: the budget is what is left.
+    pub fn after(&self, spent_wei: u128) -> Self {
+        Self {
+            budget_wei: self.budget_wei.map(|b| b.saturating_sub(spent_wei)),
+            ..self.clone()
+        }
+    }
+
     /// No limits and no question (tests, measurements on a local Anvil).
     pub fn unlimited(profile: EthProfile) -> Self {
         Self {
@@ -182,13 +206,16 @@ impl Policy {
     pub fn check_cost(&self, gas: u64, price_wei: u128, spent_wei: u128) -> Result<u128, Error> {
         let cost = margin(u128::from(gas).saturating_mul(price_wei));
         match self.budget_wei {
-            Some(budget) if spent_wei.saturating_add(cost) > budget => Err(refused(format!(
-                "estimated cost {} ETH (with 20% margin, {} ETH already spent) is above the budget of {} ETH; \
-                 nothing more was sent",
-                units::format(cost, units::ETH),
-                units::format(spent_wei, units::ETH),
-                units::format(budget, units::ETH)
-            ))),
+            Some(budget) if spent_wei.saturating_add(cost) > budget => Err(Error::OverBudget {
+                message: format!(
+                    "estimated cost {} ETH (with 20% margin, {} ETH already spent) is above the budget of {} ETH; \
+                     nothing more was sent",
+                    units::format(cost, units::ETH),
+                    units::format(spent_wei, units::ETH),
+                    units::format(budget, units::ETH)
+                ),
+                needed_wei: cost,
+            }),
             _ => Ok(cost),
         }
     }
@@ -319,12 +346,36 @@ mod tests {
         assert!(p.check_price(2 * GWEI + 1).is_err());
         // 5 M gas at 1 gwei = 0.005 ETH, +20 % = 0.006 ETH: fits 0.01 ETH, not after 0.005 ETH spent.
         assert_eq!(p.check_cost(5_000_000, GWEI, 0).unwrap(), 6 * ETH / 1000);
-        assert!(p.check_cost(5_000_000, GWEI, 5 * ETH / 1000).is_err());
+        assert!(matches!(
+            p.check_cost(5_000_000, GWEI, 5 * ETH / 1000),
+            Err(Error::OverBudget { needed_wei, .. }) if needed_wei == 6 * ETH / 1000
+        ));
         assert!(
             Policy::unlimited(EthProfile::Anvil)
                 .check_cost(u64::MAX, u128::MAX, u128::MAX)
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn an_approved_limit_replaces_the_budget_but_not_the_price_cap() {
+        let s = settings(&[], false).unwrap(); // 0.1 ETH, 10 gwei
+        // Two approved steps, 0.05 ETH of them spent: 0.15 ETH is left, more than one step.
+        let p = Policy::sepolia_with_limit(&s, 150 * ETH / 1000).unwrap();
+        assert_eq!(p.budget_wei, Some(150 * ETH / 1000));
+        assert_eq!(p.max_fee_wei, Some(10 * GWEI));
+        assert!(p.confirm("x", &mut NoTerminal).is_ok()); // approved before
+        // Two writes under one policy share its budget.
+        assert_eq!(p.after(ETH / 10).budget_wei, Some(50 * ETH / 1000));
+        assert_eq!(p.after(ETH).budget_wei, Some(0));
+        // Nothing approved: every cost above 0 is over the limit.
+        let none = Policy::sepolia_with_limit(&s, 0).unwrap();
+        assert!(none.check_cost(1, 1, 0).is_err());
+        // Never under CI, and not while Sepolia is switched off in the configuration.
+        let ci = settings(&[], true).unwrap();
+        assert!(Policy::sepolia_with_limit(&ci, ETH).is_err());
+        let off = settings(&[("SEPOLIA_BUDGET_ETH", "0")], false).unwrap();
+        assert!(Policy::sepolia_with_limit(&off, ETH).is_err());
     }
 
     #[test]

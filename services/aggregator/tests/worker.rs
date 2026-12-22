@@ -11,6 +11,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use alloy::node_bindings::{Anvil, AnvilInstance};
 use alloy::signers::local::PrivateKeySigner;
@@ -71,6 +72,11 @@ fn institution() -> EthAddress {
 }
 
 fn settings(rpc: &str) -> Settings {
+    settings_with(rpc, &[])
+}
+
+/// [`settings`], with some keys set otherwise.
+fn settings_with(rpc: &str, over: &[(&str, &str)]) -> Settings {
     let map: std::collections::BTreeMap<&str, &str> = [
         ("ETH_PROFILE", "anvil"),
         ("ANVIL_RPC_URL", rpc),
@@ -83,6 +89,7 @@ fn settings(rpc: &str) -> Settings {
         ("NULLIFIER_MODE", "batch"),
     ]
     .into_iter()
+    .chain(over.iter().copied())
     .collect();
     Settings::from_lookup(false, |k| map.get(k).map(|v| (*v).to_owned())).unwrap()
 }
@@ -96,15 +103,21 @@ struct ChainEnv {
 }
 
 async fn chain_env(root: &Path) -> ChainEnv {
+    chain_env_as(root, 31_337, Fork::Osaka).await
+}
+
+/// [`chain_env`] on an Anvil that says it is chain `chain_id`, under `fork`'s rules.
+async fn chain_env_as(root: &Path, chain_id: u64, fork: Fork) -> ChainEnv {
     let anvil = Anvil::new()
-        .args(["--hardfork", "osaka", "--gas-limit", "60000000"])
+        .chain_id(chain_id)
+        .args(["--hardfork", fork.as_str(), "--gas-limit", "60000000"])
         .try_spawn()
         .expect("anvil (scripts/install-tools foundry)");
     let signer: PrivateKeySigner = anvil.keys()[0].clone().into();
     let chain = Chain::connect_with(
         &ChainSecret::new(anvil.endpoint()),
-        31_337,
-        Fork::Osaka,
+        chain_id,
+        fork,
         Some(signer),
     )
     .await
@@ -113,11 +126,15 @@ async fn chain_env(root: &Path) -> ChainEnv {
     let c = contracts::deploy_all(&chain, &out).await.unwrap();
     let deployments = root.join("deployments");
     std::fs::create_dir_all(&deployments).unwrap();
-    let mut json = serde_json::json!({ "block": c.from_block, "chain_id": 31_337 });
+    let mut json = serde_json::json!({ "block": c.from_block, "chain_id": chain_id });
     for (name, a) in c.named() {
         json[name] = serde_json::Value::String(a.to_string());
     }
-    std::fs::write(deployments.join("31337.json"), json.to_string()).unwrap();
+    std::fs::write(
+        deployments.join(format!("{chain_id}.json")),
+        json.to_string(),
+    )
+    .unwrap();
     ChainEnv {
         settings: settings(&anvil.endpoint()),
         paths: Paths {
@@ -144,6 +161,11 @@ struct Election {
 
 impl Election {
     fn new(n: u8, group_size: u16, contracts: Option<&Contracts>) -> Self {
+        Self::on(EthProfile::Anvil, n, group_size, contracts)
+    }
+
+    /// An election whose manifest names `profile`'s chain.
+    fn on(profile: EthProfile, n: u8, group_size: u16, contracts: Option<&Contracts>) -> Self {
         let id = ElectionId::random().unwrap();
         let admin = key(2);
         let voters: Vec<Secret> = (0..n).map(|i| Secret::from_bytes([40 + i; 32])).collect();
@@ -154,7 +176,9 @@ impl Election {
         let eligibility = MerkleTree::build_sorted(leaves.clone(), DEPTH.into()).unwrap();
         let commitments = voters.iter().map(|s| s.commitment(&id).0).collect();
         let voting = MerkleTree::build_sorted(commitments, DEPTH.into()).unwrap();
-        let manifest = manifest(id, &admin, group_size, contracts);
+        let mut manifest = manifest(id, &admin, group_size, contracts);
+        manifest.ethereum.profile = profile;
+        manifest.ethereum.chain_id = profile.allowed_chain_ids()[0];
         let eligibility_root = Signed::sign(
             EligibilityRoot {
                 election_id: id,
@@ -361,6 +385,8 @@ fn worker(
         pool: pool.clone(),
         settings,
         eth_profile: profile,
+        sepolia_approved: false,
+        retry_wait: Duration::from_millis(1),
         paths,
         results_dir: root.join("results"),
         memory_budget_gb: 12.0,
@@ -491,18 +517,14 @@ async fn refusals_leave_a_fixed_word_and_change_nothing() {
         .execute(&db.pool)
         .await
         .unwrap();
+    // Sepolia switched off in the configuration (no network is reached); mainnet and the fork never.
+    let off = settings_with("http://127.0.0.1:9", &[("SEPOLIA_BUDGET_ETH", "0")]);
     for profile in [
         EthProfile::Sepolia,
         EthProfile::Mainnet,
         EthProfile::AnvilFork,
     ] {
-        let (other, _) = worker(
-            &db.pool,
-            settings("http://127.0.0.1:9"),
-            paths.clone(),
-            &root,
-            profile,
-        );
+        let (other, _) = worker(&db.pool, off.clone(), paths.clone(), &root, profile);
         enqueue(&db.pool, JobKind::ChainWrite, &empty).await;
         assert_eq!(
             run_one(&other).await.as_deref(),
@@ -885,6 +907,201 @@ async fn an_election_without_a_ballot_reaches_the_chain() {
     .await
     .unwrap();
     assert_eq!((item, done), (folder.packet, true));
+    std::fs::remove_dir_all(&root).unwrap();
+    db.cleanup().await.unwrap();
+}
+
+/// Answers every question with the same word and counts them.
+struct Says(&'static str, u32);
+
+impl zkv_chain::Confirm for Says {
+    fn ask(&mut self, _: &str) -> Option<String> {
+        self.1 += 1;
+        Some(self.0.to_owned())
+    }
+}
+
+/// The Sepolia limit (docs/decisions.md, "Sepolia harcama sınırı") on a local Anvil that says it is chain
+/// 11155111: without an approval nothing is sent and the job waits; each approval adds one step; then the
+/// write goes through and is recorded as Sepolia spending. An approved run starts with one step and ends at
+/// the limit.
+#[tokio::test]
+#[ignore = "needs PostgreSQL, anvil and forge build (make test-aggregator)"]
+async fn a_sepolia_write_waits_for_the_owner_at_its_limit() {
+    use std::os::unix::fs::PermissionsExt;
+    use zk_pqc_voting_aggregator::allow;
+    use zkv_db::spending::{self, AT_LIMIT};
+    const ETH: u128 = 1_000_000_000_000_000_000;
+
+    let db = TestDb::new(Database::Voting).await.unwrap();
+    let root = scratch("sepolia");
+    let chain = chain_env_as(&root, 11_155_111, Fork::Amsterdam).await;
+    // Anvil's public test key as the Sepolia wallet file.
+    let key_file = root.join("wallet");
+    std::fs::write(&key_file, ANVIL_KEY).unwrap();
+    std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let rpc = chain._anvil.endpoint();
+    let sepolia = |budget: &str| {
+        settings_with(
+            "http://127.0.0.1:9",
+            &[
+                ("ETH_PROFILE", "sepolia"),
+                ("SEPOLIA_RPC_URL", &rpc),
+                ("SEPOLIA_PRIVATE_KEY_FILE", key_file.to_str().unwrap()),
+                ("SEPOLIA_BUDGET_ETH", budget),
+            ],
+        )
+    };
+    let blocks = || async {
+        use zkv_chain::alloy::providers::Provider;
+        let url = ChainSecret::new(rpc.clone());
+        Chain::connect_with(&url, 11_155_111, Fork::Amsterdam, None)
+            .await
+            .unwrap()
+            .provider()
+            .get_block_number()
+            .await
+            .unwrap()
+    };
+    // Nobody voted: a signed all-zero result, no proof to compute.
+    let signed_election = || async {
+        let e = Election::on(EthProfile::Sepolia, 3, 4, Some(&chain.contracts));
+        e.insert(&db.pool, "counting").await;
+        publish_list(&db.pool, &e, &[]).await;
+        let (w, lines) = worker(
+            &db.pool,
+            sepolia("0.1"),
+            chain.paths.clone(),
+            &root,
+            EthProfile::Sepolia,
+        );
+        enqueue(&db.pool, JobKind::Aggregate, &e).await;
+        assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+        let result = ElectionResult {
+            election_id: e.id,
+            tally: vec![0, 0, 0],
+            eligible: 3,
+            commitments: 3,
+            valid_ballots: 0,
+            receipt_commitment: Digest::from_bytes(&[0; 32]).unwrap(),
+        };
+        sqlx::query("UPDATE results SET signed_result = $2 WHERE election_id = $1")
+            .bind(e.key())
+            .bind(to_canonical_bytes(&Signed::sign(result, &e.admin).unwrap()).unwrap())
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        enqueue(&db.pool, JobKind::ChainWrite, &e).await;
+        (e, w, lines)
+    };
+    let job = || async {
+        sqlx::query_as::<_, (bool, Option<String>)>(
+            "SELECT failed, last_error FROM jobs WHERE kind = 'chain_write'",
+        )
+        .fetch_optional(&db.pool)
+        .await
+        .unwrap()
+    };
+    let at_limit = Some((true, Some(AT_LIMIT.to_owned())));
+
+    // Not approved: nothing is allowed, nothing is sent, and the job says what it needs.
+    let (e, w, lines) = signed_election().await;
+    let before = blocks().await;
+    assert!(worker::process_one(&w).await.unwrap());
+    assert_eq!(job().await, at_limit, "{:?}", lines.lock().unwrap());
+    let limit = spending::limit(&db.pool, &e.key()).await.unwrap().unwrap();
+    assert_eq!((limit.limit_wei, limit.spent_wei), (0, 0));
+    let needed = limit.needed_wei.unwrap();
+    assert!((1..ETH / 10).contains(&needed), "{needed}");
+    assert_eq!(blocks().await, before);
+
+    // The terminal question: any other word than "evet" changes nothing.
+    let mut out = Vec::new();
+    let mut no = Says("yes", 0);
+    assert!(
+        !allow::ask(&db.pool, ETH / 10, &mut no, &mut out)
+            .await
+            .unwrap()
+    );
+    assert_eq!(no.1, 1);
+    assert_eq!(job().await, at_limit);
+    assert_eq!(
+        spending::limit(&db.pool, &e.key()).await.unwrap(),
+        Some(limit)
+    );
+    // A step smaller than what is needed: the job runs again and waits again, still nothing sent.
+    let mut yes = Says("evet", 0);
+    assert!(allow::ask(&db.pool, 1, &mut yes, &mut out).await.unwrap());
+    assert!(worker::process_one(&w).await.unwrap());
+    assert_eq!(job().await, at_limit);
+    assert_eq!(blocks().await, before);
+    // Enough: written, read back, recorded as Sepolia spending within the limit.
+    assert!(
+        allow::ask(&db.pool, ETH / 10, &mut yes, &mut out)
+            .await
+            .unwrap()
+    );
+    assert!(worker::process_one(&w).await.unwrap());
+    assert_eq!(job().await, None, "{:?}", lines.lock().unwrap());
+    let done = spending::limit(&db.pool, &e.key()).await.unwrap().unwrap();
+    assert_eq!((done.limit_wei, done.needed_wei), (ETH / 10 + 1, None));
+    assert!(done.spent_wei > 0 && done.spent_wei <= done.limit_wei);
+    let spent = spending::election_spending(&db.pool, &e.key())
+        .await
+        .unwrap();
+    assert!(spent.transactions.iter().all(|t| t.profile == "sepolia"));
+    // Nothing waits any more: no question.
+    assert!(
+        !allow::ask(&db.pool, ETH / 10, &mut yes, &mut out)
+            .await
+            .unwrap()
+    );
+    assert_eq!(yes.1, 2);
+
+    // Approved on the terminal, with a budget that is too small: the loop itself ends at the limit.
+    let (e2, mut w2, _) = signed_election().await;
+    w2.settings = sepolia("0.000000000000000001");
+    w2.sepolia_approved = true;
+    let pool = db.pool.clone();
+    tokio::time::timeout(Duration::from_secs(60), worker::run(Arc::new(w2)))
+        .await
+        .expect("the loop ends")
+        .unwrap();
+    let limit = spending::limit(&pool, &e2.key()).await.unwrap().unwrap();
+    assert_eq!(limit.limit_wei, 1);
+    assert!(limit.needed_wei.is_some());
+    sqlx::query("DELETE FROM jobs WHERE kind = 'chain_write'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Approved with enough: written without another question.
+    let (e3, mut w3, lines) = signed_election().await;
+    w3.sepolia_approved = true;
+    assert!(worker::process_one(&w3).await.unwrap());
+    assert_eq!(job().await, None, "{:?}", lines.lock().unwrap());
+    let limit = spending::limit(&pool, &e3.key()).await.unwrap().unwrap();
+    assert_eq!(limit.limit_wei, ETH / 10);
+
+    // A node that does not answer is another failure: tried again, with no change of the limit.
+    let (e4, mut w4, _) = signed_election().await;
+    w4.settings = settings_with(
+        "http://127.0.0.1:9",
+        &[
+            ("ETH_PROFILE", "sepolia"),
+            ("SEPOLIA_RPC_URL", "http://127.0.0.1:9"),
+            ("SEPOLIA_PRIVATE_KEY_FILE", key_file.to_str().unwrap()),
+        ],
+    );
+    assert!(worker::process_one(&w4).await.unwrap());
+    // Not marked failed: it is tried again.
+    assert_eq!(
+        job().await,
+        Some((false, Some("chain_write_failed".to_owned())))
+    );
+    let limit = spending::limit(&pool, &e4.key()).await.unwrap().unwrap();
+    assert_eq!((limit.limit_wei, limit.needed_wei), (0, None));
+
     std::fs::remove_dir_all(&root).unwrap();
     db.cleanup().await.unwrap();
 }

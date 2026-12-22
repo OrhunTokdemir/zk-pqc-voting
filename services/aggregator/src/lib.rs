@@ -9,6 +9,7 @@
 //!   (write, read back, preview); the loop calls the same code.
 //! - [`metrics`]: the loop's metrics on the `/metrics` listener.
 
+pub mod allow;
 pub mod chain_cmd;
 pub mod metrics;
 pub mod recount;

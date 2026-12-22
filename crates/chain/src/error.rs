@@ -10,6 +10,14 @@ pub enum Error {
     /// A guard said no (budget, price cap, confirmation, wrong chain). Nothing was sent.
     #[error("refused: {0}")]
     Refused(String),
+    /// The next writes would pass the spending limit. Nothing more was sent; what was sent before is on the
+    /// chain, and a later run goes on from there once the limit is higher.
+    #[error("refused: {message}")]
+    OverBudget {
+        message: String,
+        /// What the remaining writes are estimated to cost, wei (gas × current price, with the margin).
+        needed_wei: u128,
+    },
     /// The node or the transport failed; the message is redacted.
     #[error("rpc: {0}")]
     Rpc(String),

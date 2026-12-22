@@ -17,7 +17,7 @@ use crate::client::Chain;
 use crate::contracts::Contracts;
 use crate::contracts::bindings::{INullifierRegistry, IProofRegistry};
 use crate::writer::{
-    LOG_WINDOW, election_key, logs, packet_sha256, sha256_chain, sort_nullifiers, view,
+    election_key, kept_window, logs, packet_sha256, sha256_chain, sort_nullifiers, view,
 };
 
 /// A packet read back and checked.
@@ -190,7 +190,7 @@ pub struct WriterTx {
     pub fee_wei: Option<u128>,
 }
 
-/// How many windows of [`LOG_WINDOW`] blocks [`recent_transactions`] looks back (about a week on
+/// How many windows of [`crate::writer::LOG_WINDOW`] blocks [`recent_transactions`] looks back (about a week on
 /// Sepolia): a screen that is refreshed often must not read the whole chain.
 const RECENT_WINDOWS: u64 = 5;
 
@@ -208,17 +208,17 @@ pub async fn recent_transactions(
         .await
         .map_err(|e| chain.rpc(e))?;
     let addresses: Vec<Address> = contracts.named().iter().map(|(_, a)| *a).collect();
+    // Every event of the three contracts has the writer as its first indexed field.
+    let filter = Filter::new().address(addresses).topic1(writer.into_word());
     let mut found: Vec<WriterTx> = Vec::new();
     let mut end = latest;
     for _ in 0..RECENT_WINDOWS {
-        let start = end.saturating_sub(LOG_WINDOW - 1).max(contracts.from_block);
-        let filter = Filter::new()
-            .address(addresses.clone())
-            // Every event of the three contracts has the writer as its first indexed field.
-            .topic1(writer.into_word())
-            .from_block(start)
-            .to_block(end);
-        let logs = provider.get_logs(&filter).await.map_err(|e| chain.rpc(e))?;
+        // A public node drops old events: what it still has is what there is to show.
+        let Some((logs, start)) =
+            kept_window(chain, &filter, contracts.from_block, end, latest).await?
+        else {
+            break;
+        };
         for log in logs.iter().rev() {
             let (Some(hash), Some(block)) = (log.transaction_hash, log.block_number) else {
                 continue;

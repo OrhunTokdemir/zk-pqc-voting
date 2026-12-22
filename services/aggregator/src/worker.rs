@@ -20,8 +20,13 @@
 //!   the proofs below the final one as `layer-proof` Arweave items and the packet as the `aggregate-proof`
 //!   item, and sets `results.chain_done`.
 //!
-//! In this loop only the `anvil` profile writes to a chain: Sepolia belongs to phase 14's trial runs and
-//! mainnet to the project owner's own command (`aggregator chain write --network mainnet`).
+//! The loop writes to `anvil` freely and to `sepolia` only within a limit the project owner approved
+//! (docs/decisions.md, "Sepolia harcama sınırı"; `spending_limits`, migration 0010): an election starts with
+//! nothing allowed, or with one step of `SEPOLIA_BUDGET_ETH` when the run was approved on the terminal
+//! (`aggregator run --allow-sepolia`, started by scripts/e2e after its question). At the limit the job stops,
+//! what it needs is noted, and the owner allows one more step in the panel or with `aggregator allow-more`.
+//! Mainnet is never written from the loop: that is the owner's own command (`aggregator chain write --network
+//! mainnet`).
 //!
 //! Both jobs can run again after a crash: the folder is written to a temporary name and renamed, the
 //! result row and the Arweave item exist once, and the chain write sends only what the chain lacks.
@@ -39,7 +44,7 @@ use zkv_api::publication::{
 };
 use zkv_api::{API_VERSION, ProofBytes};
 use zkv_chain::guard::NoTerminal;
-use zkv_chain::{Flags, Settings};
+use zkv_chain::{Policy, Settings};
 use zkv_circuits::aggregate::serialize_agg;
 use zkv_circuits::ballot::{Ballot, ElectionShape};
 use zkv_circuits::election::{
@@ -52,9 +57,10 @@ use zkv_core::manifest::SignedManifest;
 use zkv_core::profile::EthProfile;
 use zkv_core::statement::{EligibilityRoot, Signed, VotingRoot};
 use zkv_core::{ChainPacket, ElectionId, Nullifier, Vote};
+use zkv_db::spending::{self, AT_LIMIT};
 use zkv_db::{Job, JobKind, Waiter};
 
-use crate::chain_cmd::{self, Command, NULLIFIERS, Paths, SIGNED_RESULT};
+use crate::chain_cmd::{self, NULLIFIERS, Paths, SIGNED_RESULT};
 use crate::metrics::{
     AGGREGATION, AGGREGATION_GROUP, AGGREGATION_MERGE, AGGREGATION_PEAK_RSS, JOB_DURATION,
     JOB_RETRIES, group_size_label,
@@ -114,8 +120,14 @@ pub struct Worker {
     pub pool: PgPool,
     /// Chain settings (crates/chain), for the `chain_write` job.
     pub settings: Settings,
-    /// The Ethereum profile of this deployment (`ETH_PROFILE`); only `anvil` is written from the loop.
+    /// The Ethereum profile of this deployment (`ETH_PROFILE`): `anvil`, or `sepolia` within approved limits.
     pub eth_profile: EthProfile,
+    /// The owner approved this run's Sepolia writes on the terminal: an election starts with one step of
+    /// `SEPOLIA_BUDGET_ETH` allowed, and the loop ends at the limit so that the terminal can ask. `false`: the
+    /// loop goes on with other jobs and the approval comes from the panel.
+    pub sepolia_approved: bool,
+    /// The wait before a failed Sepolia write is tried again, doubled with every attempt ([`RETRY_WAIT`]).
+    pub retry_wait: Duration,
     pub paths: Paths,
     /// `AGGREGATOR_RESULTS_PATH`: one folder per election.
     pub results_dir: PathBuf,
@@ -127,6 +139,9 @@ pub struct Worker {
     /// Where progress lines go (never an N_e, a vote or a proof).
     pub log: Arc<dyn Fn(&str) + Send + Sync>,
 }
+
+/// One Sepolia block and a little more: a public node may be a block behind, or refuse for a while.
+pub const RETRY_WAIT: Duration = Duration::from_secs(15);
 
 /// Progress lines on stderr, prefixed with the program name.
 pub fn stderr_log() -> Arc<dyn Fn(&str) + Send + Sync> {
@@ -174,12 +189,17 @@ pub async fn report_wallet(
     Ok(())
 }
 
-/// Takes jobs one at a time until the process ends.
+/// Takes jobs one at a time until the process ends. Returns `Ok` only with [`Worker::sepolia_approved`], when a
+/// write stopped at its spending limit.
 pub async fn run(worker: Arc<Worker>) -> Result<(), zkv_db::Error> {
     let waiter = Waiter::new(&worker.pool).await?;
     loop {
         match zkv_db::next_job(&worker.pool, &waiter, &KINDS).await {
-            Ok(job) => handle(&worker, job).await,
+            Ok(job) => {
+                if handle(&worker, job).await == Ended::AtLimit && worker.sepolia_approved {
+                    return Ok(());
+                }
+            }
             Err(_) => {
                 (worker.log)("taking a job failed (database); retrying");
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -199,8 +219,18 @@ pub async fn process_one(worker: &Worker) -> Result<bool, zkv_db::Error> {
     }
 }
 
-/// Finishes `job`: completes it, or puts it back with an error kind.
-pub async fn handle(worker: &Worker, mut job: Job) {
+/// How [`handle`] left a job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Done,
+    /// Put back into the queue, or marked `failed` after the last attempt.
+    Retried,
+    /// A chain write that waits for the owner at its spending limit.
+    AtLimit,
+}
+
+/// Finishes `job`: completes it, puts it back with an error kind, or stops it at the spending limit.
+pub async fn handle(worker: &Worker, mut job: Job) -> Ended {
     let started = Instant::now();
     let kind = job.kind();
     let result = match job.payload::<ElectionJob>() {
@@ -214,20 +244,31 @@ pub async fn handle(worker: &Worker, mut job: Job) {
         },
         Err(_) => Err(Failure("bad_payload")),
     };
-    let finished = match result {
-        Ok(()) => job.complete().await,
+    let (ended, finished) = match result {
+        Ok(()) => (Ended::Done, job.complete().await),
+        // Trying again changes nothing: the owner has to allow more first.
+        Err(Failure(AT_LIMIT)) => (Ended::AtLimit, job.stop(AT_LIMIT).await),
         Err(Failure(why)) => {
             (worker.log)(&format!("{kind}: {why}; the job is retried"));
             JOB_RETRIES.inc(&[kind.as_str()]);
-            job.retry(why).await.map(drop)
+            if why == CHAIN_WRITE_FAILED && worker.eth_profile == EthProfile::Sepolia {
+                // A public node that lags or refuses for a while must not use up the attempts at once.
+                tokio::time::sleep(worker.retry_wait * (1 << job.attempts().clamp(0, 4))).await;
+            }
+            (Ended::Retried, job.retry(why).await.map(drop))
         }
     };
     JOB_DURATION.observe(&[kind.as_str()], started.elapsed().as_secs_f64());
     if finished.is_err() {
         // The transaction is rolled back with the connection: the job is taken again later.
         (worker.log)(&format!("{kind}: finishing the job failed (database)"));
+        return Ended::Retried;
     }
+    ended
 }
+
+/// The error word of a chain write that failed for another reason than the limit.
+const CHAIN_WRITE_FAILED: &str = "chain_write_failed";
 
 /// The memory budget for one aggregation: the configured budget, capped by what the system has free
 /// now (`MemAvailable`, Linux), so a busy machine is not pushed into swap.
@@ -634,10 +675,25 @@ async fn chain_write(
         return Ok(()); // written before (a repeated job)
     }
     let signed = signed.ok_or(Failure("not_signed"))?;
-    if worker.eth_profile != EthProfile::Anvil {
-        // Sepolia: phase 14's trial runs; mainnet: the owner's own command. Never from this loop.
-        return Err(Failure("network_not_allowed"));
-    }
+    // What this write may spend. Mainnet: the owner's own command, never this loop.
+    let policy = match worker.eth_profile {
+        EthProfile::Anvil => Policy::unlimited(EthProfile::Anvil),
+        EthProfile::Sepolia => {
+            let first = if worker.sepolia_approved {
+                worker.settings.sepolia_budget_wei
+            } else {
+                0
+            };
+            let limit = spending::limit_or(&worker.pool, &key, first).await?;
+            Policy::sepolia_with_limit(&worker.settings, limit.remaining_wei()).map_err(|e| {
+                (worker.log)(&format!("chain_write {}: {e}", id.to_hex()));
+                Failure("network_not_allowed")
+            })?
+        }
+        EthProfile::Mainnet | EthProfile::AnvilFork => {
+            return Err(Failure("network_not_allowed"));
+        }
+    };
     let dir = hex_dir(worker, id);
     if !dir.is_dir() {
         return Err(Failure("no_result_folder"));
@@ -647,20 +703,13 @@ async fn chain_write(
         Failure("result_folder")
     })?;
 
-    // Exactly `aggregator chain write --network anvil <folder>`: the same checks, the same read-back.
+    // The code of `aggregator chain write --network <profile> <folder>`: the same checks, the same read-back.
     let mut out = Vec::new();
-    let cmd = Command::Write {
-        network: EthProfile::Anvil,
-        flags: Flags {
-            yes: true,
-            ..Flags::default()
-        },
-        dir: dir.clone(),
-    };
     // Its transactions go into chain_transactions at once, through the pool: committed even when this
     // job's own transaction is rolled back, since they were paid for.
-    let written = chain_cmd::run_recording(
-        cmd,
+    let written = chain_cmd::write(
+        &policy,
+        &dir,
         &worker.settings,
         &worker.paths,
         Some(&worker.pool),
@@ -673,7 +722,16 @@ async fn chain_write(
     }
     if let Err(e) = written {
         (worker.log)(&format!("chain_write {}: {e}", id.to_hex()));
-        return Err(Failure("chain_write_failed"));
+        let Some(needed) = e.over_limit else {
+            return Err(Failure(CHAIN_WRITE_FAILED));
+        };
+        // Through the pool, like the transactions: this job's own transaction is rolled back.
+        spending::wait_at_limit(&worker.pool, &key, needed).await?;
+        (worker.log)(&format!(
+            "chain_write {}: waiting at the spending limit; allow more in the panel or with aggregator allow-more",
+            id.to_hex()
+        ));
+        return Err(Failure(AT_LIMIT));
     }
 
     // The packet the chain now holds is the aggregate-proof item on Arweave. The proofs below it go there

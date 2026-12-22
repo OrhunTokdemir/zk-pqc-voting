@@ -17,7 +17,7 @@ use alloy::sol_types::SolInterface;
 use zkv_core::manifest::contract as names;
 
 use crate::Error;
-use crate::client::Chain;
+use crate::client::{Chain, SentTx, Spent, tx_kind};
 use crate::profile::AddressOverrides;
 
 /// Generated from the interface files (the contracts implement exactly these).
@@ -146,6 +146,11 @@ pub fn artifact_bytecode(out_dir: &Path, name: &str) -> Result<Bytes, Error> {
 
 /// Deploys `code` from the chain's signer; returns the new address.
 pub async fn deploy_code(chain: &Chain, code: Bytes) -> Result<Address, Error> {
+    Ok(deploy_tx(chain, "code", code).await?.0)
+}
+
+/// [`deploy_code`], with the transaction it took (`deploy <name>`): for the preview's cost figures.
+async fn deploy_tx(chain: &Chain, name: &str, code: Bytes) -> Result<(Address, SentTx), Error> {
     let tx = TransactionRequest::default()
         .with_from(chain.sender()?)
         .with_deploy_code(code);
@@ -160,25 +165,50 @@ pub async fn deploy_code(chain: &Chain, code: Bytes) -> Result<Address, Error> {
     if !receipt.status() {
         return Err(Error::Reverted("contract deployment".into()));
     }
-    receipt
+    let address = receipt
         .contract_address
-        .ok_or_else(|| Error::Rpc("deployment receipt without a contract address".into()))
+        .ok_or_else(|| Error::Rpc("deployment receipt without a contract address".into()))?;
+    let what = format!("deploy {name}");
+    let tx = SentTx {
+        kind: tx_kind(&what),
+        what,
+        profile: chain.profile_name(),
+        hash: receipt.transaction_hash,
+        gas_used: receipt.gas_used,
+        gas_price_wei: receipt.effective_gas_price,
+        fee_wei: u128::from(receipt.gas_used).saturating_mul(receipt.effective_gas_price),
+    };
+    Ok((address, tx))
 }
 
 /// Deploys the three contracts from Foundry's output: for tests, measurements and the anvil-fork preview.
 pub async fn deploy_all(chain: &Chain, out_dir: &Path) -> Result<Contracts, Error> {
+    Ok(deploy_all_spent(chain, out_dir).await?.0)
+}
+
+/// [`deploy_all`], with its three transactions.
+pub async fn deploy_all_spent(chain: &Chain, out_dir: &Path) -> Result<(Contracts, Spent), Error> {
     let from_block = chain
         .provider()
         .get_block_number()
         .await
         .map_err(|e| chain.rpc(e))?;
-    Ok(Contracts {
-        sstore2_store: deploy_code(chain, artifact_bytecode(out_dir, "SSTORE2Store")?).await?,
-        proof_registry: deploy_code(chain, artifact_bytecode(out_dir, "ProofRegistry")?).await?,
-        nullifier_registry: deploy_code(chain, artifact_bytecode(out_dir, "NullifierRegistry")?)
-            .await?,
+    let mut spent = Spent::default();
+    let mut addresses = [Address::ZERO; 3];
+    let names = ["SSTORE2Store", "ProofRegistry", "NullifierRegistry"];
+    for (address, name) in addresses.iter_mut().zip(names) {
+        let (at, tx) = deploy_tx(chain, name, artifact_bytecode(out_dir, name)?).await?;
+        *address = at;
+        spent.txs.push(tx);
+    }
+    let [sstore2_store, proof_registry, nullifier_registry] = addresses;
+    let contracts = Contracts {
+        nullifier_registry,
+        proof_registry,
+        sstore2_store,
         from_block,
-    })
+    };
+    Ok((contracts, spent))
 }
 
 /// The name of a custom error of our contracts in revert data, when it is one.

@@ -262,6 +262,11 @@ impl Chain {
         self.fork
     }
 
+    /// The profile this connection is labelled with (`anvil`, `sepolia`, …; `unknown` for a bare URL).
+    pub fn profile_name(&self) -> &'static str {
+        self.profile
+    }
+
     /// The node's current gas price (wei).
     pub async fn gas_price(&self) -> Result<u128, Error> {
         self.provider.get_gas_price().await.map_err(|e| self.rpc(e))
