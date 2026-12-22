@@ -1418,6 +1418,12 @@ sırasında üretilir. *İş:* Node. *Karar:* Faz 13, "Cüzdan anahtarlarının 
 
 *İş:* Node. *Karar:* Faz 12, "Prometheus ve Grafana".
 
+### `scripts/test/postgres-settings.test.mjs`
+**Özet:** Postgres hiçbir dayanıklılık ayarı kapatılmadan başlatılıyor (`fsync`, `synchronous_commit`, `full_page_writes`); bütün servislerin bağlantıları, işçinin izin verilen en yüksek eşzamanlılığında da `max_connections`'a sığıyor.
+
+Fiş alan seçmenin oyu bir çökmeden sonra da yerinde olmalıdır. Havuzların boyu kaynak koddan okunur: yeni ya da büyüyen bir havuz
+kendiliğinden sayılır. *İş:* Node. *Karar:* Faz 14, "İşçinin eşzamanlılığı ve Postgres ayarı".
+
 ### `scripts/test/test-summary.test.mjs`
 **Özet:** CI test özeti: cargo, node ve forge çıktısındaki testler doğru dosyaya bağlanıyor, kalan testler açık görünüyor, çıktı yoksa bu söyleniyor.
 
