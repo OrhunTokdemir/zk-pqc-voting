@@ -14,6 +14,10 @@
 //! Injections send what a faulty or dishonest device would, and record how the system answered.
 //! Nothing here prints s, K, N_e or C_e.
 //!
+//! A decision is timed from the moment the submission leaves the device ([`DecisionClock`]): devtool's limit of
+//! requests in flight is this one machine's, not a voter's, so the wait for it is timed apart
+//! (`Stage::RequestWait`).
+//!
 //! Every step is generic over the election's proof profile ([`Run`]): BabyBear⁴ or BabyBear⁸ values, bodies,
 //! proofs and checks, and every anonymous request padded to the profile's OHTTP buckets ([`Ctx::buckets`]).
 //! Registration sends both profiles' K, as the voter application does.
@@ -22,7 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use zkv_api::edevlet::{Password, RegisterRequest, RegisterResponse, verify_registration_ack};
 use zkv_api::voting::{BallotState, CommitmentState, SurveyAnswer, SurveyResponse};
 use zkv_api::{API_VERSION, ProofBytes};
@@ -197,6 +201,52 @@ fn getrandom_fill(out: &mut [u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// How long a decision took, as a voter's own device would see it: from sending the submission to the answer
+/// that carries the decision, the waits between two status queries included. What devtool itself adds before a
+/// request leaves is taken off: the random wait (`--jitter`) and the wait for one of the
+/// [`crate::limits::MAX_IN_FLIGHT`] places, which every fake voter of this machine shares and no real voter has.
+struct DecisionClock {
+    started: Instant,
+    /// devtool's own waits since then.
+    held_back: Duration,
+}
+
+impl DecisionClock {
+    fn start() -> Self {
+        Self {
+            started: Instant::now(),
+            held_back: Duration::ZERO,
+        }
+    }
+
+    /// The decision's time so far.
+    fn decision(&self) -> Duration {
+        self.started.elapsed().saturating_sub(self.held_back)
+    }
+
+    /// Real time since the start, whatever it was spent on (for giving up).
+    fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+}
+
+/// The two waits devtool adds before a request leaves: the random one, then the one for a place among the
+/// requests in flight. The second is a stage of its own; both are taken off `clock`.
+async fn take_place<'a>(
+    clock: &mut DecisionClock,
+    jitter_secs: f64,
+    requests: &'a Semaphore,
+    timings: &Timings,
+) -> Result<SemaphorePermit<'a>, String> {
+    let ready = Instant::now();
+    jitter(jitter_secs).await;
+    let queued = Instant::now();
+    let place = requests.acquire().await.map_err(|e| e.to_string())?;
+    timings.add(Stage::RequestWait, queued.elapsed());
+    clock.held_back += ready.elapsed();
+    Ok(place)
+}
+
 impl Ctx {
     async fn send(
         &self,
@@ -204,8 +254,20 @@ impl Ctx {
         path: &str,
         body: &impl serde::Serialize,
     ) -> Result<crate::net::Answer, String> {
-        jitter(self.jitter_secs).await;
-        let _permit = self.requests.acquire().await.map_err(|e| e.to_string())?;
+        // Not part of a decision: nothing is taken off a clock.
+        let mut unused = DecisionClock::start();
+        self.send_timed(&mut unused, target, path, body).await
+    }
+
+    /// Sends one request of a submission whose decision `clock` times.
+    async fn send_timed(
+        &self,
+        clock: &mut DecisionClock,
+        target: Target,
+        path: &str,
+        body: &impl serde::Serialize,
+    ) -> Result<crate::net::Answer, String> {
+        let _place = take_place(clock, self.jitter_secs, &self.requests, &self.timings).await?;
         let (answer, took) = self
             .net
             .voter_post(target, path, body, self.buckets)
@@ -300,21 +362,28 @@ pub async fn commit<P: Run>(
         P::permit_of(response)
     };
 
-    let started = Instant::now();
     let request = P::commitment_request(permit, ProofBytes(proof));
-    let answer = c.send(Target::Voting, "/v1/commitments", &request).await?;
+    let mut clock = DecisionClock::start();
+    let answer = c
+        .send_timed(&mut clock, Target::Voting, "/v1/commitments", &request)
+        .await?;
     if !answer.ok() {
         return Ok(CommitOutcome::Refused(answer.code()));
     }
     let mut state = P::commitment_state(&answer.json::<P::CommitmentResponse>()?).1;
     while state == CommitmentState::Pending {
-        if started.elapsed() > DECISION_TIMEOUT {
+        if clock.elapsed() > DECISION_TIMEOUT {
             return Err("commitment: no decision in time".into());
         }
         tokio::time::sleep(POLL).await;
         let request = P::commitment_status_request(id, commitment);
         let answer = c
-            .send(Target::Voting, "/v1/commitments/status", &request)
+            .send_timed(
+                &mut clock,
+                Target::Voting,
+                "/v1/commitments/status",
+                &request,
+            )
             .await?;
         if !answer.ok() {
             return Ok(CommitOutcome::Refused(answer.code()));
@@ -323,7 +392,7 @@ pub async fn commit<P: Run>(
     }
     match state {
         CommitmentState::Accepted => {
-            c.timings.add(Stage::CommitmentDecision, started.elapsed());
+            c.timings.add(Stage::CommitmentDecision, clock.decision());
             Ok(CommitOutcome::Accepted)
         }
         CommitmentState::Rejected(r) => Ok(CommitOutcome::Refused(r.as_str().to_owned())),
@@ -429,21 +498,23 @@ async fn cast<P: Run>(
     c.timings.size(Size::BallotItem, item_bytes);
     let item_sha256: [u8; 32] = Sha256::digest(&item).into();
     drop(item);
-    let started = Instant::now();
     let request = P::ballot_request(id, nullifier, vote, ProofBytes(proof));
-    let answer = c.send(Target::Voting, "/v1/ballots", &request).await?;
+    let mut clock = DecisionClock::start();
+    let answer = c
+        .send_timed(&mut clock, Target::Voting, "/v1/ballots", &request)
+        .await?;
     if !answer.ok() {
         return Ok(BallotOutcome::Refused(answer.code()));
     }
     let mut response: P::BallotResponse = answer.json()?;
     while P::ballot_state(&response).0 == BallotState::Pending {
-        if started.elapsed() > DECISION_TIMEOUT {
+        if clock.elapsed() > DECISION_TIMEOUT {
             return Err("ballot: no decision in time".into());
         }
         tokio::time::sleep(POLL).await;
         let request = P::ballot_status_request(id, nullifier);
         let answer = c
-            .send(Target::Voting, "/v1/ballots/status", &request)
+            .send_timed(&mut clock, Target::Voting, "/v1/ballots/status", &request)
             .await?;
         if !answer.ok() {
             return Ok(BallotOutcome::Refused(answer.code()));
@@ -456,7 +527,7 @@ async fn cast<P: Run>(
         s if s.is_counted() => {
             match P::verify_receipt(&response, &c.server_key, &id, &nullifier, vote) {
                 Ok(()) => {
-                    c.timings.add(Stage::BallotDecision, started.elapsed());
+                    c.timings.add(Stage::BallotDecision, clock.decision());
                     if let Some(receipt) = receipt
                         && let Ok(json) = serde_json::to_string_pretty(receipt)
                     {
@@ -534,5 +605,43 @@ pub async fn vote<P: Run>(
             let (oa, ob) = tokio::join!(send(a, proof_a, b), send(b, proof_b, a));
             Ok(vec![oa?, ob?])
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wait for a place among devtool's requests is in its own stage and not in the decision's time.
+    #[tokio::test]
+    async fn a_decision_is_timed_without_devtools_own_queue() {
+        const HELD: Duration = Duration::from_millis(60);
+        let (requests, timings) = (Arc::new(Semaphore::new(1)), Timings::default());
+        // Another device holds the only place for a while.
+        let place = requests.clone().acquire_owned().await.unwrap();
+        tokio::spawn(async move {
+            tokio::time::sleep(HELD).await;
+            drop(place);
+        });
+        let mut clock = DecisionClock::start();
+        let place = take_place(&mut clock, 0.0, &requests, &timings)
+            .await
+            .unwrap();
+        // The timer has millisecond steps: it may fire a little early.
+        let least = HELD - Duration::from_millis(5);
+        assert!(clock.held_back >= least);
+        assert!(clock.elapsed() >= clock.held_back);
+        // A second request of the same decision (a status query) adds its own wait.
+        drop(place);
+        let before = clock.held_back;
+        let _place = take_place(&mut clock, 0.0, &requests, &timings)
+            .await
+            .unwrap();
+        assert!(clock.held_back >= before);
+        assert!(clock.decision() <= clock.elapsed() - least);
+        let waits = timings.all();
+        assert_eq!(waits.len(), 2);
+        assert!(waits.iter().all(|w| w.0 == Stage::RequestWait));
+        assert!(waits.iter().any(|w| w.1 >= least.as_secs_f64() * 1000.0));
     }
 }

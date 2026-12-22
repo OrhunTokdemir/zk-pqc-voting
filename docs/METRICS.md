@@ -183,6 +183,8 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
   ArLocal'dan okur; çıktısı rapora girer.
 - Rapor `reports/<gün>-<eth>-<arweave>-<N>oy-<bb4|bb8>/` altına yazılır (gün koşunun başladığı gün, UTC; `BENCH_OUT`/`OUT` başka
   klasör). Klasörde başka bir oylamanın raporu varsa üzerine yazılmaz.
+- Yalnızca kararların süresi ölçülecekse `ARGS=--voting-only`: koşu bütün oylar karara bağlanınca durur. Sayım, yayın, bağımsız
+  doğrulama ve `reports/` altında rapor yoktur; süreler `data/e2e/run/`'dadır. Yalnızca Anvil ve ArLocal'da çalışır.
 - GitHub'da `heavy.yml` 64 ve 256 seçmeni iki profilde koşar (elle ve haftalık, yalnızca `main`); raporlar artifact'tir.
 - turbo-dev'de ölçüm (yalnızca proje sahibi, `.env` ile): `make e2e-turbo-dev VOTERS=1024 PAID=1 PROFILE=babybear8`. Aynı
   ayarlarla oylama; öğeler turbo-dev'e yüklenir, bağımsız doğrulayıcı turbo-dev ağ geçidinden (`ar-io.dev`) okur (öğeleri
@@ -195,12 +197,13 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 
 | Dosya | İçerik | Birim |
 |---|---|---|
-| `run.json` | Commit (ve kaydedilmemiş değişiklik), cihaz modeli (üretici + model; CI'da runner türü), işlemci modeli, mantıksal çekirdek, RAM, işletim sistemi ve çekirdek sürümü, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, Postgres'in yeri (Docker Engine ya da Docker Desktop'ın sanal makinesi; çekirdek ve bellek), profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GiB, bayt |
+| `run.json` | Commit (ve kaydedilmemiş değişiklik), cihaz modeli (üretici + model; CI'da runner türü), işlemci modeli, mantıksal çekirdek, RAM, işletim sistemi ve çekirdek sürümü, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, Postgres'in yeri (Docker Engine ya da Docker Desktop'ın sanal makinesi; çekirdek ve bellek), işçinin eşzamanlılığı ve Postgres'in kendisinden okunan ayarları (boyutlar, `max_connections`, dayanıklılık), profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GiB, bayt |
 | `summary.json` | devtool'un özeti: aşamalar, aşama başına yüzdelikler, boyutlar, ret kodları, sayımlar, son denetimler | ms, s, bayt |
 | `timings.csv` | Ham süreler: `(aşama, ms)`; sıralı, olayların sırası kalmaz | ms |
 | `spending.json` | Oylamanın veritabanındaki harcama kaydı (işlem başına gas, etkin gas fiyatı, ücret; öğe türüne göre bayt ve Turbo kredisi), kullanılan USD kurları ve ana ağ fiyatları (SOL kuru, 1 SOL'un winc'i, Ethereum ana ağının gas fiyatı) | wei, winc, bayt |
 | `verifier.txt` | Bağımsız doğrulayıcının çıktısı (`make bench` ve turbo-dev ölçümü); yerel düğüm adresleri silinmiş | s |
 | `stages.csv` | Aşama başına n, p50, p90, p95, p99, en kötü, ortalama (`timings.csv`'den) | ms |
+| `worker_steps.csv` | Doğrulama işçisinin iş türü ve adım başına iş sayısı ve toplam süresi (koşunun sonunda `job_phase_seconds`'tan) | adet, s |
 | `phases.csv` | Koşunun aşamaları: başlangıç ve süre | s |
 | `tally.csv`, `refusals.csv`, `injections.csv`, `sizes.csv` | Beklenen ve ispatlanan sayım; ret kodları; enjeksiyonlar; ispat, paket ve Arweave boyutları, gönderilen ve sayılan oyların toplam boyutu (`ballots_sent`, `ballots_sent_bytes`, `ballots_counted_bytes`) | adet, bayt |
 | `transactions.csv` | İşlem başına tür, gas, etkin gas fiyatı, ücret (wei, tam ETH), USD | gas, wei, ETH, USD |
@@ -220,6 +223,10 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 - **Seed yok:** seçmen sırları, oylama kimliği ve bekleme süreleri işletim sisteminin rastgele kaynağından gelir (gerçek
   cihazdaki gibi; seed'li bir üreteç sırları tahmin edilebilir yapardı). Kimin hangi enjeksiyonu taşıdığı ve kime oy verdiği
   seçeneklerden belirlenir (en büyük kalan, sırayla dağıtım); seed'in sabitleyeceği başka bir şey yok.
+- **Karar süresi:** cihazın gönderiyi yolladığı andan kararı aldığı ana kadar, iki durum sorgusu arasındaki bekleyiş dahil. devtool'un
+  kendi istek sırası (aynı anda en çok 32 istek; bu makinenin sınırıdır, seçmenin değil) düşülür ve ayrı bir ölçümdür
+  (`request_wait`). Faz 14'ten önceki koşularda saat sıraya girerken başlıyordu, sıra beklemesi sürenin içindeydi; rapor ve
+  `make report-paper` hangi saatin kullanıldığını yazar.
 - **Bellek:** `run.json`'daki bellek makinenin tamamınındır (`MemTotal − MemAvailable`, saniyede bir örnek): servisler, Postgres,
   ArLocal ve diğer süreçler dahil. devtool'un kendi tepe belleği `summary.json`'da.
 - **Boyutlar:** raporun tablolarında ondalık birimler (1 kB = 1.000 B, 1 MB = 10⁶ B, 1 GB = 10⁹ B); tam baytlar CSV'lerde. Bellek

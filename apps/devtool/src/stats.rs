@@ -18,18 +18,22 @@ pub enum Stage {
     BallotProof,
     /// One request through the relay (or directly with `--direct`), answer included.
     Request,
-    /// From sending a commitment until it was accepted.
+    /// A request's wait for its place among devtool's requests in flight (limits.rs): this machine's limit, not
+    /// a voter's. Not part of any other stage.
+    RequestWait,
+    /// From sending a commitment until it was accepted ([`Stage::RequestWait`] taken off).
     CommitmentDecision,
-    /// From sending a ballot until its receipt arrived.
+    /// From sending a ballot until its receipt arrived ([`Stage::RequestWait`] taken off).
     BallotDecision,
 }
 
 impl Stage {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Register,
         Self::PermitProof,
         Self::BallotProof,
         Self::Request,
+        Self::RequestWait,
         Self::CommitmentDecision,
         Self::BallotDecision,
     ];
@@ -40,6 +44,7 @@ impl Stage {
             Self::PermitProof => "permit_proof",
             Self::BallotProof => "ballot_proof",
             Self::Request => "request",
+            Self::RequestWait => "request_wait",
             Self::CommitmentDecision => "commitment_decision",
             Self::BallotDecision => "ballot_decision",
         }
@@ -56,6 +61,7 @@ impl Stage {
             Self::PermitProof => "İzin ispatı (1. ispat)",
             Self::BallotProof => "Oy ispatı (2. ispat)",
             Self::Request => "İstek süresi (aktarıcı üzerinden)",
+            Self::RequestWait => "devtool'un istek sırasında bekleme",
             Self::CommitmentDecision => "Taahhüt karar süresi",
             Self::BallotDecision => "Oy karar süresi",
         }

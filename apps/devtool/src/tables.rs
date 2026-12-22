@@ -139,6 +139,22 @@ pub fn csv_files(i: &Inputs) -> Vec<(String, String)> {
             s.sizes.iter().map(|(k, v)| vec![k.clone(), v.clone()]),
         ),
     ));
+    if !s.worker_steps.is_empty() {
+        files.push((
+            "worker_steps.csv".to_owned(),
+            csv(
+                &["job", "step", "jobs", "seconds"],
+                s.worker_steps.iter().map(|w| {
+                    vec![
+                        w.job.clone(),
+                        w.step.clone(),
+                        w.jobs.to_string(),
+                        format!("{:.6}", w.seconds),
+                    ]
+                }),
+            ),
+        ));
+    }
     if let Some(sp) = &i.spending {
         files.push((
             "transactions.csv".to_owned(),
@@ -402,6 +418,105 @@ pub fn postgres_text(p: Option<&crate::runinfo::PostgresHost>, sep: char) -> Str
     }
 }
 
+/// The Postgres settings a run recorded, in words: (sizes and limits, the three that keep a committed receipt
+/// across a crash). "–" when Postgres could not be asked.
+pub fn postgres_settings_text(s: &crate::runinfo::ServiceSettings) -> (String, String) {
+    let list = |names: &[&str]| {
+        let parts: Vec<String> = names
+            .iter()
+            .filter_map(|&n| s.postgres.get(n).map(|v| format!("{n} {v}")))
+            .collect();
+        if parts.is_empty() {
+            "–".to_owned()
+        } else {
+            parts.join(", ")
+        }
+    };
+    (
+        list(&[
+            "shared_buffers",
+            "wal_buffers",
+            "max_wal_size",
+            "max_connections",
+            "server_version",
+        ]),
+        list(&["fsync", "synchronous_commit", "full_page_writes"]),
+    )
+}
+
+/// What a run's decision times start from, in words (`RunSummary::decisions_timed`).
+pub fn decisions_text(s: &crate::scenario::RunSummary) -> &'static str {
+    if s.decisions_timed == crate::scenario::DECISIONS_FROM_SENDING {
+        "isteğin gönderilmesinden"
+    } else {
+        "devtool'un istek sırasına girilmesinden (sıra beklemesi dahil)"
+    }
+}
+
+/// The verifier worker's jobs, in the order a voter sends them, and their steps in the order they happen
+/// (`job_phase_seconds`, services/verifier-worker/src/metrics.rs), with their Turkish names.
+const WORKER_JOBS: [(&str, &str); 2] = [("verify_commitment", "Taahhüt"), ("verify_ballot", "Oy")];
+const WORKER_STEPS: [(&str, &str); 6] = [
+    ("take", "kuyruktan alma"),
+    ("read", "satırın okunması"),
+    ("verify", "ispat denetimi"),
+    ("sign", "fiş imzası"),
+    ("decide", "kararın yazılması"),
+    ("commit", "işlemin kapanması (commit)"),
+];
+
+/// Where the verifier worker's time went: job, step, jobs, mean (ms), total (s), share of the job (%). Every job
+/// ends with its total, whose mean is a whole job's.
+pub fn worker_step_rows(i: &Inputs, sep: char) -> Vec<[String; 6]> {
+    let mut rows = Vec::new();
+    for (job, job_tr) in WORKER_JOBS {
+        let step = |name: &str| {
+            i.summary
+                .worker_steps
+                .iter()
+                .find(|s| s.job == job && s.step == name)
+        };
+        // Every job is taken from the queue exactly once: that step's count is the number of jobs.
+        let Some(jobs) = step("take").map(|s| s.jobs).filter(|&n| n > 0) else {
+            continue;
+        };
+        let total: f64 = WORKER_STEPS
+            .iter()
+            .filter_map(|(name, _)| step(name))
+            .map(|s| s.seconds)
+            .sum();
+        let share = |x: f64| {
+            if total > 0.0 {
+                grouped(100.0 * x / total, 1, sep)
+            } else {
+                "–".to_owned()
+            }
+        };
+        for (name, step_tr) in WORKER_STEPS {
+            let Some(s) = step(name).filter(|s| s.jobs > 0) else {
+                continue;
+            };
+            rows.push([
+                job_tr.to_owned(),
+                step_tr.to_owned(),
+                grouped(s.jobs as f64, 0, sep),
+                grouped(1000.0 * s.seconds / s.jobs as f64, 2, sep),
+                grouped(s.seconds, 2, sep),
+                share(s.seconds),
+            ]);
+        }
+        rows.push([
+            job_tr.to_owned(),
+            "toplam".to_owned(),
+            grouped(jobs as f64, 0, sep),
+            grouped(1000.0 * total / jobs as f64, 2, sep),
+            grouped(total, 2, sep),
+            share(total),
+        ]);
+    }
+    rows
+}
+
 /// The run and the device: the "Koşu" table of summary.md and report.html (what run.json says; a run from
 /// before phase 12 has only the summary's part).
 pub fn run_rows(i: &Inputs, sep: char) -> Vec<Row> {
@@ -442,6 +557,13 @@ pub fn run_rows(i: &Inputs, sep: char) -> Vec<Row> {
             s.machine.proof_concurrency, s.machine.requests_in_flight
         ),
     );
+    row("Karar süresinin başı", decisions_text(s).to_owned());
+    if s.voting_only {
+        row(
+            "Kapsam",
+            "yalnızca oylama: bütün oylar karara bağlanınca durdu; sayım, yayın ve son denetimler yok".into(),
+        );
+    }
     match &i.run {
         Some(r) => {
             let shares: Vec<String> = r
@@ -486,6 +608,17 @@ pub fn run_rows(i: &Inputs, sep: char) -> Vec<Row> {
                 h.os_version.clone().unwrap_or_else(|| h.os.clone()),
             );
             row("Postgres", postgres_text(r.postgres.as_ref(), sep));
+            if let Some(services) = &r.services {
+                let (sizes, durability) = postgres_settings_text(services);
+                row("Postgres ayarları", sizes);
+                row("Postgres dayanıklılığı", durability);
+                row(
+                    "İşçinin aynı anda yaptığı iş",
+                    services
+                        .verifier_concurrency
+                        .map_or("–".into(), |c| c.to_string()),
+                );
+            }
             row(
                 "AVX2 / AVX-512",
                 format!(
@@ -832,6 +965,15 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
             md(x.max, 1),
             md(x.mean, 1)
         );
+    }
+
+    // The worker's time, step by step.
+    let steps = worker_step_rows(i, '.');
+    if !steps.is_empty() {
+        m.push_str("\n## İşçinin süresi, adım adım\n\n| İş | Adım | n | Ortalama (ms) | Toplam (s) | Pay (%) |\n|---|---|---:|---:|---:|---:|\n");
+        for r in steps {
+            let _ = writeln!(m, "| {} |", r.map(|c| cell(&c)).join(" | "));
+        }
     }
 
     // Refusals.

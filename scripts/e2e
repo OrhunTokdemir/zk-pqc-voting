@@ -534,6 +534,10 @@ elif (( ! ${#args[@]} )); then
   if [[ "$profile" != babybear8 ]]; then args+=(--group-size 2); fi
 fi
 if [[ -n "$profile" ]]; then args+=(--profile "$profile"); fi
+# --voting-only (devtool): the election stops when every ballot is decided, so there is no result to verify and
+# no experiment report; the run folder and reports/e2e/ hold the timings.
+voting_only=0
+for a in "${args[@]}"; do [[ "$a" == "--voting-only" ]] && voting_only=1; done
 if (( sepolia )); then args+=(--eth sepolia); fi
 if (( web && ! demo )); then
   # Four candidates: all but the second have a test picture.
@@ -624,6 +628,10 @@ if (( status != 0 )); then
   show_logs
   echo "e2e: the run ended with status $status" >&2
   exit "$status"
+fi
+if (( voting_only )); then
+  echo "e2e: every ballot is decided and the checks passed (voting only); timings: $run/summary.json"
+  exit 0
 fi
 if (( bench && (turbo || sepolia) )); then
   # The measurement on live networks: the verifier reads what they stored, through public endpoints.

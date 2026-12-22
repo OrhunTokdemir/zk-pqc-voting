@@ -45,6 +45,9 @@ pub const USAGE: &str = "usage:
                                (30 to 3600); the guest may take part or not
       --out DIR                run folder (default data/devtool/runs/<election id>)
       --report                 also write the experiment report under reports/ (as devtool report does)
+      --voting-only            stop when every ballot is decided: no count, no publication, no end checks on
+                               them (measuring the decisions; anvil and arlocal only; not with --panel,
+                               --guest or --report)
   devtool estimate [--voters N,N,..] [--profile babybear4,babybear8] [--nullifiers batch,slots] [--json FILE]
                                what writing such elections to Sepolia takes (gas, SepoliaETH, USD) by part, and
                                on mainnet: every write on a local copy of Sepolia (anvil-fork), nothing sent
@@ -143,6 +146,9 @@ pub struct Scenario {
     pub out: Option<PathBuf>,
     /// Also write the experiment report under `reports/` (report.rs, `build`).
     pub report: bool,
+    /// Stop when every ballot is decided. The rest of a large run (uploads, aggregation, publication) takes
+    /// hours and says nothing about the decisions.
+    pub voting_only: bool,
 }
 
 /// `--profile`: the proof profile of the run's election.
@@ -317,9 +323,8 @@ fn parse_voter_config(args: Vec<&str>) -> Result<VoterConfig, String> {
     })
 }
 
-/// Parses `scenario full`'s options. Every option takes a value except `--direct`
-/// and `--panel`; an unknown option, a
-/// missing value or a value out of range is an error (a typo must never silently change a run).
+/// Parses `scenario full`'s options. Every option takes a value except `--direct`, `--panel`, `--report` and
+/// `--voting-only`; an unknown option, a missing value or a value out of range is an error (a typo must never silently change a run).
 fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     // The defaults: two candidates, groups of 32, no injection, no wait, devtool's own folder.
     let mut s = Scenario {
@@ -339,6 +344,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
         panel: false,
         out: None,
         report: false,
+        voting_only: false,
     };
     // An option that says what the election is like; with `--panel` the person decides that.
     let mut shaped = None;
@@ -356,6 +362,10 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
             }
             "--report" => {
                 s.report = true;
+                continue;
+            }
+            "--voting-only" => {
+                s.voting_only = true;
                 continue;
             }
             "--candidates" | "--distribution" | "--group-size" | "--register" => {
@@ -412,6 +422,12 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
     }
     if s.guest_secs.is_some() && s.voters == MAX_VOTERS {
         return Err("--guest: the deepest tree has no room for one more voter".into());
+    }
+    if s.voting_only && (s.panel || s.guest_secs.is_some() || s.report) {
+        return Err(
+            "--voting-only has no result to sign, to show or to report: not with --panel, --guest or --report"
+                .into(),
+        );
     }
     if s.injections.total() > MAX_INJECTED {
         return Err("the injected shares add up to more than three quarters of the voters".into());
@@ -608,6 +624,8 @@ mod tests {
             }
         );
         assert!(scenario("--voters 8 --report").unwrap().report);
+        assert!(!scenario("--voters 8").unwrap().voting_only);
+        assert!(scenario("--voters 8 --voting-only").unwrap().voting_only);
     }
 
     #[test]
@@ -666,6 +684,9 @@ mod tests {
             "--voters 8 --guest 60 --register 10",
             "--voters 8 --register 60",
             "--voters 8 --guest 60 --register 60 --panel",
+            "--voters 8 --voting-only --panel",
+            "--voters 8 --voting-only --guest 60",
+            "--voters 8 --voting-only --report",
             "--voters 8 --profile babybear16",
             "--voters 8 --profile BabyBear8",
             "--voters 8 --profile babybear8 --group-size 4",

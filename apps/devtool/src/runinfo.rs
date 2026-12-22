@@ -73,7 +73,33 @@ pub struct RunInfo {
     /// Where Postgres ran; `None` when Docker could not be asked (and in runs from before phase 13).
     #[serde(default)]
     pub postgres: Option<PostgresHost>,
+    /// The settings the decisions' speed depends on; `None` in runs from before phase 14.
+    #[serde(default)]
+    pub services: Option<ServiceSettings>,
 }
+
+/// How the services were set up for the run (docs/METRICS.md, "İşçinin eşzamanlılığı ve Postgres ayarı").
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceSettings {
+    /// `VERIFIER_CONCURRENCY`: the jobs the verifier worker does at once.
+    pub verifier_concurrency: Option<u32>,
+    /// The voting database's own answer for each of [`POSTGRES_SETTINGS`], by name (`shared_buffers` →
+    /// `128MB`). Empty when it could not be asked.
+    pub postgres: BTreeMap<String, String>,
+}
+
+/// The Postgres settings a run records: the sizes and limits that were measured, and the three that keep a
+/// committed receipt across a crash (all three must be `on`).
+pub const POSTGRES_SETTINGS: [&str; 8] = [
+    "fsync",
+    "full_page_writes",
+    "max_connections",
+    "max_wal_size",
+    "server_version",
+    "shared_buffers",
+    "synchronous_commit",
+    "wal_buffers",
+];
 
 /// The code the run used.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -266,6 +292,32 @@ fn pretty_name(os_release: &str) -> Option<String> {
         .find_map(|l| l.strip_prefix("PRETTY_NAME="))
         .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_owned())
         .filter(|v| !v.is_empty())
+}
+
+/// The run's [`ServiceSettings`]: the worker's setting from the configuration the services share, Postgres's from
+/// Postgres itself (what is in force, not what a file asks for).
+pub async fn service_settings(config: &zkv_config::Config) -> ServiceSettings {
+    let names: Vec<String> = POSTGRES_SETTINGS.iter().map(|&n| n.to_owned()).collect();
+    let postgres = match zkv_db::connect(config, zkv_db::Database::Voting, 1).await {
+        Ok(pool) => {
+            let rows: Vec<(String, String)> = sqlx::query_as(
+                "SELECT name, current_setting(name) FROM pg_settings WHERE name = ANY($1)",
+            )
+            .bind(&names)
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default();
+            pool.close().await;
+            rows.into_iter().collect()
+        }
+        Err(_) => BTreeMap::new(),
+    };
+    ServiceSettings {
+        verifier_concurrency: config
+            .get("VERIFIER_CONCURRENCY")
+            .and_then(|v| v.parse().ok()),
+        postgres,
+    }
 }
 
 /// Where Postgres runs, from `docker info` (three fields; at most 10 s). `None` when Docker does not answer.

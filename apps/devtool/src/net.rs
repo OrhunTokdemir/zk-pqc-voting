@@ -158,42 +158,70 @@ pub async fn scan_metrics(config: &Config, needles: &[String]) -> (usize, Vec<St
 /// How long the aggregator's transactions took from sending to their receipts, by kind (its live metric
 /// `chain_inclusion_seconds`): kind → (transactions, seconds in total). Empty when its metrics are off.
 pub async fn inclusion_times(config: &Config) -> BTreeMap<String, (u64, f64)> {
+    let text = scrape(config, "AGGREGATOR_METRICS_PORT").await;
+    histogram_totals(&text, "chain_inclusion_seconds", ["kind"])
+        .into_iter()
+        .map(|([kind], totals)| (kind, totals))
+        .collect()
+}
+
+/// What the verifier worker spent its jobs' time on since it started (its live metric `job_phase_seconds`):
+/// (job, step) → (jobs, seconds in total). Empty when its metrics are off.
+pub async fn worker_phases(config: &Config) -> BTreeMap<[String; 2], (u64, f64)> {
+    let text = scrape(config, "VERIFIER_WORKER_METRICS_PORT").await;
+    histogram_totals(&text, "job_phase_seconds", ["job", "phase"])
+}
+
+/// One service's live metrics as text; empty when the service has none or does not answer.
+async fn scrape(config: &Config, port_key: &str) -> String {
     let bind = config.get("METRICS_BIND").unwrap_or("127.0.0.1");
-    let Some(port) = config.get("AGGREGATOR_METRICS_PORT") else {
-        return BTreeMap::new();
+    let Some(port) = config.get(port_key) else {
+        return String::new();
     };
     let Ok(c) = client(&format!("http://{bind}:{port}"), 16 << 20) else {
-        return BTreeMap::new();
+        return String::new();
     };
     match c.get("/metrics").await {
-        Ok((status, body)) if status.is_success() => {
-            parse_inclusion(&String::from_utf8_lossy(&body))
-        }
-        _ => BTreeMap::new(),
+        Ok((status, body)) if status.is_success() => String::from_utf8_lossy(&body).into_owned(),
+        _ => String::new(),
     }
 }
 
-/// The sums and counts of `chain_inclusion_seconds` in a Prometheus text, by `kind`.
-fn parse_inclusion(text: &str) -> BTreeMap<String, (u64, f64)> {
-    let mut out: BTreeMap<String, (u64, f64)> = BTreeMap::new();
+/// The counts and sums of one histogram in a Prometheus text, by the values of `labels` (a series that lacks
+/// one of them is left out; series that differ only in other labels are added up). Label values are the
+/// services' own fixed words (crates/metrics): no comma, brace or quote in them.
+fn histogram_totals<const N: usize>(
+    text: &str,
+    metric: &str,
+    labels: [&str; N],
+) -> BTreeMap<[String; N], (u64, f64)> {
+    let mut out: BTreeMap<[String; N], (u64, f64)> = BTreeMap::new();
     for line in text.lines() {
         let Some((name, rest)) = line.split_once('{') else {
             continue;
         };
         let part = name
-            .split_once("chain_inclusion_seconds_")
-            .map(|(_, part)| part);
-        let (Some(part @ ("sum" | "count")), Some((labels, value))) = (part, rest.split_once('}'))
+            .strip_prefix(metric)
+            .and_then(|part| part.strip_prefix('_'));
+        let (Some(part @ ("sum" | "count")), Some((series, value))) = (part, rest.split_once('}'))
         else {
             continue;
         };
-        let kind = labels
-            .split(',')
-            .find_map(|l| l.trim().strip_prefix("kind=\"")?.strip_suffix('"'));
-        let (Some(kind), Ok(value)) = (kind, value.trim().parse::<f64>()) else {
+        let values = labels.map(|label| {
+            series.split(',').find_map(|l| {
+                let (name, value) = l.trim().split_once('=')?;
+                (name == label).then(|| value.trim_matches('"').to_owned())
+            })
+        });
+        let Ok(value) = value.trim().parse::<f64>() else {
             continue;
         };
-        let entry = out.entry(kind.to_owned()).or_default();
+        if values.iter().any(Option::is_none) {
+            continue;
+        }
+        let entry = out
+            .entry(values.map(Option::unwrap_or_default))
+            .or_default();
         if part == "count" {
             entry.0 += value as u64;
         } else {
@@ -380,10 +408,29 @@ chain_inclusion_seconds_count{profile=\"sepolia\",kind=\"sstore2_write\"} 16
 chain_tx_gas_sum{profile=\"sepolia\",kind=\"register\"} 5
 up 1
 ";
-        let t = parse_inclusion(text);
+        let read = |text| histogram_totals(text, "chain_inclusion_seconds", ["kind"]);
+        let t = read(text);
         assert_eq!(t.len(), 2);
-        assert_eq!(t["register"], (1, 13.5));
-        assert_eq!(t["sstore2_write"], (16, 240.25));
-        assert!(parse_inclusion("").is_empty());
+        assert_eq!(t[&["register".to_owned()]], (1, 13.5));
+        assert_eq!(t[&["sstore2_write".to_owned()]], (16, 240.25));
+        assert!(read("").is_empty());
+    }
+
+    #[test]
+    fn a_histogram_is_read_by_two_labels() {
+        let text = "\
+job_phase_seconds_bucket{job=\"ballot\",phase=\"take\",le=\"+Inf\"} 3
+job_phase_seconds_sum{job=\"ballot\",phase=\"take\"} 0.075
+job_phase_seconds_count{job=\"ballot\",phase=\"take\"} 3
+job_phase_seconds_sum{phase=\"take\",job=\"commitment\"} 0.01
+job_phase_seconds_count{phase=\"take\",job=\"commitment\"} 1
+job_phase_seconds_sum{job=\"ballot\"} 9
+job_duration_seconds_sum{job=\"ballot\",phase=\"take\"} 9
+";
+        let t = histogram_totals(text, "job_phase_seconds", ["job", "phase"]);
+        let key = |job: &str| [job.to_owned(), "take".to_owned()];
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[&key("ballot")], (3, 0.075));
+        assert_eq!(t[&key("commitment")], (1, 0.01));
     }
 }

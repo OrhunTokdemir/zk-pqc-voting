@@ -33,6 +33,9 @@
 //! code, the machine and the profiles; runinfo.rs) and `spending.json` (the election's recorded spending and
 //! the USD rates; spending.rs).
 //!
+//! `--voting-only` stops when every ballot is decided and writes the timings: the rest of a large run takes
+//! hours and says nothing about the decisions. Such a run checks the injections and the privacy rules only.
+//!
 //! Tests and measurements use fake voters; the system is for real voters. Proofs, requests and checks
 //! are the voter application's; only the accounts and the administration's keys are development ones.
 
@@ -106,6 +109,16 @@ pub struct RunSummary {
     pub injections: BTreeMap<String, usize>,
     /// The run's timeline.
     pub phases: Vec<PhaseSpan>,
+    /// What the decision stages are timed from: [`DECISIONS_FROM_SENDING`]. Empty in runs from before phase 14,
+    /// whose decision times also hold the wait in devtool's own request queue.
+    #[serde(default)]
+    pub decisions_timed: String,
+    /// The run stopped when every ballot was decided (`--voting-only`): it has no proven tally and no spending.
+    #[serde(default)]
+    pub voting_only: bool,
+    /// What the verifier worker spent its jobs' time on, as its live metrics had it when the run ended.
+    #[serde(default)]
+    pub worker_steps: Vec<WorkerStep>,
     /// Percentiles per stage (stats.rs), in milliseconds.
     pub stages: BTreeMap<String, stats::Summary>,
     /// Sizes in bytes (proofs as "smallest–largest"), and the Arweave item count.
@@ -134,6 +147,9 @@ pub struct RunSummary {
 /// The format name written into `summary.json`; a change to the fields' meaning gets a new name.
 pub const SUMMARY_FORMAT: &str = "zkv-devtool-run/v1";
 
+/// [`RunSummary::decisions_timed`] of a run whose decision times start when the submission is sent.
+pub const DECISIONS_FROM_SENDING: &str = "from_sending";
+
 /// The machine the run used, and the limits devtool chose from it (limits.rs).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Machine {
@@ -149,6 +165,18 @@ pub struct PhaseSpan {
     pub name: String,
     pub start_s: f64,
     pub end_s: f64,
+}
+
+/// One step of the verifier worker's jobs (docs/METRICS.md, `job_phase_seconds`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkerStep {
+    /// The queue's job kind: `verify_commitment` or `verify_ballot`.
+    pub job: String,
+    /// `take`, `read`, `verify`, `sign`, `decide` or `commit`.
+    pub step: String,
+    /// How many jobs had this step, and the seconds they spent in it together.
+    pub jobs: u64,
+    pub seconds: f64,
 }
 
 /// The institution account's transactions during the run and the gas they used.
@@ -674,6 +702,8 @@ async fn full_as<P: Run>(
         direct: s.direct,
         eth: eth.as_str().into(),
         arweave: arweave.as_str().into(),
+        decisions_timed: DECISIONS_FROM_SENDING.into(),
+        voting_only: s.voting_only,
         machine: Machine {
             cores,
             free_memory_gb: free,
@@ -1229,6 +1259,24 @@ async fn full_as<P: Run>(
     }
     // Ascending N_e: the order of the published ballot list and of the receipt groups.
     counted.sort_by_key(|c| c.0);
+    let ending = Ending {
+        config,
+        root,
+        scenario: s,
+        timings: &timings,
+        voters: &voters,
+        id,
+        started_utc,
+        git,
+        memory,
+        dir: dir.clone(),
+    };
+    // Every ballot is decided and its receipt checked: all that `--voting-only` measures. The election stays
+    // open in the database; scripts/e2e ends the services and starts the next run with a fresh schema.
+    if s.voting_only {
+        proof_sizes(&mut summary, &timings);
+        return finish(ending, clock, summary, None, Vec::new()).await;
+    }
 
     // Closing, aggregation, the result checked and signed.
     //
@@ -1409,14 +1457,7 @@ async fn full_as<P: Run>(
             .sizes
             .insert("final_proof".into(), m.len().to_string());
     }
-    for (key, kind) in [
-        ("permit_proof", Size::PermitProof),
-        ("ballot_proof", Size::BallotProof),
-    ] {
-        if let Some((lo, hi)) = timings.size_range(kind) {
-            summary.sizes.insert(key.into(), format!("{lo}–{hi}"));
-        }
-    }
+    proof_sizes(&mut summary, &timings);
     // The space the ballots take (docs/decisions.md, "Raporlarda cihaz bilgisi ve okunaklılık"): every
     // ballot sent (refused ones too) and the counted ones, each as its Arweave item (`BallotProofItem`).
     let (mut sent, mut sent_bytes) = timings.size_total(Size::BallotItem);
@@ -1572,8 +1613,63 @@ async fn full_as<P: Run>(
         }
         Err(_) => None,
     };
+    let private: Vec<String> = guest
+        .iter()
+        .flat_map(Guest::private_values)
+        .chain(guest_nullifier)
+        .collect();
+    finish(ending, clock, summary, spending, private).await
+}
 
-    // Close the timeline, summarize the timings per stage and write the run folder's files.
+/// The two proofs' sizes, smallest–largest, for the report.
+fn proof_sizes(summary: &mut RunSummary, timings: &Timings) {
+    for (key, kind) in [
+        ("permit_proof", Size::PermitProof),
+        ("ballot_proof", Size::BallotProof),
+    ] {
+        if let Some((lo, hi)) = timings.size_range(kind) {
+            summary.sizes.insert(key.into(), format!("{lo}–{hi}"));
+        }
+    }
+}
+
+/// What [`finish`] needs of a run besides its summary.
+struct Ending<'a> {
+    config: &'a Config,
+    root: &'a Path,
+    scenario: &'a Scenario,
+    timings: &'a Timings,
+    voters: &'a [Arc<Voter>],
+    id: ElectionId,
+    started_utc: String,
+    git: runinfo::Git,
+    memory: runinfo::MemorySampler,
+    /// The run folder.
+    dir: PathBuf,
+}
+
+/// The end of a run, whole or `--voting-only`: closes the timeline, summarizes the timings per stage, looks for
+/// voters' values in the metrics and in the public files, and writes the run folder's files. `private` holds
+/// the values of the guest, who is not among the fake voters.
+async fn finish(
+    end: Ending<'_>,
+    mut clock: Clock,
+    mut summary: RunSummary,
+    spending: Option<SpendingFile>,
+    private: Vec<String>,
+) -> Result<(RunSummary, PathBuf), String> {
+    let Ending {
+        config,
+        root,
+        scenario: s,
+        timings,
+        voters,
+        id,
+        started_utc,
+        git,
+        memory,
+        dir,
+    } = end;
     clock.close();
     summary.phases = clock.spans;
     summary.total_s = clock.start.elapsed().as_secs_f64();
@@ -1601,7 +1697,7 @@ async fn full_as<P: Run>(
     ];
     needles.extend(runinfo::private_names());
     // Both profiles' values: every device registered both K.
-    for v in &voters {
+    for v in voters {
         needles.extend([
             hex::encode(v.secret.expose_bytes()),
             v.secret.registration_key().to_hex(),
@@ -1614,8 +1710,7 @@ async fn full_as<P: Run>(
             v.password.clone(),
         ]);
     }
-    needles.extend(guest.iter().flat_map(Guest::private_values));
-    needles.extend(guest_nullifier);
+    needles.extend(private);
     // The same values must not be in any service's live metrics either (docs/METRICS.md): every
     // configured /metrics listener is read once more, now that the election is over.
     let (scraped, found) = crate::net::scan_metrics(config, &needles).await;
@@ -1632,6 +1727,18 @@ async fn full_as<P: Run>(
             }
         ),
     );
+    // The worker's steps, before the services stop (every service of a run starts with it, so the metrics are
+    // the run's own).
+    summary.worker_steps = crate::net::worker_phases(config)
+        .await
+        .into_iter()
+        .map(|([job, step], (jobs, seconds))| WorkerStep {
+            job,
+            step,
+            jobs,
+            seconds,
+        })
+        .collect();
     let run = RunInfo {
         format: runinfo::RUN_FORMAT.into(),
         started_utc,
@@ -1661,6 +1768,7 @@ async fn full_as<P: Run>(
             .await
             .ok()
             .flatten(),
+        services: Some(runinfo::service_settings(config).await),
     };
     drop(memory);
     let mut inputs = Inputs {
@@ -1718,6 +1826,10 @@ pub fn resolve_profiles(
     }
     let configured = crate::args::arweave_profile(config_arweave.unwrap_or("arlocal"))
         .map_err(|e| format!("ARWEAVE_PROFILE: {e}"))?;
+    // Such a run spends on the manifest and shows nothing for it: only where it costs nothing.
+    if s.voting_only && (eth, configured) != (EthProfile::Anvil, ArweaveProfile::Arlocal) {
+        return Err("--voting-only: anvil and arlocal only".into());
+    }
     match s.arweave {
         Some(a) if a != configured => Err(format!(
             "the writer runs with ARWEAVE_PROFILE={}",
@@ -1849,5 +1961,13 @@ mod tests {
         );
         let s = scenario(EthProfile::Anvil, Some(ArweaveProfile::TurboDev));
         assert!(resolve_profiles(Some("anvil"), Some("arlocal"), &s).is_err());
+        // A run without a result spends nothing on a live network.
+        let mut s = scenario(EthProfile::Anvil, None);
+        s.voting_only = true;
+        assert!(resolve_profiles(Some("anvil"), Some("arlocal"), &s).is_ok());
+        assert!(resolve_profiles(Some("anvil"), Some("turbo-dev"), &s).is_err());
+        let mut s = scenario(EthProfile::Sepolia, None);
+        s.voting_only = true;
+        assert!(resolve_profiles(Some("sepolia"), Some("arlocal"), &s).is_err());
     }
 }

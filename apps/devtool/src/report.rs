@@ -626,7 +626,7 @@ fn status(ok: bool) -> String {
 
 /// The report page, top to bottom: title and run line, four headline tiles, the run and the device, the end
 /// checks, the tally (chart and expected-vs-proven table), the phase timeline, the duration histograms with
-/// their percentile table, the injections and refusal codes, the sizes and the ballots' space, the spending
+/// their percentile table, the worker's time step by step, the injections and refusal codes, the sizes and the ballots' space, the spending
 /// (with the main networks' estimates) and verifier-cli's output.
 pub fn html(i: &Inputs, charts: &Charts) -> String {
     let (s, timings) = (&i.summary, &i.timings);
@@ -770,6 +770,26 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
     }
     h.push_str("</table></section>");
 
+    // The worker's time, step by step.
+    let steps = tables::worker_step_rows(i, '\u{202f}');
+    if !steps.is_empty() {
+        h.push_str("<section class=\"card\"><h2>İşçinin süresi, adım adım</h2><p class=\"sub\">Doğrulama işçisinin bir işe harcadığı süre, kuyruktan almasından işlemin kapanmasına kadar; boşta beklemesi ve işin kuyrukta beklemesi dahil değil.</p><table><tr><th>İş</th><th>Adım</th><th class=\"n\">n</th><th class=\"n\">Ortalama (ms)</th><th class=\"n\">Toplam (s)</th><th class=\"n\">Pay (%)</th></tr>");
+        for [job, step, jobs, mean, total, share] in &steps {
+            let _ = write!(
+                h,
+                "<tr{}><td>{}</td><td>{}</td><td class=\"n\">{jobs}</td><td class=\"n\">{mean}</td><td class=\"n\">{total}</td><td class=\"n\">{share}</td></tr>",
+                if step == "toplam" {
+                    " class=\"total\""
+                } else {
+                    ""
+                },
+                esc(job),
+                esc(step)
+            );
+        }
+        h.push_str("</table></section>");
+    }
+
     // Injections and refusals.
     h.push_str("<section class=\"card\"><h2>Enjeksiyonlar ve ret nedenleri</h2><div class=\"grid2\"><table><tr><th>Enjeksiyon</th><th class=\"n\">Seçmen</th></tr>");
     let names = [
@@ -845,7 +865,7 @@ pub fn html(i: &Inputs, charts: &Charts) -> String {
 pub(crate) mod tests {
     use super::*;
     use crate::runinfo::{Git, Hardware, MemoryUse};
-    use crate::scenario::{Check, PhaseSpan};
+    use crate::scenario::{Check, DECISIONS_FROM_SENDING, PhaseSpan, WorkerStep};
 
     /// An 8-voter BabyBear⁸ run with every input.
     pub(crate) fn sample() -> Inputs {
@@ -875,6 +895,24 @@ pub(crate) mod tests {
                 detail: String::new(),
             }],
             total_s: 12.0,
+            decisions_timed: DECISIONS_FROM_SENDING.into(),
+            // Eight ballots, one refused (no signature): 8 × 25 ms in all.
+            worker_steps: [
+                ("take", 8, 0.02),
+                ("read", 8, 0.01),
+                ("verify", 8, 0.08),
+                ("sign", 7, 0.007),
+                ("decide", 8, 0.023),
+                ("commit", 8, 0.06),
+            ]
+            .into_iter()
+            .map(|(step, jobs, seconds)| WorkerStep {
+                job: "verify_ballot".into(),
+                step: step.into(),
+                jobs,
+                seconds,
+            })
+            .collect(),
             ..RunSummary::default()
         };
         s.sizes
@@ -919,6 +957,17 @@ pub(crate) mod tests {
                 engine: "docker-desktop".into(),
                 cpus: Some(8),
                 memory_bytes: Some(7_940_894_720),
+            }),
+            services: Some(crate::runinfo::ServiceSettings {
+                verifier_concurrency: Some(4),
+                postgres: [
+                    ("shared_buffers", "128MB"),
+                    ("fsync", "on"),
+                    ("synchronous_commit", "on"),
+                ]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
             }),
             ..RunInfo::default()
         };
@@ -983,6 +1032,7 @@ pub(crate) mod tests {
             "summary.md",
             "report.html",
             "stages.csv",
+            "worker_steps.csv",
             "spending_items.csv",
             "phases.csv",
             "tally.csv",
@@ -1044,6 +1094,16 @@ pub(crate) mod tests {
         );
         assert!(file(&f, "sizes.csv").contains("ballots_counted_bytes,838000"));
         assert!(md.contains("**VALID (0.4 s)**"));
+        // The settings the decisions depend on, and the worker's steps with their total.
+        assert!(md.contains("| Karar süresinin başı | isteğin gönderilmesinden |"));
+        assert!(md.contains("| Postgres ayarları | shared_buffers 128MB |"));
+        assert!(md.contains("| Postgres dayanıklılığı | fsync on, synchronous_commit on |"));
+        assert!(md.contains("| İşçinin aynı anda yaptığı iş | 4 |"));
+        assert!(md.contains("| Oy | ispat denetimi | 8 | 10,00 | 0,08 | 40,0 |"));
+        assert!(md.contains("| Oy | fiş imzası | 7 | 1,00 | 0,01 | 3,5 |"));
+        assert!(md.contains("| Oy | toplam | 8 | 25,00 | 0,20 | 100,0 |"));
+        assert!(!md.contains("| Taahhüt |") && !md.contains("| Kapsam |"));
+        assert!(file(&f, "worker_steps.csv").contains("verify_ballot,verify,8,0.080000"));
         assert!(md.contains("- `charts/gas.svg`") && md.contains("- `summary.md`"));
     }
 
@@ -1104,6 +1164,41 @@ pub(crate) mod tests {
             assert_eq!(file(&fa, name), file(&fb, name), "{name}");
         }
         assert_ne!(file(&fa, "stages.csv"), file(&fb, "stages.csv"));
+    }
+
+    /// A summary written before phase 14 has none of the new fields: it is still read, and the report says that
+    /// its decision times hold devtool's own queue.
+    #[test]
+    fn a_run_from_before_phase_14_is_still_read() {
+        let i = sample();
+        let mut old = serde_json::to_value(&i.summary).unwrap();
+        for key in ["decisions_timed", "voting_only", "worker_steps"] {
+            assert!(old.as_object_mut().unwrap().remove(key).is_some(), "{key}");
+        }
+        let mut run = serde_json::to_value(i.run.as_ref().unwrap()).unwrap();
+        assert!(run.as_object_mut().unwrap().remove("services").is_some());
+        let back = Inputs {
+            summary: serde_json::from_value(old).unwrap(),
+            run: Some(serde_json::from_value(run).unwrap()),
+            ..i
+        };
+        let f = files(&back).unwrap();
+        let md = file(&f, "summary.md");
+        assert!(md.contains("(sıra beklemesi dahil)"));
+        assert!(!md.contains("Postgres ayarları") && !md.contains("İşçinin süresi"));
+        assert!(!f.iter().any(|(n, _)| n == "worker_steps.csv"));
+    }
+
+    #[test]
+    fn a_voting_only_run_says_what_it_leaves_out() {
+        let mut i = sample();
+        i.summary.voting_only = true;
+        i.summary.proven_tally = Vec::new();
+        (i.spending, i.verifier) = (None, None);
+        let f = files(&i).unwrap();
+        assert!(file(&f, "summary.md").contains("| Kapsam | yalnızca oylama:"));
+        assert!(file(&f, "report.html").contains("İspatlanan sonuç yok."));
+        assert!(!f.iter().any(|(n, _)| n == "charts/tally.svg"));
     }
 
     #[test]

@@ -157,6 +157,18 @@ fn render(runs: &[(String, Inputs)]) -> String {
             .and_then(|r| r.postgres.as_ref())
             .map(|p| tables::postgres_text(Some(p), '.'))
     });
+    let services = |i: &Inputs| i.run.as_ref().and_then(|r| r.services.clone());
+    t.row("Postgres ayarları", |i| {
+        services(i).map(|s| tables::postgres_settings_text(&s).0)
+    });
+    t.row("Postgres dayanıklılığı", |i| {
+        services(i).map(|s| tables::postgres_settings_text(&s).1)
+    });
+    t.row("İşçinin aynı anda yaptığı iş", |i| {
+        services(i)
+            .and_then(|s| s.verifier_concurrency)
+            .map(|c| c.to_string())
+    });
     t.row("Derleme: AVX2 / AVX-512", |i| {
         let yes = |b: bool| if b { "var" } else { "yok" };
         i.run.as_ref().map(|r| {
@@ -197,6 +209,10 @@ fn render(runs: &[(String, Inputs)]) -> String {
     });
     t.row("Oy kararı", |i| {
         stage(i, Stage::BallotDecision).map(p50_95_max)
+    });
+    // Runs from before phase 14 timed a decision from the wait in devtool's own request queue on.
+    t.row("Karar süresinin başı", |i| {
+        Some(tables::decisions_text(&i.summary).to_owned())
     });
     t.row("İstek (aktarıcı üzerinden)", |i| {
         stage(i, Stage::Request).map(p50_95_max)
@@ -369,6 +385,7 @@ mod tests {
         let mut old = full.clone();
         (old.run, old.spending, old.verifier) = (None, None, None);
         old.summary.proof_profile = String::new();
+        old.summary.decisions_timed = String::new();
         crate::report::write_all(&b, &old).unwrap();
         for f in ["run.json", "spending.json", "verifier.txt"] {
             let _ = std::fs::remove_file(b.join(f));
@@ -380,6 +397,10 @@ mod tests {
             text.contains("| Bağımsız doğrulayıcı (yeniden sayım dahil) | VALID (0.4 s) | – |")
         );
         assert!(text.contains("| İşlem | 2 | – |"));
+        assert!(text.contains("| İşçinin aynı anda yaptığı iş | 4 | – |"));
+        assert!(text.contains(
+            "| Karar süresinin başı | isteğin gönderilmesinden | devtool'un istek sırasına girilmesinden (sıra beklemesi dahil) |"
+        ));
         assert!(text.contains("| Cihaz modeli | Example Maker Laptop 14 (EX-1400) | – |"));
         assert!(text.contains("| RAM (GiB) | 31,2 | – |"));
         assert!(text.contains("| Oy ispatı boyutu | 117,9–121,2 kB | 117,9–121,2 kB |"));
