@@ -9,6 +9,8 @@
 //!                                --sepolia asks): one step of SEPOLIA_BUDGET_ETH per election; the loop ends
 //!                                with exit code 4 when a write needs more
 //!     --nullifiers slots|batch   instead of NULLIFIER_MODE
+//! aggregator preflight [WEI]     the Sepolia wallet's balance (at least WEI), the contracts and the gas price now;
+//!                                read-only
 //! aggregator allow-more          shows every election that waits at its Sepolia limit and asks on the terminal
 //!                                whether to allow one more step
 //! aggregator chain …             publish a result folder on Ethereum by hand (see `aggregator chain`)
@@ -26,6 +28,7 @@ use std::sync::Arc;
 
 use zk_pqc_voting_aggregator::allow::{self, RunFlags};
 use zk_pqc_voting_aggregator::chain_cmd::{self, Paths, USAGE};
+use zk_pqc_voting_aggregator::preflight;
 use zk_pqc_voting_aggregator::worker::{self, Worker};
 use zkv_chain::Settings;
 use zkv_chain::guard::Terminal;
@@ -34,6 +37,7 @@ use zkv_db::Database;
 
 const RUN_USAGE: &str = "usage:
   aggregator run [--allow-sepolia] [--nullifiers slots|batch]
+  aggregator preflight [WEI]
   aggregator allow-more
   aggregator chain …";
 
@@ -127,6 +131,26 @@ async fn main() -> ExitCode {
                     }
                 },
                 _ = tokio::signal::ctrl_c() => ExitCode::SUCCESS,
+            }
+        }
+        Some((first, rest)) if first == "preflight" && rest.len() <= 1 => {
+            let Ok(need) = rest.first().map_or(Ok(0), |w| w.parse::<u128>()) else {
+                eprintln!("aggregator: preflight: WEI is a whole number\n{RUN_USAGE}\n{USAGE}");
+                return ExitCode::from(2);
+            };
+            let checked = match Settings::from_config(&config) {
+                Ok(s) => {
+                    let paths = Paths::in_repo(&root);
+                    preflight::sepolia(&s, &paths, need, &mut std::io::stdout()).await
+                }
+                Err(e) => Err(e.to_string()),
+            };
+            match checked {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("aggregator: {e}");
+                    ExitCode::from(1)
+                }
             }
         }
         Some((first, [])) if first == "allow-more" => {

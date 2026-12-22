@@ -14,6 +14,7 @@
 //!
 //! A `429` is answered by waiting and sending again, as a device would; every other answer is returned.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -152,6 +153,54 @@ pub async fn scan_metrics(config: &Config, needles: &[String]) -> (usize, Vec<St
         }
     }
     (scraped, found)
+}
+
+/// How long the aggregator's transactions took from sending to their receipts, by kind (its live metric
+/// `chain_inclusion_seconds`): kind → (transactions, seconds in total). Empty when its metrics are off.
+pub async fn inclusion_times(config: &Config) -> BTreeMap<String, (u64, f64)> {
+    let bind = config.get("METRICS_BIND").unwrap_or("127.0.0.1");
+    let Some(port) = config.get("AGGREGATOR_METRICS_PORT") else {
+        return BTreeMap::new();
+    };
+    let Ok(c) = client(&format!("http://{bind}:{port}"), 16 << 20) else {
+        return BTreeMap::new();
+    };
+    match c.get("/metrics").await {
+        Ok((status, body)) if status.is_success() => {
+            parse_inclusion(&String::from_utf8_lossy(&body))
+        }
+        _ => BTreeMap::new(),
+    }
+}
+
+/// The sums and counts of `chain_inclusion_seconds` in a Prometheus text, by `kind`.
+fn parse_inclusion(text: &str) -> BTreeMap<String, (u64, f64)> {
+    let mut out: BTreeMap<String, (u64, f64)> = BTreeMap::new();
+    for line in text.lines() {
+        let Some((name, rest)) = line.split_once('{') else {
+            continue;
+        };
+        let part = name
+            .split_once("chain_inclusion_seconds_")
+            .map(|(_, part)| part);
+        let (Some(part @ ("sum" | "count")), Some((labels, value))) = (part, rest.split_once('}'))
+        else {
+            continue;
+        };
+        let kind = labels
+            .split(',')
+            .find_map(|l| l.trim().strip_prefix("kind=\"")?.strip_suffix('"'));
+        let (Some(kind), Ok(value)) = (kind, value.trim().parse::<f64>()) else {
+            continue;
+        };
+        let entry = out.entry(kind.to_owned()).or_default();
+        if part == "count" {
+            entry.0 += value as u64;
+        } else {
+            entry.1 += value;
+        }
+    }
+    out
 }
 
 /// Unix seconds now.
@@ -313,4 +362,28 @@ async fn relayed(
         status: inner.status,
         body: inner.body,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inclusion_times_come_from_the_sums_and_counts() {
+        let text = "\
+# TYPE chain_inclusion_seconds histogram
+chain_inclusion_seconds_bucket{profile=\"sepolia\",kind=\"register\",le=\"+Inf\"} 1
+chain_inclusion_seconds_sum{profile=\"sepolia\",kind=\"register\"} 13.5
+chain_inclusion_seconds_count{profile=\"sepolia\",kind=\"register\"} 1
+chain_inclusion_seconds_sum{profile=\"sepolia\",kind=\"sstore2_write\"} 240.25
+chain_inclusion_seconds_count{profile=\"sepolia\",kind=\"sstore2_write\"} 16
+chain_tx_gas_sum{profile=\"sepolia\",kind=\"register\"} 5
+up 1
+";
+        let t = parse_inclusion(text);
+        assert_eq!(t.len(), 2);
+        assert_eq!(t["register"], (1, 13.5));
+        assert_eq!(t["sstore2_write"], (16, 240.25));
+        assert!(parse_inclusion("").is_empty());
+    }
 }

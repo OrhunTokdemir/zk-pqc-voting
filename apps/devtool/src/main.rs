@@ -10,7 +10,7 @@
 use std::process::ExitCode;
 
 use zk_pqc_voting_devtool::args::{self, Command, Conveniences, EXIT_USAGE, USAGE};
-use zk_pqc_voting_devtool::{paper, report, scenario, voter_config};
+use zk_pqc_voting_devtool::{estimate, paper, report, scenario, voter_config};
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -50,6 +50,34 @@ async fn main() -> ExitCode {
             });
             match written {
                 Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("devtool: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Command::Estimate(e) => {
+            let config = match zkv_config::load(&root) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("devtool: {}", e.message());
+                    return ExitCode::from(1);
+                }
+            };
+            let done = async {
+                let figures = estimate::run(&config, &root, &e).await?;
+                if let Some(file) = &e.json {
+                    let json = serde_json::to_string_pretty(&figures).map_err(|e| e.to_string())?;
+                    std::fs::write(file, json + "\n")
+                        .map_err(|e| format!("{}: {e}", file.display()))?;
+                }
+                Ok::<_, String>(estimate::text(&figures))
+            };
+            match done.await {
+                Ok(text) => {
+                    print!("{text}");
+                    ExitCode::SUCCESS
+                }
                 Err(e) => {
                     eprintln!("devtool: {e}");
                     ExitCode::from(1)

@@ -240,6 +240,7 @@ mod tests {
                 voting_start: open,
                 voting_end: close,
             },
+            ethereum: zkv_core::profile::EthProfile::Anvil,
             contracts: Vec::new(),
             institution: EthAddress([1; 20]),
             arweave: ArweaveProfile::Arlocal,

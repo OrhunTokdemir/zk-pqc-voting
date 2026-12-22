@@ -145,6 +145,16 @@ impl Spent {
     }
 }
 
+/// What a receipt says ([`Chain::mined`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mined {
+    pub from: Address,
+    pub block: Option<u64>,
+    pub gas_used: u64,
+    /// Not reverted.
+    pub ok: bool,
+}
+
 /// Prices per gas, wei.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fees {
@@ -309,6 +319,17 @@ impl Chain {
     /// below the one that is really sent: costs are checked with [`Self::fees`].
     pub async fn gas_price(&self) -> Result<u128, Error> {
         self.provider.get_gas_price().await.map_err(|e| self.rpc(e))
+    }
+
+    /// The mined transaction `hash`, from its receipt; `None` when the node does not know one.
+    pub async fn mined(&self, hash: B256) -> Result<Option<Mined>, Error> {
+        let receipt = self.provider.get_transaction_receipt(hash).await;
+        Ok(receipt.map_err(|e| self.rpc(e))?.map(|r| Mined {
+            from: r.from,
+            block: r.block_number,
+            gas_used: r.gas_used,
+            ok: r.status(),
+        }))
     }
 
     /// How many of the sender's transactions wait to be mined. A write must not start then: the waiting one may

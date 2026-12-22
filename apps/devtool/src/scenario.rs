@@ -71,7 +71,7 @@ use crate::panel;
 use crate::profile::{Narrow, Run, Wide};
 use crate::report::Inputs;
 use crate::runinfo::{self, RunInfo};
-use crate::spending::SpendingFile;
+use crate::spending::{Inclusion, SpendingFile};
 use crate::stats::{self, Stage};
 use crate::store::{self, StoredVoter};
 
@@ -110,7 +110,7 @@ pub struct RunSummary {
     pub stages: BTreeMap<String, stats::Summary>,
     /// Sizes in bytes (proofs as "smallest–largest"), and the Arweave item count.
     pub sizes: BTreeMap<String, String>,
-    /// Gas and transactions of the institution's account (local Anvil only).
+    /// Gas and transactions of the institution's account: Anvil's blocks, or Sepolia's receipts.
     pub chain: Option<ChainUsage>,
     /// What the services answered: accepted and counted, and the refusal codes with their counts.
     pub commitments_accepted: usize,
@@ -490,7 +490,7 @@ fn spending_check(s: &zkv_db::spending::Spending, usage: &ChainUsage) -> (bool, 
 /// The USD rates of the run's spending and the main networks' prices for its estimates (SOL, winc per SOL,
 /// Ethereum mainnet's gas price): admin-api's price feed, live unless `PRICE_FEED=off` (CI and `make e2e`;
 /// then no request leaves the machine and the project's local values are used).
-async fn prices(
+pub(crate) async fn prices(
     config: &Config,
 ) -> Result<
     (
@@ -542,6 +542,50 @@ async fn chain_usage(
                 usage.transactions += 1;
                 usage.gas += hex_u64(&receipt["gasUsed"]);
             }
+        }
+    }
+    Ok(usage)
+}
+
+/// How often, and how far apart, something is read again from a live network's public node.
+const LIVE_TRIES: u32 = 6;
+const LIVE_WAIT: Duration = Duration::from_secs(10);
+
+/// How long the publication may take. On Sepolia every transaction waits for a block, and the write may wait for
+/// the owner at its spending limit (docs/decisions.md, "Sepolia harcama sınırı").
+fn publish_wait(eth: EthProfile) -> Duration {
+    match eth {
+        EthProfile::Anvil => Duration::from_secs(1800),
+        _ => Duration::from_secs(6 * 3600),
+    }
+}
+
+/// The recorded transactions as the network has them: how many are mined, not reverted and sent by `sender`, and
+/// their gas. For Sepolia, where a run's blocks hold everybody's transactions.
+async fn receipts(
+    chain: &Chain,
+    sender: zkv_chain::alloy::primitives::Address,
+    s: &zkv_db::spending::Spending,
+) -> Result<ChainUsage, String> {
+    let mut usage = ChainUsage {
+        transactions: 0,
+        gas: 0,
+    };
+    for t in &s.transactions {
+        let mut tries = 1;
+        let mined = loop {
+            match chain.mined(t.tx_hash.into()).await {
+                Ok(Some(m)) => break Some(m),
+                // Not known yet to the node that answered, or no answer: once more.
+                _ if tries < LIVE_TRIES => tries += 1,
+                Ok(None) => break None,
+                Err(e) => return Err(e.to_string()),
+            }
+            tokio::time::sleep(LIVE_WAIT).await;
+        };
+        if let Some(m) = mined.filter(|m| m.ok && m.from == sender) {
+            usage.transactions += 1;
+            usage.gas += m.gas_used;
         }
     }
     Ok(usage)
@@ -662,10 +706,11 @@ async fn full_as<P: Run>(
     .map_err(|e| e.to_string())?;
     // The Arweave publisher (a Solana address in the manifest) and its owner address (for GraphQL).
     let (publisher_address, owner) = publisher(root, arweave).await?;
-    // For the report's gas figures: a JSON-RPC client to the local Anvil only (public data), and the
-    // block the run starts after.
+    // For the report's gas figures on Anvil: a JSON-RPC client to it (public data), and the block the run starts
+    // after. On Sepolia the figures come from the receipts of the recorded transactions (`receipts`).
     let anvil_rpc = config
         .get("ANVIL_RPC_URL")
+        .filter(|_| eth == EthProfile::Anvil)
         .filter(|u| zkv_chain::profile::is_loopback_http(u))
         .map(|u| {
             zkv_net::client::Client::new(
@@ -860,6 +905,7 @@ async fn full_as<P: Run>(
                 tree_depth: depth,
                 proof_profile: P::proof_profile(s.group_size),
                 schedule,
+                ethereum: eth,
                 contracts: contracts
                     .named()
                     .into_iter()
@@ -1238,7 +1284,7 @@ async fn full_as<P: Run>(
         P::signed_result(signed_result).ok_or("the signed result is of another proof profile")?;
     summary.verifier = verifier_lines;
     clock.phase("Ethereum ve Arweave yayını");
-    admin::wait_for(&net, &id, ElectionPhase::Final, Duration::from_secs(1800)).await?;
+    admin::wait_for(&net, &id, ElectionPhase::Final, publish_wait(eth)).await?;
 
     // The survey (survey.rs): every fake voter whose ballot counted answers, and three attempts to answer for
     // someone else or to change an answer are refused.
@@ -1322,20 +1368,31 @@ async fn full_as<P: Run>(
     //    back from Anvil into a scratch file, which is compared with the folder's packet and removed.
     let packet = chain_cmd::load_folder(&folder)?.packet;
     let read_back = dir.join("packet.bin");
-    let mut out = Vec::new();
-    chain_cmd::run(
-        ChainCommand::Read {
-            network: eth,
-            writer: EthAddress(sender.0.0).to_hex(),
-            election: hex.clone(),
-            out: Some(read_back.clone()),
-        },
-        &settings,
-        &paths,
-        &mut NoTerminal,
-        &mut out,
-    )
-    .await?;
+    let mut tries = 1;
+    loop {
+        let read = chain_cmd::run(
+            ChainCommand::Read {
+                network: eth,
+                writer: EthAddress(sender.0.0).to_hex(),
+                election: hex.clone(),
+                out: Some(read_back.clone()),
+            },
+            &settings,
+            &paths,
+            &mut NoTerminal,
+            &mut Vec::new(),
+        )
+        .await;
+        match read {
+            Ok(()) => break,
+            // A public node may refuse for a while: that must not lose the report of a run already paid for.
+            Err(_) if eth != EthProfile::Anvil && tries < LIVE_TRIES => {
+                tries += 1;
+                tokio::time::sleep(LIVE_WAIT).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
     let chain_packet = std::fs::read(&read_back).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&read_back);
     summary.check(
@@ -1481,6 +1538,12 @@ async fn full_as<P: Run>(
     // institution's transactions of the run, and the cost of each uploaded Arweave item. Counts only.
     // The same record goes into spending.json with the USD rates used.
     let spent = read_spending(config, &id).await;
+    if let (EthProfile::Sepolia, Ok(s)) = (eth, &spent) {
+        match receipts(&chain, sender, s).await {
+            Ok(usage) => summary.chain = Some(usage),
+            Err(e) => summary.check("harcamalar veritabanına kaydedildi", false, e),
+        }
+    }
     if let Some(usage) = summary.chain.clone() {
         let (ok, detail) = match &spent {
             Ok(s) => spending_check(s, &usage),
@@ -1491,7 +1554,21 @@ async fn full_as<P: Run>(
     let spending = match spent {
         Ok(s) => {
             let (rates, mainnet) = prices(config).await?;
-            Some(SpendingFile::new(s, rates, Some(mainnet)))
+            let mut file = SpendingFile::new(s, rates, Some(mainnet));
+            file.inclusion = crate::net::inclusion_times(config)
+                .await
+                .into_iter()
+                .map(|(kind, (transactions, seconds))| {
+                    (
+                        kind,
+                        Inclusion {
+                            transactions,
+                            seconds,
+                        },
+                    )
+                })
+                .collect();
+            Some(file)
         }
         Err(_) => None,
     };

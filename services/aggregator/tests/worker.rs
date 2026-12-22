@@ -1004,6 +1004,26 @@ async fn a_sepolia_write_waits_for_the_owner_at_its_limit() {
     };
     let at_limit = Some((true, Some(AT_LIMIT.to_owned())));
 
+    // The check before the question: the wallet, the contracts and the price; it names what is missing.
+    let check = |s: Settings, paths: Paths, need: u128| async move {
+        let mut out = Vec::new();
+        let r = zk_pqc_voting_aggregator::preflight::sepolia(&s, &paths, need, &mut out).await;
+        (r, String::from_utf8(out).unwrap())
+    };
+    let (ok, text) = check(sepolia("0.1"), chain.paths.clone(), ETH).await;
+    ok.unwrap();
+    assert!(text.contains(&institution().to_checksummed()) && text.contains("SepoliaETH"));
+    assert!(!text.contains(&ANVIL_KEY[2..]));
+    let (poor, _) = check(sepolia("0.1"), chain.paths.clone(), 1_000_000 * ETH).await;
+    assert!(poor.unwrap_err().contains("the run needs about 1000000"));
+    let mut elsewhere = chain.paths.clone();
+    elsewhere.deployments = root.join("none");
+    let (none, _) = check(sepolia("0.1"), elsewhere, 0).await;
+    assert!(none.unwrap_err().contains("make deploy-contracts"));
+    let no_key = settings_with("http://127.0.0.1:9", &[("SEPOLIA_RPC_URL", &rpc)]);
+    let (no_key, _) = check(no_key, chain.paths.clone(), 0).await;
+    assert!(no_key.unwrap_err().contains("make setup-ui"));
+
     // Not approved: nothing is allowed, nothing is sent, and the job says what it needs.
     let (e, w, lines) = signed_election().await;
     let before = blocks().await;
