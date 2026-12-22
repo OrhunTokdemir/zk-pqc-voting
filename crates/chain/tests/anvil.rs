@@ -218,7 +218,7 @@ async fn budget_cuts_a_write_off_and_the_next_run_resumes() {
     // Exactly the first transaction's estimate at today's price, with the guard's 20 % margin: the first
     // write goes through, the second does not fit what is left (the base fee falls at most 12.5 % per
     // block, far less than what the first one spent).
-    let price = chain.provider().get_gas_price().await.unwrap();
+    let price = chain.fees().await.unwrap().price_wei;
     let budget = zk_pqc_voting_chain::guard::margin(u128::from(first) * price);
     let settings = settings(&[]);
     let policy = Policy::new(
@@ -333,7 +333,7 @@ async fn a_write_resumes_on_a_node_without_old_events() {
         .unwrap();
     let from = plan.history_from.expect("the node said its history is cut");
     assert!((kept_from..kept_from + 500).contains(&from), "{from}");
-    let price = pruned.gas_price().await.unwrap();
+    let price = pruned.fees().await.unwrap().price_wei;
     let first = u128::from(plan.batches[0].1) * price;
     let mut policy = unlimited();
     policy.budget_wei = Some(zk_pqc_voting_chain::guard::margin(first));

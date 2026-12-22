@@ -30,7 +30,7 @@ use zkv_core::ElectionId;
 use zkv_core::profile::EthProfile;
 
 use crate::Error;
-use crate::client::{Chain, Spent};
+use crate::client::{Chain, Spent, fees_of};
 use crate::contracts::{self, Contracts};
 use crate::guard::Policy;
 use crate::profile::{AddressOverrides, Fork, NullifierMode, is_loopback_http};
@@ -148,7 +148,7 @@ pub struct Report {
     pub fork: Fork,
     /// The block the copy starts from.
     pub block: u64,
-    /// The live network's gas price when the preview ran.
+    /// What a transaction paid per gas on the live network when the preview ran (base fee and tip).
     pub gas_price_wei: u128,
     /// Whether the contracts had to be deployed into the copy (not yet on the live network).
     pub deployed_fresh: bool,
@@ -178,7 +178,8 @@ pub struct Preview {
     pub fork: Fork,
     /// The block the copy starts from (0 for an empty chain).
     pub block: u64,
-    /// The live network's gas price when the copy was made (0 for an empty chain).
+    /// What a transaction paid per gas on the live network when the copy was made, base fee and tip (0 for an
+    /// empty chain).
     pub gas_price_wei: u128,
     /// What deploying the contracts into the copy took; `None` when the network has them already.
     pub deployment: Option<Spent>,
@@ -227,7 +228,7 @@ impl Preview {
         let rpc = |e: alloy::transports::TransportError| Error::Rpc(redact.clean(&e.to_string()));
         let chain_id = live.get_chain_id().await.map_err(rpc)?;
         let block = live.get_block_number().await.map_err(rpc)?;
-        let gas_price_wei = live.get_gas_price().await.map_err(rpc)?;
+        let gas_price_wei = fees_of(&live).await.map_err(rpc)?.price_wei;
         let fork = match (rules, Fork::of_chain(chain_id)) {
             (Some(f), _) if is_loopback_http(source.expose()) => f,
             (_, Some(f))

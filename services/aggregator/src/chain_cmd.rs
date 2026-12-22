@@ -474,6 +474,13 @@ pub async fn write(
     )
     .map_err(err)?;
     contracts.check_code(&chain).await.map_err(err)?;
+    let waiting = chain.waiting_transactions().await.map_err(err)?;
+    if waiting > 0 {
+        return Err(format!(
+            "{waiting} transactions of {sender} still wait to be mined; nothing is sent before they are"
+        )
+        .into());
+    }
     // The verifier reads the contracts the signed manifest names: they must be these.
     for named in &folder.manifest.ethereum.contracts {
         let ours = contracts
@@ -525,7 +532,7 @@ pub async fn write(
         writeln!(out, "nothing to send: the chain already holds this result").map_err(io)?;
     } else {
         // The whole plan must fit before the first transaction ("Tahmin bütçeyi aşarsa iş hiç başlamaz").
-        let price = chain.gas_price().await.map_err(err)?;
+        let price = chain.fees().await.map_err(err)?.price_wei;
         policy.check_price(price).map_err(err)?;
         policy.check_cost(gas, price, 0).map_err(err)?;
         let summary = format!(

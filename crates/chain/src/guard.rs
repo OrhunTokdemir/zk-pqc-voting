@@ -179,6 +179,21 @@ impl Policy {
         }
     }
 
+    /// The highest price per gas a transaction may offer: `wanted`, but not above the cap, and never so high that
+    /// using its whole `gas_limit` would pass what the budget leaves after `spent_wei`. With [`Self::check_cost`]
+    /// passed, that is still at least the current price; a rise beyond it leaves the transaction waiting instead
+    /// of spending more than was allowed.
+    pub fn max_fee(&self, wanted: u128, gas_limit: u64, spent_wei: u128) -> u128 {
+        let mut fee = wanted;
+        if let Some(cap) = self.max_fee_wei {
+            fee = fee.min(cap);
+        }
+        if let Some(budget) = self.budget_wei {
+            fee = fee.min(budget.saturating_sub(spent_wei) / u128::from(gas_limit.max(1)));
+        }
+        fee
+    }
+
     /// No limits and no question (tests, measurements on a local Anvil).
     pub fn unlimited(profile: EthProfile) -> Self {
         Self {
@@ -365,6 +380,23 @@ mod tests {
         assert_eq!(p.budget_wei, Some(150 * ETH / 1000));
         assert_eq!(p.max_fee_wei, Some(10 * GWEI));
         assert!(p.confirm("x", &mut NoTerminal).is_ok()); // approved before
+        // A transaction offers at most the cap, and at most what the budget can pay for its whole gas limit.
+        assert_eq!(p.max_fee(3 * GWEI, 1_000_000, 0), 3 * GWEI);
+        assert_eq!(p.max_fee(50 * GWEI, 1_000_000, 0), 10 * GWEI);
+        assert_eq!(
+            p.max_fee(3 * GWEI, 100_000_000, 50 * ETH / 1000),
+            ETH / 1_000_000_000
+        );
+        // A cost that just passes the check still leaves the current price to offer.
+        let (gas, price) = (38_517_471, 3_245_679_013);
+        let exact = Policy {
+            budget_wei: Some(margin(u128::from(gas) * price)),
+            max_fee_wei: None,
+            ..p.clone()
+        };
+        assert!(exact.check_cost(gas, price, 0).is_ok());
+        let limit = u64::try_from(margin(u128::from(gas))).unwrap();
+        assert!(exact.max_fee(2 * price, limit, 0) >= price);
         // Two writes under one policy share its budget.
         assert_eq!(p.after(ETH / 10).budget_wei, Some(50 * ETH / 1000));
         assert_eq!(p.after(ETH).budget_wei, Some(0));
