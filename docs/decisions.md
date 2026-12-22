@@ -2924,5 +2924,7 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
   yeter. Yapıştırılırsa alan hemen boşaltılır.
 - **Ağ seçimi bir düğme:** "Deneme ağlarını kullan" `ETH_PROFILE=sepolia`, `ARWEAVE_PROFILE=turbo-dev` ve iki veritabanı için `sepolia` şemasını
   yazar; geri dönüş düğmesi yerel değerleri. Ana ağ burada seçilemez. Sayfa sonra çalıştırılacak komutları gösterir.
-- **Düzen:** en üstte üç adım; varsayılanı yeterli ayarlar katlanır; cüzdan alanlarında adım adım kılavuz; hata ve onay alanın yanında.
+- **Düzen (kullanıcı: "çok doğrusal, sekmeler iyi olur"):** üç sekme: deneme koşusu, ana ağ, geliştirme anahtarları. İlk sekme dört adımdır (Sepolia
+  cüzdanı, Solana cüzdanı, ağ, koşunun komutları); biten adım katlanır, sıradaki açıktır. Varsayılanı yeterli ayarlar katlanır, cüzdan
+  alanlarında adım adım kılavuz vardır, hata ve onay alanın yanında görünür.
 - **Düzeltilen iki hata:** bakiyeler gelince yazılmakta olan alan boşalıyordu; değiştirilen cüzdan için "Değişiklik yok" yazıyordu.

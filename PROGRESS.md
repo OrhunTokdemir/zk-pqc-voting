@@ -664,6 +664,6 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 
 **Ara PR: kurulum sayfası daha anlaşılır** (bitti; PR #51)
 
-- [x] Yapıştırılanı tanıma (kurtarma kelimeleri, adres, eksik anahtar), `0x`'siz anahtar, adım adım kılavuz, deneme ağları düğmesi.
+- [x] Yapıştırılanı tanıma (kurtarma kelimeleri, adres, eksik anahtar), `0x`'siz anahtar, adım adım kılavuz, deneme ağları düğmesi, üç sekme.
 
 **5. PR: `docs/mainnet-runbook.md`** — sırada.

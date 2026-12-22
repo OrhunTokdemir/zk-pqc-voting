@@ -42,7 +42,14 @@ th { color: var(--muted); font-weight: 600; font-size: .9rem; }
 .fold { margin-top: .5rem; }
 .fold > summary { cursor: pointer; color: var(--accent); }
 .fold ol { margin: .4rem 0 .2rem; padding-left: 1.4rem; }
-.steps { padding-left: 1.4rem; }
-.steps li { margin: .5rem 0; }
-.steps button { margin-left: .35rem; padding: .2rem .6rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--line); margin: 1rem 0; }
+.tabs [role=tab] { background: none; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: .6rem 1rem; }
+.tabs [role=tab][aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs .badge { margin-left: .4rem; }
+.step { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin: .6rem 0; }
+.step > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .75rem 1.25rem; cursor: pointer; }
+.step > summary .num { flex: none; width: 1.7rem; height: 1.7rem; line-height: 1.7rem; border-radius: 50%; text-align: center; background: var(--accent); color: #fff; font-weight: 600; }
+.step > summary .title { font-weight: 600; }
+.step > summary .note { color: var(--muted); font-size: .85rem; }
+.step > .body { padding: 0 1.25rem 1rem; }
 pre { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: .6rem .75rem; overflow-x: auto; white-space: pre-wrap; }

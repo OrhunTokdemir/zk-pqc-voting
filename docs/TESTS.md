@@ -1350,7 +1350,8 @@ Yanıt, yapıştırılan metni hiçbir zaman içermez. Her hatanın Türkçe ve 
 
 Tarayıcının aldığı her yanıtın başlıkları ve gövdesi kaydedilir ve sırlar (JWK'nin özel alanları tek tek) aranır. Ayarlı
 cüzdanı değiştirmek önce sorar; "hayır" denince istek gitmez. Yanlış yapıştırılan metin yazarken söylenir ve gönderilmez;
-kurtarma kelimeleri alanda da kalmaz. Ağ düğmesi çalıştırılacak komutları gösterir; bakiyelerin gelmesi yazılmakta olan bir alanı
+kurtarma kelimeleri alanda da kalmaz. Sekmeler tek tek görünür (ok tuşlarıyla da); biten adım katlanır, sıradaki açılır. Ağ
+düğmesi çalıştırılacak komutları gösterir; bakiyelerin gelmesi yazılmakta olan bir alanı
 boşaltmaz. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13, "Kurulum arayüzü"; Faz 14, "Kurulum sayfası daha anlaşılır".
 
 ---

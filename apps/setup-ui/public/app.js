@@ -14,7 +14,11 @@ let csrf = null;
 let current = null; // the last status answer
 let lastBalances = null;
 let flash = null; // {kind, text, key?} shown in the field `key`, or above the groups
-const opened = new Set(); // the folded parts the person opened; the page is drawn again after every save
+const folds = new Map(); // folded part → open or not, once the person chose; the page is drawn again after every save
+
+/** The tabs and the groups in each. The first one is all a run on the test networks needs. */
+const TABS = { test: ['ethereum', 'solana'], mainnet: ['mainnet', 'arweave'], dev: ['mldsa', 'ohttp', 'grafana', 'database'] };
+let tab = Object.hasOwn(TABS, sessionStorage.getItem('setup-tab') ?? '') ? sessionStorage.getItem('setup-tab') : 'test';
 
 const app = document.getElementById('app');
 
@@ -58,10 +62,10 @@ function errorText(data) {
   return m.errors[data.error] ?? m.errors.internal;
 }
 
-/** A part that can be folded; it stays as the person left it when the page is drawn again. */
-function fold(id, summary, ...children) {
-  const d = el('details', { class: 'fold', id, open: opened.has(id) }, el('summary', {}, summary), ...children.flat());
-  d.addEventListener('toggle', () => (d.open ? opened.add(id) : opened.delete(id)));
+/** A part that can be folded. `open` is how it starts; after a click it stays as the person left it. */
+function fold(id, summary, { open = false, cls = 'fold' } = {}, ...children) {
+  const d = el('details', { class: cls, id, open: folds.get(id) ?? open }, el('summary', {}, summary), ...children.flat());
+  d.firstChild.addEventListener('click', () => folds.set(id, !d.open)); // before the browser turns it
   return d;
 }
 
@@ -77,6 +81,7 @@ async function submit(key, value, { replace = false } = {}) {
     const text = r.data.changed.length ? fill(m.saved, { keys: r.data.changed.map(labelOf).join(', ') }) : m.nothing_changed;
     flash = { kind: 'good', key, text: wallet ? `${text} ${m.compare_address}` : text };
     current = r.data.status;
+    folds.delete(`group-${current.groups.find((g) => g.fields.some((f) => f.key === key)).id}`); // done: it folds by itself
     render();
     loadBalances();
   } else {
@@ -114,7 +119,7 @@ function walletForm(def, s, label) {
     await submit(def.key, r.key, { replace: s.set });
   });
   const guide = m.guides[def.key];
-  return [form, hint, fold(`guide-${def.key}`, guide.title, el('ol', {}, guide.steps.map((step) => el('li', {}, step))))];
+  return [form, hint, fold(`guide-${def.key}`, guide.title, {}, el('ol', {}, guide.steps.map((step) => el('li', {}, step))))];
 }
 
 function fieldRow(def, s) {
@@ -171,34 +176,85 @@ function groupRows(g) {
   const wallets = g.fields.filter((f) => f.def.kind === 'wallet');
   const others = g.fields.filter((f) => f.def.kind !== 'wallet');
   if (!wallets.length || !others.length) return g.fields.map(row);
-  return [...wallets.map(row), fold(`more-${g.id}`, m.more, others.map(row))];
+  return [...wallets.map(row), fold(`more-${g.id}`, m.more, {}, others.map(row))];
 }
 
-/** What a run on the test networks needs, step by step, and the commands once everything is there. */
-function testNetworksSection(s) {
-  const fields = s.groups.flatMap((g) => g.fields);
-  const ready = (key) => Boolean(fields.find((f) => f.key === key)?.address);
+/** A group of settings as a section of its own (the mainnet and development tabs). */
+function groupSection(g) {
+  const [title, help] = m.groups[g.id];
+  return el('section', { id: `group-${g.id}` }, el('h2', {}, title), el('p', { class: 'help' }, help),
+    groupRows(g), g.devkeys.length ? devkeysTable(g) : null);
+}
+
+/**
+ * The test tab: the two wallets, the networks, then the commands. The first step that is not done starts open, and
+ * the one that was just saved stays open, so that its address can be compared.
+ */
+function testTab(s) {
+  const wallets = TABS.test.map((id) => {
+    const g = s.groups.find((x) => x.id === id);
+    return { g, f: g.fields.find((f) => f.def.kind === 'wallet') };
+  });
   const on = s.networks === 'test';
-  const step = (done, ...text) => el('li', {}, el('span', { class: `badge ${done ? 'set' : 'unset'}` }, done ? m.done : m.todo), ' ', text);
+  const done = [...wallets.map(({ f }) => Boolean(f.address)), on];
+  const next = done.indexOf(false); // -1: everything is there, the commands are next
+  const step = (n, id, title, note, open, ...children) => fold(id,
+    [el('span', { class: 'num' }, String(n + 1)), el('span', { class: 'title' }, title),
+      n < done.length ? el('span', { class: `badge ${done[n] ? 'set' : 'unset'}` }, done[n] ? m.done : m.todo) : null,
+      note ? el('span', { class: 'note mono' }, note) : null],
+    { open, cls: 'step' }, el('div', { class: 'body' }, ...children.flat()));
+
   const choose = (networks, text, kind) => el('button', { type: 'button', class: kind, onclick: async () => {
     if (s.networks === 'custom' && !confirm(m.confirm_networks)) return;
     const r = await call('POST', '/api/networks', { networks });
     if (r.ok) {
       flash = { kind: 'good', text: m.networks_saved[networks] };
       current = r.data.status;
+      folds.delete('step-networks');
     } else flash = { kind: 'bad', text: fill(m.error, { reason: errorText(r.data) }) };
     render();
   } }, text);
-  const wallets = ['SEPOLIA_PRIVATE_KEY_FILE', 'SOLANA_PRIVATE_KEY_FILE'];
-  return el('section', { id: 'test-networks' },
-    el('h2', {}, m.test_title), el('p', { class: 'help' }, m.test_help),
-    el('ol', { class: 'steps' },
-      step(ready(wallets[0]), el('a', { href: '#group-ethereum' }, labelOf(wallets[0]))),
-      step(ready(wallets[1]), el('a', { href: '#group-solana' }, labelOf(wallets[1]))),
-      step(on, `${m.networks[s.networks]} `, on ? choose('local', m.use_local, 'secondary') : choose('test', m.use_test))),
-    on && wallets.every(ready)
-      ? [el('p', {}, m.next), el('pre', { class: 'mono' }, m.commands.join('\n'))]
-      : null);
+
+  return [el('p', { class: 'help' }, m.test_help),
+    wallets.map(({ g, f }, n) => step(n, `group-${g.id}`, labelOf(f.key), f.address, n === next || g.fields.some((x) => x.key === flash?.key),
+      el('p', { class: 'help' }, m.groups[g.id][1]), groupRows(g))),
+    step(2, 'step-networks', m.networks_title, null, next === 2,
+      el('p', {}, m.networks[s.networks]), el('p', {}, on ? choose('local', m.use_local, 'secondary') : choose('test', m.use_test))),
+    step(3, 'step-run', m.run_title, null, next === -1,
+      next === -1 ? [el('p', {}, m.next), el('pre', { class: 'mono' }, m.commands.join('\n'))] : el('p', {}, m.run_wait)),
+    balancesSection()].flat();
+}
+
+/** Something in this tab needs a look (a wallet file that cannot be read, a key file others can read). */
+const troubled = (groups) => groups.some((g) => g.fields.some((f) => f.problem) || g.devkeys.some((d) => d.state === 'loose'));
+
+/** The tabs (WAI-ARIA: arrow keys move between them). Every panel is drawn; only the chosen one is shown. */
+function tabs(s) {
+  const names = Object.keys(TABS);
+  const groups = (name) => TABS[name].map((id) => s.groups.find((g) => g.id === id));
+  const buttons = names.map((name) => el('button', { type: 'button', role: 'tab', id: `tab-${name}`, 'aria-controls': `panel-${name}`, onclick: () => show(name) },
+    m.tabs[name], troubled(groups(name)) ? el('span', { class: 'badge problem' }, m.problem) : null));
+  const panels = names.map((name) => el('div', { role: 'tabpanel', id: `panel-${name}`, 'aria-labelledby': `tab-${name}` },
+    name === 'test' ? testTab(s) : groups(name).map(groupSection)));
+  const show = (name) => {
+    tab = name;
+    sessionStorage.setItem('setup-tab', name);
+    names.forEach((n, i) => {
+      buttons[i].setAttribute('aria-selected', String(n === name));
+      buttons[i].tabIndex = n === name ? 0 : -1;
+      panels[i].hidden = n !== name;
+    });
+  };
+  const list = el('div', { role: 'tablist', class: 'tabs', 'aria-label': m.title }, buttons);
+  list.addEventListener('keydown', (ev) => {
+    const to = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+    if (!to) return;
+    const name = names[(names.indexOf(tab) + to + names.length) % names.length];
+    show(name);
+    buttons[names.indexOf(name)].focus();
+  });
+  show(tab);
+  return [list, ...panels];
 }
 
 function devkeysTable(group) {
@@ -219,8 +275,8 @@ function devkeysTable(group) {
 function balancesSection() {
   const b = lastBalances;
   const rows = [];
-  const value = (v) => (v === null || v === undefined ? m.unread : v);
-  if (b?.sepolia) rows.push([m.fields.SEPOLIA_PRIVATE_KEY_FILE[0], b.sepolia.address, `${m.sepolia_balance}: ${value(b.sepolia.eth)} SepoliaETH`]);
+  const value = (v, unit = '') => (v === null || v === undefined ? m.unread : `${v}${unit}`);
+  if (b?.sepolia) rows.push([m.fields.SEPOLIA_PRIVATE_KEY_FILE[0], b.sepolia.address, `${m.sepolia_balance}: ${value(b.sepolia.eth, ' SepoliaETH')}`]);
   if (b?.solana) rows.push([m.fields.SOLANA_PRIVATE_KEY_FILE[0], b.solana.address, `${m.sol_balance}: ${value(b.solana.sol)} · ${m.turbo_credit}: ${value(b.solana.turboWinc)}`]);
   if (b?.arweave) rows.push([m.fields.ARWEAVE_JWK_FILE[0], b.arweave.address, '']);
   return el('section', { id: 'balances' },
@@ -257,14 +313,7 @@ function render() {
       } }, m.migrate)));
   }
   if (flash && !flash.key) parts.push(el('div', { class: `notice ${flash.kind}`, role: 'status' }, flash.text));
-  parts.push(testNetworksSection(s));
-  for (const g of s.groups) {
-    const [title, help] = m.groups[g.id];
-    parts.push(el('section', { id: `group-${g.id}` }, el('h2', {}, title), el('p', { class: 'help' }, help),
-      groupRows(g),
-      g.devkeys.length ? devkeysTable(g) : null));
-  }
-  parts.push(balancesSection());
+  parts.push(...tabs(s));
   app.replaceChildren(...parts);
 }
 
