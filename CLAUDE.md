@@ -1,9 +1,12 @@
 # CLAUDE.md — zk-pqc-voting
 
 Yapay zekâ kodlama araçları (Claude Code dahil) için kurallar. **Her oturumda önce bunu, sonra
-`PROGRESS.md` ve `docs/decisions.md`'yi oku.** Ayrıntılı inşa planı proje sahibinin makinesindeki yerel
-`task.md` dosyasıdır (repoda yoktur, `.gitignore`'dadır): varsa önce Bölüm 1'ini, sonra yalnızca üzerinde
-çalışılan fazın bölümünü oku. Bir kural ile bir görev çelişirse kural kazanır; durumu kullanıcıya söyle.
+`PROGRESS.md`'nin ve `docs/decisions.md`'nin üzerinde çalışılan faza ait bölümlerini oku** (karar kaydının tamamını
+değil). Kriptografi, bağımlılık, veri biçimi, sözleşme, güvenlik ya da para ile ilgili bir işten önce karar
+kaydında o konunun eski kararlarını da ara (`grep -n '^##' docs/decisions.md` başlıkları verir). Ayrıntılı
+inşa planı proje sahibinin makinesindeki yerel `task.md` dosyasıdır (repoda yoktur, `.gitignore`'dadır): varsa
+önce Bölüm 1'ini, sonra yalnızca üzerinde çalışılan fazın bölümünü oku. Bir kural ile bir görev çelişirse
+kural kazanır; durumu kullanıcıya söyle.
 
 ## 1. Sırlar (en önemli kural)
 
