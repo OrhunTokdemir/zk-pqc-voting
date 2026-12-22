@@ -25,9 +25,19 @@
 #                                                  kept (verifier.txt) and the experiment report written
 #                                                  under reports/ (BENCH_OUT: another folder). The options
 #                                                  come after the measurement's own (the last one counts)
-#   scripts/e2e --turbo-dev [devtool options]      make e2e-turbo-dev: the OWNER's own run with .env
+#   scripts/e2e --turbo-dev [--bench N] [--allow-paid] [devtool options]
+#                                                  make e2e-turbo-dev: the OWNER's own run with .env
 #                                                  (ARWEAVE_PROFILE=turbo-dev, the owner's Solana devnet key);
 #                                                  asks for the word "turbo-dev" on a terminal. Never in CI.
+#                                                  --bench N: the measurement's election and its experiment
+#                                                  report, as above; the independent verifier reads the
+#                                                  turbo-dev gateway. --allow-paid: uploads may spend the
+#                                                  wallet's Turbo credits (devnet, not real money); the
+#                                                  question shows the estimated bytes, credits and SOL, and
+#                                                  the writer stops at 1.5 × the estimate, where this script
+#                                                  asks whether to go on (docs/decisions.md, "turbo-dev'de
+#                                                  kredi alma ve harcama sınırı"). Credits are bought with
+#                                                  make turbo-dev-topup.
 #
 # Steps: missing development keys made (`make keys-dev`; existing ones kept) → Postgres (Docker) →
 # Anvil (+ ArLocal) → contracts deployed on Anvil → the run's own database schemas reset (never
@@ -35,7 +45,7 @@
 # `devtool scenario full` (8 voters by default, group size 2, one voter of each injection) → the report's
 # public files written to reports/e2e/ → every service stopped, and the election checked by the independent
 # verifier (verifier-cli; with --web the verifier page in a browser as well) from Anvil and ArLocal alone
-# (not in the demo and --manual, not with turbo-dev) →
+# (not in the demo and --manual; with turbo-dev only in a measurement, from its gateway) →
 # everything this script started is stopped (the Postgres container keeps running, like the other database
 # targets).
 #
@@ -51,6 +61,7 @@ die() { echo "e2e: $*" >&2; exit 1; }
 
 turbo=0
 bench=0
+paid=0
 web=0
 admin=0
 manual=0
@@ -58,6 +69,20 @@ demo=0
 if [[ "${1:-}" == "--turbo-dev" ]]; then
   turbo=1
   shift
+  # Its own options come first, in any order.
+  while [[ "${1:-}" == "--bench" || "${1:-}" == "--allow-paid" ]]; do
+    if [[ "$1" == "--allow-paid" ]]; then
+      paid=1
+      shift
+    else
+      bench="${2:-}"
+      [[ "$bench" =~ ^[1-9][0-9]*$ ]] || die "--bench needs the number of fake voters"
+      shift 2
+    fi
+  done
+  if (( bench )) && [[ -f /.dockerenv || -f /run/.containerenv ]]; then
+    die "measurements run on the machine, not inside a container"
+  fi
 elif [[ "${1:-}" == "--demo" ]]; then
   web=1
   admin=1
@@ -193,8 +218,8 @@ stop_services() {
 verify_published() {
   local id receipt="$run/receipt.json"
   if [[ -f "$run/guest-receipt.json" ]]; then receipt="$run/guest-receipt.json"; fi # the browser's own file
-  id="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).election_id' "$run/summary.json")"
-  local cli=("$bin/verifier-cli" election "$id" --gateway "http://127.0.0.1:$ARLOCAL_PORT")
+  id="$(election_id)"
+  local cli=("$bin/verifier-cli" election "$id" --gateway "$(gateway)")
   expect 0 "http://127.0.0.1:$ANVIL_PORT" "${cli[@]}" --admin-key "$run/admin.pub"
   expect 0 "http://127.0.0.1:$ANVIL_PORT" "${cli[@]}" --admin-key "$run/admin.pub" \
     --all-layers --recount --receipt "$receipt"
@@ -209,6 +234,28 @@ verify_published() {
       node --test ${E2E_WEB_REPORTERS:-} apps/verifier-web/browser/election.e2e.mjs < /dev/null \
       || die "the verifier page did not verify the election"
   fi
+}
+
+# The gateway the verifier reads: ArLocal, or turbo-dev's (services/arweave-writer/src/config.mjs, PROFILES).
+TURBO_DEV_GATEWAY="https://ar-io.dev"
+gateway() {
+  if (( turbo )); then echo "$TURBO_DEV_GATEWAY"; else echo "http://127.0.0.1:$ARLOCAL_PORT"; fi
+}
+election_id() {
+  node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).election_id' "$run/summary.json"
+}
+
+# A gateway may need a while before it finds new items: the short check, up to ten times, a minute apart.
+# Only its exit code counts here; verify_published runs every check afterwards.
+wait_for_gateway() {
+  local n=0
+  until ETH_RPC_URL="http://127.0.0.1:$ANVIL_PORT" "$bin/verifier-cli" election "$(election_id)" \
+      --gateway "$(gateway)" --admin-key "$run/admin.pub" >/dev/null 2>&1; do
+    n=$((n + 1))
+    (( n < 10 )) || { echo "e2e: the gateway did not give a valid election after ten tries" >&2; return 0; }
+    echo "e2e: the gateway does not have every item yet; trying again in a minute ($n/10)"
+    sleep 60
+  done
 }
 
 # expect <exit code> <Ethereum node or empty> <command...>
@@ -269,14 +316,64 @@ arlocal_ready() { curl --silent --fail --max-time 1 "http://127.0.0.1:$ARLOCAL_P
 
 # ---------------------------------------------------------------------------------------------------------
 
+# The proof profile (docs/decisions.md, "Faz 11b"): devtool's own default (BabyBear⁴) unless E2E_PROFILE names
+# one. A BabyBear⁸ election aggregates nothing, so it has no group size.
+profile="${E2E_PROFILE:-}"
+case "$profile" in
+  "" | babybear4 | babybear8) ;;
+  *) die "PROFILE: babybear4 or babybear8" ;;
+esac
+
+# The number of fake voters, for the turbo-dev estimate: the measurement's N, else the last --voters among
+# devtool's options, else the default election's 8.
+voters_of_run() {
+  if (( bench )); then echo "$bench"; return; fi
+  local v=8 prev=""
+  for a in "$@"; do
+    [[ "$prev" == "--voters" ]] && v="$a"
+    prev="$a"
+  done
+  echo "$v"
+}
+
+writer_args=(run)
 if (( turbo )); then
   [[ -t 0 ]] || die "--turbo-dev asks for confirmation; run it from a terminal"
-  echo "e2e: turbo-dev uploads the election's items with your Solana devnet key (free tier; the data is"
-  echo "     deleted after about three days). What the writer sees first (read only):"
+  echo "e2e: turbo-dev uploads the election's items with your Solana devnet key (the data is deleted after"
+  echo "     about three days). What the writer sees first (read only):"
   node services/arweave-writer/src/main.mjs preflight || die "preflight failed"
+  if (( paid )); then
+    # Read only: Turbo's prices for the estimated bytes and for one SOL. Shown before the question.
+    estimate="$(node services/arweave-writer/src/main.mjs estimate --voters "$(voters_of_run "$@")" \
+      --profile "${profile:-babybear4}")" || die "the cost estimate failed"
+    limit_winc="$(node -p 'JSON.parse(process.argv[1]).limitWinc' "$estimate")"
+    node -e '
+      const e = JSON.parse(process.argv[1]);
+      const mb = (e.bytes / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 });
+      console.log(`e2e: PAID uploads are allowed (--allow-paid): Turbo credits bought with devnet SOL, test money, not real.`);
+      console.log(`     Estimate for ${e.voters} voters (${e.profile}): about ${mb} MB, ${e.credits} credits = ${e.sol} devnet SOL`);
+      console.log(`     (Turbo prices now; the free 100 MiB, if still unused, is not taken off).`);
+      console.log(`     The writer stops at ${e.limitCredits} credits (1.5 × the estimate) and this script asks whether to go on.`);
+    ' "$estimate"
+    writer_args+=(--allow-paid --max-winc "$limit_winc")
+  else
+    echo "e2e: free tier only: the writer stops at the first paid upload (--allow-paid allows paid ones)."
+  fi
   read -r -p "Type 'turbo-dev' to run the election and upload its items: " answer
   [[ "$answer" == "turbo-dev" ]] || die "cancelled"
 fi
+
+# The writer stopped at its spending limit (exit code 4): asks on the terminal whether to allow as much again.
+# Yes: a new writer process with the same limit (its count starts at zero), so the run may spend one more
+# limit's worth. No: the run stops; the job stays queued in the database.
+writer_limit_reached() {
+  local spent
+  spent="$(grep -o 'spending limit reached: spent [0-9]* of [0-9]* winc' "$logs/arweave-writer.log" | tail -n 1)"
+  echo "e2e: the writer reached its spending limit (${spent#spending limit reached: })." >&2
+  local answer=""
+  read -r -p "Allow as much again, $(node -p '(Number(process.argv[1]) / 1e12).toFixed(4)' "$limit_winc") more credits? Type 'evet' to go on: " answer || true
+  [[ "$answer" == "evet" ]]
+}
 
 echo "e2e: building the services and devtool (release)"
 cargo build --locked --release \
@@ -321,7 +418,7 @@ wait_until "OHTTP gateway" 300 port_in_use "$OHTTP_GATEWAY_PORT"
 start relay-mock "$bin/relay-mock"
 wait_until "relay" 300 port_in_use "$RELAY_PORT"
 start aggregator "$bin/aggregator" run
-start arweave-writer node services/arweave-writer/src/main.mjs run
+start arweave-writer node services/arweave-writer/src/main.mjs "${writer_args[@]}"
 if (( web )); then
   # A copy of the built application with this run's public settings (trust anchors, service addresses).
   # The test shortens the random wait before requests; a person sees the real one.
@@ -363,13 +460,6 @@ rm -f "$run/summary.json" "$run/expected.json" "$run/timings.csv" "$run/report.h
   "$run/run.json" "$run/spending.json" "$run/verifier.txt" "$run/summary.md" "$run"/*.csv \
   "$run/guest.json" "$run/guest-receipt.json" "$run/receipt.json"
 rm -rf "$run/charts"
-# The proof profile (docs/decisions.md, "Faz 11b"): devtool's own default (BabyBear⁴) unless E2E_PROFILE names
-# one. A BabyBear⁸ election aggregates nothing, so it has no group size.
-profile="${E2E_PROFILE:-}"
-case "$profile" in
-  "" | babybear4 | babybear8) ;;
-  *) die "PROFILE: babybear4 or babybear8" ;;
-esac
 args=("$@")
 if (( bench )); then
   # The measurement's election: two candidates and 1 % of each injection, like phase 8's and 11b's
@@ -421,6 +511,14 @@ while :; do
   fi
   for i in "${!pids[@]}"; do
     if [[ "${pids[$i]}" == "$done_pid" ]]; then
+      if (( paid )) && [[ "${names[$i]}" == arweave-writer ]] && (( status == 4 )) && writer_limit_reached; then
+        # The same log, appended; the same place in the lists.
+        setsid node services/arweave-writer/src/main.mjs "${writer_args[@]}" >>"$logs/arweave-writer.log" 2>&1 < /dev/null &
+        pids[i]=$!
+        status=0
+        echo "e2e: the writer goes on"
+        continue 2
+      fi
       kill -TERM -- "-$devtool" 2>/dev/null || true
       wait "$devtool" 2>/dev/null || true
       devtool=""
@@ -454,7 +552,15 @@ if (( status != 0 )); then
   echo "e2e: the run ended with status $status" >&2
   exit "$status"
 fi
-if (( ! turbo && ! manual )); then
+if (( turbo && bench )); then
+  # The measurement on turbo-dev: the verifier reads what Turbo stored, from the turbo-dev gateway.
+  echo "e2e: every service is stopped; the independent verifier reads Anvil and the turbo-dev gateway"
+  stop_services
+  wait_for_gateway
+  verify_published 2>&1 | tee "$run/verifier.raw"
+  sed -E 's#http://127\.0\.0\.1:[0-9]+#<yerel düğüm>#g' "$run/verifier.raw" > "$run/verifier.txt"
+  rm -f "$run/verifier.raw"
+elif (( ! turbo && ! manual )); then
   echo "e2e: every service is stopped; the independent verifier reads Anvil and ArLocal"
   stop_services
   if (( bench )); then

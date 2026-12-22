@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -106,7 +106,19 @@ test('mainnet guard: off without a budget, and never without a terminal to type 
 });
 
 test('command line: known commands and options only; --allow-paid is refused outside turbo-dev', () => {
-  assert.deepEqual(parseArgs(['run', '--once']), { command: 'run', once: true, allowPaid: false });
+  assert.deepEqual(parseArgs(['run', '--once']), { command: 'run', once: true, allowPaid: false, maxWinc: null });
+  assert.equal(parseArgs(['run', '--allow-paid', '--max-winc', '1500']).maxWinc, 1500n);
+  assert.throws(() => parseArgs(['run', '--max-winc', '1500']), /goes with --allow-paid/);
+  assert.throws(() => parseArgs(['run', '--allow-paid', '--max-winc', '0']));
+  assert.throws(() => parseArgs(['run', '--allow-paid', '--max-winc']), /needs a value/);
+  assert.deepEqual(
+    { ...parseArgs(['estimate', '--voters', '1024', '--profile', 'babybear8']) },
+    { command: 'estimate', once: false, allowPaid: false, maxWinc: null, voters: 1024, profile: 'babybear8' },
+  );
+  assert.throws(() => parseArgs(['estimate', '--voters', '10', '--profile', 'goldilocks']));
+  assert.equal(parseArgs(['topup', '--sol', '0.15']).sol, '0.15');
+  assert.throws(() => parseArgs(['topup']), /--sol X/);
+  assert.throws(() => parseArgs(['topup', '--sol', '1', '--allow-paid']));
   assert.throws(() => parseArgs(['upload']));
   assert.throws(() => parseArgs(['run', '--profile=arweave-mainnet']));
   assert.throws(() => parseArgs(['address', '--once']));
@@ -117,4 +129,19 @@ test('command line: known commands and options only; --allow-paid is refused out
   assert.match(r.stderr, /--allow-paid is for turbo-dev only/);
   const u = spawnSync(process.execPath, [MAIN, 'nonsense'], { cwd: ROOT, env: { ...NO_CI, ZKV_CONFIG: 'e2e' }, encoding: 'utf8' });
   assert.equal(u.status, 2);
+});
+
+test('estimate and topup are refused outside turbo-dev, before any key or network', () => {
+  const env = { ...NO_CI, ZKV_CONFIG: 'e2e' }; // the e2e layer: arlocal
+  const e = spawnSync(process.execPath, [MAIN, 'estimate', '--voters', '8', '--profile', 'babybear4'], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(e.status, 2, e.stderr);
+  assert.match(e.stderr, /estimate is for turbo-dev/);
+  const t = spawnSync(process.execPath, [MAIN, 'topup', '--sol', '0.1'], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(t.status, 2, t.stderr);
+  assert.match(t.stderr, /topup is for turbo-dev only/);
+});
+
+test("scripts/e2e's verifier reads turbo-dev from the writer's own turbo-dev gateway", () => {
+  const script = readFileSync(join(ROOT, 'scripts/e2e'), 'utf8');
+  assert.match(script, new RegExp(`^TURBO_DEV_GATEWAY="${PROFILES['turbo-dev'].gateways[0].replace(/\./g, '\\.')}"$`, 'm'));
 });

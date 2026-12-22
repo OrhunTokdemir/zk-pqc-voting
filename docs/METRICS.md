@@ -183,6 +183,11 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 - Rapor `reports/<gün>-<eth>-<arweave>-<N>oy-<bb4|bb8>/` altına yazılır (gün koşunun başladığı gün, UTC; `BENCH_OUT`/`OUT` başka
   klasör). Klasörde başka bir oylamanın raporu varsa üzerine yazılmaz.
 - GitHub'da `heavy.yml` 64 ve 256 seçmeni iki profilde koşar (elle ve haftalık, yalnızca `main`); raporlar artifact'tir.
+- turbo-dev'de ölçüm (yalnızca proje sahibi, `.env` ile): `make e2e-turbo-dev VOTERS=1024 PAID=1 PROFILE=babybear8`. Aynı
+  ayarlarla oylama; öğeler turbo-dev'e yüklenir, bağımsız doğrulayıcı turbo-dev ağ geçidinden (`ar-io.dev`) okur (öğeleri
+  bulana dek dakikada bir, en çok on kez dener). `PAID=1` ücretli yüklemeye izin verir: onay sorusundan önce tahmini bayt, kredi
+  ve devnet SOL gösterilir; yazıcı tahminin 1,5 katında durur ve betik devam edip etmeyeceğini sorar. Kredi
+  `make turbo-dev-topup SOL=X` ile alınır (Faz 14, "turbo-dev'de kredi alma ve harcama sınırı").
 
 | Dosya | İçerik | Birim |
 |---|---|---|
@@ -190,7 +195,7 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 | `summary.json` | devtool'un özeti: aşamalar, aşama başına yüzdelikler, boyutlar, ret kodları, sayımlar, son denetimler | ms, s, bayt |
 | `timings.csv` | Ham süreler: `(aşama, ms)`; sıralı, olayların sırası kalmaz | ms |
 | `spending.json` | Oylamanın veritabanındaki harcama kaydı (işlem başına gas, etkin gas fiyatı, ücret; öğe türüne göre bayt ve Turbo kredisi), kullanılan USD kurları ve ana ağ fiyatları (SOL kuru, 1 SOL'un winc'i, Ethereum ana ağının gas fiyatı) | wei, winc, bayt |
-| `verifier.txt` | Bağımsız doğrulayıcının çıktısı (yalnızca `make bench`); yerel düğüm adresleri silinmiş | s |
+| `verifier.txt` | Bağımsız doğrulayıcının çıktısı (`make bench` ve turbo-dev ölçümü); yerel düğüm adresleri silinmiş | s |
 | `stages.csv` | Aşama başına n, p50, p90, p95, p99, en kötü, ortalama (`timings.csv`'den) | ms |
 | `phases.csv` | Koşunun aşamaları: başlangıç ve süre | s |
 | `tally.csv`, `refusals.csv`, `injections.csv`, `sizes.csv` | Beklenen ve ispatlanan sayım; ret kodları; enjeksiyonlar; ispat, paket ve Arweave boyutları, gönderilen ve sayılan oyların toplam boyutu (`ballots_sent`, `ballots_sent_bytes`, `ballots_counted_bytes`) | adet, bayt |

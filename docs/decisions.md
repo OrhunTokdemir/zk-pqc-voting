@@ -2769,3 +2769,58 @@ anahtarlarının kendi dosyalarına taşınması ve `.env`'e yazım (`cuzdan-dos
   alanı ayrı kartlarda, sabit sırada; kur satırındaki çift parantez kalktı; test ağının parası için açık not; süreler dakika ve saatle;
   yükleme tablosunda toplam satırı; `make report-paper`'a cihaz, RAM, işletim sistemi, Postgres, oyların alanı ve tahmin satırları.
   Grafikler aynı (tek seri, aynı palet); yüklemelerin grafiğinin başlığı birimini söylüyor.
+
+## Faz 14 — 2026-12-22
+
+Gerçek ağ denemeleri (Sepolia + turbo-dev). Dallar `faz-14-<kısa-ad>`. Sepolia ve turbo-dev koşularını proje sahibi çalıştırır;
+Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi çalıştırır.
+
+### Faz başı denetimleri (2026-12-22)
+- Faz 13'ün PR'ları (#44–#46) birleştirildi; `main` `b4ecda4`.
+- Plonky3-recursion PR #484 hâlâ açık (son güncelleme 2026-11-12); özyineleme sabiti değişmez.
+- devtool `--eth sepolia`'yı henüz kabul etmiyor ("phase 14"): Sepolia koşularından önce açılacak.
+
+### S14.1 Sepolia işlem cüzdanı — soru (kullanıcı, 2026-12-22)
+- **Seçenekler:** ana cüzdandan ayrı, deneme başına küçük miktar aktarılan bir işlem cüzdanı (önerilen) · ana Sepolia cüzdanı.
+- **Karar: ana Sepolia cüzdanı** (`SEPOLIA_PRIVATE_KEY_FILE`, kurulum arayüzünden). Her Sepolia denemesinden önce `anvil-fork` tahmini
+  (gas, SepoliaETH, USD karşılığı) gösterilir ve proje sahibinin onayı alınır; koşuyu proje sahibi çalıştırır.
+
+### S7.2 N_e kaydının Sepolia ölçümü — soru (kullanıcı, 2026-12-22)
+- **Bağlam:** Anvil'de 1.024 N_e: toplu kök + olay 1,69 M gas (karar), tek tek yuva 24,4 M. Bir oylamanın modu ilk yazımda sabitlenir.
+- **Seçenekler:** 64 oyda iki koşu (önerilen) · yalnızca `anvil-fork` tahmini · ölçülmez.
+- **Karar: 64 oyda iki koşu**, Sepolia'da bir kez toplu (`NULLIFIER_MODE=batch`), bir kez tek tek yuva (`slots`); gas, ücret ve dahil
+  edilme süresi karşılaştırılır. 256 ve 1.024 için `anvil-fork` tahmini.
+
+### PR planı — soru (kullanıcı, 2026-12-22)
+- **Karar: beş PR.** (1) turbo-dev'de açıkça istenen ücretli yükleme ve `--bench` ile `--turbo-dev` (xhigh); (2) devtool'da Sepolia
+  profili, her denemeden önce `anvil-fork` tahmini ve onay sorusu (xhigh); (3) 64 / 256 / 1.024 oylu koşuların raporları ve S7.2
+  (high); (4) işçinin eşzamanlılığı ve Postgres'in ayarı, gerçek ağ ölçümleriyle (high); (5) `docs/mainnet-runbook.md` (xhigh).
+
+### turbo-dev'de kredi alma ve harcama sınırı — soru (kullanıcı, 2026-12-22)
+- **Bulgu:** yazıcı Turbo'ya önceden imzalanmış öğeleri anahtarsız istemciyle yükler; ücret yayıncı cüzdanının Turbo kredi bakiyesinden
+  düşer. Yükleme sırasında SOL'dan otomatik kredi alma yoktur (SDK'nın `OnDemandFunding`'i yalnızca kimlikli yüklemelerde). 1.024 oyluk
+  ücretli koşudan önce cüzdana devnet SOL ile kredi yüklenmelidir.
+- **Kredi alma — seçenekler:** yazıcıya `topup` komutu (önerilen) · proje dışından, Turbo'nun kendi CLI'ıyla.
+- **Karar: yazıcıya `topup` komutu.** Yalnızca turbo-dev; Turbo SDK'nın `topUpWithTokens`'ı ile devnet SOL'dan kredi. Önce miktarı,
+  bakiyeyi ve karşılığı gösterir, terminalde yazılı onay ister, üst sınırı vardır. Proje sahibi çalıştırır (Claude'a engelli).
+- **Harcama sınırı — seçenekler:** tahminin 1,5 katı (önerilen) · ayarla verilen üst sınır · sınır yok.
+- **Karar (kullanıcı): tahminin 1,5 katı, ama sınıra gelince sorsun.** Koşunun başında tahmin hesaplanır; yazıcı o koşuda harcanan kredi
+  sınıra ulaşınca işi kuyrukta bırakıp durur (çıkış kodu 3). `scripts/e2e` terminalde sınırı bir o kadar artırmak isteyip istemediğini
+  sorar; "evet" derse yazıcı yeni sınırla yeniden başlar, demezse koşu durur.
+
+### turbo-dev'de ücretli yükleme ve ölçüm — teknik (PR 1, 2026-12-22)
+- **Yazıcı:** `estimate --voters N --profile P` (salt okunur): tahmini bayt = 4 MB + N × seçmen başına bayt (BabyBear⁴ 150 kB,
+  BabyBear⁸ 405 kB; Faz 12'nin 1.024 oyluk koşularından, yukarı yuvarlanmış), Turbo'nun bu bayt ve 1 SOL için fiyatı
+  (`payment.services.ar-io.dev/v1/price/bytes/…`, `/v1/price/solana/…`), SOL karşılığı ve 1,5 kat sınır. Ücretsiz 100 MiB
+  düşülmez. `run --allow-paid --max-winc N`: çalışmada harcanan kredi N'ye ulaşınca iş bitince durur (çıkış kodu 4).
+- **`topup --sol X`** (`src/funding.mjs`, `make turbo-dev-topup SOL=X`): Turbo SDK'nın `TurboAuthenticatedPaymentService.topUpWithTokens`'ı
+  ve `SolanaToken`'ı (yeni bağımlılık yok). İşlem imzası Node'un Ed25519'u ile (`transactionSignerFromSeed`): arbundles'ın
+  `HexSolanaSigner`'ı mesajın hex metnini imzalar, Solana işlemi için olmaz. Denetimler: yalnızca turbo-dev; Solana RPC'nin genesis
+  hash'i devnet'inki (`SOLANA_RPC_URL`, boşsa `api.devnet.solana.com`); bir seferde en çok 1 SOL; bakiye miktar + ücretten az değil;
+  terminalde "topup". `.claude/settings.json` hedefi ve komutu yapay zekâ araçlarına yasaklar.
+- **`scripts/e2e --turbo-dev [--bench N] [--allow-paid]`** (`make e2e-turbo-dev VOTERS=N PAID=1 PROFILE=…`): `--bench` ile ölçümün
+  oylaması ve deney raporu. Servisler durunca bağımsız doğrulayıcı Anvil'den ve turbo-dev ağ geçidinden okur; ağ geçidi öğeleri
+  hemen bulmayabilir, kısa denetim dakikada bir en çok on kez denenir. `--allow-paid`: tahmin onay sorusundan önce gösterilir;
+  yazıcı sınırda durursa betik "evet" ile yeni bir yazıcıyı aynı sınırla başlatır (bir sınır daha harcanabilir).
+- **Denenmedi:** gerçek turbo-dev koşusu ve gerçek `topup` (proje sahibi çalıştırır). Testler sahte servislerle.
+

@@ -41,6 +41,8 @@
       "Bash(scripts/e2e --turbo-dev*)",
       "Bash(./scripts/e2e --turbo-dev*)",
       "Bash(node services/arweave-writer/src/main.mjs preflight*)",
+      "Bash(make turbo-dev-topup*)",
+      "Bash(node services/arweave-writer/src/main.mjs topup*)",
       "Bash(make wallets-migrate*)",
       "Bash(node scripts/wallets-migrate.mjs*)",
       "Bash(make setup-ui*)",

@@ -32,7 +32,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
 | 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
 | 13 | Kurulum arayüzü | bitti (PR #44, #45, #46) |
-| 14 | Gerçek ağ denemeleri | — |
+| 14 | Gerçek ağ denemeleri | sürüyor |
 | 15 | Uçtan uca testler, belgeler, sürüm | — |
 
 ## Faz 0 — Sorular, repo iskeleti, güvenlik
@@ -623,3 +623,26 @@ ana ağ kuruyla ve ana ağ gas fiyatıyla tahmin ediliyor.
 Sonraki fazlara devredilenler (Faz 12'den kalanlar aynen): turbo-dev'de 1.024 oy ve `--bench` ile `--turbo-dev` (Faz 14'ün ilk PR'ı;
 koşuları proje sahibi çalıştırır); gerçek kurulumda işçinin eşzamanlılığı ve Postgres'in ayarı (Faz 14).
 
+## Faz 14 — Gerçek ağ denemeleri (sürüyor)
+
+Kararlar karar kaydında ("Faz 14"). Sepolia ve turbo-dev koşularını proje sahibi çalıştırır. Efor: para harcayan yollar ve ana ağ
+kılavuzu `xhigh`, koşular ve raporlar `high`.
+
+- [x] Faz başı denetimleri: Faz 13 birleştirildi (`main` `b4ecda4`); Plonky3-recursion PR #484 hâlâ açık.
+- [x] S14.1 (ana Sepolia cüzdanı, her denemeden önce tahmin ve onay), S7.2'nin Sepolia ölçümü (64 oyda iki koşu), PR planı.
+
+**1. PR: turbo-dev'de ücretli yükleme ve `--bench` ile `--turbo-dev`** — açıldı (PR #47).
+
+- [x] Yazıcı: `estimate` (tahmini bayt, kredi, devnet SOL), `run --allow-paid --max-winc N` (sınırda çıkış kodu 4), `topup --sol X`
+  (yalnızca turbo-dev, devnet doğrulanır, en çok 1 SOL, terminalde onay; `make turbo-dev-topup`).
+- [x] `make e2e-turbo-dev VOTERS=N PAID=1 PROFILE=…`: ölçüm, deney raporu, turbo-dev ağ geçidinden bağımsız doğrulama; tahmin onay
+  sorusundan önce, sınırda "devam?" sorusu.
+- [x] Sahte servislerle testler (`funding.test.mjs`); `make e2e` geçti. Gerçek turbo-dev koşusu proje sahibinin.
+
+**2. PR: devtool'da Sepolia profili, `anvil-fork` tahmini ve onay** — sırada.
+
+**3. PR: 64 / 256 / 1.024 oylu koşuların raporları ve S7.2** — sırada.
+
+**4. PR: işçinin eşzamanlılığı ve Postgres'in ayarı** — sırada.
+
+**5. PR: `docs/mainnet-runbook.md`** — sırada.

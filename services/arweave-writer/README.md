@@ -40,12 +40,15 @@ yeniden yüklenmez.
 Depo kökünden; ayarlar `.env` katmanlarından (`scripts/lib/envfile.mjs`):
 
 ```bash
-node services/arweave-writer/src/main.mjs run [--once] [--allow-paid]
+node services/arweave-writer/src/main.mjs run [--once] [--allow-paid [--max-winc N]]
 node services/arweave-writer/src/main.mjs address     # bildirgeye yazılacak yayıncı adresi
 node services/arweave-writer/src/main.mjs preflight   # salt okunur: kredi, ücretsiz katman, bekleyen öğeler
+node services/arweave-writer/src/main.mjs estimate --voters N --profile babybear4|babybear8   # salt okunur, turbo-dev
+node services/arweave-writer/src/main.mjs topup --sol X   # yalnızca turbo-dev, proje sahibi: make turbo-dev-topup SOL=X
 ```
 
-Çıkış kodları: 0 tamam, 1 çalışma hatası, 2 ayar ya da kullanım hatası, 3 ücretli yüklemeden sonra durdu.
+Çıkış kodları: 0 tamam, 1 çalışma hatası, 2 ayar ya da kullanım hatası, 3 ücretli yüklemeden sonra durdu,
+4 harcama sınırına (`--max-winc`) geldi.
 
 ## Profiller ve güvenlik
 
@@ -58,7 +61,11 @@ node services/arweave-writer/src/main.mjs preflight   # salt okunur: kredi, ücr
 - Her profilin URL'leri sabittir; yalnızca okuma ağ geçidi aynı profilin listesindeki başka bir adrese
   değiştirilebilir. CI ve uçtan uca test katmanları yalnızca `arlocal`'ı kabul eder.
 - Turbo'da ücret alınan bir yüklemeden sonra yazıcı durur; `--allow-paid` yalnızca turbo-dev'de (devnet
-  kredisi) kabul edilir.
+  kredisi) kabul edilir. `--max-winc N` ile yazıcı o çalışmada harcanan kredi N winc'e ulaşınca durur; iş
+  kuyrukta kalır. `make e2e-turbo-dev PAID=1` sınırı tahminin 1,5 katı verir ve sınırda sorar.
+- Yükleme anahtarsız istemciyle yapılır; ücret cüzdanın Turbo kredi bakiyesinden düşer, yükleme sırasında SOL
+  ödenmez. Kredi `topup` ile alınır (`src/funding.mjs`): yalnızca turbo-dev, Solana RPC'nin devnet olduğu
+  doğrulanır, bir seferde en çok 1 SOL, bakiyeler gösterilir ve terminalde "topup" yazılması beklenir.
 - Anahtar, parola, N_e ve oy ispatlarının veri öğesi kimlikleri loglanmaz; hata iletileri ayar anahtarının
   adını söyler, değerini söylemez. İş hataları `jobs.last_error`'a sabit bir sözcük olarak yazılır.
 

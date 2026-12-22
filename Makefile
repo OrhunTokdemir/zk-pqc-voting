@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev wallets-migrate setup-ui dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev turbo-dev-topup bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -154,8 +154,16 @@ e2e-admin: disk-check wasm-pkg voter-web verifier-web admin-web ## Whole mock el
 # The OWNER's own run on turbo-dev with their Solana devnet key from .env (ARWEAVE_PROFILE=turbo-dev,
 # ETH_PROFILE=anvil, APP_ENV=dev, VOTING_DB_SCHEMA and EDEVLET_DB_SCHEMA not `public`). Shows the writer's
 # preflight and asks for the word "turbo-dev" on a terminal. Never in CI; AI tools are denied this target.
-e2e-turbo-dev: disk-check ## (owner only) The same election with its items uploaded to turbo-dev; asks first
-	scripts/e2e --turbo-dev $(ARGS)
+# The owner's turbo-dev run (docs/decisions.md, "turbo-dev'de kredi alma ve harcama sınırı"): VOTERS=N makes it the
+# measurement with N fake voters and its experiment report (PROFILE, BENCH_OUT as in bench); PAID=1 allows paid
+# uploads up to 1.5 × the estimate shown before the question.
+e2e-turbo-dev: disk-check ## (owner only) The election with its items on turbo-dev (VOTERS=N: measurement, PAID=1: paid uploads); asks first
+	E2E_PROFILE="$(PROFILE)" BENCH_OUT="$(BENCH_OUT)" scripts/e2e --turbo-dev \
+	  $(if $(VOTERS),--bench $(VOTERS)) $(if $(filter 1,$(PAID)),--allow-paid) $(ARGS)
+
+turbo-dev-topup: ## (owner only) Buy Turbo credits on turbo-dev with SOL=X devnet SOL (at most 1); asks first
+	@[[ -n "$(SOL)" ]] || { echo "turbo-dev-topup: give the amount, e.g. make turbo-dev-topup SOL=0.3" >&2; exit 2; }
+	node services/arweave-writer/src/main.mjs topup --sol "$(SOL)"
 
 # Measurements (task 7.3): one election with fake voters on this machine, never inside a container, then the
 # independent verifier from Anvil and ArLocal alone; the experiment report (run.json, spending.json,
