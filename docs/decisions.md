@@ -2928,3 +2928,8 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
   cüzdanı, Solana cüzdanı, ağ, koşunun komutları); biten adım katlanır, sıradaki açıktır. Varsayılanı yeterli ayarlar katlanır, cüzdan
   alanlarında adım adım kılavuz vardır, hata ve onay alanın yanında görünür.
 - **Düzeltilen iki hata:** bakiyeler gelince yazılmakta olan alan boşalıyordu; değiştirilen cüzdan için "Değişiklik yok" yazıyordu.
+
+### İlk gerçek ağ koşusunun takıldığı yer — düzeltme (2026-12-22)
+- **Bulgu (kullanıcının ilk Sepolia + turbo-dev koşusu):** yeni `sepolia` şemasında yazıcının koşudan önceki bakışı (`preflight`) "the voting
+  database is not migrated" deyip durdu: tablolar ancak onaydan sonra kuruluyor. Seçim başlamamıştı, ağa bir şey gönderilmedi.
+- **Düzeltme:** tablosu olmayan şemada bekleyen öğe yoktur, bakış bunu söyler ve sürer; `scripts/e2e` bakıştan önce Postgres'i başlatır.

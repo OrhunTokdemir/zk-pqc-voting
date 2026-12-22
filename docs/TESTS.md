@@ -768,7 +768,8 @@ durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1.
 **Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bozuk yük ve yanlış yayıncı reddediliyor.
 
 Öğe owner ve etiketlerle GraphQL'den bulunur; yüklenen oy ispatının oyu `stored` olur. Saklanan yükte çevrilen
-bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Test
+bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Koşudan önceki bakış
+(preflight) tabloları henüz olmayan bir şemada da çalışır. Test
 kendi şemasında çalışır ve kendi ArLocal'ını başlatır. *İş:* Arweave. *Karar:* Faz 8, "Kuyruk işleri".
 
 ---

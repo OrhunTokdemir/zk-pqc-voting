@@ -666,4 +666,8 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 
 - [x] Yapıştırılanı tanıma (kurtarma kelimeleri, adres, eksik anahtar), `0x`'siz anahtar, adım adım kılavuz, deneme ağları düğmesi, üç sekme.
 
+**Ara PR: ilk gerçek ağ koşusu yeni şemada takılıyordu** (bitti; PR #52)
+
+- [x] Yazıcının koşudan önceki bakışı tabloları henüz olmayan şemada da çalışır; `scripts/e2e` ondan önce Postgres'i başlatır.
+
 **5. PR: `docs/mainnet-runbook.md`** — sırada.

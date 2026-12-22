@@ -110,11 +110,21 @@ function dbPassword(config) {
   return text;
 }
 
-async function openPool(config) {
+function newPool(config) {
   const pool = new pg.Pool({ ...connectionConfig(config.db, dbPassword(config)), max: 2 });
   pool.on('error', () => {}); // an idle client's error; the next query reports it
+  return pool;
+}
+
+/** Whether the configured schema has the writer's tables (the voting server's migrations make them). */
+async function hasTables(pool) {
   const { rows } = await pool.query("SELECT to_regclass('jobs') IS NOT NULL AS ok, to_regclass('arweave_items') IS NOT NULL AS items");
-  if (!rows[0].ok || !rows[0].items) {
+  return rows[0].ok && rows[0].items;
+}
+
+async function openPool(config) {
+  const pool = newPool(config);
+  if (!(await hasTables(pool))) {
     await pool.end();
     throw new ConfigError('the voting database is not migrated (start the voting server once)');
   }
@@ -217,6 +227,19 @@ async function run(config, { once, allowPaid, maxWinc = null }) {
   return code;
 }
 
+/**
+ * What waits to be uploaded. Before the first run the schema has no tables yet: nothing waits, and the answer says so
+ * (a run makes the tables after the owner's confirmation, which comes after this).
+ */
+async function pendingUploads(pool) {
+  if (!(await hasTables(pool))) return { pendingItems: 0, pendingDataItems: 0, pendingBytesApprox: 0, database: 'no tables yet' };
+  const { rows } = await pool.query('SELECT octet_length(payload) AS size FROM arweave_items WHERE index_id IS NULL');
+  const sizes = rows.map((r) => Number(r.size));
+  const pendingDataItems = sizes.reduce((a, s) => a + Math.ceil(s / MAX_CHUNK_BYTES) + 1, 0);
+  // Payload plus about 1.5 KB of headers per data item (signature, owner, tags) and the index documents.
+  return { pendingItems: sizes.length, pendingDataItems, pendingBytesApprox: sizes.reduce((a, s) => a + s, 0) + pendingDataItems * 1500 };
+}
+
 async function preflight(config) {
   const publisher = loadPublisher(config);
   const transport = await transportFor(config.endpoints, {});
@@ -226,14 +249,9 @@ async function preflight(config) {
     const info = await fetch(`${config.endpoints.upload}/info`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     out.freeItemBytes = info?.freeUploadLimitBytes ?? info?.freeTier?.maxItemBytes ?? null;
   }
-  const pool = await openPool(config);
+  const pool = newPool(config);
   try {
-    const { rows } = await pool.query('SELECT octet_length(payload) AS size FROM arweave_items WHERE index_id IS NULL');
-    const sizes = rows.map((r) => Number(r.size));
-    out.pendingItems = sizes.length;
-    out.pendingDataItems = sizes.reduce((a, s) => a + Math.ceil(s / MAX_CHUNK_BYTES) + 1, 0);
-    // Payload plus about 1.5 KB of headers per data item (signature, owner, tags) and the index documents.
-    out.pendingBytesApprox = sizes.reduce((a, s) => a + s, 0) + out.pendingDataItems * 1500;
+    Object.assign(out, await pendingUploads(pool));
   } finally {
     await pool.end();
   }
@@ -287,4 +305,4 @@ if (isEntryPoint()) {
   process.exitCode = await main(process.argv.slice(2));
 }
 
-export { main, parseArgs };
+export { main, parseArgs, pendingUploads };
