@@ -1,0 +1,12 @@
+job,step,jobs,seconds
+verify_ballot,commit,66,0.594331
+verify_ballot,decide,66,1.017963
+verify_ballot,read,66,0.958601
+verify_ballot,sign,63,0.107118
+verify_ballot,take,66,0.963654
+verify_ballot,verify,66,1.045438
+verify_commitment,commit,63,0.652682
+verify_commitment,decide,63,0.690990
+verify_commitment,read,63,0.631377
+verify_commitment,take,63,0.724006
+verify_commitment,verify,63,1.200983

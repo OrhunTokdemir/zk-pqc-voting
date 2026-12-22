@@ -1,0 +1,4 @@
+item,transactions,gas_used,fee_wei,inclusion_mean_s
+Sonuç paketi (SSTORE2),15,569210356,17208932476949,12.246
+Kayıt (ProofRegistry),1,2173125,89098125,13.946
+N_e listesi (NullifierRegistry),2,476758,19547078,10.530

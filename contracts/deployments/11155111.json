@@ -1,0 +1,7 @@
+{
+  "block": 12391996,
+  "chain_id": 11155111,
+  "nullifier-registry": "0x33b990895031024C69db7ed37497E09C207FE437",
+  "proof-registry": "0xA70EB57CC6356F735110890579EFA344B04CC2A1",
+  "sstore2-store": "0x18907c10e6F0D81E70df7FFdF038EDFBe814C0F2"
+}

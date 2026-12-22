@@ -1,0 +1,66 @@
+e2e: verifier-cli --gateway https://ar-io.dev --admin-key data/e2e/run/admin.pub
+ok    manifest signed by the trusted administration key: devtool sahte seçmen senaryosu
+ok    tree of eligible voters signed by e-Devlet: 64 eligible voters
+ok    voting tree signed, every commitment permitted by e-Devlet: 63 commitments
+ok    list of counted ballots is well formed, nobody twice: 63 counted ballots
+ok    result packet on Ethereum, the same as on Arweave: 366012 bytes
+ok    signed result equals the published list and trees: 63 valid ballots
+ok    N_e recorded on Ethereum are the list's: 63 N_e
+note  published on Ethereum "sepolia" (chain 11155111) and Arweave "turbo-dev"
+note  proof profile BabyBear⁴: one aggregate proof for all ballots on Ethereum
+...   final aggregate proof proves this result
+...     1 of 2 read
+...     2 of 2 read
+ok    final aggregate proof proves this result: 63 ballots in 2 groups, 2 proofs below the final one read
+ballots: 63
+  Aday 1: 21
+  Aday 2: 21
+  blank vote: 21
+note: without --recount the ballots rest on the aggregate proof alone, whose in-circuit verifier waits for an upstream fix (Plonky3-recursion PR #484); --recount verifies every ballot's own proof and is the recommended check
+result: VALID (12.8 s)
+e2e: verifier-cli --gateway https://ar-io.dev --admin-key data/e2e/run/admin.pub --all-layers --recount --receipt data/e2e/run/receipt.json
+ok    manifest signed by the trusted administration key: devtool sahte seçmen senaryosu
+ok    tree of eligible voters signed by e-Devlet: 64 eligible voters
+ok    voting tree signed, every commitment permitted by e-Devlet: 63 commitments
+ok    list of counted ballots is well formed, nobody twice: 63 counted ballots
+ok    result packet on Ethereum, the same as on Arweave: 366012 bytes
+ok    signed result equals the published list and trees: 63 valid ballots
+ok    N_e recorded on Ethereum are the list's: 63 N_e
+note  published on Ethereum "sepolia" (chain 11155111) and Arweave "turbo-dev"
+note  proof profile BabyBear⁴: one aggregate proof for all ballots on Ethereum
+...   final aggregate proof proves this result
+...     1 of 2 read
+...     2 of 2 read
+ok    final aggregate proof proves this result: 63 ballots in 2 groups, 2 proofs below the final one read
+...   full recount: every counted ballot's proof
+...     63 of 63 read
+ok    full recount: every counted ballot's proof: 63 ballot proofs
+ballots: 63
+  Aday 1: 21
+  Aday 2: 21
+  blank vote: 21
+ok    your ballot is counted: Aday 2
+result: VALID (22.6 s)
+e2e: verifier-cli --gateway https://ar-io.dev --admin-key data/e2e/run/admin.pub
+ok    manifest signed by the trusted administration key: devtool sahte seçmen senaryosu
+ok    tree of eligible voters signed by e-Devlet: 64 eligible voters
+ok    voting tree signed, every commitment permitted by e-Devlet: 63 commitments
+ok    list of counted ballots is well formed, nobody twice: 63 counted ballots
+??    result packet on Ethereum, the same as on Arweave: Ethereum node: none given (set ETH_RPC_URL)
+ok    signed result equals the published list and trees: 63 valid ballots
+??    N_e recorded on Ethereum are the list's: Ethereum node: none given (set ETH_RPC_URL)
+note  published on Ethereum "sepolia" (chain 11155111) and Arweave "turbo-dev"
+note  proof profile BabyBear⁴: one aggregate proof for all ballots on Ethereum
+...   final aggregate proof proves this result
+...     1 of 2 read
+...     2 of 2 read
+ok    final aggregate proof proves this result: 63 ballots in 2 groups, 2 proofs below the final one read
+ballots: 63
+  Aday 1: 21
+  Aday 2: 21
+  blank vote: 21
+note: without --recount the ballots rest on the aggregate proof alone, whose in-circuit verifier waits for an upstream fix (Plonky3-recursion PR #484); --recount verifies every ballot's own proof and is the recommended check
+result: NOT FULLY CHECKED (11.7 s)
+e2e: verifier-cli --gateway https://ar-io.dev --admin-key data/e2e/run/edevlet.pub
+FAIL  manifest signed by the trusted administration key: 1 records claim to be this election's manifest; none is signed by the trusted key and posted by its publisher
+result: INVALID (0.8 s)

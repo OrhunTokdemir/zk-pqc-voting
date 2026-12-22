@@ -1,0 +1,5 @@
+what,code,count
+commitment,bad_request,1
+ballot,conflict,1
+ballot,duplicate,1
+ballot,invalid_proof,2

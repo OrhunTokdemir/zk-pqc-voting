@@ -652,7 +652,12 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 - [x] Rapor: SepoliaETH, kaleme göre harcama ve dahil edilme süresi. Yerel zincirde uçtan uca prova.
 - Gerçek Sepolia koşuları proje sahibinindir (önce cüzdan `make setup-ui`, sonra `make deploy-contracts ARGS="--network sepolia"`).
 
-**3. PR: 64 / 256 / 1.024 oylu koşuların raporları ve S7.2** — proje sahibinin Sepolia ve turbo-dev koşularını bekliyor.
+**3. PR: gerçek ağ koşularının raporları ve S7.2** (bitti; PR #54)
+
+- [x] Sözleşmeler Sepolia'da; 64 seçmenle iki koşu (`batch`, `slots`; öğeler turbo-dev'de): 11/11 denetim, bağımsız doğrulayıcı VALID.
+- [x] S7.2: `batch` kalır (listenin gas'ı 476.758'e karşı 7.414.029); mimari değişmez.
+- [x] Harcama raporda: 0,0000172 ve 0,00000384 SepoliaETH, 0 Turbo kredisi. 256 ve 1.024 seçmen için `anvil-fork` tahmini (2. PR).
+- [x] 4. PR'ın değerleri gerçek ağ koşularında da geçerli.
 
 **4. PR: işçinin eşzamanlılığı ve Postgres'in ayarı** (bitti; PR #50. 3. PR'dan önce yapıldı)
 
@@ -660,7 +665,7 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 - [x] `VERIFIER_CONCURRENCY` 4 → 8: 4, 8, 16, 32 ölçüldü (256 seçmen), 4, 8, 16 iki profilde 1.024 seçmenle.
 - [x] Postgres: `max_connections=150`; üç bellek/WAL ayarı fark yaratmadı; dayanıklılık ayarları testle açık tutulur.
 - [x] Gerçek kurulum için öneri ([`METRICS.md`](docs/METRICS.md), "Faz 14 ölçümleri").
-- Değerler geçici: gerçek ağ koşularıyla 3. PR'da doğrulanacak.
+- Gerçek ağ koşularıyla 3. PR'da karşılaştırıldı; değişmedi.
 
 **Ara PR: kurulum sayfası daha anlaşılır** (bitti; PR #51)
 

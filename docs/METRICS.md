@@ -194,6 +194,9 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 - Sepolia'da ölçüm (yalnızca proje sahibi, `ETH_PROFILE=sepolia`): `make e2e-sepolia VOTERS=64 NULLIFIERS=batch` (ya da `slots`;
   `TURBO=1` ile öğeler turbo-dev'de). Önce tahmin ve cüzdan gösterilir. Yalnızca tahmin: `make estimate-sepolia` (Faz 14,
   "Sepolia harcama sınırı").
+  Süreler karşılaştırılacaksa her yeni terminalde önce `export RUSTFLAGS="-C target-cpu=x86-64-v4"` (AVX-512'siz işlemcide
+  `x86-64-v3`): ayarsız derleme ispatı ~6 kat yavaşlatır. Aynı gün aynı boyda ikinci koşu için `BENCH_OUT=reports/<ad>` verilir;
+  başka bir oylamanın raporunun üzerine yazılmaz, koşu rapor adımında hata verir.
 
 | Dosya | İçerik | Birim |
 |---|---|---|
@@ -364,8 +367,9 @@ gerçek seçmenler içindir.
 ### Neden iki sütun: Ethereum'un fiyatlandırma değişikliği
 
 Ethereum'un gas fiyatları bir sonraki büyük güncellemede (Glamsterdam; yürütme katmanı adı Amsterdam)
-değişiyor. Sepolia test ağı bu kurallara **6 Ekim 2026'da** geçti; ana ağ için tarih henüz yok
-(ethereum.org, 2026-12-02). Bu yüzden aynı yazım iki ağda çok farklı gas tutar:
+değişiyor. Sepolia test ağı bu kurallara **6 Ekim 2026'da** geçti; ana ağ için ayarlanan
+tarih 26 Ocak 2027 14:40 UTC'dir ([consensus-specs, `mainnet.yaml`](https://github.com/ethereum/consensus-specs/blob/master/configs/mainnet.yaml),
+dönem 505.600; 2026-12-23'te okundu, ertelenebilir). Bu yüzden aynı yazım iki ağda çok farklı gas tutar:
 
 | | Osaka (ana ağ bugün) | Amsterdam (Sepolia, 2026-10-06'dan beri) |
 |---|---|---|
@@ -793,13 +797,14 @@ sonrası yok). Tablo bu tanı koşularındandır (pencere ortalamaları).
 - **Fiyatlar o anındır:** ana ağ 0,0679 gwei, 1 ETH = 1.485,32 USD (canlı). Sepolia'nın gas fiyatı 0,000143 gwei'di (64 oy, `batch`: %20 payla
   0,0000993 SepoliaETH); dakikalar içinde kat kat değişebilir. SepoliaETH gerçek para değildir. "Sınır" sütunu %20 payı içerir.
 - Gas, Faz 7'nin boş zincirde ölçtükleriyle birkaç yüz gas içinde aynıdır: Sepolia'nın canlı durumu yazımın maliyetini değiştirmez.
-- Sözleşmeler Sepolia'da henüz yok; bir kez dağıtılırlar: 3 işlem, 9.425.623 gas.
+- Sözleşmelerin dağıtımı bir kezdir: 3 işlem, 9.425.623 gas. 2026-12-22'de Sepolia'ya dağıtıldılar
+  ([`contracts/deployments/11155111.json`](../contracts/deployments/11155111.json)).
 
 ## Faz 14 ölçümleri — işçinin eşzamanlılığı ve Postgres ayarı (2026-12-22)
 
 **Seçilen:** `VERIFIER_CONCURRENCY=8` (önceden 4), Postgres'te `max_connections=150`; öteki Postgres ayarları varsayılanında, dayanıklılık
-ayarları (`fsync`, `synchronous_commit`, `full_page_writes`) açık. **Değerler geçicidir:** proje sahibinin gerçek ağ koşularıyla (Sepolia ve
-turbo-dev) doğrulanacak.
+ayarları (`fsync`, `synchronous_commit`, `full_page_writes`) açık. Gerçek ağ koşularında kararlar aynı düzeyde kaldı (aşağıda, "Sepolia ve
+turbo-dev'de 64 seçmen"); değerler değişmedi.
 
 Düzenek: `make bench`'in sahte seçmenleri, `--voting-only` (son karardan sonra durur), AVX-512 derlemesi, i7-1165G7 dizüstü (4 çekirdek,
 8 iş parçacığı), Postgres 18.7 Docker Desktop'ın sanal makinesinde. Araçlar ve ham sonuçlar:
@@ -877,3 +882,35 @@ kurulduğu makinede ölçülmelidir. Gerçek ağ koşuları da aynı dizüstünd
 - **`max_wal_size`:** bir BabyBear⁸ oyu ~0,42 MB, bir BabyBear⁴ oyu ~0,13 MB WAL yazar; 1 GB ~2.400 BabyBear⁸ oyunda dolar. Büyük değer
   checkpoint'leri seyreltir, çökmeden sonra açılışı uzatır.
 - **Disk:** her karar diske yazılmayı bekler; `fsync`'i hızlı bir SSD, bellekten daha çok işe yarar (ölçülmedi).
+
+## Faz 14 ölçümleri — Sepolia ve turbo-dev'de 64 seçmen (2026-12-22)
+
+Proje sahibinin iki koşusu (`make e2e-sepolia VOTERS=64 TURBO=1 PAID=1`): BabyBear⁴, 64 sahte seçmen, 63 sayılan oy. Tek bilinçli fark N_e
+listesinin yazılışıdır. Raporlar: [`batch`](../reports/2026-12-22-sepolia-turbo-dev-64oy-bb4/summary.md),
+[`slots`](../reports/2026-12-22-sepolia-turbo-dev-64oy-bb4-slots/summary.md). İkisinde de 11 son denetimin 11'i geçti; bağımsız doğrulayıcı sonucu herkese
+açık bir Sepolia düğümünden ve turbo-dev ağ geçidinden okuyup, bütün oyların ispatını tek tek denetleyerek de "VALID" dedi.
+
+| Ethereum yazımı | `batch`: işlem | `batch`: gas | `slots`: işlem | `slots`: gas |
+|---|---:|---:|---:|---:|
+| Sonuç paketi (366.012 B · 371.484 B) | 15 | 569.210.356 | 16 | 577.890.600 |
+| Kayıt (`ProofRegistry`) | 1 | 2.173.125 | 1 | 2.287.261 |
+| **N_e listesi, 63 kayıt** | 2 | **476.758** | 2 | **7.414.029** |
+| Toplam | 18 | 571.860.239 | 19 | 587.591.890 |
+| Ödenen SepoliaETH | | 0,0000172 | | 0,00000384 |
+
+- **N_e listesi `slots`'ta 15,6 kat gas tutar.** Paketin farkı yöntemden değil, ispatın koşudan koşuya değişen boyundandır.
+- **Ücretler karşılaştırılamaz:** Sepolia'nın gas fiyatı koşu içinde 0,2 gwei ile 31 wei arasında değişti. Karşılaştırılan gas'tır.
+- **Tahmin tuttu:** toplam, `anvil-fork` tahmininden `batch`'te %1,1 az, `slots`'ta %0,4 fazla. `slots` koşusunun paketi, tahminin "en çok"
+  dediği 369.772 B'ı 1.712 B aştı; tahmine eklenen %20 pay bunu karşılar.
+- **Dahil edilme süresi** (gönderimden makbuza, ortalama): paket 12,2 ve 14,1 s; N_e listesi 10,5 ve 24,5 s. Liste iki işlemdir, bu fark
+  yönteme bağlanamaz.
+- **turbo-dev:** her koşuda 70 öğe, ~9,2 MB; hepsi ücretsiz sınırın içinde kaldı, harcanan kredi 0.
+- **Oylama sırasındaki kararlar** (`VERIFIER_CONCURRENCY=8`): p90 taahhütte 226 ve 190 ms, oyda 197 ve 190 ms; 1.024 seçmenli yerel koşunun
+  düzeyinde (238 ve 226 ms). Zincire yazım kapanıştan sonra olduğu için gerçek ağ kararı yavaşlatmaz. 64 seçmen işçiyi doldurmaz: 8'in
+  dayanağı 1.024 seçmenli koşulardır.
+- **İspat süreleri karşılaştırılmaz:** `slots` koşusu AVX2 ve AVX-512 olmadan derlenmişti (`run.json`, `build_avx2: false`; yeni terminalde
+  `RUSTFLAGS` ayarı yoktu). Oy ispatının ortancası bu yüzden 155 yerine 923 ms, koşunun tamamı 442 yerine 712 s sürdü. Gas'ı, ücreti ve
+  denetimleri etkilemez.
+
+**256 ve 1.024 seçmen** Sepolia'da koşulmadı (karar kaydı, "S7.2 N_e kaydının Sepolia ölçümü"): zincire yazım için "Faz 14 tahminleri",
+seçimin kendisi için Faz 12 ve 14'ün yerel ve GitHub koşuları geçerlidir. Bu iki koşu, tahminin 64 seçmende gerçeğe %1 civarında uyduğunu gösterdi.
