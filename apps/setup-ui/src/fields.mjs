@@ -17,9 +17,10 @@
 
 import { checkUrl, ethAddress, solanaAddress, arweaveAddress } from '../../../scripts/doctor.mjs';
 import { arweaveShape, solanaShape } from '../../../scripts/lib/wallets.mjs';
+import { readKey, REASONS } from '../public/key-check.js';
 
 const ok = { ok: true };
-const no = (reason) => ({ ok: false, reason });
+const no = (reason, code) => ({ ok: false, reason, ...(code ? { code } : {}) });
 
 /** A decimal amount (budgets, caps): digits with an optional fraction, at most 30 characters. */
 const decimal = (v) => (/^[0-9]{1,18}(\.[0-9]{1,18})?$/.test(v) ? ok : no('expected a decimal number, such as 0.05'));
@@ -76,6 +77,13 @@ export const GROUPS = Object.freeze([
     ],
   },
   {
+    id: 'solana',
+    fields: [
+      { key: 'SOLANA_PRIVATE_KEY_FILE', kind: 'wallet', wallet: 'solana', secret: true },
+      { key: 'SOLANA_RPC_URL', kind: 'env', secret: true, optional: true, check: url },
+    ],
+  },
+  {
     id: 'mainnet',
     fields: [
       { key: 'MAINNET_SIGNER', kind: 'env', secret: false, choices: ['keystore', 'ledger'] },
@@ -84,13 +92,6 @@ export const GROUPS = Object.freeze([
       { key: 'MAINNET_BUDGET_ETH', kind: 'env', secret: false, check: decimal },
       { key: 'MAINNET_MAX_GAS_GWEI', kind: 'env', secret: false, check: decimal },
       { key: 'ARWEAVE_MAINNET_MAX_AR', kind: 'env', secret: false, check: decimal },
-    ],
-  },
-  {
-    id: 'solana',
-    fields: [
-      { key: 'SOLANA_PRIVATE_KEY_FILE', kind: 'wallet', wallet: 'solana', secret: true },
-      { key: 'SOLANA_RPC_URL', kind: 'env', secret: true, optional: true, check: url },
     ],
   },
   {
@@ -107,15 +108,36 @@ export const GROUPS = Object.freeze([
 export const FIELDS = new Map(GROUPS.flatMap((g) => g.fields.map((f) => [f.key, { ...f, group: g.id }])));
 
 /**
- * Checks one submitted value for `key`. Returns {ok:true, address?} or {ok:false, reason}. Unknown keys are
- * refused: the server writes nothing that is not listed above.
+ * The two network choices of the page, as .env lines. `test`: the owner's own runs (make e2e-sepolia TURBO=1); the
+ * databases get a schema of their own, since a run empties its schema and never touches `public`. Mainnet is not a
+ * choice here.
+ */
+export const NETWORKS = Object.freeze({
+  local: Object.freeze({ ETH_PROFILE: 'anvil', ARWEAVE_PROFILE: 'arlocal', VOTING_DB_SCHEMA: 'public', EDEVLET_DB_SCHEMA: 'public' }),
+  test: Object.freeze({ ETH_PROFILE: 'sepolia', ARWEAVE_PROFILE: 'turbo-dev', VOTING_DB_SCHEMA: 'sepolia', EDEVLET_DB_SCHEMA: 'sepolia' }),
+});
+
+/** Which choice the settings are, or 'custom' when they are neither. */
+export function networksOf(values) {
+  const same = (lines) => Object.entries(lines).every(([k, v]) => values.get(k) === v);
+  return Object.keys(NETWORKS).find((name) => same(NETWORKS[name])) ?? 'custom';
+}
+
+/**
+ * Checks one submitted value for `key`. Returns {ok:true, value?, address?} or {ok:false, reason, code?}. `value` is
+ * what to store when it differs from what was pasted (a Sepolia key without its `0x`). Unknown keys are refused: the
+ * server writes nothing that is not listed above.
  */
 export function checkField(key, value) {
   const f = FIELDS.get(key);
   if (!f) return no('not a setting of the setup UI');
   if (typeof value !== 'string') return no('expected text');
   if (value.length > 16_384) return no('too long');
-  if (f.kind === 'wallet') return checkWallet(f.wallet, value.trim());
+  if (f.kind === 'wallet') {
+    if (f.file) return checkWallet(f.wallet, value.trim());
+    const read = readKey(f.wallet, value);
+    return read.ok ? { ...checkWallet(f.wallet, read.key), value: read.key } : no(REASONS[read.code], read.code);
+  }
   // An empty line in .env overrides the .env.example default, so only optional settings may be emptied.
   if (value === '') return f.optional ? ok : no('a value is required');
   if (f.choices) return f.choices.includes(value) ? ok : no(`expected one of: ${f.choices.join(', ')}`);

@@ -2914,3 +2914,15 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
   bir dakika uzundur: takvim, boş makinede üretilen tek ispattan hesaplanır ve yük altında kısa kaldığı görüldü (1.006/1.024 taahhüt).
 - **Ölçümün koşulları:** adaptör takılı, tek güç modu, koşular arasında soğuma; koşu sırasında değişen güç modu koşuyu geçersiz kılar. İlk
   1.024'lük tur bu yüzden sayılmadı.
+
+### Kurulum sayfası daha anlaşılır — istek (kullanıcı, 2026-12-22)
+- **Sorun:** proje sahibi Sepolia anahtarını girerken takıldı. Sayfa MetaMask'ın verdiği biçimi (`0x`'siz) reddediyor, yalnızca "0x + 64 hex"
+  diyordu; kurtarma kelimeleriyle özel anahtarın farkı yazmıyordu. Ağ seçimi için `.env`'de dört satır elle değiştirilmeliydi.
+- **Karar: sayfa yapıştırılanı tanır** (`public/key-check.js`, sayfa ve sunucu aynı işlevi kullanır): kurtarma kelimeleri, adres, öteki
+  zincirin anahtarı, eksik anahtar adıyla söylenir ve gönderilmez. `0x` yoksa eklenir; dosyadaki biçim değişmedi (`0x` + 64 hex).
+- **Kurtarma kelimeleri için alan yok** (kullanıcı sordu): onlar cüzdanın bütün hesaplarını açar, projeye tek bir deneme hesabının anahtarı
+  yeter. Yapıştırılırsa alan hemen boşaltılır.
+- **Ağ seçimi bir düğme:** "Deneme ağlarını kullan" `ETH_PROFILE=sepolia`, `ARWEAVE_PROFILE=turbo-dev` ve iki veritabanı için `sepolia` şemasını
+  yazar; geri dönüş düğmesi yerel değerleri. Ana ağ burada seçilemez. Sayfa sonra çalıştırılacak komutları gösterir.
+- **Düzen:** en üstte üç adım; varsayılanı yeterli ayarlar katlanır; cüzdan alanlarında adım adım kılavuz; hata ve onay alanın yanında.
+- **Düzeltilen iki hata:** bakiyeler gelince yazılmakta olan alan boşalıyordu; değiştirilen cüzdan için "Değişiklik yok" yazıyordu.

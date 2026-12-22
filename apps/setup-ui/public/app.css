@@ -36,3 +36,13 @@ th, td { text-align: left; padding: .35rem .5rem; border-top: 1px solid var(--li
 th { color: var(--muted); font-weight: 600; font-size: .9rem; }
 .status-line { color: var(--muted); }
 @media (max-width: 40rem) { .field { grid-template-columns: 1fr; } }
+.hint { font-size: .95rem; margin-top: .25rem; }
+.hint.good { color: var(--ok); }
+.hint.bad { color: var(--bad); font-weight: 600; }
+.fold { margin-top: .5rem; }
+.fold > summary { cursor: pointer; color: var(--accent); }
+.fold ol { margin: .4rem 0 .2rem; padding-left: 1.4rem; }
+.steps { padding-left: 1.4rem; }
+.steps li { margin: .5rem 0; }
+.steps button { margin-left: .35rem; padding: .2rem .6rem; }
+pre { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: .6rem .75rem; overflow-x: auto; white-space: pre-wrap; }
