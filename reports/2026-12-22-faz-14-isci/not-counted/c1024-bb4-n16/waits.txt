@@ -1,0 +1,1009 @@
+1797944994.103|active|CPU|-|1
+1797944994.203|active|CPU|-|1
+1797944994.303|active|CPU|-|1
+1797944994.403|active|CPU|-|1
+1797944995.203|active|CPU|-|1
+1797945017.609|idle in transaction|Client|ClientRead|1
+1797945017.710|idle in transaction|Client|ClientRead|1
+1797945017.809|idle in transaction|Client|ClientRead|1
+1797945017.909|idle in transaction|Client|ClientRead|1
+1797945018.009|idle in transaction|Client|ClientRead|1
+1797945018.109|idle in transaction|Client|ClientRead|1
+1797945018.209|idle in transaction|Client|ClientRead|1
+1797945018.309|idle in transaction|Client|ClientRead|1
+1797945018.409|idle in transaction|Client|ClientRead|1
+1797945027.609|idle in transaction|CPU|-|1
+1797945032.614|idle in transaction|Client|ClientRead|1
+1797945035.013|idle in transaction|Client|ClientRead|1
+1797945035.113|idle in transaction|Client|ClientRead|1
+1797945035.212|idle in transaction|Client|ClientRead|1
+1797945035.313|idle in transaction|Client|ClientRead|4
+1797945035.413|idle in transaction|Client|ClientRead|1
+1797945035.512|idle in transaction|Client|ClientRead|1
+1797945035.612|idle in transaction|Client|ClientRead|1
+1797945035.713|idle in transaction|Client|ClientRead|1
+1797945036.015|active|CPU|-|1
+1797945036.015|active|IO|DataFileExtend|1
+1797945036.015|active|IO|WalSync|1
+1797945036.015|active|Lock|object|1
+1797945036.015|idle in transaction|Client|ClientRead|4
+1797945036.116|active|IO|WalSync|1
+1797945036.116|idle in transaction|CPU|-|1
+1797945036.116|idle in transaction|Client|ClientRead|8
+1797945036.213|active|CPU|-|3
+1797945036.213|active|IO|WalSync|1
+1797945036.213|idle in transaction|Client|ClientRead|6
+1797945036.313|active|IO|WalSync|1
+1797945036.313|idle in transaction|Client|ClientRead|11
+1797945036.413|active|IO|WalSync|1
+1797945036.413|idle in transaction|Client|ClientRead|11
+1797945036.513|idle in transaction|Client|ClientRead|9
+1797945036.614|active|IO|WalSync|1
+1797945036.614|idle in transaction|CPU|-|1
+1797945036.614|idle in transaction|Client|ClientRead|7
+1797945036.714|active|IO|WalSync|1
+1797945036.714|idle in transaction|Client|ClientRead|4
+1797945036.817|active|CPU|-|1
+1797945036.817|idle in transaction|CPU|-|1
+1797945036.817|idle in transaction|Client|ClientRead|2
+1797945036.921|idle in transaction|CPU|-|1
+1797945036.921|idle in transaction|Client|ClientRead|2
+1797945037.016|active|CPU|-|1
+1797945037.016|idle in transaction|Client|ClientRead|6
+1797945037.120|idle in transaction|CPU|-|1
+1797945037.120|idle in transaction|Client|ClientRead|4
+1797945037.214|active|IO|WalSync|1
+1797945037.214|active|Lock|object|2
+1797945037.214|idle in transaction|CPU|-|1
+1797945037.214|idle in transaction|Client|ClientRead|3
+1797945037.324|active|IO|WalSync|1
+1797945037.324|active|Lock|object|1
+1797945037.324|idle in transaction|Client|ClientRead|7
+1797945037.418|active|IO|WalSync|1
+1797945037.418|active|Lock|object|1
+1797945037.418|idle in transaction|Client|ClientRead|6
+1797945037.418|idle in transaction|Lock|object|1
+1797945037.514|active|CPU|-|2
+1797945037.514|active|Client|ClientRead|1
+1797945037.514|idle in transaction|Client|ClientRead|5
+1797945037.614|active|IO|WalSync|1
+1797945037.614|active|Lock|object|1
+1797945037.614|idle in transaction|Client|ClientRead|3
+1797945037.718|active|Client|ClientRead|1
+1797945037.718|active|IO|WalSync|1
+1797945037.718|idle in transaction|Client|ClientRead|6
+1797945037.814|active|CPU|-|1
+1797945037.814|active|IO|WalSync|1
+1797945037.814|idle in transaction|Client|ClientRead|5
+1797945037.913|active|Client|ClientRead|1
+1797945037.913|idle in transaction|Client|ClientRead|6
+1797945038.015|active|IO|WalSync|1
+1797945038.015|active|Lock|object|1
+1797945038.015|idle in transaction|Client|ClientRead|4
+1797945038.114|active|IO|WalSync|1
+1797945038.114|idle in transaction|Client|ClientRead|6
+1797945038.214|active|IO|WalSync|1
+1797945038.313|active|IO|WalSync|1
+1797945038.313|idle in transaction|Client|ClientRead|5
+1797945038.415|active|LWLock|WALWrite|1
+1797945038.415|idle in transaction|Client|ClientRead|2
+1797945038.513|active|IO|WalSync|1
+1797945038.513|idle in transaction|CPU|-|1
+1797945038.513|idle in transaction|Client|ClientRead|6
+1797945038.614|active|CPU|-|1
+1797945038.614|idle in transaction|Client|ClientRead|5
+1797945038.713|active|IO|WalSync|1
+1797945038.713|idle in transaction|CPU|-|1
+1797945038.713|idle in transaction|Client|ClientRead|4
+1797945038.813|active|IO|WalSync|1
+1797945038.813|idle in transaction|CPU|-|1
+1797945038.813|idle in transaction|Client|ClientRead|2
+1797945038.915|active|CPU|-|1
+1797945038.915|idle in transaction|Client|ClientRead|6
+1797945039.022|idle in transaction|CPU|-|1
+1797945039.022|idle in transaction|Client|ClientRead|6
+1797945039.114|active|CPU|-|2
+1797945039.114|idle in transaction|CPU|-|1
+1797945039.114|idle in transaction|Client|ClientRead|4
+1797945039.213|active|IO|WalSync|1
+1797945039.213|idle in transaction|Client|ClientRead|5
+1797945039.320|active|IO|WalSync|1
+1797945039.320|idle in transaction|Client|ClientRead|7
+1797945039.414|active|IO|WalSync|1
+1797945039.414|active|Lock|object|2
+1797945039.414|idle in transaction|CPU|-|1
+1797945039.414|idle in transaction|Client|ClientRead|8
+1797945039.513|active|CPU|-|1
+1797945039.513|active|IO|WalSync|1
+1797945039.513|active|Lock|object|3
+1797945039.513|idle in transaction|Client|ClientRead|5
+1797945039.619|idle in transaction|Client|ClientRead|5
+1797945039.714|active|IO|WalSync|1
+1797945039.714|idle in transaction|Client|ClientRead|4
+1797945039.814|active|CPU|-|1
+1797945039.814|idle in transaction|Client|ClientRead|7
+1797945039.913|active|IO|WalSync|1
+1797945039.913|idle in transaction|Client|ClientRead|6
+1797945040.015|active|LWLock|WALWrite|1
+1797945040.015|active|Lock|object|1
+1797945040.015|idle in transaction|Client|ClientRead|1
+1797945040.113|active|CPU|-|1
+1797945040.113|idle in transaction|Client|ClientRead|5
+1797945040.213|active|IO|WalSync|1
+1797945040.213|idle in transaction|Client|ClientRead|6
+1797945040.313|idle in transaction|Client|ClientRead|3
+1797945040.413|active|IO|WalSync|1
+1797945040.413|idle in transaction|CPU|-|1
+1797945040.413|idle in transaction|Client|ClientRead|3
+1797945040.513|idle in transaction|Client|ClientRead|4
+1797945040.616|idle in transaction|Client|ClientRead|5
+1797945040.714|idle in transaction|Client|ClientRead|3
+1797945040.816|active|CPU|-|1
+1797945040.816|active|IO|WalSync|1
+1797945040.816|idle in transaction|Client|ClientRead|5
+1797945040.917|active|IO|WalSync|1
+1797945040.917|idle in transaction|Client|ClientRead|4
+1797945041.013|active|CPU|-|2
+1797945041.013|idle in transaction|CPU|-|1
+1797945041.013|idle in transaction|Client|ClientRead|5
+1797945041.113|idle in transaction|Client|ClientRead|5
+1797945041.217|idle in transaction|Client|ClientRead|6
+1797945041.315|idle in transaction|Client|ClientRead|5
+1797945041.415|active|IO|WalSync|1
+1797945041.415|idle in transaction|Client|ClientRead|2
+1797945041.516|idle in transaction|Client|ClientRead|1
+1797945041.615|active|IO|WalSync|1
+1797945041.615|idle in transaction|Client|ClientRead|6
+1797945041.715|active|CPU|-|1
+1797945041.715|idle in transaction|Client|ClientRead|4
+1797945041.815|idle in transaction|Client|ClientRead|5
+1797945041.918|idle in transaction|Client|ClientRead|4
+1797945042.016|active|CPU|-|1
+1797945042.016|active|IO|WalSync|1
+1797945042.016|idle in transaction|Client|ClientRead|5
+1797945042.114|active|CPU|-|1
+1797945042.114|active|Client|ClientRead|1
+1797945042.114|active|IO|WalSync|1
+1797945042.114|idle in transaction|Client|ClientRead|3
+1797945042.214|active|IO|WalSync|1
+1797945042.214|idle in transaction|Client|ClientRead|6
+1797945042.317|idle in transaction|Client|ClientRead|7
+1797945042.413|idle in transaction|Client|ClientRead|6
+1797945042.520|idle in transaction|Client|ClientRead|7
+1797945042.613|active|CPU|-|1
+1797945042.613|idle in transaction|Client|ClientRead|5
+1797945042.714|idle in transaction|Client|ClientRead|5
+1797945042.814|idle in transaction|CPU|-|1
+1797945042.814|idle in transaction|Client|ClientRead|6
+1797945042.926|active|Client|ClientRead|1
+1797945042.926|active|IO|WalSync|1
+1797945043.016|idle in transaction|CPU|-|1
+1797945043.016|idle in transaction|Client|ClientRead|2
+1797945043.116|idle in transaction|Client|ClientRead|5
+1797945043.214|idle in transaction|Client|ClientRead|8
+1797945043.314|active|IO|WalSync|1
+1797945043.314|idle in transaction|Client|ClientRead|1
+1797945043.415|idle in transaction|Client|ClientRead|3
+1797945043.516|active|IO|WalSync|1
+1797945043.516|idle in transaction|Client|ClientRead|2
+1797945043.615|idle in transaction|Client|ClientRead|7
+1797945043.716|active|IO|WalSync|1
+1797945043.716|idle in transaction|Client|ClientRead|5
+1797945043.815|idle in transaction|Client|ClientRead|3
+1797945043.918|idle in transaction|Client|ClientRead|3
+1797945044.014|idle in transaction|Client|ClientRead|6
+1797945044.114|active|CPU|-|1
+1797945044.114|idle in transaction|Client|ClientRead|2
+1797945044.214|idle in transaction|Client|ClientRead|4
+1797945044.315|idle in transaction|Client|ClientRead|2
+1797945044.416|active|IO|WalSync|1
+1797945044.416|active|Lock|object|1
+1797945044.416|idle in transaction|Client|ClientRead|4
+1797945044.518|idle in transaction|CPU|-|1
+1797945044.518|idle in transaction|Client|ClientRead|2
+1797945044.614|active|IO|WalSync|1
+1797945044.614|idle in transaction|Client|ClientRead|6
+1797945044.719|active|CPU|-|1
+1797945044.719|active|IO|WalSync|1
+1797945044.719|idle in transaction|Client|ClientRead|2
+1797945044.815|active|IO|WalSync|1
+1797945044.816|idle in transaction|Client|ClientRead|1
+1797945044.917|active|CPU|-|1
+1797945044.917|active|IO|WalSync|1
+1797945044.917|idle in transaction|Client|ClientRead|1
+1797945045.015|active|LWLock|WALWrite|1
+1797945045.015|idle in transaction|Client|ClientRead|7
+1797945045.119|active|IO|WalSync|1
+1797945045.119|idle in transaction|CPU|-|1
+1797945045.119|idle in transaction|Client|ClientRead|3
+1797945045.224|idle in transaction|Client|ClientRead|5
+1797945045.316|idle in transaction|Client|ClientRead|7
+1797945045.414|idle in transaction|Client|ClientRead|2
+1797945045.514|active|CPU|-|1
+1797945045.514|idle in transaction|Client|ClientRead|2
+1797945045.615|active|IO|WalSync|1
+1797945045.615|idle in transaction|Client|ClientRead|3
+1797945045.715|idle in transaction|Client|ClientRead|5
+1797945045.817|idle in transaction|Client|ClientRead|3
+1797945045.916|idle in transaction|Client|ClientRead|1
+1797945046.016|active|CPU|-|1
+1797945046.016|idle in transaction|Client|ClientRead|3
+1797945046.116|active|IO|WalSync|1
+1797945046.116|idle in transaction|Client|ClientRead|2
+1797945046.214|idle in transaction|CPU|-|1
+1797945046.214|idle in transaction|Client|ClientRead|4
+1797945046.214|idle in transaction|IO|WalSync|1
+1797945046.318|active|CPU|-|1
+1797945046.318|idle in transaction|CPU|-|2
+1797945046.318|idle in transaction|Client|ClientRead|2
+1797945046.414|idle in transaction|Client|ClientRead|4
+1797945046.514|active|IO|WalSync|1
+1797945046.514|idle in transaction|Client|ClientRead|3
+1797945046.614|idle in transaction|CPU|-|1
+1797945046.614|idle in transaction|Client|ClientRead|1
+1797945046.717|idle in transaction|Client|ClientRead|5
+1797945046.815|active|IO|WalSync|1
+1797945046.815|idle in transaction|Client|ClientRead|5
+1797945046.914|idle in transaction|Client|ClientRead|3
+1797945047.015|idle in transaction|Client|ClientRead|3
+1797945047.121|active|CPU|-|1
+1797945047.121|idle in transaction|CPU|-|2
+1797945047.121|idle in transaction|Client|ClientRead|2
+1797945047.215|active|IO|WalSync|1
+1797945047.215|idle in transaction|Client|ClientRead|3
+1797945047.317|idle in transaction|Client|ClientRead|3
+1797945047.417|active|IO|DataFileExtend|1
+1797945047.417|idle in transaction|Client|ClientRead|2
+1797945047.517|idle in transaction|Client|ClientRead|2
+1797945047.614|idle in transaction|Client|ClientRead|5
+1797945047.714|idle in transaction|Client|ClientRead|3
+1797945047.815|idle in transaction|Client|ClientRead|4
+1797945047.914|active|CPU|-|1
+1797945047.914|idle in transaction|Client|ClientRead|4
+1797945048.014|idle in transaction|Client|ClientRead|4
+1797945048.119|idle in transaction|Client|ClientRead|4
+1797945048.214|active|IO|WalSync|1
+1797945048.214|active|Lock|object|1
+1797945048.214|idle in transaction|Client|ClientRead|4
+1797945048.314|idle in transaction|Client|ClientRead|3
+1797945048.414|idle in transaction|Client|ClientRead|7
+1797945048.516|idle in transaction|Client|ClientRead|6
+1797945048.614|active|CPU|-|2
+1797945048.614|idle in transaction|Client|ClientRead|3
+1797945048.716|active|CPU|-|3
+1797945048.716|idle in transaction|Client|ClientRead|5
+1797945048.817|idle in transaction|Client|ClientRead|5
+1797945048.915|active|CPU|-|2
+1797945048.915|idle in transaction|Client|ClientRead|2
+1797945049.014|idle in transaction|Client|ClientRead|3
+1797945049.114|idle in transaction|Client|ClientRead|3
+1797945049.221|idle in transaction|Client|ClientRead|3
+1797945049.314|idle in transaction|Client|ClientRead|2
+1797945049.415|idle in transaction|Client|ClientRead|8
+1797945049.516|active|IO|WalSync|1
+1797945049.516|idle in transaction|Client|ClientRead|3
+1797945049.614|active|CPU|-|1
+1797945049.614|idle in transaction|CPU|-|1
+1797945049.614|idle in transaction|Client|ClientRead|2
+1797945049.715|active|CPU|-|1
+1797945049.715|idle in transaction|Client|ClientRead|6
+1797945049.815|active|IO|WalSync|1
+1797945049.815|idle in transaction|Client|ClientRead|7
+1797945049.915|active|CPU|-|2
+1797945049.915|idle in transaction|Client|ClientRead|2
+1797945050.016|idle in transaction|Client|ClientRead|4
+1797945050.116|active|CPU|-|1
+1797945050.116|active|IO|WalSync|1
+1797945050.116|idle in transaction|Client|ClientRead|2
+1797945050.214|idle in transaction|Client|ClientRead|3
+1797945050.316|idle in transaction|Client|ClientRead|4
+1797945050.415|idle in transaction|Client|ClientRead|3
+1797945050.515|active|IO|WalSync|1
+1797945050.515|idle in transaction|Client|ClientRead|6
+1797945050.614|active|CPU|-|1
+1797945050.614|active|IO|WalSync|1
+1797945050.614|idle in transaction|Client|ClientRead|1
+1797945050.714|active|CPU|-|1
+1797945050.714|idle in transaction|CPU|-|1
+1797945050.714|idle in transaction|Client|ClientRead|3
+1797945050.815|idle in transaction|CPU|-|2
+1797945050.815|idle in transaction|Client|ClientRead|2
+1797945050.916|active|Client|ClientRead|1
+1797945050.916|active|Lock|object|1
+1797945050.916|idle in transaction|Client|ClientRead|2
+1797945051.014|active|CPU|-|1
+1797945051.014|active|IO|WalSync|1
+1797945051.014|active|Lock|object|2
+1797945051.014|idle in transaction|Client|ClientRead|1
+1797945051.114|active|IO|WalSync|1
+1797945051.114|idle in transaction|Client|ClientRead|2
+1797945051.216|active|LWLock|WALWrite|1
+1797945051.216|idle in transaction|Client|ClientRead|2
+1797945051.316|active|IO|WalSync|1
+1797945051.316|active|Lock|object|1
+1797945051.316|idle in transaction|Client|ClientRead|2
+1797945051.414|idle in transaction|CPU|-|1
+1797945051.414|idle in transaction|Client|ClientRead|1
+1797945051.515|idle in transaction|Client|ClientRead|4
+1797945051.616|idle in transaction|Client|ClientRead|4
+1797945051.714|idle in transaction|Client|ClientRead|2
+1797945051.816|active|IO|WalSync|1
+1797945051.816|idle in transaction|Client|ClientRead|5
+1797945051.914|idle in transaction|Client|ClientRead|4
+1797945052.018|active|IO|WalSync|1
+1797945052.018|idle in transaction|Client|ClientRead|2
+1797945052.118|active|IO|WalSync|1
+1797945052.118|idle in transaction|Client|ClientRead|2
+1797945052.216|active|CPU|-|1
+1797945052.216|idle in transaction|CPU|-|2
+1797945052.216|idle in transaction|Client|ClientRead|3
+1797945052.314|active|IO|WalSync|1
+1797945052.314|active|Lock|object|1
+1797945052.314|idle in transaction|Client|ClientRead|1
+1797945052.414|idle in transaction|Client|ClientRead|4
+1797945052.518|active|CPU|-|1
+1797945052.518|active|IO|WalSync|1
+1797945052.518|idle in transaction|Client|ClientRead|4
+1797945052.619|idle in transaction|Client|ClientRead|5
+1797945052.714|idle in transaction|Client|ClientRead|2
+1797945052.814|idle in transaction|Client|ClientRead|8
+1797945052.916|active|CPU|-|1
+1797945052.916|idle in transaction|CPU|-|1
+1797945052.916|idle in transaction|Client|ClientRead|4
+1797945053.020|active|CPU|-|1
+1797945053.020|idle in transaction|Client|ClientRead|2
+1797945053.114|idle in transaction|Client|ClientRead|6
+1797945053.216|active|CPU|-|1
+1797945053.216|idle in transaction|Client|ClientRead|8
+1797945053.315|active|Client|ClientRead|1
+1797945053.315|idle in transaction|Client|ClientRead|3
+1797945053.415|active|LWLock|WALWrite|1
+1797945053.415|idle in transaction|Client|ClientRead|4
+1797945053.515|idle in transaction|Client|ClientRead|6
+1797945053.614|active|CPU|-|1
+1797945053.614|idle in transaction|CPU|-|1
+1797945053.614|idle in transaction|Client|ClientRead|3
+1797945053.718|active|Client|ClientRead|1
+1797945053.718|idle in transaction|CPU|-|1
+1797945053.718|idle in transaction|Client|ClientRead|4
+1797945053.817|active|Lock|object|1
+1797945053.817|idle in transaction|Client|ClientRead|3
+1797945053.917|active|CPU|-|1
+1797945053.917|idle in transaction|Client|ClientRead|2
+1797945054.022|active|IO|WalSync|1
+1797945054.022|idle in transaction|Client|ClientRead|4
+1797945054.114|active|CPU|-|1
+1797945054.114|idle in transaction|Client|ClientRead|3
+1797945054.215|active|CPU|-|1
+1797945054.215|idle in transaction|Client|ClientRead|1
+1797945054.316|idle in transaction|Client|ClientRead|6
+1797945054.416|idle in transaction|Client|ClientRead|6
+1797945054.517|active|CPU|-|1
+1797945054.517|active|IO|WalSync|1
+1797945054.517|idle in transaction|Client|ClientRead|2
+1797945054.615|idle in transaction|Client|ClientRead|4
+1797945054.714|active|Client|ClientRead|1
+1797945054.714|idle in transaction|Client|ClientRead|5
+1797945054.814|idle in transaction|Client|ClientRead|2
+1797945054.915|idle in transaction|Client|ClientRead|5
+1797945055.023|idle in transaction|Client|ClientRead|6
+1797945055.114|active|CPU|-|1
+1797945055.114|idle in transaction|Client|ClientRead|1
+1797945055.217|active|CPU|-|1
+1797945055.217|idle in transaction|CPU|-|1
+1797945055.217|idle in transaction|Client|ClientRead|3
+1797945055.314|active|IO|WalSync|1
+1797945055.314|active|Lock|object|1
+1797945055.314|idle in transaction|Client|ClientRead|1
+1797945055.414|active|IO|WalSync|1
+1797945055.414|active|Lock|object|1
+1797945055.414|idle in transaction|Client|ClientRead|1
+1797945055.514|idle in transaction|Client|ClientRead|2
+1797945055.618|active|IO|WalSync|1
+1797945055.618|idle in transaction|Client|ClientRead|4
+1797945055.714|active|IO|WalSync|1
+1797945055.714|idle in transaction|Client|ClientRead|2
+1797945055.814|idle in transaction|Client|ClientRead|7
+1797945055.913|idle in transaction|Client|ClientRead|5
+1797945056.015|active|CPU|-|1
+1797945056.015|idle in transaction|CPU|-|1
+1797945056.015|idle in transaction|Client|ClientRead|4
+1797945056.114|active|CPU|-|2
+1797945056.114|active|IO|WalWrite|1
+1797945056.114|idle in transaction|Client|ClientRead|3
+1797945056.215|active|IO|WalSync|1
+1797945056.215|idle in transaction|Client|ClientRead|4
+1797945056.316|idle in transaction|Client|ClientRead|2
+1797945056.424|idle in transaction|Client|ClientRead|4
+1797945056.514|active|CPU|-|1
+1797945056.514|active|Client|ClientRead|1
+1797945056.514|active|IO|WalSync|1
+1797945056.514|active|Lock|object|1
+1797945056.514|idle in transaction|Client|ClientRead|3
+1797945056.618|active|IO|WalSync|1
+1797945056.618|idle in transaction|Client|ClientRead|2
+1797945056.715|active|IO|WalSync|1
+1797945056.715|idle in transaction|Client|ClientRead|2
+1797945056.815|idle in transaction|Client|ClientRead|6
+1797945056.916|active|IO|WalSync|1
+1797945056.916|idle in transaction|Client|ClientRead|3
+1797945057.014|idle in transaction|Client|ClientRead|4
+1797945057.121|active|CPU|-|1
+1797945057.121|idle in transaction|Client|ClientRead|3
+1797945057.215|active|CPU|-|1
+1797945057.215|active|IO|WalSync|1
+1797945057.215|idle in transaction|CPU|-|1
+1797945057.215|idle in transaction|Client|ClientRead|5
+1797945057.316|idle in transaction|Client|ClientRead|3
+1797945057.419|active|CPU|-|1
+1797945057.419|idle in transaction|CPU|-|1
+1797945057.419|idle in transaction|Client|ClientRead|4
+1797945057.519|active|IO|WalSync|1
+1797945057.519|active|Lock|object|1
+1797945057.519|idle in transaction|Client|ClientRead|3
+1797945057.615|idle in transaction|Client|ClientRead|4
+1797945057.716|idle in transaction|Client|ClientRead|6
+1797945057.820|idle in transaction|Client|ClientRead|3
+1797945057.915|idle in transaction|Client|ClientRead|7
+1797945058.022|idle in transaction|CPU|-|1
+1797945058.022|idle in transaction|Client|ClientRead|2
+1797945058.117|active|CPU|-|1
+1797945058.117|idle in transaction|Client|ClientRead|4
+1797945058.219|idle in transaction|Client|ClientRead|3
+1797945058.321|active|IO|WalSync|1
+1797945058.321|idle in transaction|Client|ClientRead|2
+1797945058.419|idle in transaction|Client|ClientRead|3
+1797945058.514|active|CPU|-|1
+1797945058.514|active|IO|WalSync|1
+1797945058.514|idle in transaction|Client|ClientRead|5
+1797945058.614|active|CPU|-|1
+1797945058.614|idle in transaction|Client|ClientRead|4
+1797945058.714|active|IO|WalSync|1
+1797945058.714|active|Lock|object|1
+1797945058.714|idle in transaction|Client|ClientRead|3
+1797945058.815|idle in transaction|Client|ClientRead|5
+1797945058.916|idle in transaction|Client|ClientRead|6
+1797945059.014|idle in transaction|Client|ClientRead|4
+1797945059.114|active|IO|WalSync|1
+1797945059.114|idle in transaction|Client|ClientRead|3
+1797945059.214|idle in transaction|Client|ClientRead|5
+1797945059.314|active|IO|WalSync|1
+1797945059.314|idle in transaction|Client|ClientRead|5
+1797945059.414|idle in transaction|Client|ClientRead|3
+1797945059.519|idle in transaction|Client|ClientRead|6
+1797945059.616|active|IO|WalSync|1
+1797945059.616|idle in transaction|Client|ClientRead|2
+1797945059.720|idle in transaction|Client|ClientRead|3
+1797945059.816|active|Client|ClientRead|1
+1797945059.816|idle in transaction|Client|ClientRead|7
+1797945059.915|idle in transaction|Client|ClientRead|2
+1797945060.014|idle in transaction|CPU|-|1
+1797945060.014|idle in transaction|Client|ClientRead|2
+1797945060.118|idle in transaction|Client|ClientRead|5
+1797945060.220|idle in transaction|Client|ClientRead|5
+1797945060.322|idle in transaction|Client|ClientRead|3
+1797945060.419|active|CPU|-|1
+1797945060.419|active|Client|ClientRead|1
+1797945060.419|idle in transaction|Client|ClientRead|3
+1797945060.520|active|IO|WalSync|1
+1797945060.520|idle in transaction|CPU|-|1
+1797945060.520|idle in transaction|Client|ClientRead|3
+1797945060.622|idle in transaction|Client|ClientRead|2
+1797945060.718|idle in transaction|CPU|-|1
+1797945060.718|idle in transaction|Client|ClientRead|1
+1797945060.820|active|Client|ClientRead|1
+1797945060.820|idle in transaction|Client|ClientRead|4
+1797945060.921|active|Lock|extend|2
+1797945061.024|idle in transaction|CPU|-|1
+1797945061.024|idle in transaction|Client|ClientRead|5
+1797945061.118|idle in transaction|Client|ClientRead|4
+1797945061.217|active|LWLock|WALWrite|1
+1797945061.217|idle in transaction|CPU|-|1
+1797945061.217|idle in transaction|Client|ClientRead|2
+1797945061.317|active|IO|WalSync|1
+1797945061.317|idle in transaction|CPU|-|2
+1797945061.317|idle in transaction|Client|ClientRead|2
+1797945061.417|active|CPU|-|1
+1797945061.417|idle in transaction|Client|ClientRead|3
+1797945061.519|idle in transaction|Client|ClientRead|3
+1797945061.619|idle in transaction|CPU|-|2
+1797945061.619|idle in transaction|Client|ClientRead|3
+1797945061.720|active|IO|WalSync|1
+1797945061.720|idle in transaction|Client|ClientRead|2
+1797945061.817|idle in transaction|Client|ClientRead|4
+1797945061.917|idle in transaction|Client|ClientRead|3
+1797945062.017|active|IO|WalSync|1
+1797945062.017|idle in transaction|Client|ClientRead|1
+1797945062.121|idle in transaction|Client|ClientRead|5
+1797945062.218|idle in transaction|Client|ClientRead|3
+1797945062.317|idle in transaction|Client|ClientRead|4
+1797945062.418|idle in transaction|Client|ClientRead|6
+1797945062.519|idle in transaction|Client|ClientRead|3
+1797945062.619|active|CPU|-|2
+1797945062.619|active|IO|WalSync|1
+1797945062.619|idle in transaction|CPU|-|1
+1797945062.619|idle in transaction|Client|ClientRead|2
+1797945062.717|idle in transaction|Client|ClientRead|2
+1797945062.818|idle in transaction|Client|ClientRead|5
+1797945062.920|active|CPU|-|1
+1797945062.920|active|IO|WalSync|1
+1797945062.920|idle in transaction|Client|ClientRead|2
+1797945063.018|idle in transaction|Client|ClientRead|6
+1797945063.120|active|CPU|-|1
+1797945063.120|active|Client|ClientRead|1
+1797945063.120|idle in transaction|CPU|-|2
+1797945063.120|idle in transaction|Client|ClientRead|1
+1797945063.235|active|CPU|-|1
+1797945063.235|idle in transaction|CPU|-|1
+1797945063.235|idle in transaction|Client|ClientRead|5
+1797945063.322|active|CPU|-|2
+1797945063.322|idle in transaction|Client|ClientRead|2
+1797945063.418|active|IO|WalSync|1
+1797945063.418|idle in transaction|Client|ClientRead|3
+1797945063.525|idle in transaction|Client|ClientRead|9
+1797945063.619|idle in transaction|Client|ClientRead|5
+1797945063.718|active|Client|ClientRead|1
+1797945063.718|idle in transaction|Client|ClientRead|2
+1797945063.819|active|CPU|-|1
+1797945063.819|idle in transaction|Client|ClientRead|7
+1797945063.917|active|CPU|-|1
+1797945063.917|idle in transaction|Client|ClientRead|2
+1797945064.024|active|CPU|-|1
+1797945064.024|idle in transaction|CPU|-|1
+1797945064.024|idle in transaction|Client|ClientRead|3
+1797945064.117|idle in transaction|Client|ClientRead|6
+1797945064.220|idle in transaction|CPU|-|1
+1797945064.220|idle in transaction|Client|ClientRead|2
+1797945064.317|active|CPU|-|1
+1797945064.318|idle in transaction|Client|ClientRead|4
+1797945064.426|idle in transaction|Client|ClientRead|6
+1797945064.518|active|CPU|-|1
+1797945064.518|idle in transaction|CPU|-|1
+1797945064.518|idle in transaction|Client|ClientRead|6
+1797945064.620|idle in transaction|Client|ClientRead|2
+1797945064.725|idle in transaction|Client|ClientRead|2
+1797945064.821|idle in transaction|Client|ClientRead|1
+1797945064.821|idle in transaction|IO|WalSync|1
+1797945064.923|idle in transaction|Client|ClientRead|6
+1797945065.023|active|CPU|-|2
+1797945065.023|active|LWLock|WALWrite|1
+1797945065.023|idle in transaction|Client|ClientRead|4
+1797945065.129|active|CPU|-|1
+1797945065.129|idle in transaction|Client|ClientRead|5
+1797945065.229|active|CPU|-|1
+1797945065.229|idle in transaction|Client|ClientRead|6
+1797945065.322|active|IO|WalSync|1
+1797945065.322|idle in transaction|Client|ClientRead|5
+1797945065.443|active|CPU|-|1
+1797945065.443|active|IO|WalSync|1
+1797945065.443|idle in transaction|Client|ClientRead|3
+1797945065.527|idle in transaction|Client|ClientRead|4
+1797945065.623|active|CPU|-|1
+1797945065.623|active|IO|WalSync|1
+1797945065.623|idle in transaction|Client|ClientRead|4
+1797945065.737|active|IO|WalSync|1
+1797945065.738|idle in transaction|Client|ClientRead|4
+1797945065.838|active|CPU|-|1
+1797945065.838|idle in transaction|Client|ClientRead|4
+1797945065.921|active|CPU|-|1
+1797945065.921|active|IO|WalSync|1
+1797945065.921|active|Lock|object|1
+1797945065.921|idle in transaction|Client|ClientRead|1
+1797945066.027|idle in transaction|Client|ClientRead|6
+1797945066.121|idle in transaction|Client|ClientRead|2
+1797945066.223|idle in transaction|Client|ClientRead|4
+1797945066.332|idle in transaction|Client|ClientRead|3
+1797945066.430|idle in transaction|Client|ClientRead|1
+1797945066.531|active|CPU|-|1
+1797945066.630|idle in transaction|Client|ClientRead|3
+1797945066.733|idle in transaction|Client|ClientRead|2
+1797945066.840|active|IO|DataFileExtend|1
+1797945066.840|idle in transaction|CPU|-|1
+1797945066.840|idle in transaction|Client|ClientRead|1
+1797945066.928|idle in transaction|Client|ClientRead|2
+1797945067.033|idle in transaction|Client|ClientRead|5
+1797945067.132|active|CPU|-|1
+1797945067.132|active|LWLock|WALWrite|1
+1797945067.132|active|Lock|object|1
+1797945067.132|idle in transaction|Client|ClientRead|3
+1797945067.132|idle in transaction|Lock|object|1
+1797945067.226|active|CPU|-|1
+1797945067.226|idle in transaction|Client|ClientRead|5
+1797945067.327|idle in transaction|Client|ClientRead|7
+1797945067.421|idle in transaction|Client|ClientRead|4
+1797945067.530|idle in transaction|Client|ClientRead|2
+1797945067.630|idle in transaction|Client|ClientRead|2
+1797945067.744|active|CPU|-|2
+1797945067.836|idle in transaction|Client|ClientRead|3
+1797945067.922|active|CPU|-|1
+1797945067.922|idle in transaction|Client|ClientRead|4
+1797945068.035|active|CPU|-|1
+1797945068.035|active|IO|WalSync|2
+1797945068.036|idle in transaction|Client|ClientRead|3
+1797945068.144|active|IO|WalSync|1
+1797945068.144|idle in transaction|Client|ClientRead|5
+1797945068.225|idle in transaction|Client|ClientRead|2
+1797945068.328|idle in transaction|CPU|-|1
+1797945068.328|idle in transaction|Client|ClientRead|3
+1797945068.453|active|CPU|-|1
+1797945068.453|active|Client|ClientRead|1
+1797945068.527|idle in transaction|Client|ClientRead|3
+1797945068.637|idle in transaction|CPU|-|1
+1797945068.641|idle in transaction|Client|ClientRead|4
+1797945068.728|active|IO|WalSync|1
+1797945068.733|idle in transaction|Client|ClientRead|3
+1797945068.830|idle in transaction|Client|ClientRead|5
+1797945068.929|active|IO|WalSync|1
+1797945068.929|idle in transaction|Client|ClientRead|1
+1797945069.022|idle in transaction|Client|ClientRead|1
+1797945069.022|idle in transaction|IO|WalSync|1
+1797945069.121|idle in transaction|Client|ClientRead|2
+1797945069.222|active|CPU|-|2
+1797945069.222|active|Client|ClientRead|1
+1797945069.222|idle in transaction|Client|ClientRead|3
+1797945069.342|idle in transaction|Client|ClientRead|6
+1797945069.425|active|IO|WalSync|1
+1797945069.425|idle in transaction|Client|ClientRead|4
+1797945069.526|active|CPU|-|1
+1797945069.526|active|IO|WalSync|1
+1797945069.526|idle in transaction|Client|ClientRead|1
+1797945069.630|idle in transaction|CPU|-|1
+1797945069.630|idle in transaction|Client|ClientRead|2
+1797945069.727|idle in transaction|Client|ClientRead|2
+1797945069.834|active|CPU|-|1
+1797945069.834|active|Client|ClientRead|1
+1797945069.834|idle in transaction|Client|ClientRead|1
+1797945069.931|idle in transaction|Client|ClientRead|3
+1797945070.021|active|CPU|-|1
+1797945070.021|idle in transaction|Client|ClientRead|2
+1797945070.143|active|CPU|-|2
+1797945070.143|active|IO|WalSync|1
+1797945070.143|idle in transaction|Client|ClientRead|1
+1797945070.243|idle in transaction|Client|ClientRead|5
+1797945070.358|active|CPU|-|1
+1797945070.358|idle in transaction|Client|ClientRead|5
+1797945070.438|active|IO|WalSync|1
+1797945070.439|idle in transaction|Client|ClientRead|2
+1797945070.531|idle in transaction|Client|ClientRead|2
+1797945070.635|idle in transaction|Client|ClientRead|2
+1797945070.759|idle in transaction|Client|ClientRead|3
+1797945070.829|idle in transaction|Client|ClientRead|4
+1797945070.938|active|IO|WalSync|1
+1797945070.938|idle in transaction|CPU|-|1
+1797945070.938|idle in transaction|Client|ClientRead|2
+1797945071.041|idle in transaction|CPU|-|1
+1797945071.041|idle in transaction|Client|ClientRead|1
+1797945071.131|active|CPU|-|1
+1797945071.131|idle in transaction|Client|ClientRead|1
+1797945071.227|idle in transaction|Client|ClientRead|2
+1797945071.333|idle in transaction|Client|ClientRead|3
+1797945071.425|active|IO|WalSync|1
+1797945071.425|active|Lock|object|1
+1797945071.425|idle in transaction|Client|ClientRead|2
+1797945071.527|idle in transaction|CPU|-|1
+1797945071.527|idle in transaction|Client|ClientRead|3
+1797945071.625|idle in transaction|Client|ClientRead|4
+1797945071.733|active|IO|WalSync|1
+1797945071.733|idle in transaction|Client|ClientRead|3
+1797945071.832|idle in transaction|Client|ClientRead|3
+1797945071.923|active|IO|WalSync|1
+1797945071.923|idle in transaction|CPU|-|1
+1797945071.923|idle in transaction|Client|ClientRead|1
+1797945072.037|idle in transaction|Client|ClientRead|2
+1797945072.121|active|CPU|-|1
+1797945072.121|idle in transaction|Client|ClientRead|5
+1797945072.224|idle in transaction|Client|ClientRead|2
+1797945072.326|active|CPU|-|1
+1797945072.326|idle in transaction|Client|ClientRead|6
+1797945072.422|active|CPU|-|1
+1797945072.422|active|IO|WalSync|1
+1797945072.422|active|Lock|object|2
+1797945072.422|idle in transaction|Client|ClientRead|3
+1797945072.528|active|CPU|-|1
+1797945072.528|active|Client|ClientRead|1
+1797945072.528|idle in transaction|Client|ClientRead|5
+1797945072.631|idle in transaction|Client|ClientRead|4
+1797945072.721|idle in transaction|Client|ClientRead|1
+1797945072.954|active|CPU|-|1
+1797945072.954|idle in transaction|Client|ClientRead|1
+1797945073.037|idle in transaction|CPU|-|1
+1797945073.037|idle in transaction|Client|ClientRead|4
+1797945073.126|active|CPU|-|3
+1797945073.126|idle in transaction|Client|ClientRead|2
+1797945073.226|active|CPU|-|2
+1797945073.226|idle in transaction|Client|ClientRead|5
+1797945073.328|idle in transaction|Client|ClientRead|5
+1797945073.427|idle in transaction|Client|ClientRead|2
+1797945073.523|active|CPU|-|1
+1797945073.523|idle in transaction|CPU|-|1
+1797945073.732|idle in transaction|Client|ClientRead|2
+1797945073.824|active|CPU|-|2
+1797945073.824|active|IO|WalSync|1
+1797945073.824|idle in transaction|Client|ClientRead|1
+1797945073.952|active|CPU|-|1
+1797945073.952|idle in transaction|Client|ClientRead|3
+1797945074.030|idle in transaction|Client|ClientRead|4
+1797945074.125|active|IO|WalSync|1
+1797945074.128|idle in transaction|Client|ClientRead|2
+1797945074.232|idle in transaction|Client|ClientRead|2
+1797945074.325|idle in transaction|Client|ClientRead|4
+1797945074.425|active|Client|ClientRead|1
+1797945074.425|active|Lock|object|1
+1797945074.425|idle in transaction|Client|ClientRead|2
+1797945074.538|idle in transaction|Client|ClientRead|2
+1797945074.626|active|CPU|-|1
+1797945074.626|idle in transaction|Client|ClientRead|1
+1797945074.745|idle in transaction|Client|ClientRead|4
+1797945074.828|active|CPU|-|1
+1797945074.828|idle in transaction|CPU|-|1
+1797945074.828|idle in transaction|Client|ClientRead|5
+1797945074.924|idle in transaction|Client|ClientRead|6
+1797945075.024|active|CPU|-|1
+1797945075.024|idle in transaction|Client|ClientRead|7
+1797945075.131|active|CPU|-|1
+1797945075.131|idle in transaction|Client|ClientRead|4
+1797945075.221|active|CPU|-|1
+1797945075.221|idle in transaction|Client|ClientRead|2
+1797945075.420|idle in transaction|Client|ClientRead|2
+1797945075.531|active|CPU|-|1
+1797945075.531|idle in transaction|Client|ClientRead|3
+1797945075.631|active|Client|ClientRead|1
+1797945075.631|idle in transaction|Client|ClientRead|4
+1797945075.727|idle in transaction|Client|ClientRead|1
+1797945075.821|idle in transaction|Client|ClientRead|3
+1797945075.929|active|Client|ClientRead|1
+1797945075.929|active|IO|WalSync|1
+1797945075.929|idle in transaction|CPU|-|1
+1797945075.929|idle in transaction|Client|ClientRead|3
+1797945076.029|idle in transaction|CPU|-|1
+1797945076.029|idle in transaction|Client|ClientRead|4
+1797945076.144|idle in transaction|Client|ClientRead|3
+1797945076.223|active|CPU|-|1
+1797945076.223|idle in transaction|Client|ClientRead|1
+1797945076.334|idle in transaction|CPU|-|1
+1797945076.334|idle in transaction|Client|ClientRead|2
+1797945076.426|active|CPU|-|1
+1797945076.426|idle in transaction|Client|ClientRead|1
+1797945076.540|idle in transaction|Client|ClientRead|3
+1797945076.620|idle in transaction|CPU|-|2
+1797945076.725|active|CPU|-|1
+1797945076.725|idle in transaction|Client|ClientRead|2
+1797945076.829|idle in transaction|Client|ClientRead|5
+1797945076.931|active|CPU|-|1
+1797945076.931|active|Client|ClientRead|1
+1797945076.931|idle in transaction|Client|ClientRead|1
+1797945076.931|idle in transaction|IO|WalSync|1
+1797945077.023|active|CPU|-|1
+1797945077.023|active|LWLock|WALWrite|1
+1797945077.023|idle in transaction|CPU|-|1
+1797945077.023|idle in transaction|Client|ClientRead|1
+1797945077.132|active|CPU|-|1
+1797945077.132|idle in transaction|CPU|-|1
+1797945077.132|idle in transaction|Client|ClientRead|5
+1797945077.224|active|CPU|-|1
+1797945077.224|idle in transaction|Client|ClientRead|3
+1797945077.321|active|CPU|-|1
+1797945077.321|idle in transaction|Client|ClientRead|6
+1797945077.433|active|IO|WalSync|1
+1797945077.433|idle in transaction|Client|ClientRead|5
+1797945077.525|idle in transaction|Client|ClientRead|5
+1797945077.625|idle in transaction|Client|ClientRead|4
+1797945077.731|idle in transaction|Client|ClientRead|1
+1797945077.826|idle in transaction|Client|ClientRead|2
+1797945077.921|idle in transaction|Client|ClientRead|3
+1797945078.033|idle in transaction|Client|ClientRead|2
+1797945078.128|idle in transaction|Client|ClientRead|2
+1797945078.242|idle in transaction|Client|ClientRead|3
+1797945078.347|active|CPU|-|1
+1797945078.347|active|Client|ClientRead|1
+1797945078.347|idle in transaction|Client|ClientRead|2
+1797945078.428|active|CPU|-|1
+1797945078.428|idle in transaction|CPU|-|1
+1797945078.428|idle in transaction|Client|ClientRead|4
+1797945078.524|idle in transaction|Client|ClientRead|4
+1797945078.641|active|CPU|-|1
+1797945078.641|idle in transaction|Client|ClientRead|3
+1797945078.730|active|LWLock|WALWrite|1
+1797945078.730|idle in transaction|Client|ClientRead|2
+1797945078.827|active|CPU|-|1
+1797945078.827|idle in transaction|Client|ClientRead|2
+1797945078.927|idle in transaction|Client|ClientRead|3
+1797945079.024|active|CPU|-|1
+1797945079.024|idle in transaction|Client|ClientRead|4
+1797945079.128|active|CPU|-|1
+1797945079.128|idle in transaction|Client|ClientRead|5
+1797945079.229|idle in transaction|Client|ClientRead|7
+1797945079.332|active|CPU|-|2
+1797945079.333|active|IO|WalSync|1
+1797945079.333|idle in transaction|Client|ClientRead|3
+1797945079.424|active|IO|WalSync|1
+1797945079.424|idle in transaction|Client|ClientRead|2
+1797945079.521|active|IO|WalSync|1
+1797945079.521|idle in transaction|Client|ClientRead|2
+1797945079.637|active|CPU|-|1
+1797945079.637|idle in transaction|Client|ClientRead|2
+1797945079.735|idle in transaction|Client|ClientRead|3
+1797945079.823|idle in transaction|Client|ClientRead|1
+1797945079.920|idle in transaction|Client|ClientRead|3
+1797945080.025|active|CPU|-|1
+1797945080.025|active|Client|ClientRead|1
+1797945080.025|idle in transaction|Client|ClientRead|3
+1797945080.131|active|CPU|-|1
+1797945080.131|idle in transaction|CPU|-|2
+1797945080.131|idle in transaction|Client|ClientRead|3
+1797945080.232|idle in transaction|CPU|-|1
+1797945080.232|idle in transaction|Client|ClientRead|2
+1797945080.320|idle in transaction|Client|ClientRead|2
+1797945080.432|idle in transaction|Client|ClientRead|4
+1797945080.549|active|CPU|-|1
+1797945080.549|active|IO|WalSync|1
+1797945080.549|idle in transaction|Client|ClientRead|4
+1797945080.645|active|IO|WalSync|1
+1797945080.646|idle in transaction|Client|ClientRead|2
+1797945080.723|idle in transaction|Client|ClientRead|3
+1797945080.834|idle in transaction|CPU|-|1
+1797945080.834|idle in transaction|Client|ClientRead|4
+1797945080.923|idle in transaction|Client|ClientRead|4
+1797945081.032|active|IO|WalSync|1
+1797945081.032|idle in transaction|CPU|-|2
+1797945081.032|idle in transaction|Client|ClientRead|1
+1797945081.140|idle in transaction|Client|ClientRead|3
+1797945081.228|idle in transaction|Client|ClientRead|3
+1797945081.320|idle in transaction|Client|ClientRead|3
+1797945081.427|active|CPU|-|1
+1797945081.427|idle in transaction|Client|ClientRead|3
+1797945081.526|active|CPU|-|1
+1797945081.526|idle in transaction|Client|ClientRead|4
+1797945081.622|active|CPU|-|1
+1797945081.622|idle in transaction|Client|ClientRead|2
+1797945081.726|active|CPU|-|3
+1797945081.726|idle in transaction|CPU|-|1
+1797945081.726|idle in transaction|Client|ClientRead|4
+1797945081.829|idle in transaction|Client|ClientRead|5
+1797945081.933|active|IO|WalSync|1
+1797945081.933|idle in transaction|Client|ClientRead|6
+1797945082.041|active|CPU|-|2
+1797945082.041|active|Lock|object|1
+1797945082.041|idle in transaction|Client|ClientRead|3
+1797945082.129|active|CPU|-|1
+1797945082.129|active|IO|WalSync|1
+1797945082.129|idle in transaction|Client|ClientRead|2
+1797945082.220|idle in transaction|CPU|-|1
+1797945082.220|idle in transaction|Client|ClientRead|2
+1797945082.323|active|CPU|-|2
+1797945082.323|idle in transaction|Client|ClientRead|3
+1797945082.420|idle in transaction|CPU|-|1
+1797945082.420|idle in transaction|Client|ClientRead|5
+1797945082.533|active|CPU|-|1
+1797945082.533|active|Client|ClientRead|1
+1797945082.533|idle in transaction|Client|ClientRead|4
+1797945082.623|idle in transaction|Client|ClientRead|7
+1797945082.724|active|CPU|-|1
+1797945082.724|active|LWLock|WALWrite|1
+1797945082.724|idle in transaction|Client|ClientRead|3
+1797945082.841|active|Client|ClientRead|1
+1797945082.841|active|IO|WalSync|1
+1797945082.841|idle in transaction|Client|ClientRead|2
+1797945082.921|idle in transaction|Client|ClientRead|7
+1797945083.029|active|IO|WalSync|1
+1797945083.029|idle in transaction|Client|ClientRead|7
+1797945083.138|idle in transaction|Client|ClientRead|5
+1797945083.234|idle in transaction|Client|ClientRead|4
+1797945083.322|active|LWLock|WALWrite|1
+1797945083.322|idle in transaction|Client|ClientRead|1
+1797945083.425|idle in transaction|Client|ClientRead|3
+1797945083.533|idle in transaction|CPU|-|1
+1797945083.533|idle in transaction|Client|ClientRead|2
+1797945083.623|active|Client|ClientRead|1
+1797945083.623|idle in transaction|CPU|-|1
+1797945083.623|idle in transaction|Client|ClientRead|5
+1797945083.727|active|IO|WalSync|1
+1797945083.727|idle in transaction|Client|ClientRead|2
+1797945083.836|idle in transaction|Client|ClientRead|4
+1797945083.935|active|CPU|-|1
+1797945083.935|active|IO|WalSync|1
+1797945083.935|idle in transaction|Client|ClientRead|3
+1797945084.022|active|Client|ClientRead|2
+1797945084.022|idle in transaction|Client|ClientRead|5
+1797945084.132|active|IO|WalSync|1
+1797945084.132|idle in transaction|Client|ClientRead|2
+1797945084.231|active|CPU|-|1
+1797945084.231|active|IO|WalSync|1
+1797945084.231|idle in transaction|Client|ClientRead|1
+1797945084.326|idle in transaction|Client|ClientRead|5
+1797945084.426|idle in transaction|Client|ClientRead|2
+1797945084.529|idle in transaction|CPU|-|1
+1797945084.529|idle in transaction|Client|ClientRead|2
+1797945084.626|active|CPU|-|1
+1797945084.626|idle in transaction|CPU|-|1
+1797945084.626|idle in transaction|Client|ClientRead|3
+1797945084.726|active|CPU|-|1
+1797945084.726|idle in transaction|Client|ClientRead|4
+1797945084.828|idle in transaction|CPU|-|2
+1797945084.828|idle in transaction|Client|ClientRead|1
+1797945084.923|active|CPU|-|2
+1797945084.923|idle in transaction|Client|ClientRead|1
+1797945085.055|active|CPU|-|1
+1797945085.055|idle in transaction|Client|ClientRead|4
+1797945085.137|active|CPU|-|1
+1797945085.137|idle in transaction|Client|ClientRead|3
+1797945085.227|idle in transaction|Client|ClientRead|3
+1797945085.327|idle in transaction|Client|ClientRead|2
+1797945085.532|idle in transaction|CPU|-|3
+1797945085.655|idle in transaction|Client|ClientRead|1
+1797945085.720|active|CPU|-|1
+1797945085.720|idle in transaction|Client|ClientRead|3
+1797945085.833|idle in transaction|CPU|-|1
+1797945085.833|idle in transaction|Client|ClientRead|4
+1797945085.922|active|Client|ClientRead|1
+1797945085.922|idle in transaction|Client|ClientRead|4
+1797945086.025|idle in transaction|Client|ClientRead|5
+1797945086.123|active|Client|ClientRead|2
+1797945086.123|idle in transaction|Client|ClientRead|3
+1797945086.229|active|LWLock|WALWrite|1
+1797945086.229|idle in transaction|Client|ClientRead|2
+1797945086.325|idle in transaction|Client|ClientRead|2
+1797945086.424|active|CPU|-|1
+1797945086.424|active|IO|WalSync|1
+1797945086.424|idle in transaction|Client|ClientRead|1
+1797945086.522|active|CPU|-|1
+1797945086.522|active|IO|WalSync|1
+1797945086.522|idle in transaction|Client|ClientRead|3
+1797945086.620|active|CPU|-|1
+1797945086.620|idle in transaction|Client|ClientRead|1
+1797945086.730|idle in transaction|Client|ClientRead|3
+1797945086.828|active|IO|WalSync|1
+1797945086.828|idle in transaction|CPU|-|1
+1797945086.828|idle in transaction|Client|ClientRead|3
+1797945086.927|idle in transaction|Client|ClientRead|5
+1797945087.021|active|Client|ClientRead|1
+1797945087.021|idle in transaction|Client|ClientRead|4
+1797945087.123|idle in transaction|CPU|-|1
+1797945087.124|idle in transaction|Client|ClientRead|2
+1797945087.233|idle in transaction|Client|ClientRead|5
+1797945087.334|idle in transaction|Client|ClientRead|3
+1797945087.427|active|CPU|-|1
+1797945087.427|idle in transaction|CPU|-|1
+1797945087.427|idle in transaction|Client|ClientRead|1
+1797945087.526|idle in transaction|Client|ClientRead|5
+1797945087.625|idle in transaction|Client|ClientRead|5
+1797945087.722|active|Client|ClientRead|1
+1797945087.722|active|IO|DataFileExtend|1
+1797945087.722|idle in transaction|Client|ClientRead|3
+1797945087.837|active|IO|WalSync|1
+1797945087.837|idle in transaction|Client|ClientRead|5
+1797945087.928|idle in transaction|CPU|-|2
+1797945087.928|idle in transaction|Client|ClientRead|2
+1797945088.022|active|IO|WalSync|1
+1797945088.022|idle in transaction|Client|ClientRead|1
+1797945088.121|active|CPU|-|2
+1797945088.121|active|LWLock|BufferContent|1
+1797945088.121|idle in transaction|Client|ClientRead|2
+1797945088.220|active|IO|WalSync|1
+1797945088.220|idle in transaction|Client|ClientRead|4
+1797945088.327|idle in transaction|Client|ClientRead|4
+1797945088.424|active|IO|WalSync|1
+1797945088.425|idle in transaction|CPU|-|1
+1797945088.425|idle in transaction|Client|ClientRead|1
+1797945088.522|idle in transaction|Client|ClientRead|3
+1797945088.630|active|IO|WalSync|1
+1797945088.630|idle in transaction|Client|ClientRead|2
+1797945088.778|idle in transaction|Client|ClientRead|5
+1797945088.827|idle in transaction|Client|ClientRead|2
+1797945088.927|idle in transaction|Client|ClientRead|4
+1797945089.026|idle in transaction|Client|ClientRead|5
+1797945089.122|active|CPU|-|1
+1797945089.122|active|Lock|object|1
+1797945089.122|idle in transaction|Client|ClientRead|3
+1797945089.226|idle in transaction|Client|ClientRead|4
+1797945089.329|active|CPU|-|2
+1797945089.329|idle in transaction|Client|ClientRead|4
+1797945089.433|idle in transaction|Client|ClientRead|1
+1797945089.531|active|Client|ClientRead|1
+1797945089.531|idle in transaction|Client|ClientRead|2
+1797945089.627|active|CPU|-|1
+1797945089.627|idle in transaction|Client|ClientRead|2
+1797945089.731|idle in transaction|CPU|-|1
+1797945089.731|idle in transaction|Client|ClientRead|3
+1797945089.827|idle in transaction|Client|ClientRead|2
+1797945090.128|active|CPU|-|1
