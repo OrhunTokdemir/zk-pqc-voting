@@ -670,4 +670,8 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 
 - [x] Yazıcının koşudan önceki bakışı tabloları henüz olmayan şemada da çalışır; `scripts/e2e` ondan önce Postgres'i başlatır.
 
+**Ara PR: koşunun soruları fazladan bir tuşla iptal olmaz** (bitti; PR #53)
+
+- [x] Sorudan önce basılan tuşlar atılır, yanlış cevap yeniden sorulur; ikinci bir koşu ilkinin verisini silmeden durur.
+
 **5. PR: `docs/mainnet-runbook.md`** — sırada.

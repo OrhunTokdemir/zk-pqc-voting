@@ -69,6 +69,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 die() { echo "e2e: $*" >&2; exit 1; }
+# shellcheck source=scripts/lib/confirm.sh
+source scripts/lib/confirm.sh
 
 turbo=0
 sepolia=0
@@ -176,9 +178,13 @@ if (( admin )); then
   ports+=(ADMIN_API_PORT)
   [[ -f apps/admin-web/out/headers.json ]] || die "the panel is not built: start it with 'make demo'"
 fi
-for p in "${ports[@]}"; do
-  port_in_use "${!p}" && die "port ${!p} ($p) is already in use"
-done
+check_ports() {
+  local p
+  for p in "${ports[@]}"; do
+    if port_in_use "${!p}"; then die "port ${!p} ($p) is already in use (is another election running?)"; fi
+  done
+}
+check_ports
 
 # ---------------------------------------------------------------------------------------------------------
 # Processes: each in its own session and process group, so stopping it ends everything it started.
@@ -398,8 +404,7 @@ if (( sepolia )); then
     || die "the Sepolia wallet is not ready; nothing was sent"
   echo "e2e: the result of ${profile:-babybear4}'s election with $(voters_of_run "$@") voters goes to Sepolia from this wallet"
   echo "     (test money). At the limit (SEPOLIA_BUDGET_ETH) the writes stop and this script asks again."
-  read -r -p "Type 'sepolia' to run the election and send its transactions: " answer
-  [[ "$answer" == "sepolia" ]] || die "cancelled; nothing was sent"
+  confirm_word sepolia "Type 'sepolia' to run the election and send its transactions: " || die "cancelled; nothing was sent"
   # The mode is given even when it is the default, so the run is the one the estimate showed.
   aggregator_args+=(--allow-sepolia --nullifiers "${nullifiers:-batch}")
 fi
@@ -429,10 +434,9 @@ if (( turbo )); then
     ' "$estimate"
     writer_args+=(--allow-paid --max-winc "$limit_winc")
   else
-    echo "e2e: free tier only: the writer stops at the first paid upload (--allow-paid allows paid ones)."
+    echo "e2e: free tier only: the writer stops at the first paid upload (to allow paid ones, start again with PAID=1)."
   fi
-  read -r -p "Type 'turbo-dev' to run the election and upload its items: " answer
-  [[ "$answer" == "turbo-dev" ]] || die "cancelled"
+  confirm_word turbo-dev "Type 'turbo-dev' to run the election and upload its items: " || die "cancelled; nothing was sent"
 fi
 
 # The writer stopped at its spending limit (exit code 4): asks on the terminal whether to allow as much again.
@@ -442,12 +446,14 @@ writer_limit_reached() {
   local spent
   spent="$(grep -o 'spending limit reached: spent [0-9]* of [0-9]* winc' "$logs/arweave-writer.log" | tail -n 1)"
   echo "e2e: the writer reached its spending limit (${spent#spending limit reached: })." >&2
-  local answer=""
-  read -r -p "Allow as much again, $(node -p '(Number(process.argv[1]) / 1e12).toFixed(4)' "$limit_winc") more credits? Type 'evet' to go on: " answer || true
-  [[ "$answer" == "evet" ]]
+  confirm_word evet "Allow as much again, $(node -p '(Number(process.argv[1]) / 1e12).toFixed(4)' "$limit_winc") more credits? Type 'evet' to go on: "
 }
 
 (( sepolia )) || build
+
+# Once more: another run may have started while this one built or waited at a question, and resetting the schemas
+# below would delete that election's data.
+check_ports
 
 # Development keys and database passwords (secrets/dev/): without a terminal, keys-dev only creates the
 # missing files and keeps every existing one; it prints no value.
@@ -593,7 +599,7 @@ while :; do
         continue 2
       fi
       # The chain write waits at its Sepolia limit. allow-more shows the numbers and asks; 3 = not allowed.
-      if (( sepolia )) && [[ "${names[$i]}" == aggregator ]] && (( status == 4 )) && "$bin/aggregator" allow-more; then
+      if (( sepolia )) && [[ "${names[$i]}" == aggregator ]] && (( status == 4 )) && discard_typed && "$bin/aggregator" allow-more; then
         setsid "$bin/aggregator" "${aggregator_args[@]}" >>"$logs/aggregator.log" 2>&1 < /dev/null &
         pids[i]=$!
         status=0

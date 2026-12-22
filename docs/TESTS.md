@@ -1365,6 +1365,12 @@ boşaltmaz. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13, "Kurulum 
 Sır kullanımı, tehlikeli tetikleyiciler, SHA sabitleme, log güvenliği gibi kurallar elle gözden geçirilmez.
 *İş:* Node. *Karar:* Faz 0, "Teknik kararlar".
 
+### `scripts/test/confirm.test.mjs`
+**Özet:** Gerçek ağ koşusunun soruları sahte bir terminalde: yalnızca kelimenin kendisi onaydır; sorudan önce basılan tuşlar cevaba karışmaz, soru görünmeden yazılan kelime onay sayılmaz.
+
+Yanlış cevap gösterilip yeniden sorulur, en çok üç kez; boş Enter ve girdinin sonu "hayır"dır. Terminali `script` (util-linux) kurar.
+Eski `read` satırının aynı tuşlarla iptal ettiği de denetlenir. *İş:* Node. *Karar:* Faz 14, "Koşunun soruları".
+
 ### `scripts/test/config-shell.test.mjs`
 **Özet:** Ayarları kabuğa aktaran betik yalnızca izinli anahtarları veriyor; sırlar çıktıya girmiyor, kabuk enjeksiyonu reddediliyor.
 

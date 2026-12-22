@@ -2933,3 +2933,13 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
 - **Bulgu (kullanıcının ilk Sepolia + turbo-dev koşusu):** yeni `sepolia` şemasında yazıcının koşudan önceki bakışı (`preflight`) "the voting
   database is not migrated" deyip durdu: tablolar ancak onaydan sonra kuruluyor. Seçim başlamamıştı, ağa bir şey gönderilmedi.
 - **Düzeltme:** tablosu olmayan şemada bekleyen öğe yoktur, bakış bunu söyler ve sürer; `scripts/e2e` bakıştan önce Postgres'i başlatır.
+
+### Koşunun soruları — düzeltme (kullanıcı planı onayladı, 2026-12-23)
+- **Bulgu:** kullanıcı `sepolia` yazdığı halde koşu iptal oldu. Betik çalışırken basılan tuşlar terminalde bekleyip cevabın başına eklenmişti
+  (sahte terminalde yinelendi: önceden basılan `jl`, cevabı `jlsepolia` yapıyor). Bir önceki deneme de `turbo-dev --allow-paid` yazıldığı için,
+  nedeni söylenmeden iptal olmuştu.
+- **Karar** (`scripts/lib/confirm.sh`): sorudan önce basılan tuşlar atılır; yanlış cevap gösterilir ve en çok üç kez sorulur; boş Enter iptaldir.
+  Onay hâlâ yalnızca kelimenin kendisidir. Soru görünmeden yazılan onay da sayılmaz, harcama sınırındaki `evet` dahil.
+- **Aynı anda iki koşu:** port denetimi sorulardan sonra yinelenir. Önceden, soruda bekleyen ikinci koşu ilkinin seçim verisini silebilirdi
+  (`reset-schema`).
+- **Kapsam dışı:** `deploy-contracts`, `turbo-dev-topup` ve ana ağ sorusu; orada da fazladan tuş yalnızca iptal ettirir.
