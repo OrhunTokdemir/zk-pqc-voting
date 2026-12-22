@@ -2805,7 +2805,7 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
   bakiyeyi ve karşılığı gösterir, terminalde yazılı onay ister, üst sınırı vardır. Proje sahibi çalıştırır (Claude'a engelli).
 - **Harcama sınırı — seçenekler:** tahminin 1,5 katı (önerilen) · ayarla verilen üst sınır · sınır yok.
 - **Karar (kullanıcı): tahminin 1,5 katı, ama sınıra gelince sorsun.** Koşunun başında tahmin hesaplanır; yazıcı o koşuda harcanan kredi
-  sınıra ulaşınca işi kuyrukta bırakıp durur (çıkış kodu 3). `scripts/e2e` terminalde sınırı bir o kadar artırmak isteyip istemediğini
+  sınıra ulaşınca işi kuyrukta bırakıp durur (çıkış kodu 4). `scripts/e2e` terminalde sınırı bir o kadar artırmak isteyip istemediğini
   sorar; "evet" derse yazıcı yeni sınırla yeniden başlar, demezse koşu durur.
 
 ### turbo-dev'de ücretli yükleme ve ölçüm — teknik (PR 1, 2026-12-22)
@@ -2824,3 +2824,15 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
   yazıcı sınırda durursa betik "evet" ile yeni bir yazıcıyı aynı sınırla başlatır (bir sınır daha harcanabilir).
 - **Denenmedi:** gerçek turbo-dev koşusu ve gerçek `topup` (proje sahibi çalıştırır). Testler sahte servislerle.
 
+### Açık issue'lar ve Dependabot'un iki güncellemesi — soru (kullanıcı, 2026-12-22)
+- **Issue #2 (admin CLI) ve #4 (Raporlar sayfası) — seçenekler:** kısa notla kapat (önerilen) · kalan işe göre güncelle · dokunma.
+- **Karar: kısa notla kapatıldı.** #2'nin işi PR #20 ve #21'de bitti; admin-api'nin okuma uçları için terminal komutu yok, panelden okunur.
+  #4'ün sayfası PR #41 ile geldi; devtool'un deney raporları panelde değil, `reports/` altında kalır.
+- **Dependabot #26 (`bs58` 5 → 6) ve #27 (`arweave` 1.15.7 → 3.1.0) — seçenekler:** 2. PR'dan önce ayrı küçük bir PR (önerilen) ·
+  Dependabot yeniden temellendirsin · Faz 15'e bırak.
+- **Karar: ayrı küçük PR** (dal `faz-14-writer-deps`), sürümler tam sabit. İkisi de MIT; yeni kopyalar yalnızca `services/arweave-writer`
+  altında, Turbo SDK ve arbundles kendi eski sürümlerini kullanmayı sürdürür.
+- **İnceleme:** `bs58` 6 yalnızca paket biçimini değiştirir (ES modülü, `base-x` 5); çözdüğü baytlar zaten `Buffer.from` ile sarılıydı.
+  `arweave` 3 WebCrypto'ya geçti: kripto sonuçları `Buffer` değil `Uint8Array`, `timeout` (20 s) yeniden işliyor. Yazıcı bu paketi yalnızca
+  ArLocal taşıyıcısında kullanır (geçici anahtar, işlem imzası, gönderme); turbo-dev yolu ve oylama öğelerinin imzası etkilenmez. Kod
+  değişmedi.
