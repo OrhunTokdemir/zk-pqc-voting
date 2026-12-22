@@ -1335,14 +1335,24 @@ Sırları elle `.env`'e yazmak yerine yalnızca bu bilgisayarda açılan bir say
 Değerler önce denetlenir; biri bozuksa hiçbir şey yazılmaz ve hata yanıtı değeri taşımaz. Ayarlı bir cüzdan yalnızca onayla
 değiştirilir. Bakiye sorularında dışarı yalnızca açık adres çıkar, yapılandırılmış RPC adresi yanıta girmez. Geliştirme
 anahtarı düğmesi yalnızca eksik dosyaları üretir. Boşta kalan oturum biter; "Kapat" sunucuyu durdurur. Ağ ve saat sahtedir.
-*İş:* Node. *Karar:* Faz 13, "Kurulum arayüzü".
+`0x`'siz girilen Sepolia anahtarı `0x` ile saklanır; kurtarma kelimeleri adıyla reddedilir ve hiçbir yere yazılmaz. Ağ seçimi
+`.env`'de yalnızca dört satırı değiştirir, ana ağ seçilemez. *İş:* Node. *Karar:* Faz 13, "Kurulum arayüzü"; Faz 14, "Kurulum
+sayfası daha anlaşılır".
+
+### `apps/setup-ui/test/key-check.test.mjs`
+**Özet:** Cüzdan alanına yapıştırılan metin doğru tanınıyor: anahtar cüzdanların dışa aktardığı biçimlerde kabul ediliyor; kurtarma kelimeleri, adres, öteki zincirin anahtarı ve eksik kopyalanmış anahtar adıyla söyleniyor.
+
+Yanıt, yapıştırılan metni hiçbir zaman içermez. Her hatanın Türkçe ve İngilizce metni vardır. Anahtarlar testte üretilir.
+*İş:* Node. *Karar:* Faz 14, "Kurulum sayfası daha anlaşılır".
 
 ### `apps/setup-ui/browser/network.test.mjs`
 **Özet:** Gerçek tarayıcıda sayfadan girilen ve içe aktarılan sırlar tarayıcının aldığı hiçbir yanıtta yok (Faz 13'ün kabulü: "ağ sekmesinde hiçbir yanıt sır içermez"); alanlar kayıttan sonra boşalıyor; bağlantısız açılan sekme hiçbir şey görmüyor.
 
 Tarayıcının aldığı her yanıtın başlıkları ve gövdesi kaydedilir ve sırlar (JWK'nin özel alanları tek tek) aranır. Ayarlı
-cüzdanı değiştirmek önce sorar; "hayır" denince istek gitmez. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13,
-"Kurulum arayüzü".
+cüzdanı değiştirmek önce sorar; "hayır" denince istek gitmez. Yanlış yapıştırılan metin yazarken söylenir ve gönderilmez;
+kurtarma kelimeleri alanda da kalmaz. Sekmeler tek tek görünür (ok tuşlarıyla da); biten adım katlanır, sıradaki açılır. Ağ
+düğmesi çalıştırılacak komutları gösterir; bakiyelerin gelmesi yazılmakta olan bir alanı
+boşaltmaz. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13, "Kurulum arayüzü"; Faz 14, "Kurulum sayfası daha anlaşılır".
 
 ---
 

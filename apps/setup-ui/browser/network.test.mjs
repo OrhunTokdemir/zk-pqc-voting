@@ -64,7 +64,7 @@ async function typeAndSave(key, value) {
   assert.equal(await input.getAttribute('autocomplete'), 'off');
   await input.fill(value);
   await row(key).getByRole('button', { name: tr.save, exact: true }).click();
-  await page.locator('.notice.good', { hasText: key }).waitFor();
+  await row(key).locator('.notice.good').waitFor(); // next to the field, not at the top of the page
   assert.equal(await row(key).locator('input[type=password]').inputValue(), '', 'emptied after saving');
 }
 
@@ -80,17 +80,48 @@ test('the link opens the page once; the fragment leaves the address bar', async 
   await other.context().close();
 });
 
+test('a mistake is named while the person types, and nothing is sent', async () => {
+  const input = row('SEPOLIA_PRIVATE_KEY_FILE').locator('input[type=password]');
+  const hint = row('SEPOLIA_PRIVATE_KEY_FILE').locator('.hint');
+  const save = row('SEPOLIA_PRIVATE_KEY_FILE').getByRole('button', { name: tr.save, exact: true });
+  const sent = [];
+  const listen = (q) => q.method() === 'POST' && sent.push(q.url());
+  page.on('request', listen);
+  await save.click();
+  assert.equal(await hint.textContent(), tr.key_errors.empty);
+  await input.fill(`0x${randomBytes(20).toString('hex')}`);
+  assert.equal(await hint.textContent(), tr.key_errors.address);
+  await save.click();
+  // The recovery words do not even stay in the field.
+  await input.fill(Array.from({ length: 12 }, () => 'river').join(' '));
+  assert.equal(await hint.textContent(), tr.key_errors.phrase);
+  assert.equal(await input.inputValue(), '');
+  // The key as MetaMask copies it, without 0x.
+  await input.fill(SECRETS.sepolia.slice(2));
+  assert.equal(await hint.textContent(), tr.key_ok);
+  await input.fill('');
+  assert.deepEqual(sent, []);
+  page.off('request', listen);
+  await page.locator('#guide-SEPOLIA_PRIVATE_KEY_FILE > summary').click();
+  assert.equal(await page.locator('#guide-SEPOLIA_PRIVATE_KEY_FILE li').count(), tr.guides.SEPOLIA_PRIVATE_KEY_FILE.steps.length);
+});
+
 test('secrets typed and imported on the page are never in any answer', async () => {
   await typeAndSave('SEPOLIA_PRIVATE_KEY_FILE', SECRETS.sepolia);
   // The derived public address is shown instead.
   await row('SEPOLIA_PRIVATE_KEY_FILE').getByText(ethAddress(SECRETS.sepolia).value).waitFor();
+  // The optional settings are folded; the part stays open after a save.
+  await page.locator('#more-ethereum > summary').click();
   await typeAndSave('SEPOLIA_RPC_URL', SECRETS.rpc);
   await typeAndSave('ETHERSCAN_API_KEY', SECRETS.etherscan);
   await typeAndSave('SOLANA_PRIVATE_KEY_FILE', SECRETS.solana);
+  await page.getByRole('tab', { name: tr.tabs.mainnet }).click();
   await row('ARWEAVE_JWK_FILE').locator('input[type=file]').setInputFiles(join(r.dir, 'wallet.json'));
-  await page.locator('.notice.good', { hasText: 'ARWEAVE_JWK_FILE' }).waitFor();
-  // A reload reads everything again: still no secret.
+  await row('ARWEAVE_JWK_FILE').locator('.notice.good').waitFor();
+  // A reload reads everything again: still no secret. The page comes back on the same tab.
   await page.reload();
+  await section('arweave').waitFor();
+  await page.getByRole('tab', { name: tr.tabs.test }).click();
   await section('ethereum').waitFor();
   await page.locator('#balances').waitFor();
 
@@ -103,6 +134,45 @@ test('secrets typed and imported on the page are never in any answer', async () 
   assert.match(env, /^SEPOLIA_PRIVATE_KEY_FILE=secrets\/wallets\/sepolia-private-key$/m);
   assert.equal(readFileSync(join(r.dir, 'secrets/wallets/sepolia-private-key'), 'utf8').trim(), SECRETS.sepolia);
   assert.deepEqual(problems, []);
+});
+
+test('the test networks: one button, then the commands to run', async () => {
+  const open = (id) => page.locator(id).evaluate((d) => d.open);
+  // The wallets are there: their steps are folded, the networks are the step that is open.
+  assert.deepEqual([await open('#group-ethereum'), await open('#group-solana'), await open('#step-networks'), await open('#step-run')], [false, false, true, false]);
+  assert.equal(await page.locator('#step-run pre').count(), 0, 'no command before the networks are chosen');
+  await page.locator('#step-networks').getByRole('button', { name: tr.use_test }).click();
+  await page.getByText(tr.networks_saved.test).waitFor();
+  assert.equal(await page.locator('#panel-test .step > summary .badge.set').count(), 3);
+  assert.equal(await page.locator('#step-run pre').textContent(), tr.commands.join('\n'));
+  assert.deepEqual([await open('#step-networks'), await open('#step-run')], [false, true]);
+  assert.match(readFileSync(join(r.dir, '.env'), 'utf8'), /^ETH_PROFILE=sepolia$/m);
+});
+
+test('tabs: one part at a time, also with the arrow keys', async () => {
+  const shown = async () => (await page.locator('[role=tabpanel]:visible').evaluateAll((all) => all.map((p) => p.id))).join();
+  assert.equal(await shown(), 'panel-test');
+  await page.getByRole('tab', { name: tr.tabs.test }).press('ArrowRight');
+  assert.equal(await shown(), 'panel-mainnet');
+  await page.locator('[role=tab]:focus').press('ArrowRight');
+  assert.equal(await shown(), 'panel-dev');
+  await section('mldsa').waitFor();
+  await page.locator('[role=tab]:focus').press('ArrowRight');
+  assert.equal(await shown(), 'panel-test');
+  // A finished step opens again with a click, for the tests below and for a person who wants to change it.
+  for (const id of ['ethereum', 'solana']) await page.locator(`#group-${id} > summary`).click();
+  await row('SOLANA_PRIVATE_KEY_FILE').locator('input[type=password]').waitFor();
+});
+
+test('the balances arriving do not empty a field someone is typing in', async () => {
+  const input = row('SOLANA_PRIVATE_KEY_FILE').locator('input[type=password]');
+  await input.fill('half-typed');
+  const answered = page.waitForResponse((a) => a.url().endsWith('/api/balances'));
+  await page.locator('#balances').getByRole('button', { name: tr.refresh }).click();
+  await answered;
+  await page.waitForTimeout(200);
+  assert.equal(await input.inputValue(), 'half-typed');
+  await input.fill('');
 });
 
 test('replacing a set wallet asks first; saying no sends nothing', async () => {

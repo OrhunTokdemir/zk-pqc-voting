@@ -662,4 +662,8 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 - [x] Gerçek kurulum için öneri ([`METRICS.md`](docs/METRICS.md), "Faz 14 ölçümleri").
 - Değerler geçici: gerçek ağ koşularıyla 3. PR'da doğrulanacak.
 
+**Ara PR: kurulum sayfası daha anlaşılır** (bitti; PR #51)
+
+- [x] Yapıştırılanı tanıma (kurtarma kelimeleri, adres, eksik anahtar), `0x`'siz anahtar, adım adım kılavuz, deneme ağları düğmesi, üç sekme.
+
 **5. PR: `docs/mainnet-runbook.md`** — sırada.

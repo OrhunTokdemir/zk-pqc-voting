@@ -210,6 +210,49 @@ test('a set wallet is replaced only when confirmed; the old file is replaced who
   secrets.next = next;
 });
 
+test('a key without 0x is stored with it; a recovery phrase is refused by name and written nowhere', async () => {
+  const s = { cookie: session.cookie, csrf: session.csrf };
+  const bare = randomBytes(32).toString('hex');
+  let a = await page('POST', '/api/save', { ...s, body: { values: { SEPOLIA_PRIVATE_KEY_FILE: bare }, replace: ['SEPOLIA_PRIVATE_KEY_FILE'] } });
+  assert.equal(a.status, 200, a.text);
+  // The path in .env is the same as before, the wallet is not: the answer says so.
+  assert.deepEqual(a.json.changed, ['SEPOLIA_PRIVATE_KEY_FILE']);
+  const file = join(r.dir, 'secrets/wallets/sepolia-private-key');
+  assert.equal(readFileSync(file, 'utf8'), `0x${bare}\n`);
+  const phrase = Array.from({ length: 12 }, (_, i) => `plumword${i % 5 ? 'a' : 'b'}`).join(' ');
+  for (const key of ['SEPOLIA_PRIVATE_KEY_FILE', 'SOLANA_PRIVATE_KEY_FILE']) {
+    a = await page('POST', '/api/save', { ...s, body: { values: { [key]: phrase }, replace: [key] } });
+    assert.equal(a.status, 422);
+    assert.deepEqual(a.json.problems.map((p) => [p.key, p.code]), [[key, 'phrase']]);
+    assert.ok(!a.text.includes('plumword'));
+  }
+  assert.equal(readFileSync(file, 'utf8'), `0x${bare}\n`, 'the saved key is untouched');
+  assert.ok(!readFileSync(join(r.dir, '.env'), 'utf8').includes('plumword'));
+  secrets.next = bare;
+});
+
+test('the network choice sets its four lines and nothing else; mainnet is not a choice', async () => {
+  const s = { cookie: session.cookie, csrf: session.csrf };
+  const env = () => readFileSync(join(r.dir, '.env'), 'utf8');
+  assert.equal((await page('GET', '/api/status', s)).json.networks, 'local');
+  let a = await page('POST', '/api/networks', { ...s, body: { networks: 'test' } });
+  assert.equal(a.status, 200, a.text);
+  assert.deepEqual(a.json.changed.sort(), ['ARWEAVE_PROFILE', 'EDEVLET_DB_SCHEMA', 'ETH_PROFILE', 'VOTING_DB_SCHEMA']);
+  assert.equal(a.json.status.networks, 'test');
+  for (const line of ['ETH_PROFILE=sepolia', 'ARWEAVE_PROFILE=turbo-dev', 'VOTING_DB_SCHEMA=sepolia', 'EDEVLET_DB_SCHEMA=sepolia']) {
+    assert.match(env(), new RegExp(`^${line}$`, 'm'));
+  }
+  const kept = env();
+  for (const networks of ['mainnet', 'custom', 'toString', '', null, { ETH_PROFILE: 'mainnet' }]) {
+    assert.equal((await page('POST', '/api/networks', { ...s, body: { networks } })).status, 400, JSON.stringify(networks));
+  }
+  assert.equal((await page('POST', '/api/networks', { ...s, csrf: undefined, body: { networks: 'local' } })).status, 403);
+  assert.equal(env(), kept, 'a refused request writes nothing');
+  a = await page('POST', '/api/networks', { ...s, body: { networks: 'local' } });
+  assert.equal(a.json.status.networks, 'local');
+  assert.match(env(), /^ETH_PROFILE=anvil$/m);
+});
+
 test('balances: public addresses only go out; the RPC URL is used but never answered', async () => {
   const s = { cookie: session.cookie, csrf: session.csrf };
   const a = await page('GET', '/api/balances', s);

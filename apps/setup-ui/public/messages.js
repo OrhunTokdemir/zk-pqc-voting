@@ -2,6 +2,13 @@
 //
 // The setup page's texts, Turkish and English. Reasons from the server (value-free) are shown as they come.
 
+/** The owner's run on the test networks (Makefile: deploy-contracts, e2e-sepolia). */
+const COMMANDS = [
+  'make deploy-contracts ARGS="--network sepolia"',
+  'make e2e-sepolia VOTERS=64 NULLIFIERS=batch TURBO=1',
+  'make e2e-sepolia VOTERS=64 NULLIFIERS=slots TURBO=1',
+];
+
 export const MESSAGES = {
   tr: {
     title: 'Kurulum',
@@ -31,7 +38,7 @@ export const MESSAGES = {
       database: ['Veritabanı', 'PostgreSQL parolaları. Parola yalnızca veri birimi ilk kez oluşturulurken etkilidir.'],
     },
     fields: {
-      SEPOLIA_PRIVATE_KEY_FILE: ['Sepolia işlem cüzdanı', '0x ile başlayan 64 hex karakter'],
+      SEPOLIA_PRIVATE_KEY_FILE: ['Sepolia cüzdanı', 'Bir hesabın özel anahtarı (private key); kurtarma kelimeleri değil.'],
       SEPOLIA_RPC_URL: ['Sepolia RPC adresi', 'Boşsa herkese açık, hız sınırlı bir uç kullanılır. Sağlayıcı adresleri API anahtarı içerir.'],
       ETHERSCAN_API_KEY: ['Etherscan API anahtarı', 'Sözleşme doğrulaması ve fiyatlar için'],
       SEPOLIA_BUDGET_ETH: ['Sepolia bütçesi (ETH)', 'Bir yazımın tahmini maliyeti bunu aşarsa iş başlamaz'],
@@ -42,9 +49,57 @@ export const MESSAGES = {
       MAINNET_BUDGET_ETH: ['Ana ağ bütçesi (ETH)', '0 = ana ağ kapalı'],
       MAINNET_MAX_GAS_GWEI: ['Ana ağ gas tavanı (gwei)', '0 = ana ağ kapalı'],
       ARWEAVE_MAINNET_MAX_AR: ['Arweave ana ağ tavanı (AR)', '0 = kapalı'],
-      SOLANA_PRIVATE_KEY_FILE: ['Solana devnet cüzdanı', 'Base58 özel anahtar (Phantom: Settings → Manage Accounts → hesap → Show Private Key)'],
+      SOLANA_PRIVATE_KEY_FILE: ['Solana cüzdanı', 'Bir hesabın özel anahtarı (private key); kurtarma kelimeleri değil.'],
       SOLANA_RPC_URL: ['Solana RPC adresi', 'Boşsa herkese açık devnet ucu kullanılır.'],
       ARWEAVE_JWK_FILE: ['Arweave cüzdanı (JWK dosyası)', '.json dosyasını seçin'],
+    },
+    tabs: { test: 'Deneme koşusu', mainnet: 'Ana ağ', dev: 'Geliştirme anahtarları' },
+    test_help: 'Sepolia ve turbo-dev’de gerçek para harcanmaz. Bu sekme yeterlidir; ötekileri boş bırakabilirsiniz.',
+    networks_title: 'Ağ seçimi',
+    run_title: 'Koşuyu başlatın',
+    run_wait: 'Önce yukarıdaki üç adımı tamamlayın; komutlar burada görünecek.',
+    done: 'tamam',
+    todo: 'yapılacak',
+    networks: {
+      local: 'Ağ: yalnızca bu bilgisayar.',
+      test: 'Ağ: Sepolia ve turbo-dev.',
+      custom: 'Ağ: .env’de elle ayarlanmış.',
+    },
+    use_test: 'Deneme ağlarını kullan',
+    use_local: 'Yalnızca bu bilgisayara dön',
+    confirm_networks: '.env’deki ağ ve veritabanı şeması ayarları elle değiştirilmiş. Bu seçim onların yerine geçsin mi?',
+    networks_saved: { test: 'Kaydedildi: koşular artık Sepolia ve turbo-dev’i kullanır.', local: 'Kaydedildi: koşular yalnızca bu bilgisayarı kullanır.' },
+    next: 'Hazır. Terminalde sırayla çalıştırın (ilki bir kez); her biri göndermeden önce maliyeti gösterir ve sorar:',
+    commands: COMMANDS,
+    more: 'İsteğe bağlı ayarlar (varsayılanlar yeterlidir)',
+    key_ok: 'Özel anahtara benziyor. Kaydedebilirsiniz.',
+    key_errors: {
+      empty: 'Önce anahtarı yapıştırın.',
+      phrase: 'Bunlar kurtarma kelimeleri, özel anahtar değil. Bütün cüzdanınızı açarlar; buraya hiç girilmez. Alan boşaltıldı, hiçbir şey gönderilmedi.',
+      address: 'Bu bir adres (herkese açık), özel anahtar değil.',
+      other_chain: 'Bu öteki cüzdanın anahtarı: Ethereum anahtarı Sepolia alanına, Solana anahtarı Solana alanına girilir.',
+      characters: 'Bu bir özel anahtar değil: içinde anahtarda olmayan bir karakter var. Aşağıdaki adımlarla yeniden kopyalayın.',
+      length: 'Anahtar eksik ya da fazla kopyalanmış. Tamamını yeniden kopyalayın.',
+    },
+    compare_address: 'Yukarıdaki adresin cüzdanınızdaki hesabın adresiyle aynı olduğuna bakın.',
+    guides: {
+      SEPOLIA_PRIVATE_KEY_FILE: {
+        title: 'Bu anahtarı nereden alırım? (MetaMask)',
+        steps: [
+          'MetaMask’ta yeni bir hesap ekleyin (üstteki hesap adı → hesap ekle). İçinde gerçek para olan bir hesabı kullanmayın.',
+          'Yeni hesabın adresini bir Sepolia musluğuna (faucet) yapıştırıp deneme ETH’si isteyin.',
+          'Hesabın yanındaki menü (⋮) → hesap ayrıntıları → özel anahtar (private key) → MetaMask parolanız → kopyala.',
+          'Buraya yapıştırıp kaydedin. Başında 0x olup olmaması fark etmez.',
+        ],
+      },
+      SOLANA_PRIVATE_KEY_FILE: {
+        title: 'Bu anahtarı nereden alırım? (Phantom)',
+        steps: [
+          'Phantom’da yeni bir hesap ekleyin. İçinde gerçek para olan bir hesabı kullanmayın.',
+          'Settings → Manage Accounts → yeni hesap → Show Private Key → parolanız → kopyala.',
+          'Buraya yapıştırıp kaydedin. 64 oyluk bir koşu ücretsiz sınıra sığar, SOL gerekmez.',
+        ],
+      },
     },
     set: 'ayarlı',
     unset: 'boş',
@@ -107,7 +162,7 @@ export const MESSAGES = {
       database: ['Database', 'PostgreSQL passwords. A password only takes effect when the data volume is first created.'],
     },
     fields: {
-      SEPOLIA_PRIVATE_KEY_FILE: ['Sepolia transaction wallet', '0x and 64 hex characters'],
+      SEPOLIA_PRIVATE_KEY_FILE: ['Sepolia wallet', 'The private key of one account; not the recovery words.'],
       SEPOLIA_RPC_URL: ['Sepolia RPC URL', 'Empty: a public, rate-limited endpoint. Provider URLs carry API keys.'],
       ETHERSCAN_API_KEY: ['Etherscan API key', 'For contract verification and prices'],
       SEPOLIA_BUDGET_ETH: ['Sepolia budget (ETH)', 'A write whose estimated cost is above this does not start'],
@@ -118,9 +173,57 @@ export const MESSAGES = {
       MAINNET_BUDGET_ETH: ['Mainnet budget (ETH)', '0 = mainnet off'],
       MAINNET_MAX_GAS_GWEI: ['Mainnet gas price cap (gwei)', '0 = mainnet off'],
       ARWEAVE_MAINNET_MAX_AR: ['Arweave mainnet cap (AR)', '0 = off'],
-      SOLANA_PRIVATE_KEY_FILE: ['Solana devnet wallet', 'Base58 secret key (Phantom: Settings → Manage Accounts → account → Show Private Key)'],
+      SOLANA_PRIVATE_KEY_FILE: ['Solana wallet', 'The private key of one account; not the recovery words.'],
       SOLANA_RPC_URL: ['Solana RPC URL', 'Empty: the public devnet endpoint.'],
       ARWEAVE_JWK_FILE: ['Arweave wallet (JWK file)', 'Choose the .json file'],
+    },
+    tabs: { test: 'Test run', mainnet: 'Mainnet', dev: 'Development keys' },
+    test_help: 'Sepolia and turbo-dev cost no real money. This tab is enough; you can leave the others empty.',
+    networks_title: 'Networks',
+    run_title: 'Start the run',
+    run_wait: 'Finish the three steps above first; the commands will appear here.',
+    done: 'done',
+    todo: 'to do',
+    networks: {
+      local: 'Networks: this computer only.',
+      test: 'Networks: Sepolia and turbo-dev.',
+      custom: 'Networks: set by hand in .env.',
+    },
+    use_test: 'Use the test networks',
+    use_local: 'Go back to this computer only',
+    confirm_networks: 'The network and database schema settings in .env were changed by hand. Replace them with this choice?',
+    networks_saved: { test: 'Saved: runs now use Sepolia and turbo-dev.', local: 'Saved: runs use this computer only.' },
+    next: 'Ready. Run these in the terminal, in this order (the first one once); each shows the cost and asks before it sends anything:',
+    commands: COMMANDS,
+    more: 'Optional settings (the defaults are fine)',
+    key_ok: 'This looks like a private key. You can save it.',
+    key_errors: {
+      empty: 'Paste the key first.',
+      phrase: 'These are the recovery words, not a private key. They open your whole wallet and are never entered here. The field was emptied and nothing was sent.',
+      address: 'This is an address (public), not a private key.',
+      other_chain: 'This is the other wallet’s key: the Ethereum key goes into the Sepolia field, the Solana key into the Solana field.',
+      characters: 'This is not a private key: it has a character that keys never contain. Copy it again with the steps below.',
+      length: 'Part of the key is missing, or there is too much. Copy all of it again.',
+    },
+    compare_address: 'Check that the address above is the same as the account’s address in your wallet.',
+    guides: {
+      SEPOLIA_PRIVATE_KEY_FILE: {
+        title: 'Where do I get this key? (MetaMask)',
+        steps: [
+          'Add a new account in MetaMask (the account name at the top → add account). Do not use an account that holds real money.',
+          'Paste the new account’s address into a Sepolia faucet and ask for test ETH.',
+          'The menu next to the account (⋮) → account details → private key → your MetaMask password → copy.',
+          'Paste it here and save. It does not matter whether it starts with 0x.',
+        ],
+      },
+      SOLANA_PRIVATE_KEY_FILE: {
+        title: 'Where do I get this key? (Phantom)',
+        steps: [
+          'Add a new account in Phantom. Do not use an account that holds real money.',
+          'Settings → Manage Accounts → the new account → Show Private Key → your password → copy.',
+          'Paste it here and save. A run with 64 voters fits the free limit; no SOL is needed.',
+        ],
+      },
     },
     set: 'set',
     unset: 'empty',

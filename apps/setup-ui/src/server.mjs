@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { balances } from './balances.mjs';
-import { addresses, generate, migrateWallets, save, SetupError, status } from './state.mjs';
+import { addresses, generate, migrateWallets, save, saveNetworks, SetupError, status } from './state.mjs';
 
 /** How long the terminal's link works. */
 export const LINK_MS = 5 * 60_000;
@@ -35,6 +35,7 @@ const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/key-check.js': ['key-check.js', 'text/javascript; charset=utf-8'],
   '/messages.js': ['messages.js', 'text/javascript; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
 };
@@ -165,6 +166,11 @@ export function createSetupServer({ root, env = process.env, port = 0, fetchImpl
       const body = await readBody(req);
       const replace = Array.isArray(body?.replace) ? body.replace.filter((k) => typeof k === 'string') : [];
       const r = save(root, env, body?.values, replace);
+      return send(res, 200, { changed: r.changed, status: status(root, env) });
+    }
+    if (post && path === '/api/networks') {
+      const body = await readBody(req);
+      const r = saveNetworks(root, env, body?.networks);
       return send(res, 200, { changed: r.changed, status: status(root, env) });
     }
     if (post && path === '/api/generate') {

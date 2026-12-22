@@ -2,8 +2,10 @@
 //
 // The setup page. Everything it shows comes from the server's status answers, which hold no secret; values are
 // put on the page with textContent only. A secret typed here is sent once, in a POST to this computer, and the
-// input is emptied right after, whether the save worked or not.
+// input is emptied right after, whether the save worked or not. A wallet key is looked at here first
+// (key-check.js): something that is not a key is named next to its field and never sent.
 
+import { readKey } from './key-check.js';
 import { fill, MESSAGES } from './messages.js';
 
 let lang = (localStorage.getItem('setup-lang') ?? (navigator.language.startsWith('tr') ? 'tr' : 'en')) === 'tr' ? 'tr' : 'en';
@@ -11,7 +13,12 @@ let m = MESSAGES[lang];
 let csrf = null;
 let current = null; // the last status answer
 let lastBalances = null;
-let flash = null; // {kind, text} shown above the groups
+let flash = null; // {kind, text, key?} shown in the field `key`, or above the groups
+const folds = new Map(); // folded part → open or not, once the person chose; the page is drawn again after every save
+
+/** The tabs and the groups in each. The first one is all a run on the test networks needs. */
+const TABS = { test: ['ethereum', 'solana'], mainnet: ['mainnet', 'arweave'], dev: ['mldsa', 'ohttp', 'grafana', 'database'] };
+let tab = Object.hasOwn(TABS, sessionStorage.getItem('setup-tab') ?? '') ? sessionStorage.getItem('setup-tab') : 'test';
 
 const app = document.getElementById('app');
 
@@ -45,10 +52,21 @@ async function call(method, path, body) {
   return { ok: res.ok, status: res.status, data };
 }
 
-/** The text of an error answer: the reasons the server gave (value-free), else the code's message. */
+const labelOf = (key) => m.fields[key]?.[0] ?? key;
+
+/** The text of an error answer: the page's own text for a known mistake, the server's (value-free) reason, else the code's message. */
 function errorText(data) {
-  if (Array.isArray(data.problems) && data.problems.length) return data.problems.map((p) => `${p.key}: ${p.reason}`).join('; ');
+  if (Array.isArray(data.problems) && data.problems.length) {
+    return data.problems.map((p) => `${labelOf(p.key)}: ${m.key_errors[p.code] ?? p.reason}`).join('; ');
+  }
   return m.errors[data.error] ?? m.errors.internal;
+}
+
+/** A part that can be folded. `open` is how it starts; after a click it stays as the person left it. */
+function fold(id, summary, { open = false, cls = 'fold' } = {}, ...children) {
+  const d = el('details', { class: cls, id, open: folds.get(id) ?? open }, el('summary', {}, summary), ...children.flat());
+  d.firstChild.addEventListener('click', () => folds.set(id, !d.open)); // before the browser turns it
+  return d;
 }
 
 function badge(s) {
@@ -56,17 +74,52 @@ function badge(s) {
   return el('span', { class: `badge ${s.set ? 'set' : 'unset'}` }, s.set ? m.set : m.unset);
 }
 
-async function submit(values, { replace = [] } = {}) {
-  const r = await call('POST', '/api/save', { values, replace });
+async function submit(key, value, { replace = false } = {}) {
+  const r = await call('POST', '/api/save', { values: { [key]: value }, replace: replace ? [key] : [] });
   if (r.ok) {
-    flash = { kind: 'good', text: r.data.changed.length ? fill(m.saved, { keys: r.data.changed.join(', ') }) : m.nothing_changed };
+    const wallet = r.data.status.groups.flatMap((g) => g.fields).find((f) => f.key === key)?.address;
+    const text = r.data.changed.length ? fill(m.saved, { keys: r.data.changed.map(labelOf).join(', ') }) : m.nothing_changed;
+    flash = { kind: 'good', key, text: wallet ? `${text} ${m.compare_address}` : text };
     current = r.data.status;
+    folds.delete(`group-${current.groups.find((g) => g.fields.some((f) => f.key === key)).id}`); // done: it folds by itself
     render();
     loadBalances();
   } else {
-    flash = { kind: 'bad', text: fill(m.error, { reason: errorText(r.data) }) };
+    flash = { kind: 'bad', key, text: fill(m.error, { reason: errorText(r.data) }) };
     render();
   }
+}
+
+/** The input of a wallet key: says what was pasted while it is still here. */
+function walletForm(def, s, label) {
+  const input = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': label, name: `f-${def.key.toLowerCase()}` });
+  const hint = el('div', { class: 'hint', role: 'status' });
+  const say = (kind, text) => { hint.className = `hint ${kind}`; hint.textContent = text; };
+  const look = () => {
+    if (input.value === '') return say('', '');
+    const r = readKey(def.wallet, input.value);
+    if (r.ok) return say('good', m.key_ok);
+    // A recovery phrase opens every account of the wallet: it does not stay in the field either.
+    if (r.code === 'phrase') input.value = '';
+    return say('bad', m.key_errors[r.code]);
+  };
+  input.addEventListener('input', look);
+  const form = el('form', { autocomplete: 'off' }, input, el('button', { type: 'submit' }, s.set ? m.replace : m.save));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const r = readKey(def.wallet, input.value);
+    if (!r.ok) {
+      if (r.code === 'empty') say('bad', m.key_errors.empty);
+      else look();
+      return;
+    }
+    input.value = '';
+    say('', '');
+    if (s.set && !confirm(m.confirm_replace)) return;
+    await submit(def.key, r.key, { replace: s.set });
+  });
+  const guide = m.guides[def.key];
+  return [form, hint, fold(`guide-${def.key}`, guide.title, {}, el('ol', {}, guide.steps.map((step) => el('li', {}, step))))];
 }
 
 function fieldRow(def, s) {
@@ -87,32 +140,121 @@ function fieldRow(def, s) {
       if (!file) return;
       if (s.set && !confirm(m.confirm_replace)) return;
       const text = await file.text();
-      await submit({ [def.key]: text }, { replace: s.set ? [def.key] : [] });
+      await submit(def.key, text, { replace: s.set });
     });
+  } else if (def.kind === 'wallet') {
+    form = walletForm(def, s, label);
   } else if (def.secret) {
     const input = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': label, name: `f-${def.key.toLowerCase()}` });
-    const clearBtn = def.optional && s.set ? el('button', { type: 'button', class: 'secondary', onclick: async () => { if (confirm(m.confirm_clear)) await submit({ [def.key]: '' }); } }, m.clear) : null;
-    form = el('form', { autocomplete: 'off' }, input, el('button', { type: 'submit' }, def.kind === 'wallet' && s.set ? m.replace : m.save), clearBtn);
+    const clearBtn = def.optional && s.set ? el('button', { type: 'button', class: 'secondary', onclick: async () => { if (confirm(m.confirm_clear)) await submit(def.key, ''); } }, m.clear) : null;
+    form = el('form', { autocomplete: 'off' }, input, el('button', { type: 'submit' }, m.save), clearBtn);
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const v = input.value;
       input.value = '';
-      if (!v) return;
-      if (def.kind === 'wallet' && s.set && !confirm(m.confirm_replace)) return;
-      await submit({ [def.key]: v }, { replace: def.kind === 'wallet' && s.set ? [def.key] : [] });
+      if (v) await submit(def.key, v);
     });
   } else if (def.choices) {
     const select = el('select', { 'aria-label': label }, def.choices.map((c) => el('option', { value: c, selected: c === s.value }, c)));
     form = el('form', { autocomplete: 'off' }, select, el('button', { type: 'submit' }, m.save));
-    form.addEventListener('submit', (ev) => { ev.preventDefault(); submit({ [def.key]: select.value }); });
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); submit(def.key, select.value); });
   } else {
     const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': label, value: s.value ?? '' });
     form = el('form', { autocomplete: 'off' }, input, el('button', { type: 'submit' }, m.save));
-    form.addEventListener('submit', (ev) => { ev.preventDefault(); submit({ [def.key]: input.value.trim() }); });
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); submit(def.key, input.value.trim()); });
   }
   return el('div', { class: 'field' },
     el('div', {}, el('span', { class: 'name' }, label), el('span', { class: 'key' }, def.key)),
-    el('div', {}, state, help ? el('div', { class: 'help' }, help) : null, form));
+    el('div', {}, state,
+      flash?.key === def.key ? el('div', { class: `notice ${flash.kind}`, role: 'status' }, flash.text) : null,
+      help ? el('div', { class: 'help' }, help) : null, form));
+}
+
+/** A group's rows: the wallet first; where there is one, the settings that have a working default are folded. */
+function groupRows(g) {
+  const row = (f) => fieldRow({ key: f.key, ...f.def }, f);
+  const wallets = g.fields.filter((f) => f.def.kind === 'wallet');
+  const others = g.fields.filter((f) => f.def.kind !== 'wallet');
+  if (!wallets.length || !others.length) return g.fields.map(row);
+  return [...wallets.map(row), fold(`more-${g.id}`, m.more, {}, others.map(row))];
+}
+
+/** A group of settings as a section of its own (the mainnet and development tabs). */
+function groupSection(g) {
+  const [title, help] = m.groups[g.id];
+  return el('section', { id: `group-${g.id}` }, el('h2', {}, title), el('p', { class: 'help' }, help),
+    groupRows(g), g.devkeys.length ? devkeysTable(g) : null);
+}
+
+/**
+ * The test tab: the two wallets, the networks, then the commands. The first step that is not done starts open, and
+ * the one that was just saved stays open, so that its address can be compared.
+ */
+function testTab(s) {
+  const wallets = TABS.test.map((id) => {
+    const g = s.groups.find((x) => x.id === id);
+    return { g, f: g.fields.find((f) => f.def.kind === 'wallet') };
+  });
+  const on = s.networks === 'test';
+  const done = [...wallets.map(({ f }) => Boolean(f.address)), on];
+  const next = done.indexOf(false); // -1: everything is there, the commands are next
+  const step = (n, id, title, note, open, ...children) => fold(id,
+    [el('span', { class: 'num' }, String(n + 1)), el('span', { class: 'title' }, title),
+      n < done.length ? el('span', { class: `badge ${done[n] ? 'set' : 'unset'}` }, done[n] ? m.done : m.todo) : null,
+      note ? el('span', { class: 'note mono' }, note) : null],
+    { open, cls: 'step' }, el('div', { class: 'body' }, ...children.flat()));
+
+  const choose = (networks, text, kind) => el('button', { type: 'button', class: kind, onclick: async () => {
+    if (s.networks === 'custom' && !confirm(m.confirm_networks)) return;
+    const r = await call('POST', '/api/networks', { networks });
+    if (r.ok) {
+      flash = { kind: 'good', text: m.networks_saved[networks] };
+      current = r.data.status;
+      folds.delete('step-networks');
+    } else flash = { kind: 'bad', text: fill(m.error, { reason: errorText(r.data) }) };
+    render();
+  } }, text);
+
+  return [el('p', { class: 'help' }, m.test_help),
+    wallets.map(({ g, f }, n) => step(n, `group-${g.id}`, labelOf(f.key), f.address, n === next || g.fields.some((x) => x.key === flash?.key),
+      el('p', { class: 'help' }, m.groups[g.id][1]), groupRows(g))),
+    step(2, 'step-networks', m.networks_title, null, next === 2,
+      el('p', {}, m.networks[s.networks]), el('p', {}, on ? choose('local', m.use_local, 'secondary') : choose('test', m.use_test))),
+    step(3, 'step-run', m.run_title, null, next === -1,
+      next === -1 ? [el('p', {}, m.next), el('pre', { class: 'mono' }, m.commands.join('\n'))] : el('p', {}, m.run_wait)),
+    balancesSection()].flat();
+}
+
+/** Something in this tab needs a look (a wallet file that cannot be read, a key file others can read). */
+const troubled = (groups) => groups.some((g) => g.fields.some((f) => f.problem) || g.devkeys.some((d) => d.state === 'loose'));
+
+/** The tabs (WAI-ARIA: arrow keys move between them). Every panel is drawn; only the chosen one is shown. */
+function tabs(s) {
+  const names = Object.keys(TABS);
+  const groups = (name) => TABS[name].map((id) => s.groups.find((g) => g.id === id));
+  const buttons = names.map((name) => el('button', { type: 'button', role: 'tab', id: `tab-${name}`, 'aria-controls': `panel-${name}`, onclick: () => show(name) },
+    m.tabs[name], troubled(groups(name)) ? el('span', { class: 'badge problem' }, m.problem) : null));
+  const panels = names.map((name) => el('div', { role: 'tabpanel', id: `panel-${name}`, 'aria-labelledby': `tab-${name}` },
+    name === 'test' ? testTab(s) : groups(name).map(groupSection)));
+  const show = (name) => {
+    tab = name;
+    sessionStorage.setItem('setup-tab', name);
+    names.forEach((n, i) => {
+      buttons[i].setAttribute('aria-selected', String(n === name));
+      buttons[i].tabIndex = n === name ? 0 : -1;
+      panels[i].hidden = n !== name;
+    });
+  };
+  const list = el('div', { role: 'tablist', class: 'tabs', 'aria-label': m.title }, buttons);
+  list.addEventListener('keydown', (ev) => {
+    const to = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+    if (!to) return;
+    const name = names[(names.indexOf(tab) + to + names.length) % names.length];
+    show(name);
+    buttons[names.indexOf(name)].focus();
+  });
+  show(tab);
+  return [list, ...panels];
 }
 
 function devkeysTable(group) {
@@ -133,8 +275,8 @@ function devkeysTable(group) {
 function balancesSection() {
   const b = lastBalances;
   const rows = [];
-  const value = (v) => (v === null || v === undefined ? m.unread : v);
-  if (b?.sepolia) rows.push([m.fields.SEPOLIA_PRIVATE_KEY_FILE[0], b.sepolia.address, `${m.sepolia_balance}: ${value(b.sepolia.eth)} SepoliaETH`]);
+  const value = (v, unit = '') => (v === null || v === undefined ? m.unread : `${v}${unit}`);
+  if (b?.sepolia) rows.push([m.fields.SEPOLIA_PRIVATE_KEY_FILE[0], b.sepolia.address, `${m.sepolia_balance}: ${value(b.sepolia.eth, ' SepoliaETH')}`]);
   if (b?.solana) rows.push([m.fields.SOLANA_PRIVATE_KEY_FILE[0], b.solana.address, `${m.sol_balance}: ${value(b.solana.sol)} · ${m.turbo_credit}: ${value(b.solana.turboWinc)}`]);
   if (b?.arweave) rows.push([m.fields.ARWEAVE_JWK_FILE[0], b.arweave.address, '']);
   return el('section', { id: 'balances' },
@@ -170,14 +312,8 @@ function render() {
         render();
       } }, m.migrate)));
   }
-  if (flash) parts.push(el('div', { class: `notice ${flash.kind}`, role: 'status' }, flash.text));
-  for (const g of s.groups) {
-    const [title, help] = m.groups[g.id];
-    parts.push(el('section', { id: `group-${g.id}` }, el('h2', {}, title), el('p', { class: 'help' }, help),
-      g.fields.map((f) => fieldRow({ key: f.key, ...f.def }, f)),
-      g.devkeys.length ? devkeysTable(g) : null));
-  }
-  parts.push(balancesSection());
+  if (flash && !flash.key) parts.push(el('div', { class: `notice ${flash.kind}`, role: 'status' }, flash.text));
+  parts.push(...tabs(s));
   app.replaceChildren(...parts);
 }
 
@@ -185,7 +321,8 @@ async function loadBalances() {
   const r = await call('GET', '/api/balances');
   if (r.ok) {
     lastBalances = r.data;
-    render();
+    // Only this section: drawing the whole page again would empty a field someone is typing in.
+    document.getElementById('balances')?.replaceWith(balancesSection());
   }
 }
 

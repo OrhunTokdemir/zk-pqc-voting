@@ -15,7 +15,7 @@ import { loadConfig, updateEnvFile } from '../../../scripts/lib/envfile.mjs';
 import { run as keysDev } from '../../../scripts/keys-dev.mjs';
 import { createSecretFile, legacyKeysSet, readWalletText, replaceSecretFile, wallet } from '../../../scripts/lib/wallets.mjs';
 import { run as migrate } from '../../../scripts/wallets-migrate.mjs';
-import { checkField, checkWallet, FIELDS, GROUPS } from './fields.mjs';
+import { checkField, checkWallet, FIELDS, GROUPS, NETWORKS, networksOf } from './fields.mjs';
 
 /** A refusal whose `problems` name keys and reasons, never values. */
 export class SetupError extends Error {
@@ -32,7 +32,7 @@ const abs = (root, p) => (isAbsolute(p) ? p : join(root, p));
 const modeOf = (p) => (statSync(p).mode & 0o777).toString(8).padStart(3, '0');
 
 /** How the page shows a field: its kind and options, never a value. */
-const shape = (f) => ({ kind: f.kind, secret: f.secret, optional: Boolean(f.optional), file: Boolean(f.file), choices: f.choices ?? null });
+const shape = (f) => ({ kind: f.kind, wallet: f.wallet ?? null, secret: f.secret, optional: Boolean(f.optional), file: Boolean(f.file), choices: f.choices ?? null });
 
 function fieldStatus(f, values, root) {
   return { ...fieldState(f, values, root), def: shape(f) };
@@ -74,6 +74,7 @@ export function status(root, env) {
   return {
     source,
     envMode: source === '.env' ? modeOf(join(root, '.env')) : null,
+    networks: networksOf(values),
     profiles: { eth: values.get('ETH_PROFILE') ?? '', arweave: values.get('ARWEAVE_PROFILE') ?? '' },
     legacy: legacyKeysSet(values).map((l) => l.legacy),
     groups: GROUPS.map((g) => ({
@@ -108,9 +109,11 @@ export function save(root, env, submitted, replace = []) {
   const entries = Object.entries(submitted);
   if (entries.length === 0) throw new SetupError('bad_request');
   const problems = [];
+  const checked = new Map(); // KEY → the text to store
   for (const [key, value] of entries) {
     const r = checkField(key, value);
-    if (!r.ok) problems.push({ key: FIELDS.has(key) ? key : 'unknown', reason: r.reason });
+    if (!r.ok) problems.push({ key: FIELDS.has(key) ? key : 'unknown', reason: r.reason, ...(r.code ? { code: r.code } : {}) });
+    checked.set(key, r.value ?? value);
   }
   if (problems.length) throw new SetupError('invalid', problems);
 
@@ -128,7 +131,7 @@ export function save(root, env, submitted, replace = []) {
     const legacy = w.legacy.filter((l) => values.has(l));
     const isSet = Boolean(values.get(key)) || legacy.some((l) => values.get(l));
     if (isSet && !replace.includes(key)) problems.push({ key, reason: 'already set; confirm to replace it' });
-    wallets.push({ w, text: `${value.trim()}\n` });
+    wallets.push({ w, text: `${checked.get(key).trim()}\n` });
     set[key] = w.file;
     remove.push(...legacy); // a key entered again replaces its old .env lines too
   }
@@ -139,7 +142,15 @@ export function save(root, env, submitted, replace = []) {
     if (existsSync(path)) replaceSecretFile(path, text);
     else createSecretFile(path, text);
   }
-  return updateEnvFile(root, { set, remove }, env);
+  const { changed } = updateEnvFile(root, { set, remove }, env);
+  // A replaced key keeps its path, so its .env line is the same; the wallet did change.
+  return { changed: [...new Set([...wallets.map(({ w }) => w.key), ...changed])] };
+}
+
+/** Sets the four .env lines of a network choice (`NETWORKS`). @returns {{changed:string[]}} key names only */
+export function saveNetworks(root, env, name) {
+  if (typeof name !== 'string' || !Object.hasOwn(NETWORKS, name)) throw new SetupError('bad_request');
+  return updateEnvFile(root, { set: { ...NETWORKS[name] } }, env);
 }
 
 /** Makes the group's missing development keys (`make keys-dev`; an existing file is kept). */
