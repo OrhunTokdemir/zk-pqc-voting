@@ -1,0 +1,254 @@
+{
+  "format": "zkv-devtool-run/v1",
+  "election_id": "62f6c83ee6e53f1ec107322bee23ca34ccf7ff592d0e8f5d2f5ff944",
+  "voters": 256,
+  "guest": false,
+  "direct": false,
+  "eth": "anvil",
+  "arweave": "arlocal",
+  "candidates": 2,
+  "proof_profile": "BabyBear⁸",
+  "group_size": 0,
+  "tree_depth": 9,
+  "machine": {
+    "cores": 8,
+    "free_memory_gb": 23.713714599609375,
+    "proof_concurrency": 8,
+    "requests_in_flight": 32
+  },
+  "injections": {
+    "double": 3,
+    "invalid": 3,
+    "race": 3,
+    "unsigned": 3,
+    "wrong_root": 3
+  },
+  "phases": [
+    {
+      "name": "hazırlık (anahtarlar, servisler, zincir)",
+      "start_s": 0.005066987,
+      "end_s": 0.739841455
+    },
+    {
+      "name": "sahte seçmenler ve TEST- hesapları",
+      "start_s": 0.739854602,
+      "end_s": 2.433815906
+    },
+    {
+      "name": "e-Devlet kaydı",
+      "start_s": 2.433830977,
+      "end_s": 4.15278323
+    },
+    {
+      "name": "bildirgenin yayımı ve kesim",
+      "start_s": 4.152810429,
+      "end_s": 25.264916885
+    },
+    {
+      "name": "izinler ve taahhütler",
+      "start_s": 25.264937469,
+      "end_s": 31.410218051
+    },
+    {
+      "name": "oylama kökünün imzası",
+      "start_s": 31.410244171,
+      "end_s": 82.732486348
+    },
+    {
+      "name": "oylar",
+      "start_s": 82.732521365,
+      "end_s": 88.309407935
+    }
+  ],
+  "decisions_timed": "from_sending",
+  "voting_only": true,
+  "worker_steps": [
+    {
+      "job": "verify_ballot",
+      "step": "commit",
+      "jobs": 262,
+      "seconds": 11.709152263000004
+    },
+    {
+      "job": "verify_ballot",
+      "step": "decide",
+      "jobs": 262,
+      "seconds": 16.786069892999983
+    },
+    {
+      "job": "verify_ballot",
+      "step": "read",
+      "jobs": 262,
+      "seconds": 14.207907079
+    },
+    {
+      "job": "verify_ballot",
+      "step": "sign",
+      "jobs": 253,
+      "seconds": 0.15557500099999988
+    },
+    {
+      "job": "verify_ballot",
+      "step": "take",
+      "jobs": 262,
+      "seconds": 11.944605044000001
+    },
+    {
+      "job": "verify_ballot",
+      "step": "verify",
+      "jobs": 262,
+      "seconds": 2.3400691829999993
+    },
+    {
+      "job": "verify_commitment",
+      "step": "commit",
+      "jobs": 253,
+      "seconds": 12.468598692999992
+    },
+    {
+      "job": "verify_commitment",
+      "step": "decide",
+      "jobs": 253,
+      "seconds": 10.602785684000006
+    },
+    {
+      "job": "verify_commitment",
+      "step": "read",
+      "jobs": 253,
+      "seconds": 10.368096197
+    },
+    {
+      "job": "verify_commitment",
+      "step": "take",
+      "jobs": 253,
+      "seconds": 12.055357466999999
+    },
+    {
+      "job": "verify_commitment",
+      "step": "verify",
+      "jobs": 253,
+      "seconds": 2.3329196240000005
+    }
+  ],
+  "stages": {
+    "ballot_decision": {
+      "count": 253,
+      "p50": 658.954175,
+      "p90": 731.626337,
+      "p95": 750.889638,
+      "p99": 792.8620090000001,
+      "max": 827.707558,
+      "mean": 625.2407725731223
+    },
+    "ballot_proof": {
+      "count": 265,
+      "p50": 153.177169,
+      "p90": 209.981755,
+      "p95": 225.46213300000002,
+      "p99": 276.73566100000005,
+      "max": 283.324317,
+      "mean": 155.33390916603778
+    },
+    "commitment_decision": {
+      "count": 253,
+      "p50": 528.068059,
+      "p90": 693.93857,
+      "p95": 728.8152839999999,
+      "p99": 798.681711,
+      "max": 827.470101,
+      "mean": 497.1982855138339
+    },
+    "permit_proof": {
+      "count": 256,
+      "p50": 162.33999,
+      "p90": 212.595644,
+      "p95": 224.926889,
+      "p99": 254.36381400000002,
+      "max": 306.557794,
+      "mean": 162.06354089453126
+    },
+    "register": {
+      "count": 256,
+      "p50": 205.75251,
+      "p90": 211.58275600000002,
+      "p95": 214.699791,
+      "p99": 237.35146500000002,
+      "max": 256.72247999999996,
+      "mean": 199.66253430078135
+    },
+    "request": {
+      "count": 774,
+      "p50": 462.575932,
+      "p90": 699.060098,
+      "p95": 730.341568,
+      "p99": 783.181208,
+      "max": 826.8999379999999,
+      "mean": 445.9029004108522
+    },
+    "request_wait": {
+      "count": 774,
+      "p50": 172.855333,
+      "p90": 506.3642229999999,
+      "p95": 549.3127370000001,
+      "p99": 596.6160219999999,
+      "max": 625.1876870000001,
+      "mean": 212.2632216291988
+    }
+  },
+  "sizes": {
+    "ballot_proof": "398134–404118",
+    "permit_proof": "398470–404294"
+  },
+  "chain": null,
+  "commitments_accepted": 253,
+  "commitment_refusals": {
+    "bad_request": 3
+  },
+  "ballots_counted": 253,
+  "ballot_refusals": {
+    "conflict": 3,
+    "duplicate": 3,
+    "invalid_proof": 6
+  },
+  "choices": [
+    "Aday 1",
+    "Aday 2",
+    "Boş oy"
+  ],
+  "expected_tally": [
+    86,
+    84,
+    83
+  ],
+  "proven_tally": [],
+  "checks": [
+    {
+      "name": "imzasız taahhütler reddedildi",
+      "ok": true,
+      "detail": "3 gönderildi, 3 reddedildi"
+    },
+    {
+      "name": "oy enjeksiyonları reddedildi",
+      "ok": true,
+      "detail": "12 gönderildi, 12 reddedildi"
+    },
+    {
+      "name": "aynı anda gönderilen iki oydan tam biri sayıldı",
+      "ok": true,
+      "detail": "3 seçmen; önce varan sayıldı: a oyu 2, b oyu 1 kez"
+    },
+    {
+      "name": "metriklerde seçmen değeri ve adres yok",
+      "ok": true,
+      "detail": "7 metrik ucu okundu, 2310 değer tarandı; sorun: yok"
+    },
+    {
+      "name": "açık dosyalarda seçmen değeri ve adres yok",
+      "ok": true,
+      "detail": "21 dosya, 2310 değer tarandı; bulunan dosya: yok"
+    }
+  ],
+  "verifier": [],
+  "peak_rss_mib": 508.9765625,
+  "total_s": 88.309408108
+}

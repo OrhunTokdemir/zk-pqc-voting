@@ -123,6 +123,13 @@ def run(folder, job):
         top = ', '.join(f'{k} {fmt(v / n, 2)}' for k, v in waits.most_common(7))
         rows.append(('Oturumların beklediği (ortalama oturum)', top))
 
+    if (d / 'rtt.txt').exists():
+        trips = sorted(float(x.split('|')[3]) for x in (d / 'rtt.txt').read_text().splitlines()
+                       if x.count('|') == 3 and lo <= float(x.split('|')[0]) <= hi)
+        if trips:
+            rows.append(('Postgres’e bir gidiş geliş, ortanca / p90 (ms)',
+                         f'{fmt(trips[len(trips) // 2], 2)} / {fmt(trips[int(len(trips) * 0.9)], 2)}'))
+
     wal = [list(map(float, x.split('|'))) for x in (d / 'wal.txt').read_text().splitlines() if x.count('|') == 7]
     inside = [r for r in wal if lo - 1 <= r[0] <= hi + 1]
     if len(inside) > 1:

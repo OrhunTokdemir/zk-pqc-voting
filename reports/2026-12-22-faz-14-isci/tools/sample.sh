@@ -13,6 +13,8 @@
 #                for, from pg_stat_activity. Counts per wait event only: no query text, no row, no session id
 #   wal.txt      "<unix s>|<records>|<full page images>|<bytes>|<times the WAL buffers were full>|<WAL writes>|
 #                <WAL fsyncs>|<checkpoints>": Postgres's own counters
+#   rtt.txt      "<unix s>|<connect ms>|<first answer ms>|<round trip ms>": one round trip to Postgres, ten times a
+#                second, without logging in (rtt.py)
 #   vmstat.txt   whole-machine CPU and run queue, with a time stamp
 #   cpu.txt      pidstat: CPU per process (Postgres is inside Docker; under Docker Desktop it is part of
 #                "qemu-system-x86")
@@ -62,6 +64,9 @@ SELECT round(extract(epoch FROM clock_timestamp()), 3), w.wal_records, w.wal_fpi
   FROM pg_stat_wal w
 \watch i=1
 SQL
+pids+=($!)
+
+python3 "$(dirname "${BASH_SOURCE[0]}")/rtt.py" >"$out/rtt.txt" 2>/dev/null &
 pids+=($!)
 
 while true; do

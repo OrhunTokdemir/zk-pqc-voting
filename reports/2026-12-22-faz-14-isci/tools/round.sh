@@ -71,4 +71,5 @@ for f in summary.json timings.csv run.json; do
   if [[ -f "data/e2e/run/$f" ]]; then cp "data/e2e/run/$f" "$out/$f"; fi
 done
 (( status == 0 )) || { tail -20 "$log" >&2; die "$name ended with status $status"; }
+rm -f "$out"/*.err  # psql's messages, of use only when a run fails
 echo "round: $name done"
