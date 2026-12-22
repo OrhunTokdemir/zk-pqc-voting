@@ -48,5 +48,7 @@ export function nextStep(election, now) {
     if (part === 'before') return { key: 'before_preparation', at: schedule.preparation_start };
     return part === 'running' ? { key: 'preparation', at: schedule.preparation_end } : { key: 'tree' };
   }
-  return phase === 'voting' ? { key: 'voting', at: schedule.voting_end } : { key: phase };
+  if (phase === 'voting') return { key: 'voting', at: schedule.voting_end };
+  // Signed, and not final until it is on Ethereum and Arweave.
+  return { key: phase === 'counting' && gates.result === 'signed' ? 'publishing' : phase };
 }

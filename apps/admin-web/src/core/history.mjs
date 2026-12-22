@@ -8,8 +8,8 @@ import { inForce } from './steps.mjs';
 
 /** The actions the log can hold (`zkv_db::audit::Action`; the tests compare them). */
 export const ACTIONS = [
-  'login_link', 'login', 'logout', 'create_draft', 'discard_draft', 'requeue_job', 'publish_election',
-  'end_preparation', 'sign_voting_root', 'sign_result', 'phase_change', 'voting_tree_frozen',
+  'login_link', 'login', 'logout', 'create_draft', 'discard_draft', 'requeue_job', 'allow_spending',
+  'publish_election', 'end_preparation', 'sign_voting_root', 'sign_result', 'phase_change', 'voting_tree_frozen',
 ];
 
 /** The path of one page of the log. `election` and `action` may be empty: everything. */

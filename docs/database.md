@@ -149,12 +149,17 @@ IP ve zaman yok. Yalnızca anket ispatı doğrulanmış, sayılmış N_e'lerin i
 | `kind` | text | `verify_commitment`, `verify_ballot`, `arweave_upload`, `aggregate`, `chain_write` (göç 0003) |
 | `payload` | jsonb | yalnızca satır referansı, ör. `{"seq": 42}` |
 | `attempts` | int | başarısız deneme sayısı |
-| `failed` | bool | 5 denemeden sonra `true`; panelde görünür |
+| `failed` | bool | 5 denemeden sonra `true`; panelde görünür. Harcama sınırında duran `chain_write` hemen `true` olur (`last_error` = `spending_limit`) |
 | `last_error` | text? | sabit küçük harfli hata türü (veri içermez) |
 
 İş `FOR UPDATE SKIP LOCKED` ile alınır. Bitince silinir. Ekleme ve yeniden denemede
 `NOTIFY zkv_jobs_<şema>` gönderilir. Ayrıntı: [`crates/db/src/queue.rs`](../crates/db/src/queue.rs).
 arweave-writer (Node) aynı adımları izler: `services/arweave-writer/src/queue.mjs`.
+
+### Harcamalar (göç 0009 ve 0010)
+- `chain_transactions`: oylamanın Ethereum işlemleri: ağ, tür, gas, etkin gas fiyatı, ücret (wei).
+- `spending_limits`: oylamanın Sepolia'da harcayabileceği toplam: `election_id`, `limit_wei`, `needed_wei?` (yalnızca yazım sınırda
+  beklerken: kalan yazımların tahmini). Satır, yazım Sepolia'ya ulaşınca oluşur. Zaman yoktur; onayın zamanı `audit_log`'dadır.
 
 ### Yönetim tabloları (seçmenle ilgisiz; göç 0001 ve 0006)
 - `admin_login_links`: CLI'ın girişiyle verilen tek kullanımlık belirteç: `token_hash` (SHA-256; belirteç
@@ -164,7 +169,7 @@ arweave-writer (Node) aynı adımları izler: `services/arweave-writer/src/queue
 - `election_drafts`: panelde hazırlanan, henüz imzalanmamış bildirge: `election_id`, `manifest` (kanonik baytlar,
   imzasız), `created_by`, `created_at`; resimleri `election_draft_images`'ta. Yayımlanınca `elections`'ta aynı
   kimlikli satır olur.
-- `audit_log`: `id`, `at`, `actor` (admin anahtar özeti ya da sistem için boş), `action` (12 sabit sözcükten biri,
+- `audit_log`: `id`, `at`, `actor` (admin anahtar özeti ya da sistem için boş), `action` (13 sabit sözcükten biri,
   [`crates/db/src/audit.rs`](../crates/db/src/audit.rs)), `election_id?`, `detail` (jsonb). İmzalar ve evre geçişleri,
   kaydettikleri değişiklikle aynı veritabanı işleminde yazılır.
 - `wallets`: `(role, chain, profile)` birincil anahtar, `address`, `balance`, `credit`, `updated_at`.

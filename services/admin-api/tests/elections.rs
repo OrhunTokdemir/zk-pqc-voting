@@ -7,11 +7,11 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{Harness, manifest};
+use common::{Harness, STEP_WEI, manifest};
 use serde_json::json;
 use zkv_api::admin::{
-    AuditPage, ElectionDetail, ElectionSummaries, EmptyRequest, FailedJobs, Gates, ResultFiles,
-    SignatureGate, TallyResponse,
+    AllowSpendingRequest, AuditPage, ElectionDetail, ElectionSummaries, EmptyRequest, FailedJobs,
+    Gates, ResultFiles, SignatureGate, TallyResponse,
 };
 use zkv_api::voting::ElectionPhase;
 use zkv_core::codec::to_canonical_bytes;
@@ -577,4 +577,111 @@ async fn the_report_sums_what_the_election_spent() {
         (RateSource::Local, RateSource::Local)
     );
     assert_eq!((r.rates.eth_usd, r.rates.read_at), (1_560.0, None));
+}
+
+/// An election's Sepolia limit (docs/decisions.md, "Sepolia harcama sınırı"): shown with what was spent, and
+/// raised by one step by an approval of exactly the limit that was shown; the waiting write goes on, and the
+/// approval is in the audit log.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn more_spending_is_allowed_once_for_the_limit_that_was_shown() {
+    use zkv_db::spending::{self, ChainTx};
+
+    let h = Harness::new().await;
+    let s = h.session().await;
+    let m = manifest(5);
+    let id = m.election_id;
+    let key = id.to_bytes();
+    h.insert_election(&m, "counting").await;
+    let path = format!("{ELECTIONS}/{}/allow-spending", id.to_hex());
+    let ask = |limit: u128| AllowSpendingRequest {
+        v: 1,
+        limit_wei: limit.to_string(),
+    };
+
+    // No write reached Sepolia yet: there is no limit to show or to raise.
+    assert_eq!(detail(&h, &s, &id).await.spending, None);
+    let a = h.post(&path, Some(&s), &ask(0)).await;
+    assert_eq!(a.status, StatusCode::CONFLICT, "{}", a.text());
+
+    // The loop took the job without an approval on the terminal (limit 0), and its write waits.
+    let job = zkv_db::enqueue(
+        &h.db.pool,
+        JobKind::ChainWrite,
+        &json!({ "election_id": id.to_hex() }),
+    )
+    .await
+    .unwrap();
+    spending::limit_or(&h.db.pool, &key, 0).await.unwrap();
+    spending::wait_at_limit(&h.db.pool, &key, 7).await.unwrap();
+    sqlx::query("UPDATE jobs SET failed = true, attempts = 1, last_error = $1")
+        .bind(spending::AT_LIMIT)
+        .execute(&h.db.pool)
+        .await
+        .unwrap();
+    let shown = detail(&h, &s, &id).await.spending.unwrap();
+    assert_eq!(
+        (shown.limit_wei.as_str(), shown.spent_wei.as_str()),
+        ("0", "0")
+    );
+    assert_eq!(shown.needed_wei.as_deref(), Some("7"));
+    assert_eq!(shown.step_wei, STEP_WEI.to_string());
+
+    // Another limit than the shown one, something that is no amount, an unknown election.
+    let a = h.post(&path, Some(&s), &ask(1)).await;
+    assert_eq!(a.status, StatusCode::CONFLICT);
+    for bad in ["", "-1", "0x0", "1.5"] {
+        let request = AllowSpendingRequest {
+            v: 1,
+            limit_wei: bad.into(),
+        };
+        let a = h.post(&path, Some(&s), &request).await;
+        assert_eq!(a.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let unknown = format!("{ELECTIONS}/{}/allow-spending", "06".repeat(28));
+    let a = h.post(&unknown, Some(&s), &ask(0)).await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND);
+    let failed: FailedJobs = h.get("/v1/admin/jobs/failed", Some(&s)).await.json();
+    assert_eq!(failed.jobs.len(), 1);
+
+    let a = h.post(&path, Some(&s), &ask(0)).await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    // A second click with the same numbers allows nothing more.
+    let a = h.post(&path, Some(&s), &ask(0)).await;
+    assert_eq!(a.status, StatusCode::CONFLICT);
+    let taken = zkv_db::take(&h.db.pool, &[JobKind::ChainWrite])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((taken.id(), taken.attempts()), (job, 0));
+    drop(taken);
+
+    // What was spent since counts against it; another network's fees do not.
+    for (n, profile) in [(1u8, "sepolia"), (2, "anvil")] {
+        let tx = ChainTx {
+            profile: profile.into(),
+            kind: "sstore2_write".into(),
+            tx_hash: [n; 32],
+            gas_used: 1_000,
+            gas_price_wei: 5,
+            fee_wei: 5_000,
+        };
+        assert!(
+            spending::record_chain_tx(&h.db.pool, &key, &tx)
+                .await
+                .unwrap()
+        );
+    }
+    let now = detail(&h, &s, &id).await.spending.unwrap();
+    assert_eq!(now.limit_wei, STEP_WEI.to_string());
+    assert_eq!((now.spent_wei.as_str(), now.needed_wei), ("5000", None));
+
+    let page: AuditPage = h
+        .get("/v1/admin/audit?action=allow_spending", Some(&s))
+        .await
+        .json();
+    assert_eq!(page.entries.len(), 1);
+    assert_eq!(page.entries[0].election_id, Some(id));
+    assert_eq!(page.entries[0].detail["limit_wei"], STEP_WEI.to_string());
+    h.cleanup().await;
 }

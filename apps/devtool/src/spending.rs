@@ -9,7 +9,10 @@
 //! local values with `PRICE_FEED=off` (CI and `make e2e`: no request leaves the machine).
 //!
 //! On Anvil the gas price is artificial and ArLocal charges nothing: the amounts are the shape of a run's
-//! spending, not what it would cost on a real network (phase 14 measures that).
+//! spending, not what it would cost on a real network. On Sepolia the gas and the inclusion times are a real
+//! network's; its ETH is test money.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use zk_pqc_voting_admin_api::prices::MainnetPrices;
@@ -39,7 +42,39 @@ pub struct SpendingFile {
     /// phase 13.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mainnet: Option<MainnetPrices>,
+    /// How long the transactions took from sending to their receipts, by kind. Empty in runs from before phase
+    /// 14, and when the aggregator's metrics are off.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inclusion: BTreeMap<String, Inclusion>,
 }
+
+/// Transactions of one kind and their time from sending to the receipt, in total.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Inclusion {
+    pub transactions: u64,
+    pub seconds: f64,
+}
+
+/// One item of an election's Ethereum spending ([`SpendingFile::parts`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EthPart {
+    pub name: &'static str,
+    pub transactions: usize,
+    pub gas: u64,
+    pub fee_wei: u128,
+    /// Mean seconds from sending a transaction to its receipt.
+    pub inclusion_s: Option<f64>,
+}
+
+/// The items and the transaction kinds each one holds.
+const PARTS: [(&str, &[&str]); 3] = [
+    ("Sonuç paketi (SSTORE2)", &["sstore2_write"]),
+    ("Kayıt (ProofRegistry)", &["register"]),
+    (
+        "N_e listesi (NullifierRegistry)",
+        &["nullifiers_record", "nullifiers_close"],
+    ),
+];
 
 impl SpendingFile {
     /// The database's record with the rates read for it.
@@ -80,7 +115,34 @@ impl SpendingFile {
                 .collect(),
             rates,
             mainnet,
+            inclusion: BTreeMap::new(),
         }
+    }
+
+    /// The Ethereum spending by item: the result packet, its registration, the nullifiers, and whatever else was
+    /// recorded; items without a transaction are left out.
+    pub fn parts(&self) -> Vec<EthPart> {
+        let known = |kind: &str| PARTS.iter().any(|(_, kinds)| kinds.contains(&kind));
+        let part = |name: &'static str, holds: &dyn Fn(&str) -> bool| {
+            let txs = || self.transactions.iter().filter(|t| holds(&t.kind));
+            let times = || self.inclusion.iter().filter(|(k, _)| holds(k));
+            let count: u64 = times().map(|(_, i)| i.transactions).sum();
+            let seconds: f64 = times().map(|(_, i)| i.seconds).sum();
+            EthPart {
+                name,
+                transactions: txs().count(),
+                gas: txs().map(|t| t.gas_used).sum(),
+                fee_wei: txs().map(|t| t.fee_wei.parse().unwrap_or(0)).sum(),
+                inclusion_s: (count > 0).then(|| seconds / count as f64),
+            }
+        };
+        let mut parts: Vec<EthPart> = PARTS
+            .iter()
+            .map(|(name, kinds)| part(name, &|k| kinds.contains(&k)))
+            .collect();
+        parts.push(part("Diğer", &|k| !known(k)));
+        parts.retain(|p| p.transactions > 0);
+        parts
     }
 
     /// The Turbo credits spent, in SOL at Turbo's SOL price (what the credits cost in SOL); `None` without
@@ -174,6 +236,15 @@ pub fn value_source_tr(source: RateSource, local_date: &str) -> String {
     }
 }
 
+/// The unit of the Ethereum amounts in the reports: Sepolia's ETH is named apart, it is no real money.
+pub fn eth_unit(profile: &str) -> &'static str {
+    if profile == "sepolia" {
+        "SepoliaETH"
+    } else {
+        "ETH"
+    }
+}
+
 /// Test networks: Sepolia and Anvil for Ethereum, turbo-dev and ArLocal for Arweave. Their spending is no
 /// real money; its USD value is at the main network's rate, an estimate.
 pub fn eth_is_test(profile: &str) -> bool {
@@ -231,6 +302,56 @@ pub(crate) mod tests {
                 None, None, None, 0,
             )),
         )
+    }
+
+    #[test]
+    fn ethereum_spending_is_split_into_items() {
+        let mut s = sample();
+        let parts = s.parts();
+        assert_eq!(parts.len(), 2, "no nullifier transaction, no such row");
+        assert_eq!(
+            (parts[0].name, parts[0].transactions, parts[0].gas),
+            ("Sonuç paketi (SSTORE2)", 1, 900_000)
+        );
+        assert_eq!(parts[1].fee_wei, 100_000 * 1_000_000_000);
+        assert_eq!(parts[0].inclusion_s, None);
+        // Two kinds in one item: their mean over all transactions. Another kind goes under "Diğer".
+        for (kind, gas) in [
+            ("nullifiers_record", 7),
+            ("nullifiers_close", 3),
+            ("new", 1),
+        ] {
+            let mut t = s.transactions[0].clone();
+            t.kind = kind.into();
+            t.gas_used = gas;
+            s.transactions.push(t);
+        }
+        for (kind, transactions, seconds) in
+            [("nullifiers_record", 3, 40.0), ("nullifiers_close", 1, 8.0)]
+        {
+            let i = Inclusion {
+                transactions,
+                seconds,
+            };
+            s.inclusion.insert(kind.into(), i);
+        }
+        let parts = s.parts();
+        assert_eq!((parts[2].gas, parts[2].inclusion_s), (10, Some(12.0)));
+        assert_eq!((parts[3].name, parts[3].gas), ("Diğer", 1));
+        let all: u64 = parts.iter().map(|p| p.gas).sum();
+        assert_eq!(all, 1_000_011);
+        // It is kept in the file; a file from before phase 14 has none and still reads.
+        let text = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<SpendingFile>(&text).unwrap(), s);
+        assert!(
+            !serde_json::to_string(&sample())
+                .unwrap()
+                .contains("inclusion")
+        );
+        assert_eq!(
+            (eth_unit("sepolia"), eth_unit("anvil")),
+            ("SepoliaETH", "ETH")
+        );
     }
 
     #[test]

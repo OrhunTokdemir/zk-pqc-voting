@@ -168,6 +168,27 @@ pub fn csv_files(i: &Inputs) -> Vec<(String, String)> {
             ),
         ));
         files.push((
+            "spending_items.csv".to_owned(),
+            csv(
+                &[
+                    "item",
+                    "transactions",
+                    "gas_used",
+                    "fee_wei",
+                    "inclusion_mean_s",
+                ],
+                sp.parts().iter().map(|p| {
+                    vec![
+                        p.name.to_owned(),
+                        p.transactions.to_string(),
+                        p.gas.to_string(),
+                        p.fee_wei.to_string(),
+                        p.inclusion_s.map_or(String::new(), |s| format!("{s:.3}")),
+                    ]
+                }),
+            ),
+        ));
+        files.push((
             "uploads.csv".to_owned(),
             csv(
                 &[
@@ -579,6 +600,37 @@ pub fn ballot_space_rows(i: &Inputs, sep: char) -> Vec<Row> {
     rows
 }
 
+/// The Ethereum spending by item, then the total: name, transactions, gas, fee, USD, mean time from sending to
+/// the receipt.
+pub fn eth_part_rows(sp: &SpendingFile, sep: char) -> Vec<[String; 6]> {
+    let usd = |eth: f64| sig_sep(eth * sp.rates.eth_usd, 4, sep);
+    let mut rows: Vec<[String; 6]> = sp
+        .parts()
+        .iter()
+        .map(|p| {
+            let fee = p.fee_wei as f64 / 1e18;
+            [
+                p.name.to_owned(),
+                p.transactions.to_string(),
+                grouped(p.gas as f64, 0, sep),
+                sig_sep(fee, 4, sep),
+                usd(fee),
+                p.inclusion_s.map_or("–".into(), |t| duration(t, sep)),
+            ]
+        })
+        .collect();
+    let fee = spending::eth(&sp.totals.fee_wei);
+    rows.push([
+        "Toplam".into(),
+        sp.totals.transactions.to_string(),
+        grouped(spending::amount(&sp.totals.gas), 0, sep),
+        sig_sep(fee, 4, sep),
+        usd(fee),
+        String::new(),
+    ]);
+    rows
+}
+
 /// The rates line: `1 ETH = 1.560,00 USD, tahmin (yerel kur, 2026-12-20); 1 Turbo kredisi …`.
 pub fn rates_text(sp: &SpendingFile, sep: char) -> String {
     let r = &sp.rates;
@@ -606,7 +658,8 @@ pub fn network_notes(i: &Inputs) -> Vec<&'static str> {
         ),
         "sepolia" => notes.push(
             "Sepolia test ağıdır, harcanan ETH gerçek para değildir: USD karşılığı ana ağ kuruyla hesaplanmış bir tahmindir. \
-             Sepolia'nın gas fiyatı ana ağınkinden farklıdır; ana ağdaki karşılık ayrıca, koşu günündeki ana ağ gas fiyatıyla tahmin edilir.",
+             Sepolia'nın gas fiyatı ana ağınkinden farklıdır; ana ağdaki karşılık ayrıca, koşu günündeki ana ağ gas fiyatıyla tahmin edilir. \
+             Sepolia Amsterdam kurallarındadır: ana ağ bu kurallara geçene kadar aynı paket orada yaklaşık 7 kat az gas tüketir.",
         ),
         _ => {}
     }
@@ -817,7 +870,18 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
     if let Some(sp) = &i.spending {
         let r = &sp.rates;
         let test = spending::eth_is_test(&s.eth) || spending::arweave_is_test(&s.arweave);
-        m.push_str("\n## Ethereum işlemleri\n\n| # | Tür | Gas | Gas fiyatı (gwei) | Ücret (ETH) | USD |\n|---:|---|---:|---:|---:|---:|\n");
+        let unit = spending::eth_unit(&s.eth);
+        let _ = writeln!(
+            m,
+            "\n## Ethereum harcaması, kaleme göre\n\n| Kalem | İşlem | Gas | Ücret ({unit}) | USD | Dahil edilme (ort.) |\n|---|---:|---:|---:|---:|---:|"
+        );
+        for row in eth_part_rows(sp, '.') {
+            let _ = writeln!(m, "| {} |", row.map(|c| cell(&c)).join(" | "));
+        }
+        let _ = writeln!(
+            m,
+            "\n## Ethereum işlemleri\n\n| # | Tür | Gas | Gas fiyatı (gwei) | Ücret ({unit}) | USD |\n|---:|---|---:|---:|---:|---:|"
+        );
         for (n, t) in sp.transactions.iter().enumerate() {
             let fee = spending::eth(&t.fee_wei);
             let _ = writeln!(
@@ -857,7 +921,7 @@ pub fn summary_md(i: &Inputs, files: &[String]) -> String {
         let c = sp.costs(s.ballots_counted);
         let _ = writeln!(
             m,
-            "\n## Maliyet{}\n\n| | ETH | Turbo kredisi | USD (ETH) | USD (kredi) | USD |\n|---|---:|---:|---:|---:|---:|",
+            "\n## Maliyet{}\n\n| | {unit} | Turbo kredisi | USD (ETH) | USD (kredi) | USD |\n|---|---:|---:|---:|---:|---:|",
             if test {
                 " (test ağı: gerçek para değil; USD ana ağ kuruyla, tahmin)"
             } else {

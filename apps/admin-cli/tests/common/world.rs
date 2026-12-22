@@ -532,6 +532,7 @@ pub fn admin_api_config(
             e_devlet: trust.e_devlet.clone(),
             server: trust.server.clone(),
         },
+        sepolia_step_wei: 0,
         prices: admin_api::prices::Prices::off(),
         wallets: admin_api::wallets::Wallets::new(
             admin_api::wallets::Nodes {

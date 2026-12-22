@@ -396,9 +396,9 @@ Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabi
 İşin yazımları işle birlikte onaylanır ya da geri alınır. *İş:* PostgreSQL. *Karar:* Faz 3, "Teknik kararlar".
 
 ### `crates/db/tests/spending.rs`
-**Özet:** Oylamanın harcamaları: Ethereum işleminin ücreti bir kez kaydediliyor ve aynen okunuyor (bigint'i aşan tutarlar dahil); Arweave kredisi öğe türüne göre toplanıyor; kurala uymayan satırı veritabanı reddediyor.
+**Özet:** Oylamanın harcamaları: Ethereum işleminin ücreti bir kez kaydediliyor ve aynen okunuyor (bigint'i aşan tutarlar dahil); Arweave kredisi öğe türüne göre toplanıyor; kurala uymayan satırı veritabanı reddediyor; Sepolia sınırına verilen onay bir kez sayılıyor ve bekleyen yazımı kuyruğa geri koyuyor.
 
-Ücret gas × etkin gas fiyatına eşit olmak zorunda; yerel kopyanın (`anvil-fork`) işlemi ve veritabanında olmayan oylama kaydedilmez. *İş:* PostgreSQL. *Karar:* Faz 12, "Harcamaların kaydı".
+Ücret gas × etkin gas fiyatına eşit olmak zorunda; yerel kopyanın (`anvil-fork`) işlemi ve veritabanında olmayan oylama kaydedilmez. *İş:* PostgreSQL. *Karar:* Faz 12, "Harcamaların kaydı"; Faz 14, "Sepolia harcama sınırı".
 
 ### `crates/db/tests/uniqueness.rs`
 **Özet:** Tekillik: C_e oylama başına bir kez kabul, N_e bir kez sayılıyor, izin bir kez saklanıyor, kimlik başına tek etkin kayıt, Arweave öğesi bir kez var.
@@ -694,7 +694,7 @@ panel grup boyutu seçemez. Sözleşme ya da hesap bilinmiyorsa neyin eksik oldu
 yayımlamaz. *İş:* PostgreSQL. *Karar:* Faz 10, "Yönetim API'si"; Faz 11b, "Cihaz, panel cevapları, devtool ve uçtan uca".
 
 ### `services/admin-api/tests/elections.rs`
-**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor; oylama raporu kaydedilen işlemleri, yüklemeleri ve toplamlarını veriyor, içinde N_e yok.
+**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor; oylama raporu kaydedilen işlemleri, yüklemeleri ve toplamlarını veriyor, içinde N_e yok; Sepolia harcama onayı yalnızca ekranda görülen sınır için ve bir kez geçerli, denetim kaydına yazılıyor.
 
 Canlı durum yalnızca toplamları söyler: N_e, oy satırının numarası ve oy hiçbir yanıtta yoktur. Sonuç
 dosyaları listeyle eşleştirilir; `..` ve kodlanmış yol ayırıcıları klasörün dışına çıkmaz. *İş:* PostgreSQL.
@@ -803,7 +803,7 @@ Anahtar dosyası açıksa (0644), biçimi bozuksa ya da yoksa Sepolia hedefi kur
 koşuları dosyayı hiç okumaz. *İş:* Rust. *Karar:* Faz 7, S7.1; Faz 10, "Cüzdanlar"; Faz 13, "Cüzdan anahtarlarının yeri".
 
 ### `crates/chain/src/guard.rs`
-**Özet:** Ana ağ tavanlar sıfırken kapalı; bayrak, terminal ve yazılı "mainnet" olmadan çalışmıyor; Sepolia bayrakları sınırları yalnızca düşürüyor; bütçe ve fiyat tavanı hesabı.
+**Özet:** Ana ağ tavanlar sıfırken kapalı; bayrak, terminal ve yazılı "mainnet" olmadan çalışmıyor; Sepolia bayrakları sınırları yalnızca düşürüyor; bütçe ve fiyat tavanı hesabı; onaylanan sınır bütçenin yerine geçiyor ama fiyat tavanının geçmiyor, azami ücret (max fee) kalan sınırı aşamıyor.
 
 *İş:* Rust. *Karar:* Faz 7, "Bütçe".
 
@@ -828,12 +828,17 @@ koşuları dosyayı hiç okumaz. *İş:* Rust. *Karar:* Faz 7, S7.1; Faz 10, "C�
 Kayıtlı yanıt örnekleriyle; ağa çıkılmaz. *İş:* Rust.
 
 ### `crates/chain/tests/anvil.rs`
-**Özet:** Osaka ve Amsterdam kurallarında paket bayt bayt geri okunuyor; kesilen yazım sürüyor; yazarlar ayrık; bütçe ve tavan hiçbir şey göndermeden durduruyor; ana ağ korumaları ve `cast` imzası; iki N_e modu; fork önizlemesi kaynağa bir şey göndermiyor; kurumun son işlemleri sözleşme olaylarından, ücretleriyle bulunuyor.
+**Özet:** Osaka ve Amsterdam kurallarında paket bayt bayt geri okunuyor; kesilen yazım sürüyor; yazarlar ayrık; bütçe ve tavan hiçbir şey göndermeden durduruyor; eski olayları silen bir düğümde yarım yazım sürüyor; ana ağ korumaları ve `cast` imzası; iki N_e modu; fork önizlemesi kaynağa bir şey göndermiyor; kurumun son işlemleri sözleşme olaylarından, ücretleriyle bulunuyor.
 
 Her test kendi Anvil'ini açar; yalnızca Anvil'in açık test anahtarları kullanılır (ana ağ imza yolu için
 anahtar #1 geçici bir keystore'a aktarılır). Ana ağ testi chain id'si 1 olan yerel bir düğüme karşı
 çalışır: tavanlar sıfırken, bayraklar eksik ya da tavanı aşarken, terminal yokken ve "mainnet" yazılmadan
 blok numarası ve hiçbir hesabın nonce'u değişmez. *İş:* Zincir (`make test-chain`). *Karar:* Faz 7.
+
+### `services/aggregator/src/allow.rs`
+**Özet:** `aggregator run` Sepolia'ya yalnızca `--allow-sepolia` ile izinli başlıyor; yanlış yazılmış bayrak ve bilinmeyen N_e modu reddediliyor.
+
+*İş:* Rust. *Karar:* Faz 14, "Sepolia harcama sınırı".
 
 ### `services/aggregator/src/chain_cmd.rs`
 **Özet:** `aggregator chain` komut satırı: limitler tam okunuyor; yanlış yazılmış bayrak, eksik değer ve hatalı tutar reddediliyor.
@@ -853,7 +858,7 @@ Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gi
 "Birleştirici döngüsü".
 
 ### `services/aggregator/tests/worker.rs`
-**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor, paket ve iki grubun ispatı Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve anvil dışı ağ reddediliyor; bir BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor, ispatı tutmayan oy sayımı durduruyor, listeyle uyuşmayan imzalı sonuç zincire gitmiyor, ispatsız paket ve SHA-256(N_e) kaydı Anvil'e yazılıp geri okunuyor.
+**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor, paket ve iki grubun ispatı Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve ana ağ reddediliyor; Sepolia (yerel zincir) yazımı sınırda durup sahibinin onayını bekliyor, onaydan sonra sürüyor; yanıt vermeyen düğüm sınırı değiştirmeden yeniden deneniyor; bir BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor, ispatı tutmayan oy sayımı durduruyor, listeyle uyuşmayan imzalı sonuç zincire gitmiyor, ispatsız paket ve SHA-256(N_e) kaydı Anvil'e yazılıp geri okunuyor.
 
 Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
 tohumları (seed) kullanılır. Birleştirici yazdığı hesabın adresini yönetim API'si için bildirir. Loglarda hiçbir N_e görünmez. Sıfır oyda N_e kaydı zincire yazılmaz
@@ -1013,7 +1018,7 @@ yapılır. Sahte seçmenin cihazı, seçmen uygulamasının isteklerini, ispatla
 varsayılan olarak aktarıcı (OHTTP relay) üzerinden gider.
 
 ### `apps/devtool/src/args.rs`
-**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2), sepolia Faz 14'e kalıyor; seçenekler tam okunuyor (`--profile babybear8` dahil), yazım hataları, sınır dışı değerler ve BabyBear⁸'de grup boyutu reddediliyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
+**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2); seçenekler ve `estimate`'in listeleri tam okunuyor (`--profile babybear8` dahil), yazım hataları, sınır dışı değerler ve BabyBear⁸'de grup boyutu reddediliyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
 
 Kolaylıklar: aktarıcısız gönderim (`--direct`), beklemesiz istekler ve `TEST-` hesapları. Üretim
 profilleri gerçek seçmenler için tasarlanan sınırları korur. *İş:* Rust. *Karar:* Faz 8, "devtool".
@@ -1071,9 +1076,20 @@ Faz 12 kabulü). *İş:* Rust. *Karar:* Faz 8, "devtool"; Faz 12, "Deney raporla
 `run.json`'un alanları, okunan dosyalar ve seed'in neden hep `null` olduğu modül belgesinde. *İş:* Rust. *Karar:* Faz 12, "Deney raporları"; Faz 13, "Rapor ekleri".
 
 ### `apps/devtool/src/spending.rs`
-**Özet:** Harcama kaydının toplamları, ETH, kredi ve USD karşılıkları ve sayılan oy başına maliyet doğru; kredinin SOL karşılığı ve gas'ın ana ağ gas fiyatıyla karşılığı doğru; dosya gidiş-dönüş yapıyor, Faz 13'ten önceki dosya da okunuyor; yerel kur "tahmin" diye etiketleniyor.
+**Özet:** Harcama kaydının toplamları, ETH, kredi ve USD karşılıkları ve sayılan oy başına maliyet doğru; kredinin SOL karşılığı ve gas'ın ana ağ gas fiyatıyla karşılığı doğru; dosya gidiş-dönüş yapıyor, Faz 13'ten önceki dosya da okunuyor; yerel kur "tahmin" diye etiketleniyor; Ethereum harcaması paket, kayıt ve N_e listesi diye ayrılıyor.
 
 *İş:* Rust. *Karar:* Faz 12, "Harcamaların USD karşılığı", "Deney raporları".
+
+### `apps/devtool/src/estimate.rs`
+**Özet:** Sepolia tahmininin hesabı: yazımlar pakete, kayda ve N_e listesine ayrılıyor; paket yalnızca tek grupta büyüyor; metin her kalemi, harcama sınırını ve ana ağ karşılığını söylüyor.
+
+Tahminin kendisi yerel zincir kopyası ve ağ ister; bu testler istemez. *İş:* Rust. *Karar:* Faz 14, "Sepolia koşusu ve `anvil-fork`
+tahmini".
+
+### `apps/devtool/src/net.rs`
+**Özet:** İşlemlerin dahil edilme süresi, birleştiricinin metriğindeki toplam ve sayılardan türüne göre okunuyor.
+
+*İş:* Rust.
 
 ### `apps/devtool/src/paper.rs`
 **Özet:** `make report-paper`: her rapor klasörü bir sütun, her satırda her koşunun hücresi var; Faz 12'den önceki bir koşunun ölçülmeyen değerleri "–"; cihaz modeli, RAM, boyutlar (kB) ve ana ağ gas tahmini satırları var; aynı klasörler aynı metni veriyor.
@@ -1081,7 +1097,7 @@ Faz 12 kabulü). *İş:* Rust. *Karar:* Faz 8, "devtool"; Faz 12, "Deney raporla
 *İş:* Rust. *Karar:* Faz 12, "Deney raporları".
 
 ### `apps/devtool/tests/cli.rs`
-**Özet:** `devtool` programı hiçbir servise dokunmadan reddediyor: ana ağ profilleri ve sepolia çıkış kodu 2; geliştirme dışında (CI ayarları) aktarıcısız gönderim ve `TEST-` hesapları çıkış kodu 2; kullanım hataları çıkış kodu 2.
+**Özet:** `devtool` programı hiçbir servise dokunmadan reddediyor: ana ağ profilleri ve ayarla (`ETH_PROFILE`) uyuşmayan sepolia çıkış kodu 2, CI'da `estimate` çıkış kodu 1; geliştirme dışında (CI ayarları) aktarıcısız gönderim ve `TEST-` hesapları çıkış kodu 2; kullanım hataları çıkış kodu 2.
 
 `CI=true` ile `.env.ci` okunur; `.env` hiç açılmaz. *İş:* Rust.
 
@@ -1218,7 +1234,7 @@ Panelin ekranları. Yerel sunucusu ve imzalar `apps/admin-cli/tests/panel.rs`'te
 Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşürür. *İş:* Node.
 
 ### `apps/admin-web/test/overview.test.mjs`
-**Özet:** Ana sayfanın uyarıları tam zamanında çıkıyor ve okunamayan bakiye "sorun yok" sayılmıyor; arama büyük harfe ve Türkçe harflere takılmıyor; denetim kaydının sayfaları eksiksiz ve tekrarsız birleşiyor; zaman çizelgesi olanları ve kalan takvimi sırayla veriyor.
+**Özet:** Ana sayfanın uyarıları tam zamanında çıkıyor ve okunamayan bakiye "sorun yok" sayılmıyor; harcama sınırında bekleyen yazım kendi oylamasına götürüyor; arama büyük harfe ve Türkçe harflere takılmıyor; denetim kaydının sayfaları eksiksiz ve tekrarsız birleşiyor; zaman çizelgesi olanları ve kalan takvimi sırayla veriyor.
 
 Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
 
@@ -1238,7 +1254,7 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 *İş:* Node.
 
 ### `apps/admin-web/browser/screens.test.mjs`
-**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor.
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor.
 
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim

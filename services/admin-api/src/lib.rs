@@ -67,6 +67,8 @@ pub struct StateConfig {
     /// What the server adds to a draft.
     pub template: Template,
     pub wallets: Wallets,
+    /// `SEPOLIA_BUDGET_ETH` in wei: how much one approval adds to an election's Sepolia limit.
+    pub sepolia_step_wei: u128,
     /// USD rates of the election report.
     pub prices: Prices,
     /// Where the OHTTP gateway's signed key configuration is read, for its fingerprint.
@@ -85,6 +87,7 @@ pub struct AppState {
     pub session: SessionLimits,
     pub template: Template,
     pub wallets: Wallets,
+    pub sepolia_step_wei: u128,
     pub prices: Prices,
     pub ohttp_keys: OhttpKeys,
     pub results_dir: PathBuf,
@@ -103,6 +106,7 @@ impl AppState {
             session: config.session,
             template: config.template,
             wallets: config.wallets,
+            sepolia_step_wei: config.sepolia_step_wei,
             prices: config.prices,
             ohttp_keys: config.ohttp_keys,
             results_dir: config.results_dir,
@@ -154,6 +158,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/admin/elections/{election_id}/report",
             get(elections::report),
+        )
+        .route(
+            "/v1/admin/elections/{election_id}/allow-spending",
+            post(elections::allow_spending),
         )
         .route(
             "/v1/admin/elections/{election_id}/tally",

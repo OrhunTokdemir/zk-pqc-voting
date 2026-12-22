@@ -320,7 +320,18 @@ impl Job {
     /// `a-z`, `0-9`, `_`, starting with a letter): never a message that could carry request data.
     ///
     /// Waiting before the next attempt (back-off) is the worker's choice; the queue has no timestamps.
-    pub async fn retry(mut self, error_kind: &'static str) -> Result<Retry> {
+    pub async fn retry(self, error_kind: &'static str) -> Result<Retry> {
+        self.end_attempt(error_kind, MAX_ATTEMPTS).await
+    }
+
+    /// Like [`Job::retry`], but without another attempt: the job is marked `failed` at once and waits for the
+    /// administration ([`requeue`]). For a stop that trying again cannot change (a spending limit).
+    pub async fn stop(self, error_kind: &'static str) -> Result<()> {
+        self.end_attempt(error_kind, 0).await.map(drop)
+    }
+
+    /// Ends a failed attempt; the job is `failed` once `max_attempts` have failed.
+    async fn end_attempt(mut self, error_kind: &'static str, max_attempts: i32) -> Result<Retry> {
         if !is_error_kind(error_kind) {
             return Err(Error::Invalid(
                 "job error kind must be a lowercase word (a-z, 0-9, _)",
@@ -339,7 +350,7 @@ impl Job {
         )
         .bind(self.id)
         .bind(error_kind)
-        .bind(MAX_ATTEMPTS)
+        .bind(max_attempts)
         .fetch_one(&mut *self.tx)
         .await?;
         // Releases the row lock. If the job is not failed, the `jobs_notify_retry` trigger has queued a

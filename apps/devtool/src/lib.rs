@@ -25,6 +25,7 @@ pub mod args;
 pub mod arweave;
 pub mod charts;
 pub mod device;
+pub mod estimate;
 pub mod guest;
 pub mod limits;
 pub mod net;

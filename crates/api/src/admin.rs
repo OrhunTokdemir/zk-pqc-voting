@@ -258,6 +258,33 @@ pub struct ElectionDetail {
     pub commitments: SubmissionCounts,
     pub ballots: SubmissionCounts,
     pub publication: Publication,
+    /// What its result may spend on Sepolia. `None` until its first write there, and on every other network.
+    pub spending: Option<SpendingLimit>,
+}
+
+/// An election's spending limit on Sepolia (docs/decisions.md, "Sepolia harcama sınırı"). The writes stop
+/// before they would pass it and wait for an approval, here or on the terminal. Amounts are wei as decimal
+/// text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpendingLimit {
+    /// Allowed in total so far.
+    pub limit_wei: String,
+    /// Fees of its recorded Sepolia transactions.
+    pub spent_wei: String,
+    /// Only while the write waits for an approval: what the remaining writes are estimated to cost.
+    pub needed_wei: Option<String>,
+    /// How much one approval adds (`SEPOLIA_BUDGET_ETH`).
+    pub step_wei: String,
+}
+
+/// `POST /v1/admin/elections/{election_id}/allow-spending`: raises the limit by one step, and the waiting
+/// write goes on. **409** when the limit is no longer the one the person saw, or no write waits: one approval
+/// counts once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AllowSpendingRequest {
+    pub v: u16,
+    /// [`SpendingLimit::limit_wei`] as it was shown.
+    pub limit_wei: String,
 }
 
 /// `GET /v1/admin/elections/{election_id}/tally`. **403 until the election is closed**: nobody sees numbers

@@ -639,11 +639,18 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
   sorusundan önce, sınırda "devam?" sorusu.
 - [x] Sahte servislerle testler (`funding.test.mjs`); `make e2e` geçti. Gerçek turbo-dev koşusu proje sahibinin.
 
-**Ara PR: yazıcının iki bağımlılığı** — açıldı (PR #48).
+**Ara PR: yazıcının iki bağımlılığı** (bitti; PR #48)
 
 - [x] `bs58` 6.0.0 ve `arweave` 3.1.0 (Dependabot #26, #27); issue #2 ve #4 kısa notla kapatıldı.
 
-**2. PR: devtool'da Sepolia profili, `anvil-fork` tahmini ve onay** — sırada.
+**2. PR: devtool'da Sepolia profili, `anvil-fork` tahmini ve onay** (bitti; PR #49)
+
+- [x] `make estimate-sepolia`: yazımın kaleme göre gas'ı, SepoliaETH, USD ve ana ağ karşılığı; Sepolia'nın yerel kopyasında, salt okunur.
+- [x] `make e2e-sepolia VOTERS=64 NULLIFIERS=batch|slots`: tahmin, cüzdan, "sepolia" sözcüğü; sonuç Sepolia'dan bağımsız doğrulanır.
+- [x] Oylama başına harcama sınırı (göç `0010`): sınırda durur; terminalden ya da panelden bir adım daha izin verilir.
+- [x] Bütçe denetimleri taban ücret + bahşişle; eski olayları silen düğümde de süren yazım.
+- [x] Rapor: SepoliaETH, kaleme göre harcama ve dahil edilme süresi. Yerel zincirde uçtan uca prova.
+- Gerçek Sepolia koşuları proje sahibinindir (önce cüzdan `make setup-ui`, sonra `make deploy-contracts ARGS="--network sepolia"`).
 
 **3. PR: 64 / 256 / 1.024 oylu koşuların raporları ve S7.2** — sırada.
 

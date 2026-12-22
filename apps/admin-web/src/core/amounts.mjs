@@ -6,6 +6,8 @@
 /** Decimal places and name of each unit. */
 const UNITS = {
   ethereum: [18, 'ETH'],
+  // Sepolia's test money: never to be read as ETH.
+  sepolia: [18, 'SepoliaETH'],
   solana: [9, 'SOL'],
   arweave: [12, 'AR'],
   credit: [12, 'Turbo credits'],

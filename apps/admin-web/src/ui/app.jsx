@@ -131,7 +131,7 @@ function Screens() {
         {view.at === 'report' && <Report {...way} id={view.id} />}
         {view.at === 'wallets' && <Wallets />}
         {view.at === 'keys' && <Keys />}
-        {view.at === 'jobs' && <FailedJobs />}
+        {view.at === 'jobs' && <FailedJobs go={go} />}
       </div>
     </>
   );

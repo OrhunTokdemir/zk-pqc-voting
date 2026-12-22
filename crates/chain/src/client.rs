@@ -12,11 +12,12 @@ use std::time::{Duration, Instant};
 
 use alloy::network::TransactionBuilder;
 use alloy::primitives::{Address, B256, Bytes};
+use alloy::providers::utils::{Eip1559Estimation, Eip1559Estimator, eip1559_default_estimator};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::rpc::types::{TransactionReceipt, TransactionRequest};
 use alloy::signers::local::PrivateKeySigner;
 use alloy::transports::http::reqwest::Url;
-use alloy::transports::{RpcError, TransportErrorKind};
+use alloy::transports::{RpcError, TransportErrorKind, TransportResult};
 
 use crate::Error;
 use crate::cast::{CastSigner, Unsigned, Wallet};
@@ -144,6 +145,48 @@ impl Spent {
     }
 }
 
+/// What a receipt says ([`Chain::mined`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mined {
+    pub from: Address,
+    pub block: Option<u64>,
+    pub gas_used: u64,
+    /// Not reverted.
+    pub ok: bool,
+}
+
+/// Prices per gas, wei.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fees {
+    /// What a transaction pays if it is mined in the next block: that block's base fee and the tip.
+    pub price_wei: u128,
+    /// The tip offered to the block's builder: the median of what the cheapest fifth of transactions paid in the
+    /// last ten blocks (alloy's default). Where the base fee is almost nothing, as on Sepolia, it is nearly the
+    /// whole price, and many times what `eth_gasPrice` says.
+    pub tip_wei: u128,
+    /// The most to offer: room for the base fee to double.
+    pub max_fee_wei: u128,
+}
+
+/// The network's prices now, from `eth_feeHistory`.
+pub(crate) async fn fees_of(provider: &impl Provider) -> TransportResult<Fees> {
+    // The tip is alloy's choice; its "max fee" is replaced by base fee + tip, the price to expect.
+    let expected = Eip1559Estimator::new(|base: u128, rewards: &[Vec<u128>]| {
+        let tip = eip1559_default_estimator(base, rewards).max_priority_fee_per_gas;
+        Eip1559Estimation {
+            max_fee_per_gas: base.saturating_add(tip),
+            max_priority_fee_per_gas: tip,
+        }
+    });
+    let e = provider.estimate_eip1559_fees_with(expected).await?;
+    let base = e.max_fee_per_gas - e.max_priority_fee_per_gas;
+    Ok(Fees {
+        price_wei: e.max_fee_per_gas,
+        tip_wei: e.max_priority_fee_per_gas,
+        max_fee_wei: e.max_fee_per_gas.saturating_add(base),
+    })
+}
+
 impl Chain {
     /// Connects to the target's RPC with its signer (if any) and checks the chain id.
     pub async fn connect(target: &Target) -> Result<Self, Error> {
@@ -262,9 +305,44 @@ impl Chain {
         self.fork
     }
 
-    /// The node's current gas price (wei).
+    /// The profile this connection is labelled with (`anvil`, `sepolia`, …; `unknown` for a bare URL).
+    pub fn profile_name(&self) -> &'static str {
+        self.profile
+    }
+
+    /// What the next transaction would pay per gas, and what it may offer ([`Fees`]).
+    pub async fn fees(&self) -> Result<Fees, Error> {
+        fees_of(&self.provider).await.map_err(|e| self.rpc(e))
+    }
+
+    /// The node's current gas price (wei), for display. It holds the node's own suggested tip, which can be far
+    /// below the one that is really sent: costs are checked with [`Self::fees`].
     pub async fn gas_price(&self) -> Result<u128, Error> {
         self.provider.get_gas_price().await.map_err(|e| self.rpc(e))
+    }
+
+    /// The mined transaction `hash`, from its receipt; `None` when the node does not know one.
+    pub async fn mined(&self, hash: B256) -> Result<Option<Mined>, Error> {
+        let receipt = self.provider.get_transaction_receipt(hash).await;
+        Ok(receipt.map_err(|e| self.rpc(e))?.map(|r| Mined {
+            from: r.from,
+            block: r.block_number,
+            gas_used: r.gas_used,
+            ok: r.status(),
+        }))
+    }
+
+    /// How many of the sender's transactions wait to be mined. A write must not start then: the waiting one may
+    /// be part of an earlier attempt, and would be sent, and paid for, a second time.
+    pub async fn waiting_transactions(&self) -> Result<u64, Error> {
+        let from = self.sender()?;
+        let mined = self.provider.get_transaction_count(from).await;
+        let all = self.provider.get_transaction_count(from).pending().await;
+        let (mined, all) = (
+            mined.map_err(|e| self.rpc(e))?,
+            all.map_err(|e| self.rpc(e))?,
+        );
+        Ok(all.saturating_sub(mined))
     }
 
     /// The writer's address; an error when connected without a signer.
@@ -304,7 +382,8 @@ impl Chain {
     /// Sends one call after the policy's checks, waits for it to be mined and records its cost.
     ///
     /// The gas limit is the estimate plus 20 %, kept under the fork's per-transaction cap (an estimate
-    /// above the cap is refused). The fee is the node's suggestion, never above the policy's cap.
+    /// above the cap is refused). The fee is [`Self::fees`]', never above the policy's cap and never more than
+    /// its budget can pay for ([`Policy::max_fee`]).
     pub async fn send(
         &self,
         what: impl Into<String>,
@@ -325,23 +404,11 @@ impl Chain {
             }
             gas_limit = gas_limit.min(cap);
         }
-        let price = self
-            .provider
-            .get_gas_price()
-            .await
-            .map_err(|e| self.rpc(e))?;
-        policy.check_price(price)?;
-        policy.check_cost(estimate, price, spent.wei())?;
-        let fees = self
-            .provider
-            .estimate_eip1559_fees()
-            .await
-            .map_err(|e| self.rpc(e))?;
-        let mut max_fee = fees.max_fee_per_gas.max(price);
-        if let Some(cap) = policy.max_fee_wei {
-            max_fee = max_fee.min(cap);
-        }
-        let tip = fees.max_priority_fee_per_gas.min(max_fee);
+        let fees = self.fees().await?;
+        policy.check_price(fees.price_wei)?;
+        policy.check_cost(estimate, fees.price_wei, spent.wei())?;
+        let max_fee = policy.max_fee(fees.max_fee_wei, gas_limit, spent.wei());
+        let tip = fees.tip_wei.min(max_fee);
 
         let from = self.sender()?;
         let kind = tx_kind(&what);

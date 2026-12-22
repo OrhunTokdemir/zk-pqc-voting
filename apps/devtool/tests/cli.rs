@@ -42,10 +42,15 @@ fn there_is_no_main_network_profile() {
         ]),
         "no arweave-mainnet profile",
     );
+    // Sepolia only when the services are configured for it, which CI's settings never are.
     refused(
         &devtool(&["scenario", "full", "--voters", "8", "--eth", "sepolia"]),
-        "phase 14",
+        "ETH_PROFILE=anvil",
     );
+    // The estimate reads a live network: not in CI either (it is no usage error).
+    let out = devtool(&["estimate"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not in CI"));
 }
 
 #[test]

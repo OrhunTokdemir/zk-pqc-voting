@@ -75,6 +75,8 @@ pub struct ManifestSpec {
     /// BabyBear⁴ with its group size, or BabyBear⁸.
     pub proof_profile: ProofProfile,
     pub schedule: Schedule,
+    /// `anvil` or `sepolia` (args.rs), with that network's chain id.
+    pub ethereum: EthProfile,
     pub contracts: Vec<NamedAddress>,
     pub institution: EthAddress,
     pub arweave: ArweaveProfile,
@@ -104,7 +106,7 @@ fn picture(n: usize) -> Option<&'static [u8]> {
 ///
 /// Candidates are named "Aday 1", "Aday 2", …; a blank vote is always offered (the last choice). Voters
 /// must be at least 18 on the cutoff date and live in `province` (all fake voters do). The Ethereum
-/// part names the local Anvil (chain id 31337), the deployed contracts and the institution's account;
+/// part names the network (the local Anvil or Sepolia), the deployed contracts and the institution's account;
 /// the Arweave part names the profile and the publisher's Solana address. The three public keys let
 /// anyone check every later signature against this one document.
 pub fn manifest(spec: &ManifestSpec, keys: &Keys) -> Result<SignedManifest, String> {
@@ -130,8 +132,8 @@ pub fn manifest(spec: &ManifestSpec, keys: &Keys) -> Result<SignedManifest, Stri
         tree_depth: spec.tree_depth,
         proof_profile: spec.proof_profile,
         ethereum: EthereumSettings {
-            profile: EthProfile::Anvil,
-            chain_id: 31_337,
+            profile: spec.ethereum,
+            chain_id: spec.ethereum.allowed_chain_ids()[0],
             contracts: spec.contracts.clone(),
             institution_address: spec.institution,
         },

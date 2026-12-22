@@ -11,7 +11,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  DeployError, PUBLIC_SEPOLIA_RPC, checkCost, confirmOrRefuse, main, parseArgs, parseEstimate, plan,
+  DeployError, PUBLIC_SEPOLIA_RPC, checkCost, confirmOrRefuse, highestFee, main, parseArgs, parseEstimate, plan,
 } from '../deploy-contracts.mjs';
 import { NO_CI, WITH_CI, assertNoLeak, tempRoot } from './helpers.mjs';
 
@@ -124,6 +124,11 @@ test('budget and price cap stop the deployment before anything is sent', () => {
   assert.ok(Math.abs(checkCost(p, 5_000_000, 1e9) - 0.006) < 1e-12);
   assert.throws(() => checkCost(p, 5_000_000, 11e9), /above the cap/);
   assert.throws(() => checkCost(p, 10_000_000, 1e9), /above the budget/);
+  // The fee forge may offer: the cap, or less when the whole deployment at the cap would pass the budget.
+  assert.equal(highestFee({ budgetEth: 1, maxGwei: 10 }, 1_000_000), 10e9);
+  const fee = highestFee({ budgetEth: 0.1, maxGwei: 10 }, 9_425_623);
+  assert.ok(fee < 10e9 && fee * 9_425_623 * 1.3 <= 0.1 * 1e18, String(fee));
+  assert.equal(highestFee({ budgetEth: null, maxGwei: null }, 1_000_000), null);
   assert.equal(parseEstimate('...\nEstimated total gas used for script: 1234567\n...'), 1234567);
   assert.throws(() => parseEstimate('no estimate here'), DeployError);
   assert.throws(() => parseArgs(['--budgte', '1']), /unknown argument/);

@@ -37,8 +37,8 @@ async function open({ locale = 'tr-TR', link = true, change } = {}) {
   await context.clock.setFixedTime(NOW * 1000);
   page = await context.newPage();
   problems = [];
-  // A 401 or 403 answer is written to the console by the browser itself; the tests that cause one expect it.
-  page.on('console', (m) => m.type() === 'error' && !/status of 40[13]|status: 40[13]/.test(m.text()) && problems.push(m.text()));
+  // A 401, 403 or 409 answer is written to the console by the browser itself; the tests that cause one expect it.
+  page.on('console', (m) => m.type() === 'error' && !/status of 40[139]|status: 40[139]/.test(m.text()) && problems.push(m.text()));
   page.on('pageerror', (e) => problems.push(String(e)));
   await page.goto(`${fake.origin}/${link ? `#login=${TOKEN}` : ''}`);
 }
@@ -129,6 +129,44 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     await page.getByRole('button', { name: new RegExp(m.jobs.requeue) }).click();
     await text(m.jobs.none);
     assert.equal(sent('/v1/admin/jobs/42/requeue').length, 1);
+    clean();
+  });
+}
+
+for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
+  test(`a write that waits at its Sepolia limit goes on after one approval (${locale})`, async () => {
+    await open({ locale });
+    const [counting] = fake.world.elections.filter((e) => e.manifest.election_id === IDS.counting);
+    counting.manifest.ethereum.profile = 'sepolia';
+    counting.gates.result = 'signed';
+    counting.spending = { limit_wei: '100000000000000000', spent_wei: '98765432100000000', needed_wei: '45600000000000000', step_wei: '100000000000000000' };
+    fake.world.jobs.push({ id: 43, kind: 'chain_write', election_id: IDS.counting, attempts: 1, last_error: 'spending_limit' });
+    // The list of failed jobs leads to the approval and offers no new try for this one.
+    await button(m.app.jobs).click();
+    await button(m.jobs.at_limit).waitFor();
+    assert.equal(await page.getByRole('button', { name: new RegExp(m.jobs.requeue) }).count(), 1);
+    await button(m.jobs.at_limit).click();
+    await heading('Sayılan oylama');
+    const eth = (text) => `${locale === 'tr-TR' ? text.replace('.', ',') : text} SepoliaETH`;
+    for (const shown of ['0.1', '0.0987654…', '0.0456']) await page.getByRole('definition').getByText(eth(shown), { exact: true }).waitFor();
+    await text(m.next.publishing);
+    await picture('spending');
+    // Allowed on the terminal in the meantime: the click with the old number allows nothing, and says so.
+    const allow = page.locator('.notice', { hasText: m.spending.waits }).getByRole('button');
+    assert.equal(await allow.textContent(), m.spending.allow.replace('<step></step>', eth('0.1')));
+    counting.spending.limit_wei = '200000000000000000';
+    await allow.click();
+    await text(m.errors.conflict);
+    await page.getByRole('definition').getByText(eth('0.2'), { exact: true }).waitFor();
+    await allow.click();
+    await page.getByRole('definition').getByText(eth('0.3'), { exact: true }).waitFor();
+    assert.equal(await allow.count(), 0);
+    assert.deepEqual(sent(`/v1/admin/elections/${IDS.counting}/allow-spending`).map((r) => r.body.limit_wei), ['100000000000000000', '200000000000000000']);
+    // On Anvil there is no such section.
+    await button(m.app.elections).click();
+    await card('Süren oylama').click();
+    await page.getByRole('row', { name: m.turnout.voted }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: m.spending.title }).count(), 0);
     clean();
   });
 }

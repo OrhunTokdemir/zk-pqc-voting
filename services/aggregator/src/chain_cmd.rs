@@ -379,6 +379,42 @@ impl Paths {
     }
 }
 
+/// Why a command did not finish.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failed {
+    pub text: String,
+    /// Set when the writes that remain would pass the spending limit: their estimated cost, wei. What was sent
+    /// before that is on the chain and recorded.
+    pub over_limit: Option<u128>,
+}
+
+impl core::fmt::Display for Failed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl From<String> for Failed {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            over_limit: None,
+        }
+    }
+}
+
+impl From<zkv_chain::Error> for Failed {
+    fn from(e: zkv_chain::Error) -> Self {
+        Self {
+            text: e.to_string(),
+            over_limit: match e {
+                zkv_chain::Error::OverBudget { needed_wei, .. } => Some(needed_wei),
+                _ => None,
+            },
+        }
+    }
+}
+
 /// Runs a command. Messages for the operator go to `out`; errors come back as text. Records nothing in a
 /// database: [`run_recording`] does.
 pub async fn run(
@@ -388,7 +424,182 @@ pub async fn run(
     confirm: &mut dyn Confirm,
     out: &mut dyn Write,
 ) -> Result<(), String> {
-    run_recording(cmd, settings, paths, None, confirm, out).await
+    run_recording(cmd, settings, paths, None, confirm, out)
+        .await
+        .map_err(|e| e.text)
+}
+
+/// Writes the result folder `dir` to the network of `policy` within its limits: every check first, then the
+/// packet and the N_e list, then both read back from the chain and compared. See [`run_recording`] for `ledger`.
+pub async fn write(
+    policy: &Policy,
+    dir: &Path,
+    settings: &Settings,
+    paths: &Paths,
+    ledger: Option<&PgPool>,
+    confirm: &mut dyn Confirm,
+    out: &mut dyn Write,
+) -> Result<(), Failed> {
+    let io = |e: std::io::Error| Failed::from(e.to_string());
+    let err = Failed::from;
+    let network = policy.profile;
+    let folder = load_folder(dir)?;
+    let target = settings.target(network).map_err(err)?;
+    if folder.manifest.ethereum.chain_id != target.chain_id {
+        return Err(format!(
+            "the manifest is for chain {}, {} is chain {}",
+            folder.manifest.ethereum.chain_id,
+            network.as_str(),
+            target.chain_id
+        )
+        .into());
+    }
+    let chain = Chain::connect(&target).await.map_err(err)?;
+    let sender = chain.sender().map_err(err)?;
+    if sender.0.0 != folder.manifest.ethereum.institution_address.0 {
+        return Err(format!(
+            "the signer {sender} is not the manifest's institution address {}",
+            folder
+                .manifest
+                .ethereum
+                .institution_address
+                .to_checksummed()
+        )
+        .into());
+    }
+    let contracts = Contracts::load(
+        &paths.deployments,
+        target.chain_id,
+        settings.address_overrides,
+    )
+    .map_err(err)?;
+    contracts.check_code(&chain).await.map_err(err)?;
+    let waiting = chain.waiting_transactions().await.map_err(err)?;
+    if waiting > 0 {
+        return Err(format!(
+            "{waiting} transactions of {sender} still wait to be mined; nothing is sent before they are"
+        )
+        .into());
+    }
+    // The verifier reads the contracts the signed manifest names: they must be these.
+    for named in &folder.manifest.ethereum.contracts {
+        let ours = contracts
+            .named()
+            .into_iter()
+            .find(|(n, _)| *n == named.name);
+        if ours.map(|(_, a)| a.0.0) != Some(named.address.0) {
+            return Err(format!(
+                "the manifest's {} is {}, not the deployed contract",
+                named.name,
+                named.address.to_checksummed()
+            )
+            .into());
+        }
+    }
+
+    let packet_plan =
+        writer::plan_packet(&chain, &contracts, &folder.election, folder.packet.clone())
+            .await
+            .map_err(err)?;
+    let null_plan = match &folder.nullifiers {
+        Some(list) => Some(
+            writer::plan_nullifiers(
+                &chain,
+                &contracts,
+                &folder.election,
+                list,
+                settings.nullifier_mode,
+            )
+            .await
+            .map_err(err)?,
+        ),
+        None => None,
+    };
+    if let Some(block) = packet_plan.history_from {
+        // Public nodes drop old events; a chunk written before that block would be written, and paid for, again.
+        writeln!(
+            out,
+            "note: this node has no events before block {block}; of an earlier, interrupted write only what came \
+             later is found ({} of {} chunks)",
+            packet_plan.found.len(),
+            packet_plan.chunks.len()
+        )
+        .map_err(io)?;
+    }
+    let gas = packet_plan.gas() + null_plan.as_ref().map_or(0, |p| p.gas());
+    let txs = packet_plan.txs() + null_plan.as_ref().map_or(0, |p| p.txs());
+    if txs == 0 {
+        writeln!(out, "nothing to send: the chain already holds this result").map_err(io)?;
+    } else {
+        // The whole plan must fit before the first transaction ("Tahmin bütçeyi aşarsa iş hiç başlamaz").
+        let price = chain.fees().await.map_err(err)?.price_wei;
+        policy.check_price(price).map_err(err)?;
+        policy.check_cost(gas, price, 0).map_err(err)?;
+        let summary = format!(
+            "{} on chain {}: {} bytes in {} chunks, {}; {txs} transactions, ~{gas} gas at {} = ~{} \
+             (with 20% margin)",
+            network.as_str(),
+            target.chain_id,
+            folder.packet.len(),
+            packet_plan.chunks.len(),
+            folder
+                .nullifiers
+                .as_ref()
+                .map_or("no nullifiers".to_owned(), |n| format!(
+                    "{} nullifiers ({})",
+                    n.len(),
+                    settings.nullifier_mode.as_str()
+                )),
+            gwei(price),
+            eth(margin(u128::from(gas) * price)),
+        );
+        writeln!(out, "{summary}").map_err(io)?;
+        policy.confirm(&summary, confirm).map_err(err)?;
+        // What was mined is printed and recorded before an error is returned: it was paid for.
+        let mut spent = Spent::default();
+        let written =
+            writer::write_packet_into(&chain, &contracts, packet_plan, policy, &mut spent).await;
+        print_spent(out, "packet", &spent).map_err(io)?;
+        record(ledger, &folder.election, &spent, out)
+            .await
+            .map_err(io)?;
+        written.map_err(err)?;
+        if let Some(plan) = null_plan {
+            // One budget for both: the list gets what the packet left.
+            let policy = &policy.after(spent.wei());
+            let mut spent = Spent::default();
+            let written =
+                writer::write_nullifiers_into(&chain, &contracts, &plan, policy, &mut spent).await;
+            print_spent(out, "nullifiers", &spent).map_err(io)?;
+            record(ledger, &folder.election, &spent, out)
+                .await
+                .map_err(io)?;
+            written.map_err(err)?;
+        }
+    }
+    // Read back from the chain and compare.
+    let back = reader::read_packet(&chain, &contracts, sender, &folder.election)
+        .await
+        .map_err(err)?;
+    if back.bytes != folder.packet {
+        return Err(
+            "read back: the chain holds other bytes than the folder's packet"
+                .to_owned()
+                .into(),
+        );
+    }
+    if let Some(list) = &folder.nullifiers {
+        reader::verify_nullifiers(&chain, &contracts, sender, &folder.election, list)
+            .await
+            .map_err(err)?;
+    }
+    writeln!(
+        out,
+        "read back: identical (SHA-256 {})",
+        back.record.packetSha256
+    )
+    .map_err(io)?;
+    Ok(())
 }
 
 /// [`run`], and `write` records every mined transaction in `ledger`'s `chain_transactions` (the election's
@@ -402,153 +613,18 @@ pub async fn run_recording(
     ledger: Option<&PgPool>,
     confirm: &mut dyn Confirm,
     out: &mut dyn Write,
-) -> Result<(), String> {
-    let io = |e: std::io::Error| e.to_string();
-    let err = |e: zkv_chain::Error| e.to_string();
+) -> Result<(), Failed> {
+    let io = |e: std::io::Error| Failed::from(e.to_string());
+    let err = Failed::from;
     match cmd {
         Command::Write {
             network,
             flags,
             dir,
         } => {
-            // Everything that needs no network first: the policy, then the folder.
-            let policy = Policy::new(settings, network, flags).map_err(err)?;
-            let folder = load_folder(&dir)?;
-            let target = settings.target(network).map_err(err)?;
-            if folder.manifest.ethereum.chain_id != target.chain_id {
-                return Err(format!(
-                    "the manifest is for chain {}, {} is chain {}",
-                    folder.manifest.ethereum.chain_id,
-                    network.as_str(),
-                    target.chain_id
-                ));
-            }
-            let chain = Chain::connect(&target).await.map_err(err)?;
-            let sender = chain.sender().map_err(err)?;
-            if sender.0.0 != folder.manifest.ethereum.institution_address.0 {
-                return Err(format!(
-                    "the signer {sender} is not the manifest's institution address {}",
-                    folder
-                        .manifest
-                        .ethereum
-                        .institution_address
-                        .to_checksummed()
-                ));
-            }
-            let contracts = Contracts::load(
-                &paths.deployments,
-                target.chain_id,
-                settings.address_overrides,
-            )
-            .map_err(err)?;
-            contracts.check_code(&chain).await.map_err(err)?;
-            // The verifier reads the contracts the signed manifest names: they must be these.
-            for named in &folder.manifest.ethereum.contracts {
-                let ours = contracts
-                    .named()
-                    .into_iter()
-                    .find(|(n, _)| *n == named.name);
-                if ours.map(|(_, a)| a.0.0) != Some(named.address.0) {
-                    return Err(format!(
-                        "the manifest's {} is {}, not the deployed contract",
-                        named.name,
-                        named.address.to_checksummed()
-                    ));
-                }
-            }
-
-            let packet_plan =
-                writer::plan_packet(&chain, &contracts, &folder.election, folder.packet.clone())
-                    .await
-                    .map_err(err)?;
-            let null_plan = match &folder.nullifiers {
-                Some(list) => Some(
-                    writer::plan_nullifiers(
-                        &chain,
-                        &contracts,
-                        &folder.election,
-                        list,
-                        settings.nullifier_mode,
-                    )
-                    .await
-                    .map_err(err)?,
-                ),
-                None => None,
-            };
-            let gas = packet_plan.gas() + null_plan.as_ref().map_or(0, |p| p.gas());
-            let txs = packet_plan.txs() + null_plan.as_ref().map_or(0, |p| p.txs());
-            if txs == 0 {
-                writeln!(out, "nothing to send: the chain already holds this result")
-                    .map_err(io)?;
-            } else {
-                // The whole plan must fit before the first transaction ("Tahmin bütçeyi aşarsa iş hiç başlamaz").
-                let price = chain.gas_price().await.map_err(err)?;
-                policy.check_price(price).map_err(err)?;
-                policy.check_cost(gas, price, 0).map_err(err)?;
-                let summary = format!(
-                    "{} on chain {}: {} bytes in {} chunks, {}; {txs} transactions, ~{gas} gas at {} = ~{} \
-                     (with 20% margin)",
-                    network.as_str(),
-                    target.chain_id,
-                    folder.packet.len(),
-                    packet_plan.chunks.len(),
-                    folder
-                        .nullifiers
-                        .as_ref()
-                        .map_or("no nullifiers".to_owned(), |n| format!(
-                            "{} nullifiers ({})",
-                            n.len(),
-                            settings.nullifier_mode.as_str()
-                        )),
-                    gwei(price),
-                    eth(margin(u128::from(gas) * price)),
-                );
-                writeln!(out, "{summary}").map_err(io)?;
-                policy.confirm(&summary, confirm).map_err(err)?;
-                // What was mined is printed and recorded before an error is returned: it was paid for.
-                let mut spent = Spent::default();
-                let written =
-                    writer::write_packet_into(&chain, &contracts, packet_plan, &policy, &mut spent)
-                        .await;
-                print_spent(out, "packet", &spent).map_err(io)?;
-                record(ledger, &folder.election, &spent, out)
-                    .await
-                    .map_err(io)?;
-                written.map_err(err)?;
-                if let Some(plan) = null_plan {
-                    let mut spent = Spent::default();
-                    let written = writer::write_nullifiers_into(
-                        &chain, &contracts, &plan, &policy, &mut spent,
-                    )
-                    .await;
-                    print_spent(out, "nullifiers", &spent).map_err(io)?;
-                    record(ledger, &folder.election, &spent, out)
-                        .await
-                        .map_err(io)?;
-                    written.map_err(err)?;
-                }
-            }
-            // Read back from the chain and compare.
-            let back = reader::read_packet(&chain, &contracts, sender, &folder.election)
-                .await
-                .map_err(err)?;
-            if back.bytes != folder.packet {
-                return Err(
-                    "read back: the chain holds other bytes than the folder's packet".into(),
-                );
-            }
-            if let Some(list) = &folder.nullifiers {
-                reader::verify_nullifiers(&chain, &contracts, sender, &folder.election, list)
-                    .await
-                    .map_err(err)?;
-            }
-            writeln!(
-                out,
-                "read back: identical (SHA-256 {})",
-                back.record.packetSha256
-            )
-            .map_err(io)?;
-            Ok(())
+            // Everything that needs no network first: the policy, then (in `write`) the folder.
+            let policy = Policy::new(settings, network, flags)?;
+            write(&policy, &dir, settings, paths, ledger, confirm, out).await
         }
         Command::Read {
             network,

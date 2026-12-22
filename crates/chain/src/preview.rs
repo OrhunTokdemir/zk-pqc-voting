@@ -30,7 +30,7 @@ use zkv_core::ElectionId;
 use zkv_core::profile::EthProfile;
 
 use crate::Error;
-use crate::client::{Chain, Spent};
+use crate::client::{Chain, Spent, fees_of};
 use crate::contracts::{self, Contracts};
 use crate::guard::Policy;
 use crate::profile::{AddressOverrides, Fork, NullifierMode, is_loopback_http};
@@ -148,7 +148,7 @@ pub struct Report {
     pub fork: Fork,
     /// The block the copy starts from.
     pub block: u64,
-    /// The live network's gas price when the preview ran.
+    /// What a transaction paid per gas on the live network when the preview ran (base fee and tip).
     pub gas_price_wei: u128,
     /// Whether the contracts had to be deployed into the copy (not yet on the live network).
     pub deployed_fresh: bool,
@@ -167,47 +167,34 @@ impl Report {
     }
 }
 
-/// Runs the preview against `source`. A loopback source (a local Anvil, in tests) is accepted with any
-/// chain id and needs `rules`; otherwise the chain must be Sepolia or mainnet and its rules are known.
-pub async fn run(
-    source: &Secret,
-    rules: Option<Fork>,
-    req: PreviewInput<'_>,
-) -> Result<Report, Error> {
-    let redact = Redactor::for_url(source.expose());
-    let fwd = Forwarder::start(source.clone()).await?;
-    let live = ProviderBuilder::new().connect_http(
-        fwd.url()
-            .parse()
-            .map_err(|_| Error::Input("forwarder URL".into()))?,
-    );
-    let rpc = |e: alloy::transports::TransportError| Error::Rpc(redact.clean(&e.to_string()));
-    let chain_id = live.get_chain_id().await.map_err(rpc)?;
-    let block = live.get_block_number().await.map_err(rpc)?;
-    let gas_price_wei = live.get_gas_price().await.map_err(rpc)?;
-    let fork = match (rules, Fork::of_chain(chain_id)) {
-        (Some(f), _) if is_loopback_http(source.expose()) => f,
-        (_, Some(f))
-            if EthProfile::AnvilFork
-                .allowed_chain_ids()
-                .contains(&chain_id) =>
-        {
-            f
-        }
-        _ => {
-            return Err(Error::Refused(format!(
-                "anvil-fork copies Sepolia or mainnet, not chain {chain_id}"
-            )));
-        }
-    };
+/// A local Anvil to write on, with the contracts in place: a copy of a live network ([`Preview::of`]) or an
+/// empty chain ([`Preview::empty`]). Several elections can be written on one. Everything stops when it is
+/// dropped.
+pub struct Preview {
+    chain: Chain,
+    contracts: Contracts,
+    /// The copied network's chain id (Anvil's own for an empty chain).
+    pub chain_id: u64,
+    pub fork: Fork,
+    /// The block the copy starts from (0 for an empty chain).
+    pub block: u64,
+    /// What a transaction paid per gas on the live network when the copy was made, base fee and tip (0 for an
+    /// empty chain).
+    pub gas_price_wei: u128,
+    /// What deploying the contracts into the copy took; `None` when the network has them already.
+    pub deployment: Option<Spent>,
+    // Dropped in this order: Anvil first, then the forwarder it reads through.
+    _anvil: AnvilInstance,
+    _forwarder: Option<Forwarder>,
+}
 
-    // Starting Anvil blocks until it is ready, and it is only ready once it has fetched the fork block
-    // through the forwarder, which runs on this runtime: so start it on a blocking thread.
-    let builder = Anvil::new()
-        .fork(fwd.url())
-        .args(["--fork-block-number", &block.to_string()])
-        .args(["--hardfork", fork.as_str(), "--no-storage-caching"])
-        .timeout(120_000);
+/// Starts an Anvil on a blocking thread (it blocks until it answers) and connects its first test account.
+async fn local_chain(
+    builder: Anvil,
+    chain_id: u64,
+    fork: Fork,
+    redact: &Redactor,
+) -> Result<(AnvilInstance, Chain), Error> {
     let anvil: AnvilInstance = tokio::task::spawn_blocking(move || builder.try_spawn())
         .await
         .map_err(|e| Error::Input(format!("anvil: {e}")))?
@@ -216,31 +203,141 @@ pub async fn run(
     let local = Secret::new(anvil.endpoint());
     let chain = Chain::connect_with(&local, chain_id, fork, Some(key))
         .await?
-        .with_profile(zkv_core::profile::EthProfile::AnvilFork);
+        .with_profile(EthProfile::AnvilFork);
+    Ok((anvil, chain))
+}
 
-    let known = Contracts::load(req.deployments, chain_id, req.overrides).ok();
-    let (contracts, deployed_fresh) = match known {
-        Some(c) if c.check_code(&chain).await.is_ok() => (c, false),
-        _ => (contracts::deploy_all(&chain, req.artifacts).await?, true),
-    };
-    let policy = Policy::unlimited(EthProfile::AnvilFork);
-    let plan = writer::plan_packet(&chain, &contracts, req.election, req.packet).await?;
-    let packet = writer::write_packet(&chain, &contracts, plan, &policy).await?;
+impl Preview {
+    /// Copies `source`. A loopback source (a local Anvil, in tests) is accepted with any chain id and needs
+    /// `rules`; otherwise the chain must be Sepolia or mainnet and its rules are known. The contracts are those
+    /// of `deployments` when the network has them, else they are deployed into the copy from `artifacts`.
+    pub async fn of(
+        source: &Secret,
+        rules: Option<Fork>,
+        artifacts: &Path,
+        deployments: &Path,
+        overrides: AddressOverrides,
+    ) -> Result<Self, Error> {
+        let redact = Redactor::for_url(source.expose());
+        let fwd = Forwarder::start(source.clone()).await?;
+        let live = ProviderBuilder::new().connect_http(
+            fwd.url()
+                .parse()
+                .map_err(|_| Error::Input("forwarder URL".into()))?,
+        );
+        let rpc = |e: alloy::transports::TransportError| Error::Rpc(redact.clean(&e.to_string()));
+        let chain_id = live.get_chain_id().await.map_err(rpc)?;
+        let block = live.get_block_number().await.map_err(rpc)?;
+        let gas_price_wei = fees_of(&live).await.map_err(rpc)?.price_wei;
+        let fork = match (rules, Fork::of_chain(chain_id)) {
+            (Some(f), _) if is_loopback_http(source.expose()) => f,
+            (_, Some(f))
+                if EthProfile::AnvilFork
+                    .allowed_chain_ids()
+                    .contains(&chain_id) =>
+            {
+                f
+            }
+            _ => {
+                return Err(Error::Refused(format!(
+                    "anvil-fork copies Sepolia or mainnet, not chain {chain_id}"
+                )));
+            }
+        };
+        // Anvil is only ready once it has fetched the fork block through the forwarder, which runs on this
+        // runtime: another reason to start it on a blocking thread.
+        let builder = Anvil::new()
+            .fork(fwd.url())
+            .args(["--fork-block-number", &block.to_string()])
+            .args(["--hardfork", fork.as_str(), "--no-storage-caching"])
+            .timeout(120_000);
+        let (anvil, chain) = local_chain(builder, chain_id, fork, &redact).await?;
+        let known = Contracts::load(deployments, chain_id, overrides).ok();
+        let (contracts, deployment) = match known {
+            Some(c) if c.check_code(&chain).await.is_ok() => (c, None),
+            _ => {
+                let (c, spent) = contracts::deploy_all_spent(&chain, artifacts).await?;
+                (c, Some(spent))
+            }
+        };
+        Ok(Self {
+            chain,
+            contracts,
+            chain_id,
+            fork,
+            block,
+            gas_price_wei,
+            deployment,
+            _anvil: anvil,
+            _forwarder: Some(fwd),
+        })
+    }
+
+    /// An empty local chain under `fork`'s rules: gas figures without any network (what the same writes take
+    /// under mainnet's rules).
+    pub async fn empty(fork: Fork, artifacts: &Path) -> Result<Self, Error> {
+        // 60 M: enough for the largest transaction under both rules (a chunk under Amsterdam, ~38 M).
+        let builder = Anvil::new().args(["--hardfork", fork.as_str(), "--gas-limit", "60000000"]);
+        let redact = Redactor::for_url("");
+        let (anvil, chain) =
+            local_chain(builder, crate::profile::ANVIL_CHAIN_ID, fork, &redact).await?;
+        let (contracts, spent) = contracts::deploy_all_spent(&chain, artifacts).await?;
+        Ok(Self {
+            chain,
+            contracts,
+            chain_id: crate::profile::ANVIL_CHAIN_ID,
+            fork,
+            block: 0,
+            gas_price_wei: 0,
+            deployment: Some(spent),
+            _anvil: anvil,
+            _forwarder: None,
+        })
+    }
+
+    /// Writes `packet` for `election` on the copy: the chunks and the registration.
+    pub async fn write_packet(
+        &self,
+        election: &ElectionId,
+        packet: Vec<u8>,
+    ) -> Result<Spent, Error> {
+        let policy = Policy::unlimited(EthProfile::AnvilFork);
+        let plan = writer::plan_packet(&self.chain, &self.contracts, election, packet).await?;
+        writer::write_packet(&self.chain, &self.contracts, plan, &policy).await
+    }
+
+    /// Records `list` for `election` on the copy.
+    pub async fn write_nullifiers(
+        &self,
+        election: &ElectionId,
+        list: &[[u8; 32]],
+        mode: NullifierMode,
+    ) -> Result<Spent, Error> {
+        let policy = Policy::unlimited(EthProfile::AnvilFork);
+        let plan =
+            writer::plan_nullifiers(&self.chain, &self.contracts, election, list, mode).await?;
+        writer::write_nullifiers(&self.chain, &self.contracts, &plan, &policy).await
+    }
+}
+
+/// Runs the preview of one election against `source` ([`Preview::of`]).
+pub async fn run(
+    source: &Secret,
+    rules: Option<Fork>,
+    req: PreviewInput<'_>,
+) -> Result<Report, Error> {
+    let copy = Preview::of(source, rules, req.artifacts, req.deployments, req.overrides).await?;
+    let packet = copy.write_packet(req.election, req.packet).await?;
     let nullifiers = match req.nullifiers {
-        Some((list, mode)) => {
-            let plan =
-                writer::plan_nullifiers(&chain, &contracts, req.election, list, mode).await?;
-            writer::write_nullifiers(&chain, &contracts, &plan, &policy).await?
-        }
+        Some((list, mode)) => copy.write_nullifiers(req.election, list, mode).await?,
         None => Spent::default(),
     };
-    drop(anvil);
     Ok(Report {
-        chain_id,
-        fork,
-        block,
-        gas_price_wei,
-        deployed_fresh,
+        chain_id: copy.chain_id,
+        fork: copy.fork,
+        block: copy.block,
+        gas_price_wei: copy.gas_price_wei,
+        deployed_fresh: copy.deployment.is_some(),
         packet,
         nullifiers,
     })

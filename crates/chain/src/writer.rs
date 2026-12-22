@@ -9,7 +9,10 @@
 //!
 //! - packet: pointers already created for this writer and election are found from `PointerCreated` events
 //!   and kept only if their code is exactly `0x00 ‖ chunk`; the remaining chunks are written; a record that
-//!   already holds the same SHA-256 and length means the work is done.
+//!   already holds the same SHA-256 and length means the work is done. The events are searched from the newest
+//!   block back: public nodes drop old ones (the free Sepolia endpoint keeps about 10,000 blocks, 33 hours).
+//!   What is older than the node's history is not found, and its chunks would be written (and paid for) again:
+//!   the plan says so ([`PacketPlan::history_from`]) before anything is sent.
 //! - nullifiers: the list is sorted (byte order, i.e. as `uint256`); the registry's count, last value and
 //!   SHA-256 chain must match the list's first `count` entries; the rest is recorded, then closed.
 
@@ -21,6 +24,7 @@ use alloy::primitives::{Address, B256, Bytes, FixedBytes};
 use alloy::providers::Provider;
 use alloy::rpc::types::{Filter, TransactionRequest};
 use alloy::sol_types::{SolCall, SolEvent};
+use alloy::transports::{RpcError, TransportErrorKind};
 use sha2::{Digest, Sha256};
 use zkv_core::ElectionId;
 
@@ -111,6 +115,78 @@ pub(crate) async fn logs(
     Ok(out)
 }
 
+/// Whether the node refused because it no longer keeps the asked blocks' events (EIP-4444: code 4444, "pruned
+/// history unavailable"), as opposed to a failure that a later try may not have.
+fn history_gone(e: &RpcError<TransportErrorKind>) -> bool {
+    e.as_error_resp()
+        .is_some_and(|p| p.code == 4444 || p.message.contains("pruned"))
+}
+
+/// The smallest window asked again when a node has only the newer part of one.
+const MIN_WINDOW: u64 = 500;
+
+/// The events of `filter` in the window of at most [`LOG_WINDOW`] blocks that ends at `end` (not before
+/// `lowest`), and the block the window starts from. Public nodes drop old events: when the window reaches behind
+/// the node's history, its newer half is asked, and so on; `None` when the node has nothing (more than
+/// [`MIN_WINDOW`] blocks) before `end`. A node without the newest blocks' events (`end` = `latest`) is an error.
+pub(crate) async fn kept_window(
+    chain: &Chain,
+    filter: &Filter,
+    lowest: u64,
+    end: u64,
+    latest: u64,
+) -> Result<Option<(Vec<alloy::rpc::types::Log>, u64)>, Error> {
+    let mut start = end.saturating_sub(LOG_WINDOW - 1).max(lowest);
+    loop {
+        let window = filter.clone().from_block(start).to_block(end);
+        match chain.provider().get_logs(&window).await {
+            Ok(logs) => return Ok(Some((logs, start))),
+            Err(e) if history_gone(&e) && end - start >= MIN_WINDOW => {
+                start = end - (end - start) / 2;
+            }
+            Err(e) if history_gone(&e) && end < latest => return Ok(None),
+            Err(e) => return Err(chain.rpc(e)),
+        }
+    }
+}
+
+/// Like [`logs`], but from the latest block back to `from_block`, and content with what the node still has:
+/// when it no longer keeps the older events, the search ends there and the second value is the first block it
+/// answered for. `None` = the whole range was searched.
+async fn logs_kept(
+    chain: &Chain,
+    address: Address,
+    event: B256,
+    writer: Address,
+    key: FixedBytes<28>,
+    from_block: u64,
+) -> Result<(Vec<alloy::rpc::types::Log>, Option<u64>), Error> {
+    let latest = chain
+        .provider()
+        .get_block_number()
+        .await
+        .map_err(|e| chain.rpc(e))?;
+    let filter = Filter::new()
+        .address(address)
+        .event_signature(event)
+        .topic1(writer.into_word())
+        .topic2(election_topic(key));
+    let mut out = Vec::new();
+    let mut end = latest;
+    while from_block <= end {
+        let Some((found, start)) = kept_window(chain, &filter, from_block, end, latest).await?
+        else {
+            return Ok((out, Some(end + 1)));
+        };
+        out.extend(found);
+        if start == 0 {
+            break;
+        }
+        end = start - 1;
+    }
+    Ok((out, None))
+}
+
 // --- Packet ------------------------------------------------------------------------------------------
 
 /// What remains to write of one packet.
@@ -127,6 +203,9 @@ pub struct PacketPlan {
     pub batches: Vec<(Range<u32>, u64)>,
     /// Upper bound of the registration's gas; `None` when the same packet is already registered.
     pub register_gas: Option<u64>,
+    /// The first block whose events the node still had, when it no longer keeps all of them since the
+    /// deployment: chunks written before that block are not in `found`.
+    pub history_from: Option<u64>,
     bytes: Vec<u8>,
 }
 
@@ -185,6 +264,7 @@ pub async fn plan_packet(
         found: BTreeMap::new(),
         batches: Vec::new(),
         register_gas: None,
+        history_from: None,
         bytes: packet,
     };
 
@@ -208,7 +288,7 @@ pub async fn plan_packet(
     }
 
     // Pointers from an earlier, cut-off run.
-    let found = logs(
+    let (found, history_from) = logs_kept(
         chain,
         contracts.sstore2_store,
         ISSTORE2Store::PointerCreated::SIGNATURE_HASH,
@@ -217,6 +297,7 @@ pub async fn plan_packet(
         contracts.from_block,
     )
     .await?;
+    p.history_from = history_from;
     for log in found {
         let Ok(ev) = log.log_decode::<ISSTORE2Store::PointerCreated>() else {
             continue;

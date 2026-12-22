@@ -450,6 +450,7 @@ fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
         );
     };
     let est = if test { " (tahmin)" } else { "" };
+    let unit = spending::eth_unit(&s.eth);
     tile(
         &format!("Toplam USD{est}"),
         tables::sig_sep(c.total.usd(), 4, '\u{202f}'),
@@ -459,16 +460,38 @@ fn spending_section(h: &mut String, i: &Inputs, charts: &Charts) {
             &format!("Oy başına USD{est}"),
             tables::sig_sep(p.usd(), 4, '\u{202f}'),
         );
-        tile("Oy başına ETH", tables::sig_sep(p.eth, 4, '\u{202f}'));
+        tile(
+            &format!("Oy başına {unit}"),
+            tables::sig_sep(p.eth, 4, '\u{202f}'),
+        );
         tile(
             "Oy başına Turbo kredisi",
             tables::sig_sep(p.credits, 4, '\u{202f}'),
         );
     }
     h.push_str("</div>");
+    // The items (the packet on a line of its own), before the single transactions.
     let _ = write!(
         h,
-        "<h3>Ethereum işlemleri</h3><p class=\"sub\">Grafik: gas, işlem türüne göre toplam.</p><div class=\"grid2\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Gas fiyatı (gwei)</th><th class=\"n\">Ücret (ETH)</th></tr>",
+        "<h3>Ethereum harcaması, kaleme göre</h3><table><tr><th>Kalem</th><th class=\"n\">İşlem</th><th class=\"n\">Gas</th><th class=\"n\">Ücret ({unit})</th><th class=\"n\">USD{est}</th><th class=\"n\">Dahil edilme (ort.)</th></tr>"
+    );
+    let rows = tables::eth_part_rows(sp, '\u{202f}');
+    for (n, [name, cells @ ..]) in rows.iter().enumerate() {
+        let class = if n + 1 == rows.len() {
+            " class=\"total\""
+        } else {
+            ""
+        };
+        let _ = write!(h, "<tr{class}><td>{}</td>", esc(name));
+        for c in cells {
+            let _ = write!(h, "<td class=\"n\">{}</td>", esc(c));
+        }
+        h.push_str("</tr>");
+    }
+    h.push_str("</table>");
+    let _ = write!(
+        h,
+        "<h3>Ethereum işlemleri</h3><p class=\"sub\">Grafik: gas, işlem türüne göre toplam.</p><div class=\"stack\"><div>{}</div><table><tr><th>#</th><th>Tür</th><th class=\"n\">Gas</th><th class=\"n\">Gas fiyatı (gwei)</th><th class=\"n\">Ücret ({unit})</th></tr>",
         charts.get("gas").map_or("", String::as_str)
     );
     for (n, t) in sp.transactions.iter().enumerate() {
@@ -587,6 +610,7 @@ svg .val{fill:var(--text-primary)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
 .dot.ok{background:var(--good)} .dot.bad{background:var(--critical)}
 pre{white-space:pre-wrap;font-size:12px;color:var(--text-secondary);margin:0}
+.stack>div{max-width:640px;margin-bottom:12px}
 .hist{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:16px}
 @media print{.viz-root{background:#fff;padding:0}.card,.tile{border-color:#ddd}}
 "#;
@@ -959,6 +983,7 @@ pub(crate) mod tests {
             "summary.md",
             "report.html",
             "stages.csv",
+            "spending_items.csv",
             "phases.csv",
             "tally.csv",
             "refusals.csv",
@@ -1128,6 +1153,13 @@ pub(crate) mod tests {
         ));
         assert!(md.contains("Ethereum: bu koşunun gas'ı, ana ağın gas fiyatıyla"));
         assert!(file(&f, "report.html").contains("Toplam USD (tahmin)"));
+        // Its ETH has a name of its own, and the packet a line of its own, in both reports.
+        assert!(md.contains("| Sonuç paketi (SSTORE2) | 1 | 900.000 | 0,0009000 | 1,404 | – |"));
+        assert!(md.contains("Ücret (SepoliaETH)") && !md.contains("Ücret (ETH)"));
+        assert!(md.contains("| Toplam | 2 | 1.000.000 |"));
+        let page = file(&f, "report.html");
+        assert!(page.contains("Oy başına SepoliaETH") && page.contains("Sonuç paketi (SSTORE2)"));
+        assert!(!page.contains("Ücret (ETH)"));
         // On a main network itself: no estimate rows, no test-network note.
         i.summary.eth = "mainnet".into();
         i.summary.arweave = "arweave-mainnet".into();

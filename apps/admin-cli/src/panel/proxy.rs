@@ -89,6 +89,10 @@ pub(super) fn routes() -> Router<Arc<Panel>> {
             "/v1/admin/elections/{election_id}/tally",
             read_election!("/v1/admin/elections/", "/tally"),
         )
+        .route(
+            "/v1/admin/elections/{election_id}/allow-spending",
+            post(allow_spending),
+        )
         .route("/v1/admin/jobs/failed", read!("/v1/admin/jobs/failed"))
         .route("/v1/admin/jobs/{id}/requeue", post(requeue))
         .route("/v1/admin/wallets", read!("/v1/admin/wallets"))
@@ -121,6 +125,17 @@ async fn discard(
     body: Bytes,
 ) -> AppResult<Response> {
     let path = format!("/v1/admin/drafts/{}/discard", election(&id)?);
+    forward(&panel, &access, &path, Some(body)).await
+}
+
+/// One more step of spending on Sepolia for an election that waits at its limit (test money only).
+async fn allow_spending(
+    State(panel): State<Arc<Panel>>,
+    Extension(access): Extension<Access>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> AppResult<Response> {
+    let path = format!("/v1/admin/elections/{}/allow-spending", election(&id)?);
     forward(&panel, &access, &path, Some(body)).await
 }
 

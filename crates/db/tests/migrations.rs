@@ -86,6 +86,7 @@ async fn the_expected_tables_exist() {
             "jobs",
             "poll_responses",
             "results",
+            "spending_limits",
             "voting_trees",
             "wallets",
         ])

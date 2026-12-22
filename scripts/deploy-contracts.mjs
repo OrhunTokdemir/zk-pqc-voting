@@ -210,6 +210,21 @@ export function checkCost(p, gas, gasPriceWei) {
   return costEth;
 }
 
+/** Room for what forge adds to its gas estimate (its default multiplier is 130 %). */
+const FORGE_GAS_ROOM = 1.3;
+
+/**
+ * The highest price per gas forge may offer (`--with-gas-price`): the cap, but never so high that the whole
+ * deployment could pass the budget. The tip that is really paid can be far above what `cast gas-price` says (on
+ * Sepolia it is nearly the whole price), so the check before sending is not enough by itself. Null = no limit.
+ */
+export function highestFee(p, gas) {
+  const capWei = p.maxGwei === null ? Infinity : Math.floor(p.maxGwei * 1e9);
+  const budgetWei = p.budgetEth === null ? Infinity : Math.floor((p.budgetEth * 1e18) / (gas * FORGE_GAS_ROOM));
+  const wei = Math.min(capWei, budgetWei);
+  return Number.isFinite(wei) ? wei : null;
+}
+
 async function ask(question, input = process.stdin, output = process.stderr) {
   const rl = createInterface({ input, output });
   try {
@@ -251,12 +266,13 @@ export async function main(argv, { root, env = process.env, io = {} } = {}) {
   const priceWei = Number(exec('cast', ['gas-price', '--rpc-url', 'deploy']).trim());
   const costEth = checkCost(p, gas, priceWei);
   log(`deploy: ${p.network} (chain ${chainId}), ~${gas} gas at ${(priceWei / 1e9).toFixed(3)} gwei, ` +
-    `estimated ${costEth.toFixed(6)} ETH with a 20% margin${p.budgetEth !== null ? `, budget ${p.budgetEth} ETH` : ''}`);
+    `estimated ${costEth.toFixed(6)} ETH with a 20% margin${p.budgetEth !== null ? `, never more than the budget of ${p.budgetEth} ETH` : ''}`);
   await confirmOrRefuse(p, args, io);
 
-  // Each transaction waits for the previous one (--slow); the price cap is the highest fee forge may offer.
+  // Each transaction waits for the previous one (--slow).
   const send = [...script, ...p.signerArgs, '--broadcast', '--slow'];
-  if (p.maxGwei !== null) send.push('--with-gas-price', `${p.maxGwei}gwei`);
+  const fee = highestFee(p, gas);
+  if (fee !== null) send.push('--with-gas-price', String(fee));
   if (p.verify) send.push('--verify');
   exec('forge', send, { inherit: !io.quiet });
   log(`deploy: done; addresses in contracts/deployments/${chainId}.json`);

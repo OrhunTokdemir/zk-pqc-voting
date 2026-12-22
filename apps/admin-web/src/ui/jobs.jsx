@@ -4,11 +4,12 @@
 import { useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { ErrorNotice, Screen } from '../../../voter-web/src/ui/parts.jsx';
+import { atLimit } from '../core/overview.mjs';
 import { useLive, usePanel } from './panel.jsx';
 import { Loading } from './pieces.jsx';
 
 /** Work that failed as often as it may and waits for a decision. A proof check names its election only. */
-export function FailedJobs() {
+export function FailedJobs({ go }) {
   const t = useTranslations('jobs');
   const format = useFormatter();
   const { ask } = usePanel();
@@ -48,9 +49,16 @@ export function FailedJobs() {
                 <td className="number">{format.number(job.attempts)}</td>
                 <td><code>{job.last_error ?? '–'}</code></td>
                 <td>
-                  <button type="button" aria-label={`${t('requeue')}: ${job.id}`} onClick={() => requeue(job.id)}>
-                    {t('requeue')}
-                  </button>
+                  {atLimit(job) ? (
+                    // Trying again would stop at the same limit: the approval is on the election's screen.
+                    <button type="button" className="link" onClick={() => go({ at: 'election', id: job.election_id })}>
+                      {t('at_limit')}
+                    </button>
+                  ) : (
+                    <button type="button" aria-label={`${t('requeue')}: ${job.id}`} onClick={() => requeue(job.id)}>
+                      {t('requeue')}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

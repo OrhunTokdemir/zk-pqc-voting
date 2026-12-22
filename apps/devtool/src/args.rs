@@ -4,8 +4,9 @@
 //! anything runs.
 //!
 //! - **No main network.** devtool has no `mainnet` and no `arweave-mainnet` profile: asking for one is a
-//!   usage error (exit code 2), whatever the configuration says. Sepolia comes with phase 14's trial
-//!   runs; until then only `anvil` is accepted for Ethereum.
+//!   usage error (exit code 2), whatever the configuration says. For Ethereum it is `anvil`, or `sepolia` in
+//!   the project owner's own runs (scripts/e2e --sepolia: the estimate, the question and the spending limit are
+//!   there and in the aggregator; devtool itself sends no transaction).
 //! - **Single-machine conveniences only in development** (`APP_ENV=dev`): sending straight to the
 //!   services instead of through the relay (`--direct`), no random wait between a device's requests, and
 //!   opening `TEST-` accounts in the e-Devlet mock. Outside development devtool behaves like the voter
@@ -13,13 +14,15 @@
 
 use std::path::PathBuf;
 
+use zkv_chain::NullifierMode;
 use zkv_core::profile::{ArweaveProfile, EthProfile};
 
 pub const USAGE: &str = "usage:
   devtool scenario full --voters N [options]
       --direct                 send to the services directly instead of through the relay (dev only)
       --concurrency K          proofs at once (default: from the cores and free memory)
-      --eth anvil              Ethereum profile (devtool has no mainnet profile; sepolia: phase 14)
+      --eth anvil|sepolia      Ethereum profile (devtool has no mainnet profile; sepolia: the owner's own runs
+                               only, started by scripts/e2e --sepolia)
       --arweave arlocal|turbo-dev
                                Arweave profile of the election (turbo-dev: the owner's own runs only)
       --distribution W,W,..    vote shares per choice, candidates then the blank vote (default even)
@@ -42,6 +45,10 @@ pub const USAGE: &str = "usage:
                                (30 to 3600); the guest may take part or not
       --out DIR                run folder (default data/devtool/runs/<election id>)
       --report                 also write the experiment report under reports/ (as devtool report does)
+  devtool estimate [--voters N,N,..] [--profile babybear4,babybear8] [--nullifiers batch,slots] [--json FILE]
+                               what writing such elections to Sepolia takes (gas, SepoliaETH, USD) by part, and
+                               on mainnet: every write on a local copy of Sepolia (anvil-fork), nothing sent
+                               (default: 64 voters, babybear4, batch)
   devtool report <run folder> [--out DIR]
                                the experiment report of a run: summary.md, CSV files, SVG charts and
                                report.html from summary.json, timings.csv, run.json, spending.json (and
@@ -64,6 +71,7 @@ pub const EXIT_USAGE: u8 = 2;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Scenario(Scenario),
+    Estimate(Estimate),
     Report {
         dir: PathBuf,
         out: Option<PathBuf>,
@@ -76,6 +84,16 @@ pub enum Command {
     VerifierConfig {
         out: PathBuf,
     },
+}
+
+/// `estimate`: every combination of the three lists is one case.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Estimate {
+    pub voters: Vec<usize>,
+    pub profiles: Vec<Profile>,
+    pub nullifiers: Vec<NullifierMode>,
+    /// The figures as JSON, besides the text on standard output.
+    pub json: Option<PathBuf>,
 }
 
 /// `voter-config`.
@@ -97,7 +115,7 @@ pub struct Scenario {
     pub direct: bool,
     /// Proofs at once; `None` = from the cores and free memory (limits.rs).
     pub concurrency: Option<usize>,
-    /// Always `anvil` (the parser refuses every other profile).
+    /// `anvil`, or `sepolia` (the parser refuses every other profile).
     pub eth: EthProfile,
     /// `None` = the writer's configured profile (arlocal or turbo-dev).
     pub arweave: Option<ArweaveProfile>,
@@ -137,6 +155,24 @@ pub enum Profile {
     BabyBear8,
 }
 
+impl Profile {
+    /// As `--profile` names it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BabyBear4 => "babybear4",
+            Self::BabyBear8 => "babybear8",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "babybear4" => Ok(Self::BabyBear4),
+            "babybear8" => Ok(Self::BabyBear8),
+            _ => Err("--profile: babybear4 or babybear8".into()),
+        }
+    }
+}
+
 /// Shares of fake voters who misbehave, each in one way (docs/TESTS.md, devtool).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Injections {
@@ -172,6 +208,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let mut it = args.iter().map(String::as_str);
     match (it.next(), it.next()) {
         (Some("scenario"), Some("full")) => parse_scenario(it.collect()).map(Command::Scenario),
+        (Some("estimate"), first) => {
+            parse_estimate(first.into_iter().chain(it).collect()).map(Command::Estimate)
+        }
         (Some("report"), Some(dir)) if !dir.starts_with("--") => {
             match (it.next(), it.next(), it.next()) {
                 (None, _, _) => Ok(Command::Report {
@@ -215,6 +254,47 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         },
         _ => Err("unknown command".into()),
     }
+}
+
+/// Parses `estimate`'s options. An empty entry or one named twice is an error, like every other typo.
+fn parse_estimate(args: Vec<&str>) -> Result<Estimate, String> {
+    fn list<T: PartialEq>(
+        flag: &str,
+        value: &str,
+        one: impl Fn(&str) -> Result<T, String>,
+    ) -> Result<Vec<T>, String> {
+        let mut out = Vec::new();
+        for part in value.split(',') {
+            let item = one(part)?;
+            if out.contains(&item) {
+                return Err(format!("{flag}: {part} twice"));
+            }
+            out.push(item);
+        }
+        Ok(out)
+    }
+    let mut e = Estimate {
+        voters: vec![64],
+        profiles: vec![Profile::BabyBear4],
+        nullifiers: vec![NullifierMode::Batch],
+        json: None,
+    };
+    let mut it = args.into_iter();
+    while let Some(flag) = it.next() {
+        let value = it.next().ok_or_else(|| format!("{flag}: missing value"))?;
+        match flag {
+            "--voters" => e.voters = list(flag, value, |v| number(flag, v, 1, MAX_VOTERS))?,
+            "--profile" => e.profiles = list(flag, value, Profile::parse)?,
+            "--nullifiers" => {
+                e.nullifiers = list(flag, value, |v| {
+                    NullifierMode::parse(v).ok_or_else(|| "--nullifiers: batch or slots".to_owned())
+                })?;
+            }
+            "--json" => e.json = Some(PathBuf::from(value)),
+            _ => return Err(format!("unknown option {flag}")),
+        }
+    }
+    Ok(e)
 }
 
 /// Parses `voter-config`'s options.
@@ -291,13 +371,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
             "--arweave" => s.arweave = Some(arweave_profile(value)?),
             "--distribution" => s.distribution = Some(distribution(value)?),
             "--candidates" => s.candidates = number(flag, value, 1, 8)?,
-            "--profile" => {
-                s.profile = match value {
-                    "babybear4" => Profile::BabyBear4,
-                    "babybear8" => Profile::BabyBear8,
-                    _ => return Err("--profile: babybear4 or babybear8".into()),
-                }
-            }
+            "--profile" => s.profile = Profile::parse(value)?,
             "--group-size" => {
                 group_size_given = true;
                 let g = number(flag, value, 2, 32)?;
@@ -389,12 +463,11 @@ fn distribution(value: &str) -> Result<Vec<f64>, String> {
     Ok(weights.into_iter().map(|w| w / sum).collect())
 }
 
-/// The Ethereum profiles devtool accepts: anvil only (no mainnet profile at all; Sepolia: phase 14).
+/// The Ethereum profiles devtool accepts: anvil and sepolia (no mainnet profile at all).
 pub fn eth_profile(value: &str) -> Result<EthProfile, String> {
     match value.parse::<EthProfile>().ok() {
-        Some(EthProfile::Anvil) => Ok(EthProfile::Anvil),
+        Some(p @ (EthProfile::Anvil | EthProfile::Sepolia)) => Ok(p),
         Some(EthProfile::Mainnet) => Err("devtool has no mainnet profile".into()),
-        Some(EthProfile::Sepolia) => Err("sepolia runs come with phase 14; use anvil".into()),
         Some(EthProfile::AnvilFork) => Err("anvil-fork is a preview only; use anvil".into()),
         None => Err(format!("unknown Ethereum profile {value:?}")),
     }
@@ -473,7 +546,12 @@ mod tests {
                 .unwrap_err()
                 .contains("no arweave-mainnet")
         );
-        assert!(scenario("--voters 8 --eth sepolia").is_err());
+        assert_eq!(
+            scenario("--voters 8 --eth sepolia").unwrap().eth,
+            EthProfile::Sepolia
+        );
+        // Never by default.
+        assert_eq!(scenario("--voters 8").unwrap().eth, EthProfile::Anvil);
         assert!(scenario("--voters 8 --eth anvil-fork").is_err());
         assert!(scenario("--voters 8 --eth main").is_err());
         let s = scenario("--voters 8 --eth anvil --arweave turbo-dev").unwrap();
@@ -530,6 +608,41 @@ mod tests {
             }
         );
         assert!(scenario("--voters 8 --report").unwrap().report);
+    }
+
+    #[test]
+    fn an_estimate_takes_lists() {
+        let estimate = |s: &str| match parse(&args(&format!("estimate {s}"))) {
+            Ok(Command::Estimate(e)) => Ok(e),
+            Ok(other) => panic!("{other:?}"),
+            Err(e) => Err(e),
+        };
+        let e = estimate("").unwrap();
+        assert_eq!((e.voters, e.json), (vec![64], None));
+        assert_eq!(e.nullifiers, vec![NullifierMode::Batch]);
+        let e = estimate(
+            "--voters 64,256,1024 --profile babybear4,babybear8 --nullifiers slots,batch --json x",
+        )
+        .unwrap();
+        assert_eq!(e.voters, vec![64, 256, 1024]);
+        assert_eq!(e.profiles, vec![Profile::BabyBear4, Profile::BabyBear8]);
+        assert_eq!(
+            e.nullifiers,
+            vec![NullifierMode::Slots, NullifierMode::Batch]
+        );
+        assert_eq!(e.json, Some(PathBuf::from("x")));
+        for bad in [
+            "--voters 0",
+            "--voters 64,",
+            "--voters 64,64",
+            "--voters 2048",
+            "--profile babybear16",
+            "--nullifiers both",
+            "--json",
+            "--eth mainnet",
+        ] {
+            assert!(estimate(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

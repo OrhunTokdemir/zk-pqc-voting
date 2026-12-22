@@ -112,7 +112,17 @@
     "voting": "Voting is open until <time></time>. Nothing to do now.",
     "counting": "Voting is closed. The proofs are being combined; then you sign the result.",
     "sign_result": "The result is ready. Check and sign it to announce it.",
+    "publishing": "The result is signed. It is being written to Ethereum and Arweave; after that it is announced.",
     "final": "The election is finished and its result is announced."
+  },
+  "spending": {
+    "title": "Spending on Sepolia",
+    "limit": "Allowed",
+    "spent": "Spent",
+    "needed": "Estimate for the remaining writes",
+    "waits": "The write waits for your approval",
+    "text": "Writing the result to Ethereum stopped at its spending limit. What is written stays; if you approve, it goes on from there. The estimate includes a margin of 20%. SepoliaETH is test money, not real money.",
+    "allow": "Allow <step></step> more"
   },
   "gates": {
     "title": "Signatures",
@@ -287,6 +297,7 @@
     "last_error": "Last error",
     "action": "Decision",
     "requeue": "Try again",
+    "at_limit": "Open the spending approval",
     "kind_verify_commitment": "Commitment check",
     "kind_verify_ballot": "Ballot proof check",
     "kind_arweave_upload": "Upload to Arweave",
@@ -421,6 +432,7 @@
     "alert_cutoff": "Registration for “{name}” closes soon: <time></time>.",
     "alert_wallet_low": "{role}: the balance is below the warning level. Top it up before publishing stops.",
     "alert_wallet_unread": "{role}: the balance cannot be read; whether it suffices is not known right now.",
+    "alert_spending": "“{name}”: writing the result to Ethereum stopped at its spending limit and waits for your approval.",
     "alert_jobs": "{count, plural, one {# job has} other {# jobs have}} failed and wait for your decision.",
     "go_draft": "Open the draft",
     "go_election": "Open the election",
@@ -453,6 +465,7 @@
     "action_create_draft": "Draft created",
     "action_discard_draft": "Draft deleted",
     "action_requeue_job": "Failed job tried again",
+    "action_allow_spending": "More spending on Sepolia allowed",
     "action_publish_election": "Manifest signed, election published",
     "action_end_preparation": "Early end of the preparation signed",
     "action_sign_voting_root": "Voting root signed",
