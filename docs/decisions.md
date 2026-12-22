@@ -2876,3 +2876,20 @@ Claude komutu ve tahmini hazırlar. Ana ağ komutlarını yalnızca proje sahibi
   her kalemin ortalama dahil edilme süresi (gönderimden makbuza) yanındadır.
 - **Prova:** bütün akış, zincir kimliği 11155111 olan yerel bir Anvil'e karşı Anvil'in açık test anahtarıyla koşuldu (8 seçmen, `slots`, sınır
   bilerek küçük): yazım sınırda durdu, onaydan sonra sürdü, bağımsız doğrulayıcı VALID dedi. Gerçek Sepolia'ya işlem gönderilmedi.
+
+### PR sırası: işçi ve Postgres, raporlardan önce — karar (kullanıcı, 2026-12-22)
+- **Bağlam:** 3. PR (64 / 256 / 1.024 oylu koşuların raporları ve S7.2) proje sahibinin Sepolia ve turbo-dev koşularını bekliyor.
+- **Karar: 4. PR (işçinin eşzamanlılığı ve Postgres'in ayarı) önce yapılır.** Değerler yerelde, Anvil ve ArLocal'la ölçülerek seçilir ve
+  proje sahibinin gerçek ağ koşularıyla 3. PR'da doğrulanır; o zamana kadar geçicidir.
+
+### Çelişen dört kural — soru (kullanıcı, 2026-12-22)
+- **`target/debug` 30 GB'ı aşınca** (CLAUDE.md "önce sorulur" diyordu, 2026-12-17'deki istek birikmesine izin vermemekti) — seçenekler:
+  sormadan temizle ve haber ver (önerilen) · her seferinde sor. **Karar: sormadan temizle, haber ver.** Yalnızca `target/debug`, derleme
+  yokken.
+- **BlueOak-1.0.0** (Faz 0'dan beri `scripts/licenses.mjs` ve `deny.toml`'da izinli, belgelerde eksikti) — seçenekler: belgelere ekle
+  (önerilen) · ekleme. **Karar: CLAUDE.md ve CONTRIBUTING.md'ye eklendi.** Denetimler değişmedi.
+- **`.env.ci` ve `.env.e2e`'nin okunması** (proje sahibinin genel kuralı `.env.*`'ı yasaklıyor, projenin kuralı `.env.ci`'ye izin
+  veriyordu) — seçenekler: bu projede ikisi de serbest (önerilen) · genel kurala da yaz · her seferinde sor. **Karar: bu projede ikisi de
+  serbest.** Repodadırlar ve sır içermezler (`scripts/test/env-files.test.mjs`); genel kural dosyası değişmez.
+- **`make doctor`** — seçenekler: her seferinde sor (önerilen) · yalnızca ilk seferde · her oturumda bir kez. **Karar: her seferinde
+  sorulur.** Değer basmaz, ama `.env`'i ve sır dosyalarını açar.

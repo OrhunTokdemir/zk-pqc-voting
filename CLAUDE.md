@@ -16,14 +16,16 @@ kural kazanır; durumu kullanıcıya söyle.
   benzerleri dahil. Bir izin bir sonrakine geçmez.
 - **Dolaylı yoldan da açığa çıkarma:** `env`, `printenv`, `set`, `export -p`, `docker compose config`,
   `docker inspect`, `set -x` içeren betikler, `.env`'i yükleyip değer yazdıran her komut yasak.
-- Bir sırrın ayarlı olup olmadığını yalnızca `make doctor` ile öğren (değer basmaz). İlk çalıştırmadan önce sor.
+- Bir sırrın ayarlı olup olmadığını yalnızca `make doctor` ile öğren (değer basmaz, ama sır dosyalarını açar). Her
+  çalıştırmadan önce sor.
 - Kullanıcıdan sohbette sır isteme. Sohbete sır yapıştırılırsa kullanma, uyar, anahtarı değiştirmesini öner.
 - Sırları koda, teste, loga, commit'e, Docker imajına, CI'a, komut satırı argümanına koyma (argümanlar `ps`
   ve kabuk geçmişinde görünür). Sırlar ortam değişkeni ya da dosya yolu ile verilir.
 - Testler gerçek sır istemez: Anvil'in açık test anahtarları, ArLocal, `make keys-dev` ile üretilen
   geliştirme anahtarları kullanılır.
 - Serbestçe okunabilir: ispatlar, test vektörleri, açık anahtarlar, adresler, raporlar, `.env.example`,
-  `.env.ci`, kaynak kod.
+  `.env.ci`, `.env.e2e`, kaynak kod. `.env.ci` ve `.env.e2e` repodadır ve sır içermez (testle denetlenir); proje
+  sahibi bu ikisine, kendi genel kuralındaki `.env.*` yasağından açıkça istisna tanıdı.
 
 ## 2. Para harcayan ve geri alınamayan işlemler
 
@@ -65,13 +67,15 @@ kural kazanır; durumu kullanıcıya söyle.
 - Doğrulamadan "çalışıyor" deme. Bir API'nin varlığını, sürümünü ya da davranışını bilmiyorsan belgesine ya
   da koduna bak.
 - Bağımlılık lisans izin listesi: MIT, Apache-2.0, BSD-2/3-Clause, ISC, 0BSD, Unlicense, CC0-1.0, Zlib,
-  Unicode-3.0, MPL-2.0. GPL/LGPL yalnızca `services/arweave-writer` içinde, Turbo SDK zinciri üzerinden.
-  Adıyla iki istisna (Next.js ile gelir, yayımlanan çıktıda yoktur): `caniuse-lite` (CC-BY-4.0) ve `sharp`'ın
+  Unicode-3.0, MPL-2.0, BlueOak-1.0.0. GPL/LGPL yalnızca `services/arweave-writer` içinde, Turbo SDK zinciri
+  üzerinden. Adıyla iki istisna (Next.js ile gelir, yayımlanan çıktıda yoktur): `caniuse-lite` (CC-BY-4.0) ve `sharp`'ın
   libvips dosyaları (LGPL-3.0-or-later).
 
 ## 5. Komutlar
 
 `make help` bütün hedefleri listeler. Sık kullanılanlar: `make hooks` (git kancaları), `make keys-dev`
 (geliştirme anahtarları), `make dev` (Postgres + Anvil + ArLocal), `make test`, `make test-db` (Postgres
-testleri), `make ci-local`, `make check-workflows`. `make doctor`, `make db-reset` ve `make clean-debug`
-(`target/debug`'ı siler) önce sorulur. Ağır derlemeden önce `make disk-check` ile boş yere bakılır.
+testleri), `make ci-local`, `make check-workflows`. `make doctor` ve `make db-reset` her seferinde önce sorulur.
+Ağır derlemeden önce `make disk-check` ile boş yere bakılır. `target/debug` 30 GB'ı aşarsa, derleme yokken,
+sormadan silinir (`cargo clean --profile dev`; `make clean-debug`'ın yaptığı) ve kullanıcıya ne kadar yer açıldığı
+söylenir. `target/` altındaki başka her şey için önce sorulur.

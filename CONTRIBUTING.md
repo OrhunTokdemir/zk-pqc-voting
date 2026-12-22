@@ -27,7 +27,7 @@ Bu, mesajın sonuna `Signed-off-by: Ad Soyad <e-posta>` satırını ekler.
   kütüphanesi önermeden önce bir issue açın; onaylı liste `docs/decisions.md`'dedir.
 - **Lisans başlığı:** Her kaynak dosya `SPDX-License-Identifier: MIT OR Apache-2.0` satırıyla başlar.
 - **Bağımlılık lisansları:** MIT, Apache-2.0, BSD-2/3-Clause, ISC, 0BSD, Unlicense, CC0-1.0, Zlib,
-  Unicode-3.0, MPL-2.0. GPL/LGPL yalnızca `services/arweave-writer` içinde, Turbo SDK zinciri üzerinden.
+  Unicode-3.0, MPL-2.0, BlueOak-1.0.0. GPL/LGPL yalnızca `services/arweave-writer` içinde, Turbo SDK zinciri üzerinden.
 - **Dil:** Kod, tanımlayıcılar ve commit mesajları İngilizce; belgeler Türkçe.
 - **Dallar:** Faz çalışmaları `faz-N-kisa-ad` dallarında; diğer katkılar için kısa, açıklayıcı dal adları.
 - **Testler:** Göndermeden önce `make ci-local` yeşil olmalı (biçim, lint, testler, lisans ve iş akışı denetimleri).
