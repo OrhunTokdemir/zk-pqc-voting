@@ -23,7 +23,7 @@ Hiçbir adım gerçek ana ağda denenmedi.
 | Yazımın maliyetini ana ağın kopyasında ölçmek | `aggregator chain preview` | var; yerelde denendi |
 | Zincirdeki bir sonucu okumak | `aggregator chain read --network mainnet` | var; yerelde denendi |
 | Bir sonucu elle yazmak | `aggregator chain write --network mainnet` | var ve yerelde denendi, ama bugün ona verilecek geçerli bir sonuç klasörü üretilemiyor |
-| Arweave ana ağına yüklemek | arweave-writer, `arweave-mainnet` profili | yalnızca ücretsiz sınır; oy ispatları sığmaz |
+| Arweave ana ağına yüklemek | arweave-writer, `arweave-mainnet` profili | yalnızca ücretsiz sınır içinde (toplam 10 MiB; aşağıda, "Arweave (Turbo)"); ana ağda denenmedi |
 | Panelden ya da `devtool` ile ana ağ seçimi | – | yok; `devtool` ve `scripts/e2e` ana ağı reddeder |
 
 ## 26 Ocak 2027: gas kuralları değişiyor
@@ -70,9 +70,13 @@ Turbo 1 GiB = 36,12 USD (`payment.ardrive.io`).
 | BabyBear⁸, 64 oy | ~30 MB (tahmin) | ~1,01 USD |
 | BabyBear⁸, 1.024 oy | ~419 MB (tahmin) | ~14,1 USD |
 
-- Ücretsiz sınır: öğe başına en çok 107.520 B, cüzdan ve IP başına toplam 10 MiB (`upload.ardrive.io/info`, 2026-12-23).
-- **Bir oy ispatı bu sınırdan büyüktür** (BabyBear⁴ ~123 kB, BabyBear⁸ ~405 kB), yani her oy ücretlidir. Yazıcı ana ağda ücretli
-  yüklemeyi sürdürmez; bu tablo bugün yapılamayan bir işin tahminidir.
+- Ücretsiz sınır: öğe başına en çok 107.520 B; cüzdan başına ve IP aralığı başına ömür boyu toplam 10 MiB
+  (`upload.ardrive.io/info`, 2026-12-23).
+- **Öğe sınırı engel değildir:** yazıcı her kaydı en çok 100.000 baytlık parçalara böler (`crates/api/src/publication.rs`), oy ispatları da
+  parça parça yüklenir. **Bağlayıcı olan 10 MiB'lık toplamdır:** 64 oyluk bir BabyBear⁴ seçimi (ölçülen 9,2 MB) sığar, ama aynı cüzdanla
+  ikinci bir seçime yer kalmaz; 64 oyluk BabyBear⁸ ve 1.024 oyluk seçimler sığmaz. Ana ağda denenmedi, sınırın sayımı Turbo'nundur.
+- Tablodaki tutarlar bütün verinin ücretli olduğu durum içindir. Yazıcı ana ağda ücretli yüklemeyi sürdürmez; sınırı aşan satırlar bugün
+  yapılamayan bir işin tahminidir.
 
 ### Toplam, 0,0649 gwei'de (dağıtım hariç)
 
@@ -293,7 +297,7 @@ Koddan çıkarıldı. Hepsi kapanmadan ana ağda seçim açılamaz:
    reddeder. Elle yazım komutu ise bu dosyayı ister.
 3. **Seçim kapanmıyor.** Elle yazım, yazımın bittiğini veritabanına işlemez ve birleşik ispatı Arweave kuyruğuna koymaz. Seçim `final`
    olmaz, bağımsız doğrulayıcı da `3` ile biter.
-4. **Arweave'e ücretli yükleme yok.** `--allow-paid`, `estimate` ve `topup` yalnızca turbo-dev içindir; yazıcı ilk ücretli öğeden sonra
+4. **Arweave'e ücretli yükleme yok;** yalnızca 10 MiB'lık ücretsiz toplama sığan bir seçim yüklenebilir. `--allow-paid`, `estimate` ve `topup` yalnızca turbo-dev içindir; yazıcı ilk ücretli öğeden sonra
    durur (çıkış kodu 3). Gerçek bir harcama sınırı da yoktur.
 5. **Amsterdam kuralları.** 26 Ocak 2027'den sonra BabyBear⁴ paketi için ana ağın kural ayarı değişmelidir.
 

@@ -2,7 +2,7 @@
 
 Katkılarınız için teşekkürler. Bu proje **denetlenmemiş araştırma kodudur**; güvenlik açısından önemli bir
 bulgu fark ederseniz herkese açık bir issue yerine GitHub'ın "Report a vulnerability" (özel güvenlik bildirimi)
-özelliğini kullanın.
+özelliğini kullanın ([`docs/SECURITY.md`](docs/SECURITY.md)).
 
 ## Lisans ve DCO
 

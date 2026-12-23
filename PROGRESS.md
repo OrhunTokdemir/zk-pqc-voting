@@ -704,9 +704,14 @@ Kararlar karar kaydında ("Faz 15").
 - [x] Dinleyici başına bağlantı, gövde süresi ve bağlantı ömrü sınırı; aktarıcı ve ağ geçidi adresi gövdeden önce denetler.
 - [x] Oylama sunucusu yalnızca açık anahtar dosyasını okur.
 
+**Güvenlik belgesi** (bitti; PR #58)
+
+- [x] İnceleme tamamlandı: doğrulayıcının Ethereum ve son ispat kısımları, Arweave yükleme kuyruğu, taslak uçları, imza paneli.
+- [x] [`docs/SECURITY.md`](docs/SECURITY.md): korunan değerler, kimin neyi gördüğü, tehditler ve dayanakları, 30 bilinen sınır, kurulum koşulları.
+- [x] Ana ağ kılavuzunun Arweave ücreti ve `docs/METRICS.md`'nin zamanlama ifadeleri düzeltildi.
+
 **Sıradaki PR'lar**
 
-- [ ] `docs/SECURITY.md`: korunan değerler, saldırgan modelleri, bilinen sınırlar; ana ağ kılavuzunun Arweave ücreti düzeltmesi.
 - [ ] ArLocal uyarıları ve Turbo SDK zinciri.
 - [ ] devtool'da Arweave ana ağı (ücretsiz sınır içinde 64 oy; koşuyu proje sahibi çalıştırır).
 - [ ] `docs/api.md`, port tablosu, `docs/database.md` ve koddan sapmayı yakalayan test.

@@ -9,7 +9,8 @@ uca oylama; Faz 9: seçmenin tarayıcısı; Faz 11b: iki ispat profili yan yana)
 
 - Etiketlerde ve ölçüm dosyalarında `N_e`, `C_e`, K, oylama ağacı yaprağı, IP, user-agent, oturum belirteci
   yok.
-- Seçmene ait zamanlama yok: tek tek isteklerin zamanı loglanmaz; yalnızca histogramlar ve sayaçlar.
+- Servisler tek tek isteklerin zamanını loglamaz; yalnızca histogramlar ve sayaçlar vardır. Sayaçları düzenli aralıkla okuyup saklayan bir
+  araç ise zamanı dolaylı olarak kaydeder (aşağıda, "Prometheus ve Grafana").
 - Gerçek seçmen cihazlarından ölçüm toplanmaz; istemci ölçümleri test cihazlarından gelir.
 - Aşağıdaki ölçümler rastgele üretilen test seçmenleriyle alınır; hiçbir kişisel veri içermez.
 
@@ -28,7 +29,7 @@ başlangıcından beri tutulur, bellekte kalır, diske yazılmaz.
   oylama başına sayılar veritabanında ve paneldedir.
 - Uçtan uca testin son denetimlerinden biri bütün servislerin çıktısını okur ve her sahte seçmenin s, K, N_e, C_e,
   kimlik ve parolasını ve `127.0.0.1`'i arar ("metriklerde seçmen değeri ve adres yok").
-- Tek tek isteklerin zamanı tutulmaz: yalnızca sayaç, gösterge ve sabit kovalı histogram.
+- Servis tek tek isteklerin zamanını tutmaz: yalnızca sayaç, gösterge ve sabit kovalı histogram.
 
 **Kovalar:** süreler (saniye) 0,001 … 3.600 (`SECONDS`); gas 50 bin … 60 M (`GAS`).
 
@@ -152,6 +153,8 @@ make metrics-down    # durdurur; Prometheus'un verisi (Docker birimi) kalır
 - İkisi de Docker'da (`metrics` profili), yalnızca `127.0.0.1`'de dinler. Prometheus servislerin `/metrics`'ini 5 s'de bir
   okur ve `METRICS_RETENTION_DAYS` (varsayılan 7) gün tutar. Hedef listesi ayardaki `*_METRICS_PORT`'lardan üretilir
   (`data/metrics/targets.json`); bir port değişince `make metrics-up` yeniden çalıştırılır.
+- **Gizlilik bedeli:** saklanan sayaçlar (`ballots_received_total`) ile veritabanındaki varış sırası (`ballots.seq`) birlikte, her oyun geldiği
+  anı ~5 saniyelik aralıkla verir. Ölçüm ve deneme içindir; gerçek bir seçimde kapalı kalmalıdır ([`SECURITY.md`](SECURITY.md), L3).
 - Grafana'da panolara bakmak oturum açmayı gerektirmez; değiştirmek `admin` kullanıcısını ve parola dosyasını ister.
   Değişiklikler kalıcı değildir: kalıcı olanlar `deploy/grafana/dashboards/*.json` dosyalarıdır.
 - Panolar: **Oylama canlı** (açılış sayfası: alınan taahhüt ve oylar, kararlar, ret nedenleri, kuyruk), **Birleştirme ve sayım**
