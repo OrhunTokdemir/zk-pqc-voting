@@ -2,6 +2,11 @@
 
 Sürüm numaraları [Semantic Versioning](https://semver.org/lang/tr/) düzenindedir. 1.0'dan önce veri biçimleri ve arayüzler değişebilir.
 
+## Yayımlanmadı
+
+- **`make demo` deneme ağlarında:** kayıtlar istenirse gerçekten Arweave'in deneme servisine (turbo-dev) ve Sepolia'ya yazılır. Sayfa cüzdanların
+  adresini ve bakiyesini gösterir, göndermeden önce maliyeti yazar ve onay ister. Seçilmezse her şey eskisi gibi bu bilgisayarda kalır.
+
 ## 0.1.0 — 2026-12-23 (ön sürüm)
 
 > ⚠️ **Denetlenmemiş araştırma kodudur. Gerçek bir seçimde kullanmayın.**

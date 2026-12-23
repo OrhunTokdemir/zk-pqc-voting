@@ -27,7 +27,8 @@ Sistemin nasıl çalıştığı: [`architecture.md`](architecture.md). Neyi koru
 
 ## 2. Beş adımda denemek
 
-`make demo`, bütün bir oylamayı kendi bilgisayarınızda canlandırır. Seçmenler uydurmadır, ağlar yereldir, para harcanmaz. Önce
+`make demo`, bütün bir oylamayı kendi bilgisayarınızda canlandırır. Seçmenler uydurmadır, ağlar yereldir, para harcanmaz (isterseniz
+[deneme ağlarına da yazar](#64-gerçek-ağlar)). Önce
 [gerekenleri kurun](#61-gerekenler).
 
 1. Terminalde `make demo` çalıştırın. Tarayıcıda <http://127.0.0.1:3004> açılır. İlk seferde programlar derlenir.
@@ -257,7 +258,8 @@ npm --prefix tools/arlocal ci --allow-git=all   # yerel Arweave
 | `make dev` | Yalnızca PostgreSQL, Anvil ve ArLocal |
 | `make help` | Bütün hedefler |
 
-`make demo` ve `make e2e` eksik geliştirme anahtarlarını kendileri üretir, `.env`'i açmaz ve kendi portlarını kullanır.
+`make demo` ve `make e2e` eksik geliştirme anahtarlarını kendileri üretir, `.env`'i açmaz ve kendi portlarını kullanır. Tek istisna:
+`make demo`'da deneme ağı seçerseniz `.env`'deki ayarlar ve portlar kullanılır.
 
 ### 6.3 Anahtarlar ve ayarlar
 
@@ -278,7 +280,24 @@ gerçek para olan bir hesabı kullanmayın** ve kurtarma kelimelerini hiçbir al
 
 ### 6.4 Gerçek ağlar
 
-- **Sepolia ve turbo-dev:** `make deploy-contracts ARGS="--network sepolia"` (bir kez), sonra `make e2e-sepolia`. Komut maliyeti gösterir ve sorar.
+**Tarayıcıdan (Sepolia ve turbo-dev):** önce `make setup-ui` ile deneme cüzdanlarını girin. Sözleşmeler Sepolia'da kurulu değilse bir kez
+`make deploy-contracts ARGS="--network sepolia"` çalıştırın. Sonra `make demo`'da:
+
+1. **Kayıtlar gerçekten yazılsın mı?** altında Arweave'i (turbo-dev), Ethereum'u (Sepolia) ya da ikisini işaretleyin. Cüzdanlarınızın adresi ve
+   bakiyesi görünür. Hiçbirini işaretlemezseniz her şey bu bilgisayarda kalır ve cüzdanlar açılmaz.
+2. İspat profilini seçip başlatın. BabyBear⁴'te birleşik ispat Sepolia'ya yazılır; BabyBear⁸'de birleşik ispat yoktur, imzalı sonuç ve N_e'lerin
+   özetleri yazılır.
+3. Maliyet hesaplanınca sayfa sorar; ağın adını yazıp onaylayın. **10 dakika cevap vermezseniz oylama durur.**
+4. Ücretsiz yükleme hakkı (cüzdan başına 100 MiB) biterse sayfa ücretli yükleme için yeniden sorar. Kredi terminalde `make turbo-dev-topup` ile
+   alınır.
+5. Sepolia harcama sınırına gelinirse yazım durur; panelde oylamanın **Sepolia harcaması** bölümünden izin verin.
+
+<img src="screens/demo-networks.png" alt="Sahte oylama sayfası: deneme ağları işaretli, cüzdanların adresi ve bakiyesi" width="600">
+<img src="screens/demo-question.png" alt="Sepolia'ya yazmadan önceki onay: tahmini maliyet, cüzdan ve yazılacak kelime" width="600">
+
+Sepolia'ya yazılan silinemez; turbo-dev verileri yaklaşık üç gün durur. Doğrulayıcı yeni kayıtları birkaç dakika sonra görebilir.
+
+- **Terminalden:** `make e2e-sepolia` ya da `make e2e-turbo-dev`. Komut maliyeti gösterir ve sorar; ölçüm raporu üretir.
 - **Ana ağ:** uçtan uca bir ana ağ seçimi bugün mümkün değildir. Yapılabilenler, maliyetleri ve durma noktaları:
   [`mainnet-runbook.md`](mainnet-runbook.md).
 - **Ayrı makinelere kurulum:** TLS, aktarıcı ile ağ geçidinin ayrı işletmecilerde olması ve öteki koşullar:

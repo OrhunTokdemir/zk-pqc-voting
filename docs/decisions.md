@@ -3215,3 +3215,30 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   eğriye güvenmeden". `SECURITY.md` L30 1.024'ü sistemin üst sınırı gibi yazıyordu; bu, denenen en büyük sayıdır.
 - **Bulunan boşluk:** düşük güçlü cihazda ispat süresi Faz 9'da Faz 12'ye bırakılmış, ama ölçülmemişti. `METRICS.md` artık bunu söylüyor.
 - **Açık işler** artık yalnızca `PROGRESS.md`'nin başındaki listededir.
+
+### Sahte oylama sayfasında deneme ağları — karar (kullanıcı, 2026-12-23)
+- **İstek:** `make demo`'da, ispat profilini seçerek, Arweave'e ve Ethereum'a gerçekten yazabilmek; yalnızca deneme ağlarında (turbo-dev, Sepolia).
+  Sayfa cüzdanların bakiyesini de göstersin.
+
+| Soru | Seçenekler | Karar |
+|---|---|---|
+| `.env` ve cüzdanlar ne zaman açılsın | deneme ağı seçilince (önerilen) · sayfa açılınca | **Seçilince.** Yerel oylama eskisi gibi hiçbirini açmaz |
+| Göndermeden önceki onay nerede | demo sayfasında (önerilen) · terminalde | **Sayfada:** maliyet, adres ve bakiye görünür, ağın adı yazılır |
+| turbo-dev'in ücretsiz sınırı dolunca | dursun ve söylesin (önerilen) · ücretli yüklemeye baştan izin | **Dursun, ama ücretli yükleme için sorsun; 10 dakika cevap gelmezse oylama kendiliğinden dursun** |
+
+### Sahte oylama sayfasında deneme ağları — teknik (2026-12-23)
+- **Değişen kural:** "Sahte oylama sayfası — teknik (2026-12-17)" yalnızca `.env.e2e`, Anvil ve ArLocal diyordu. Bu artık varsayılandır; kişi sayfada
+  deneme ağı seçerse geçerli değildir.
+- **Ağ seçimi:** iki ayar yükleyicisine de üç katman eklendi (`ZKV_CONFIG=demo-sepolia`, `demo-turbo-dev`, `demo-sepolia-turbo-dev`). `.env` okunur, ama
+  ağ satırlarının yerine katmanınki geçer: `.env`'de ana ağ yazsa bile koşu ana ağa çıkamaz. Liste kapalıdır, CI'da reddedilir, bu
+  katmandayken `.env` yazılmaz. Veritabanı şeması `demo`'dur; `make e2e-sepolia`'nın verisi silinmez.
+- **Onay:** soruyu yine `scripts/e2e` sorar, sayfa terminalin yerini tutar (`confirm_page`). Soru numaralıdır; sunucu yalnızca açık sorunun
+  kelimesini ya da "hayır"ı iletir. Bakiye ve cevap istekleri, başlatma gibi, yalnızca sayfanın kendisinden kabul edilir (`Host`, `Origin`).
+- **Ücretsiz sınır:** yazıcının yeni `--free-only` seçeneği cüzdanın kalan ücretsiz hakkını Turbo'ya sorar ve aşacak öğeyi **göndermeden** durur (çıkış
+  kodu 5); önceki davranış ilk ücretli yüklemeden sonra durmaktı. İzin verilirse yeni yazıcı tahminin 1,5 katına kadar harcar.
+  Ağın (IP aralığının) ücretsiz hakkı sorulamaz: o önce biterse tek bir öğenin ücreti sorudan önce kesilebilir.
+- **Sepolia sınırı:** ilk adım sayfadaki onayla verilir. Sınırda birleştirici onay bayrağı olmadan yeniden başlar ve bekler; devamına paneldeki var
+  olan "Sepolia harcaması" bölümünden izin verilir. Bu bekleyişte süre sınırı yoktur, çünkü beklerken para harcanmaz.
+- **Doğrulayıcı sayfası** herkese açık ağ geçidini (`ar-io.dev`) ve Sepolia düğümünü (publicnode) okur. Proje sahibinin sağlayıcı URL'si anahtar
+  içerebileceği için bu dosyaya hiç yazılmaz.
+- **Denenmedi:** gerçek ağda bir koşu (proje sahibi çalıştırır). Betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`).
