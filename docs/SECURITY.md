@@ -227,7 +227,8 @@ BabyBear⁸ ~65 kanıtlanabilir).
 
 ### Para ve ağlar
 
-- **L27. Harcama kaydının boşlukları.** `ARWEAVE_MAINNET_MAX_AR` ana ağı açan bir anahtardır, harcama sınırı değildir. Gönderimden sonra ama
+- **L27. Harcama kaydının boşlukları.** `ARWEAVE_MAINNET_MAX_AR` ana ağı açan bir anahtardır, harcama sınırı değildir; orada ücretli yükleme
+  yapılmaz (kredili cüzdan reddedilir, bayt sınırı gönderimden önce durdurur). Gönderimden sonra ama
   kayıttan önce çöken yüklemenin kredisi ve geri dönen (reverted) Ethereum işleminin ücreti veritabanına yazılmaz.
 - **L28. Ana ağda uçtan uca seçim yapılmadı;** eksikler [`mainnet-runbook.md`](mainnet-runbook.md)'dedir.
 

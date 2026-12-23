@@ -49,6 +49,17 @@
 #                                                  aggregator stops and this script asks whether to allow as
 #                                                  much again (docs/decisions.md, "Sepolia harcama sınırı").
 #                                                  The verifier reads Sepolia through a public node
+#   scripts/e2e --sepolia --arweave-mainnet --bench N
+#                                                  make e2e-arweave-mainnet: the OWNER's own run whose items go to
+#                                                  Arweave mainnet, PERMANENTLY, inside Turbo's free tier (.env:
+#                                                  ARWEAVE_PROFILE=arweave-mainnet, ARWEAVE_MAINNET_MAX_AR above 0;
+#                                                  --sepolia's rules hold too). At most 64 voters, BabyBear⁴, no
+#                                                  devtool options. Before anything is sent the election's size is
+#                                                  compared with what the wallet may still upload for free; then it
+#                                                  asks for the word "arweave-mainnet". Nothing is ever paid: a
+#                                                  wallet with Turbo credits is refused, and the writer stops
+#                                                  before it would send more than the free allowance
+#                                                  (docs/decisions.md, "Arweave ana ağı koşusu")
 #
 # Steps: missing development keys made (`make keys-dev`; existing ones kept) → Postgres (Docker) →
 # Anvil (+ ArLocal) → contracts deployed on Anvil → the run's own database schemas reset (never
@@ -73,6 +84,7 @@ die() { echo "e2e: $*" >&2; exit 1; }
 source scripts/lib/confirm.sh
 
 turbo=0
+mainnet=0 # Arweave mainnet (Ethereum's has no option here)
 sepolia=0
 nullifiers=""
 bench=0
@@ -81,11 +93,12 @@ web=0
 admin=0
 manual=0
 demo=0
-if [[ "${1:-}" == "--turbo-dev" || "${1:-}" == "--sepolia" ]]; then
+if [[ "${1:-}" == "--turbo-dev" || "${1:-}" == "--sepolia" || "${1:-}" == "--arweave-mainnet" ]]; then
   # The owner's runs. Their own options come first, in any order.
   while :; do
     case "${1:-}" in
       --turbo-dev) turbo=1; shift ;;
+      --arweave-mainnet) mainnet=1; shift ;;
       --sepolia) sepolia=1; shift ;;
       --allow-paid) paid=1; shift ;;
       --bench)
@@ -101,6 +114,13 @@ if [[ "${1:-}" == "--turbo-dev" || "${1:-}" == "--sepolia" ]]; then
   done
   (( turbo || ! paid )) || die "--allow-paid is for turbo-dev's uploads: it needs --turbo-dev"
   [[ -z "$nullifiers" ]] || (( sepolia )) || die "--nullifiers needs --sepolia"
+  if (( mainnet )); then
+    (( sepolia && ! turbo )) || die "--arweave-mainnet goes with --sepolia, without --turbo-dev"
+    (( bench >= 1 && bench <= 64 )) || die "--arweave-mainnet needs --bench N, at most 64 fake voters (Turbo's free tier)"
+    [[ "${E2E_PROFILE:-babybear4}" == babybear4 ]] || die "--arweave-mainnet: a babybear4 election only (Turbo's free tier)"
+    # devtool's options could change the election the size check is about.
+    (( ! $# )) || die "--arweave-mainnet takes no devtool options"
+  fi
   if (( bench )) && [[ -f /.dockerenv || -f /run/.containerenv ]]; then
     die "measurements run on the machine, not inside a container"
   fi
@@ -148,6 +168,8 @@ else
 fi
 if (( turbo )); then
   [[ "$ARWEAVE_PROFILE" == "turbo-dev" ]] || die "--turbo-dev needs ARWEAVE_PROFILE=turbo-dev in .env"
+elif (( mainnet )); then
+  [[ "$ARWEAVE_PROFILE" == "arweave-mainnet" ]] || die "--arweave-mainnet needs ARWEAVE_PROFILE=arweave-mainnet in .env"
 else
   [[ "$ARWEAVE_PROFILE" == "arlocal" ]] || die "this run uses ArLocal only (ARWEAVE_PROFILE=arlocal)"
 fi
@@ -157,7 +179,7 @@ command -v forge >/dev/null || die "forge is not installed"
 command -v curl >/dev/null || die "curl is not installed"
 command -v setsid >/dev/null || die "setsid (util-linux) is not installed"
 arlocal_js="tools/arlocal/node_modules/arlocal/bin/index.js"
-if (( ! turbo )); then
+if (( ! turbo && ! mainnet )); then
   [[ -f "$arlocal_js" ]] || die "ArLocal is not installed: run 'npm --prefix tools/arlocal ci --allow-git=all'"
 fi
 [[ -d node_modules/pg && -d node_modules/@ardrive/turbo-sdk ]] || die "the writer's packages are missing: run 'npm ci'"
@@ -166,7 +188,7 @@ port_in_use() { [[ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]]; }
 
 ports=(VOTING_SERVER_PORT EDEVLET_MOCK_PORT EDEVLET_ANON_PORT RELAY_PORT OHTTP_GATEWAY_PORT)
 (( sepolia )) || ports+=(ANVIL_PORT)
-(( turbo )) || ports+=(ARLOCAL_PORT)
+(( turbo || mainnet )) || ports+=(ARLOCAL_PORT)
 if (( web )); then
   ports+=(VOTER_WEB_PORT VERIFIER_WEB_PORT)
   [[ -f apps/voter-web/out/index.html && -f target/wasm-pkg/web/zk_pqc_voting_wasm_bg.wasm ]] \
@@ -266,10 +288,13 @@ verify_published() {
   fi
 }
 
-# The gateway the verifier reads: ArLocal, or turbo-dev's (services/arweave-writer/src/config.mjs, PROFILES).
+# The gateway the verifier reads: ArLocal, turbo-dev's or Arweave's (services/arweave-writer/src/config.mjs, PROFILES).
 TURBO_DEV_GATEWAY="https://ar-io.dev"
+ARWEAVE_GATEWAY="https://arweave.net"
 gateway() {
-  if (( turbo )); then echo "$TURBO_DEV_GATEWAY"; else echo "http://127.0.0.1:$ARLOCAL_PORT"; fi
+  if (( turbo )); then echo "$TURBO_DEV_GATEWAY"
+  elif (( mainnet )); then echo "$ARWEAVE_GATEWAY"
+  else echo "http://127.0.0.1:$ARLOCAL_PORT"; fi
 }
 # The Ethereum node the verifier reads: Anvil, or a public Sepolia node. Never the owner's own provider URL: it may
 # hold a key, and the verifier must not depend on the owner's settings.
@@ -282,21 +307,24 @@ read_from() {
   local eth=Anvil arweave=ArLocal
   if (( sepolia )); then eth="Sepolia (a public node)"; fi
   if (( turbo )); then arweave="the turbo-dev gateway"; fi
+  if (( mainnet )); then arweave="Arweave ($ARWEAVE_GATEWAY)"; fi
   echo "$eth and $arweave"
 }
 election_id() {
   node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).election_id' "$run/summary.json"
 }
 
-# A gateway may need a while before it finds new items, and a public node may refuse for a while: the short check, up to ten times, a minute apart.
+# A gateway may need a while before it finds new items, and a public node may refuse for a while: the short check, up to ten
+# times (Arweave mainnet: thirty), a minute apart.
 # Only its exit code counts here; verify_published runs every check afterwards.
 wait_for_gateway() {
-  local n=0
+  local n=0 tries=10
+  if (( mainnet )); then tries=30; fi
   until ETH_RPC_URL="$(eth_node)" "$bin/verifier-cli" election "$(election_id)" \
       --gateway "$(gateway)" --admin-key "$run/admin.pub" >/dev/null 2>&1; do
     n=$((n + 1))
-    (( n < 10 )) || { echo "e2e: no valid election after ten tries" >&2; return 0; }
-    echo "e2e: the networks do not give every record yet; trying again in a minute ($n/10)"
+    (( n < tries )) || { echo "e2e: no valid election after $tries tries" >&2; return 0; }
+    echo "e2e: the networks do not give every record yet; trying again in a minute ($n/$tries)"
     sleep 60
   done
 }
@@ -437,6 +465,26 @@ if (( turbo )); then
     echo "e2e: free tier only: the writer stops at the first paid upload (to allow paid ones, start again with PAID=1)."
   fi
   confirm_word turbo-dev "Type 'turbo-dev' to run the election and upload its items: " || die "cancelled; nothing was sent"
+elif (( mainnet )); then
+  # Read only. Refused here (nothing sent) when the election is larger than the free allowance left, or when the
+  # wallet has Turbo credits that an upload could spend.
+  plan="$(node services/arweave-writer/src/main.mjs estimate --voters "$bench" --profile babybear4)" \
+    || die "the Arweave check did not pass; nothing was sent"
+  node -e '
+    const p = JSON.parse(process.argv[1]);
+    const mb = (n) => (n / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    console.log(`e2e: ARWEAVE MAINNET: what this run uploads is PUBLIC AND PERMANENT. Nobody can delete or change it later.`);
+    console.log(`     It is the mock election only: its manifest ("devtool sahte seçmen senaryosu", "Aday 1", ...), the fake`);
+    console.log(`     voters\x27 proofs, the lists and the result. The manifest also names your two wallets\x27 public addresses:`);
+    console.log(`     this Solana address and the Sepolia one above.`);
+    console.log(`     Publisher:  ${p.publisher}, no Turbo credits: nothing can be charged`);
+    console.log(`     Size:       at most about ${mb(p.bytes)} MB for ${p.voters} voters; this wallet may still upload ${mb(p.freeBytes)} MB for free`);
+    console.log(`     The free tier lasts for one such election. Your network (IP range) has a free limit of its own, which cannot`);
+    console.log(`     be looked up: if others used it up, the writer stops, and what was sent by then stays on Arweave.`);
+  ' "$plan"
+  confirm_word arweave-mainnet "Type 'arweave-mainnet' to run the election and publish it for good: " || die "cancelled; nothing was sent"
+  # The writer runs in the background without a terminal: it is told that the question was answered, and its limit.
+  writer_args+=(--owner-confirmed --max-bytes "$(node -p 'JSON.parse(process.argv[1]).freeBytes' "$plan")")
 fi
 
 # The writer stopped at its spending limit (exit code 4): asks on the terminal whether to allow as much again.
@@ -469,7 +517,7 @@ scripts/dev db-up
 if (( ! sepolia )); then
   start anvil anvil --host 127.0.0.1 --port "$ANVIL_PORT" --hardfork "$ANVIL_HARDFORK" --gas-limit 60000000
 fi
-if (( ! turbo )); then
+if (( ! turbo && ! mainnet )); then
   start arlocal bash -c 'cd data/e2e/arlocal && exec node --require "$1" "$2" "$3" --dbpath db --hidelogs' \
     arlocal "$root/tools/arlocal/bind-localhost.cjs" "$root/$arlocal_js" "$ARLOCAL_PORT"
   wait_until ArLocal 150 arlocal_ready
@@ -549,6 +597,7 @@ if [[ -n "$profile" ]]; then args+=(--profile "$profile"); fi
 voting_only=0
 for a in "${args[@]}"; do [[ "$a" == "--voting-only" ]] && voting_only=1; done
 if (( sepolia )); then args+=(--eth sepolia); fi
+if (( mainnet )); then args+=(--arweave arweave-mainnet); fi
 if (( web && ! demo )); then
   # Four candidates: all but the second have a test picture.
   args=(--candidates 4 "${args[@]}")
@@ -610,6 +659,7 @@ while :; do
       wait "$devtool" 2>/dev/null || true
       devtool=""
       show_logs
+      if (( mainnet )); then echo "e2e: what the writer had already sent stays on Arweave; the election is not complete there" >&2; fi
       die "${names[$i]} exited during the run (status $status)"
     fi
   done
@@ -668,6 +718,13 @@ if (( bench )); then
   out=()
   if [[ -n "${BENCH_OUT:-}" ]]; then out=(--out "$BENCH_OUT"); fi
   folder="$("$bin/devtool" report "$run" "${out[@]}")" || die "the experiment report could not be written"
+  if (( mainnet )); then
+    # The election stays readable, so the report keeps the one thing a verifier needs besides its number.
+    cp "$run/admin.pub" "$folder/admin.pub"
+    echo "e2e: the election is on Arweave for good; anyone can verify it:"
+    echo "     ETH_RPC_URL=$PUBLIC_SEPOLIA_RPC verifier-cli election $(election_id) --admin-key $folder/admin.pub"
+    echo "e2e: now set ARWEAVE_PROFILE back and ARWEAVE_MAINNET_MAX_AR=0 in .env"
+  fi
   echo "e2e: every end check passed; experiment report: $folder/summary.md"
   exit 0
 fi

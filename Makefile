@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev wallets-migrate setup-ui dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev e2e-sepolia estimate-sepolia turbo-dev-topup bench bench-heavy report report-paper reports-pack reports-unpack forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev e2e-sepolia e2e-arweave-mainnet estimate-sepolia turbo-dev-topup bench bench-heavy report report-paper reports-pack reports-unpack forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -177,6 +177,12 @@ e2e-sepolia: disk-check ## (owner only) The election with its result on Sepolia 
 	E2E_PROFILE="$(PROFILE)" BENCH_OUT="$(BENCH_OUT)" scripts/e2e --sepolia \
 	  $(if $(filter 1,$(TURBO)),--turbo-dev) $(if $(VOTERS),--bench $(VOTERS)) \
 	  $(if $(NULLIFIERS),--nullifiers $(NULLIFIERS)) $(if $(filter 1,$(PAID)),--allow-paid) $(ARGS)
+
+# The OWNER's one run whose items go to Arweave mainnet for good, inside Turbo's free tier (docs/decisions.md, "Arweave
+# ana ağı koşusu"): the result goes to Sepolia. VOTERS: at most 64, BabyBear⁴. Asks for "sepolia" and "arweave-mainnet".
+e2e-arweave-mainnet: disk-check ## (owner only) PERMANENT: a mock election's items on Arweave mainnet, free tier only (VOTERS=N, at most 64); asks first
+	E2E_PROFILE="$(PROFILE)" BENCH_OUT="$(BENCH_OUT)" scripts/e2e --sepolia --arweave-mainnet --bench $(or $(VOTERS),64) \
+	  $(if $(NULLIFIERS),--nullifiers $(NULLIFIERS))
 
 turbo-dev-topup: ## (owner only) Buy Turbo credits on turbo-dev with SOL=X devnet SOL (at most 1); asks first
 	@[[ -n "$(SOL)" ]] || { echo "turbo-dev-topup: give the amount, e.g. make turbo-dev-topup SOL=0.3" >&2; exit 2; }

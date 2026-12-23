@@ -716,9 +716,14 @@ Kararlar karar kaydında ("Faz 15").
 - [x] npm kurulum betikleri kökte de adıyla reddedildi: `bigint-buffer`'ın açık içeren C kodu artık npm 11'de de derlenmiyor.
 - [x] Turbo SDK zinciri incelendi: yaması olmayan iki uyarı (`bigint-buffer`, `elliptic`) yazıcının kullandığı yolda değil.
 
+**Arweave ana ağı koşusunun kodu** (bitti; PR #60)
+
+- [x] `make e2e-arweave-mainnet`: 64 sahte seçmenli tek BabyBear⁴ seçimi; öğeler Arweave ana ağına, sonuç Sepolia'ya.
+- [x] Yüklemeden önce boyut denetimi, gönderimden önce duran bayt sınırı, kredili cüzdanın reddi, yazılı onay.
+- [ ] Koşunun kendisi (proje sahibi çalıştırır) ve ölçümlerinin belgelere işlenmesi.
+
 **Sıradaki PR'lar**
 
-- [ ] devtool'da Arweave ana ağı (ücretsiz sınır içinde 64 oy; koşuyu proje sahibi çalıştırır).
 - [ ] `docs/api.md`, port tablosu, `docs/database.md` ve koddan sapmayı yakalayan test.
 - [ ] Arayüzün görünümü (ekranlar proje sahibiyle tek tek).
 - [ ] `docs/architecture.md`, akışlar, `USER_GUIDE.md`, README.

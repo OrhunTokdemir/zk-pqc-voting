@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// Paying for turbo-dev uploads (docs/decisions.md, "turbo-dev'de kredi alma ve harcama sınırı"):
+// Paying for turbo-dev uploads (docs/decisions.md, "turbo-dev'de kredi alma ve harcama sınırı") and staying inside
+// the free tier on Arweave mainnet ("Arweave ana ağı koşusu"):
 //
 // - estimate(): what an election of N voters would upload and cost on turbo-dev: bytes (from the measured
 //   size per voter of each proof profile), the Turbo credits (winc) Turbo's price service asks for them, and
@@ -10,6 +11,9 @@
 // - topup(): buys Turbo credits with devnet SOL (Turbo SDK `topUpWithTokens`): turbo-dev only, at most
 //   TOPUP_MAX_SOL a time, after showing the amount, the balances and what it buys, and the owner typing
 //   "topup" on a terminal. Only the project owner runs it (it is denied to Claude in .claude/settings.json).
+// - planMainnet(): before a mainnet run, whether the whole election fits what the wallet may still upload for
+//   free. Read only. ByteLimit then stops the writer BEFORE it would send more than that: nothing is ever paid
+//   on mainnet, and what was sent there cannot be taken back.
 //
 // The writer uploads signed data items with an unauthenticated client, so Turbo charges the publisher's credit
 // balance: there is no automatic payment from SOL while uploading. Nothing here prints a key; the Solana
@@ -122,6 +126,95 @@ export class SpendLimit {
   /** True once the charges reach the limit: the writer stops after the job it finished. */
   get reached() {
     return this.max !== null && this.spent >= this.max;
+  }
+}
+
+/**
+ * Sizes of a mainnet run. One 64-voter BabyBear⁴ election is what the free tier has room for, and what was measured:
+ * 9,206,125 and 9,235,372 bytes (reports/2026-12-22-sepolia-turbo-dev-64oy-bb4 and …-slots; 63 ballot proofs of about
+ * 122,900 bytes, everything else about 1.5 MB). Both numbers are rounded up, so that the estimate, 9.6 MB, is above
+ * the real size: an election that stops halfway would stay on Arweave unfinished.
+ */
+export const MAINNET_MAX_VOTERS = 64;
+export const MAINNET_BYTES_PER_VOTER = 125_000;
+export const MAINNET_FIXED_BYTES = 1_600_000;
+
+/** Estimated upload bytes of a mainnet run (an upper estimate); refuses an election that was not measured. */
+export function mainnetBytes(voters, profile) {
+  if (profile !== 'babybear4') throw new ConfigError('arweave-mainnet: babybear4 only (a BabyBear⁸ election does not fit the free tier)');
+  if (!Number.isInteger(voters) || voters < 1 || voters > MAINNET_MAX_VOTERS) throw new ConfigError(`arweave-mainnet: 1 to ${MAINNET_MAX_VOTERS} voters`);
+  return MAINNET_FIXED_BYTES + voters * MAINNET_BYTES_PER_VOTER;
+}
+
+/** A JSON answer that must be there: any failure is an error, never "nothing known, go on". */
+async function getJson(url, what, fetchImpl) {
+  const res = await fetchImpl(url);
+  if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`);
+  return res.json();
+}
+
+const byteCount = (n) => Number.isSafeInteger(n) && n >= 0;
+
+/**
+ * What `address` may still upload for free, as Turbo answers it: `freeBytes` in total and `maxItemBytes` for one data
+ * item. The SDK's getFreeStatus is not used: it turns a missing answer into `null`, which also means "no limit".
+ * Turbo has a second limit of the same size for the network (IP range) the upload comes from; it cannot be asked for.
+ * @param {{upload:string, payment:string}} endpoints
+ */
+export async function freeTier(endpoints, address, fetchImpl = fetch) {
+  const [status, info] = await Promise.all([
+    getJson(`${endpoints.payment}/v1/account/free?address=${encodeURIComponent(address)}`, 'Turbo free allowance', fetchImpl),
+    getJson(`${endpoints.upload}/info`, 'Turbo info', fetchImpl),
+  ]);
+  const freeBytes = status?.bytesRemaining;
+  const maxItemBytes = info?.freeTier?.maxItemBytes;
+  if (!byteCount(freeBytes) || !byteCount(maxItemBytes)) throw new Error('Turbo free allowance: unreadable answer');
+  return { freeBytes, maxItemBytes };
+}
+
+/**
+ * The check before a mainnet run: the estimated size against the free allowance, and a wallet without Turbo credits,
+ * so that there is nothing Turbo could charge. Throws a ConfigError when the run must not start.
+ * @param {{upload:string, payment:string}} endpoints
+ */
+export async function planMainnet(endpoints, { address, credit, voters, profile }, fetchImpl = fetch) {
+  const bytes = mainnetBytes(voters, profile);
+  const { freeBytes, maxItemBytes } = await freeTier(endpoints, address, fetchImpl);
+  refuseCredits(credit);
+  if (bytes > freeBytes) {
+    throw new ConfigError(`arweave-mainnet: the election needs about ${bytes} bytes, this wallet may upload ${freeBytes} more for free; nothing was sent`);
+  }
+  return { voters, profile, publisher: address, bytes, freeBytes, maxItemBytes };
+}
+
+/** A mainnet run needs a wallet without Turbo credits: then an upload outside the free tier is refused, not charged. */
+export function refuseCredits(credit) {
+  if (credit !== 0n) throw new ConfigError('arweave-mainnet: this wallet has Turbo credits, which an upload could spend; use a wallet without credits');
+}
+
+/** Thrown before an upload that does not fit the free tier; nothing of that item was sent. */
+export class ByteLimitError extends Error {
+  name = 'ByteLimitError';
+}
+
+/** The bytes one writer run may send, in total and for one data item (`null`: no limit). */
+export class ByteLimit {
+  constructor(maxBytes = null, maxItemBytes = null) {
+    this.max = maxBytes;
+    this.maxItem = maxItemBytes;
+    this.sent = 0;
+  }
+
+  /** Called with the sizes of all data items an upload would send, before the first of them goes out. */
+  admit(sizes) {
+    if (this.maxItem !== null && sizes.some((s) => s > this.maxItem)) throw new ByteLimitError(`a data item is larger than the free ${this.maxItem} bytes`);
+    const total = sizes.reduce((a, s) => a + s, 0);
+    if (this.max !== null && this.sent + total > this.max) throw new ByteLimitError(`${this.sent} bytes sent, the next item needs ${total}, the limit is ${this.max}`);
+  }
+
+  /** Counted before the item is sent: an upload whose answer is lost has still used the allowance. */
+  add(bytes) {
+    this.sent += bytes;
   }
 }
 

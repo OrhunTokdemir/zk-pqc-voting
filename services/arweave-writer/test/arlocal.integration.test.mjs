@@ -33,6 +33,7 @@ import { connectionConfig } from '../src/queue.mjs';
 import { publisherFromSeed } from '../src/signer.mjs';
 import { indexFilter } from '../src/tags.mjs';
 import { arlocalTransport } from '../src/transport.mjs';
+import { ByteLimit } from '../src/funding.mjs';
 import { processOne } from '../src/worker.mjs';
 
 const ENABLED = process.env.ZKV_TEST_ARWEAVE === '1';
@@ -218,6 +219,15 @@ test('two layer proofs go up apart, each found by its place', { skip: !ENABLED }
     assert.equal(back.index.layer, layer);
     assert.ok(reassemble(back.index, back.chunks).equals(bytes));
   }
+});
+
+test('an item over the byte limit goes back to the queue unchanged, and goes up once it fits', { skip: !ENABLED }, async () => {
+  const item = await queueItem('layer-proof', randomBytes(2_000), null, ELECTION, '0-0');
+  const stopped = await processOne(pool, { ...ctx(), byteLimit: new ByteLimit(1_000) });
+  assert.deepEqual([stopped.ok, stopped.errorKind, typeof stopped.overLimit], [false, 'byte_limit', 'string']);
+  const jobs = await pool.query("SELECT payload->>'item' AS item, attempts, last_error, failed FROM jobs WHERE kind = 'arweave_upload'");
+  assert.deepEqual(jobs.rows, [{ item: String(item), attempts: 0, last_error: null, failed: false }], 'no attempt is counted');
+  assert.equal((await processOne(pool, { ...ctx(), byteLimit: new ByteLimit(10_000) })).ok, true);
 });
 
 test('a flipped bit in the stored payload, another publisher or profile: refused, nothing sent', { skip: !ENABLED }, async () => {

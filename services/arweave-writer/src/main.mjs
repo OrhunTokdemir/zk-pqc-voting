@@ -5,14 +5,17 @@
 // (ballot proofs in N_e order).
 //
 // Usage (from the repository root; settings from the env layers, see config.mjs):
-//   node services/arweave-writer/src/main.mjs run [--once] [--allow-paid [--max-winc N]]
+//   node services/arweave-writer/src/main.mjs run [--once] [--allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]]
 //       Take `arweave_upload` jobs until stopped (Ctrl+C finishes the current job first). --once stops when
 //       the queue is empty. A Turbo upload that was charged credits stops the writer (exit code 3) unless
 //       --allow-paid is given, which only turbo-dev accepts (devnet credits, no real money). With --max-winc
-//       the writer stops (exit code 4) once this run's charges reach N winc; the job stays queued.
+//       the writer stops (exit code 4) once this run's charges reach N winc; the job stays queued. --max-bytes
+//       (arweave-mainnet only, required there): the writer stops (exit code 5) before it would send more than N
+//       bytes in this run, or more than the wallet's free allowance if that is less.
 //   node services/arweave-writer/src/main.mjs estimate --voters N --profile babybear4|babybear8
 //       Read only, turbo-dev: the estimated bytes, credits and devnet SOL of such an election, and the
-//       spending limit (1.5 × the estimate) scripts/e2e gives the writer (funding.mjs).
+//       spending limit (1.5 × the estimate) scripts/e2e gives the writer (funding.mjs). On arweave-mainnet: the
+//       estimated bytes and what the wallet may still upload for free; refused when the election does not fit.
 //   node services/arweave-writer/src/main.mjs topup --sol X
 //       turbo-dev only, the OWNER's own command (make turbo-dev-topup): buys Turbo credits with X devnet SOL
 //       (at most 1) after showing the balances and the owner typing "topup" on a terminal.
@@ -21,11 +24,14 @@
 //   node services/arweave-writer/src/main.mjs preflight
 //       Read only: profile, endpoints, publisher, Turbo credits and free tier, what is waiting to upload.
 //
-// arweave-mainnet (permanent) also needs ARWEAVE_MAINNET_MAX_AR > 0 and the owner typing the profile name on a
-// terminal; this writer never pays for an upload there. Only the project owner runs it (CLAUDE.md §2).
+// arweave-mainnet (permanent) also needs ARWEAVE_MAINNET_MAX_AR > 0, a wallet without Turbo credits, and the owner
+// typing the profile name on a terminal: here, or at the question of scripts/e2e, which then starts the writer in the
+// background with --owner-confirmed. This writer never pays for an upload there. Only the project owner runs it
+// (CLAUDE.md §2).
 //
 // Exit codes: 0 done, 1 runtime error, 2 configuration or usage error, 3 stopped after a paid upload, 4 stopped
-// at the spending limit (--max-winc).
+// at the spending limit (--max-winc), 5 stopped at the end of the free tier (--max-bytes, or Turbo asked for a
+// payment).
 // Output never contains a key, a password, an N_e or a ballot's data item id.
 
 import { createHash } from 'node:crypto';
@@ -36,11 +42,12 @@ import bs58 from 'bs58';
 import pg from 'pg';
 import { ConfigError, writerConfig } from './config.mjs';
 import { MAX_CHUNK_BYTES } from './format.mjs';
-import { SpendLimit, creditsText, estimate, topup } from './funding.mjs';
+import { ByteLimit, SpendLimit, creditsText, estimate, freeTier, planMainnet, refuseCredits, topup } from './funding.mjs';
 import { profileLabel, serveMetrics, writerMetrics } from './metrics.mjs';
 import { Waiter, connectionConfig } from './queue.mjs';
 import { loadPublisher } from './signer.mjs';
 import { transportFor } from './transport.mjs';
+import { PAYMENT_REQUIRED } from './upload.mjs';
 import { processOne } from './worker.mjs';
 
 const log = (line) => process.stderr.write(`arweave-writer: ${line}\n`);
@@ -52,11 +59,11 @@ class UsageError extends Error {}
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const usage = 'usage: main.mjs run [--once] [--allow-paid [--max-winc N]] | address | preflight | estimate --voters N --profile P | topup --sol X';
+  const usage = 'usage: main.mjs run [--once] [--allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]] | address | preflight | estimate --voters N --profile P | topup --sol X';
   if (!['run', 'address', 'preflight', 'estimate', 'topup'].includes(command)) throw new UsageError(usage);
   // Options: flags, and options with one value.
-  const takesValue = { run: ['--max-winc'], estimate: ['--voters', '--profile'], topup: ['--sol'], address: [], preflight: [] }[command];
-  const flagsOf = { run: ['--once', '--allow-paid'], estimate: [], topup: [], address: [], preflight: [] }[command];
+  const takesValue = { run: ['--max-winc', '--max-bytes'], estimate: ['--voters', '--profile'], topup: ['--sol'], address: [], preflight: [] }[command];
+  const flagsOf = { run: ['--once', '--allow-paid', '--owner-confirmed'], estimate: [], topup: [], address: [], preflight: [] }[command];
   const flags = new Set();
   const values = {};
   for (let i = 0; i < rest.length; i += 1) {
@@ -71,12 +78,18 @@ function parseArgs(argv) {
       throw new UsageError(`${command}: unknown option ${a}`);
     }
   }
-  const out = { command, once: flags.has('--once'), allowPaid: flags.has('--allow-paid'), maxWinc: null };
+  const out = { command, once: flags.has('--once'), allowPaid: flags.has('--allow-paid'), maxWinc: null, maxBytes: null, ownerConfirmed: flags.has('--owner-confirmed') };
   if (values['--max-winc'] !== undefined) {
     if (!/^[1-9]\d*$/.test(values['--max-winc'])) throw new UsageError('--max-winc: a whole number of winc above zero');
     if (!out.allowPaid) throw new UsageError('--max-winc goes with --allow-paid');
     out.maxWinc = BigInt(values['--max-winc']);
   }
+  if (values['--max-bytes'] !== undefined) {
+    if (!/^[1-9]\d{0,14}$/.test(values['--max-bytes'])) throw new UsageError('--max-bytes: a whole number of bytes above zero');
+    if (out.allowPaid) throw new UsageError('--max-bytes is for arweave-mainnet, --allow-paid for turbo-dev');
+    out.maxBytes = Number(values['--max-bytes']);
+  }
+  if (out.ownerConfirmed && out.maxBytes === null) throw new UsageError('--owner-confirmed goes with --max-bytes');
   if (command === 'estimate') {
     if (!/^[1-9]\d*$/.test(values['--voters'] ?? '')) throw new UsageError('estimate: --voters N (a whole number above zero)');
     if (!['babybear4', 'babybear8'].includes(values['--profile'])) throw new UsageError('estimate: --profile babybear4 or babybear8');
@@ -90,10 +103,19 @@ function parseArgs(argv) {
   return out;
 }
 
-/** The guard for the permanent network: a budget switch and a typed confirmation on a terminal. */
-export async function confirmMainnet(config, { input = process.stdin, output = process.stderr } = {}) {
-  if (config.profile !== 'arweave-mainnet') return;
+/**
+ * The guard for the permanent network: a switch in the settings, a byte limit, and the profile's name typed on a
+ * terminal. `ownerConfirmed`: scripts/e2e asked that question itself, because the writer it starts runs in the
+ * background and has no terminal.
+ */
+export async function confirmMainnet(config, { maxBytes = null, ownerConfirmed = false } = {}, { input = process.stdin, output = process.stderr } = {}) {
+  if (config.profile !== 'arweave-mainnet') {
+    if (maxBytes !== null || ownerConfirmed) throw new ConfigError('--max-bytes and --owner-confirmed are for arweave-mainnet only');
+    return;
+  }
   if (!(config.mainnetMaxAr > 0)) throw new ConfigError('arweave-mainnet is off (ARWEAVE_MAINNET_MAX_AR=0)');
+  if (maxBytes === null) throw new ConfigError('arweave-mainnet needs --max-bytes: the most this run may send');
+  if (ownerConfirmed) return;
   if (!input.isTTY || !output.isTTY) throw new ConfigError('arweave-mainnet needs a terminal to confirm');
   const rl = createInterface({ input, output });
   try {
@@ -166,12 +188,35 @@ export function afterCharge(winc, { allowPaid, limit }) {
   return null;
 }
 
-async function run(config, { once, allowPaid, maxWinc = null }) {
+/**
+ * After a job that was not done: null to go on (it is tried again later), or exit code 5 when the free tier has no
+ * room for it: the byte limit stopped it before anything was sent, or Turbo asked for a payment.
+ */
+export function afterFailure(r) {
+  if (r.overLimit) {
+    log(`job ${r.job}: not sent (${r.overLimit}); stopping, the job stays queued`);
+    return 5;
+  }
+  log(`job ${r.job}: ${r.errorKind}${r.failed ? ' (failed for good; see the admin panel)' : ', will retry'}`);
+  if (r.errorKind !== PAYMENT_REQUIRED) return null;
+  log('Turbo asks for a payment and the wallet has no credits for it (free tier used up?); stopping');
+  return 5;
+}
+
+async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, ownerConfirmed = false }) {
   if (allowPaid && config.profile !== 'turbo-dev') throw new ConfigError('--allow-paid is for turbo-dev only');
-  await confirmMainnet(config);
+  await confirmMainnet(config, { maxBytes, ownerConfirmed });
   const publisher = loadPublisher(config);
   const stats = {};
   const transport = await transportFor(config.endpoints, stats);
+  // Asked again here, not only by `estimate`: a wallet with credits or a used-up allowance stops before any upload.
+  let byteLimit = null;
+  if (config.profile === 'arweave-mainnet') {
+    refuseCredits(await transport.balance(publisher.address));
+    const free = await freeTier(config.endpoints, publisher.address);
+    byteLimit = new ByteLimit(Math.min(maxBytes, free.freeBytes), free.maxItemBytes);
+    log(`arweave-mainnet: at most ${byteLimit.max} bytes in this run, all inside the free tier`);
+  }
   const pool = await openPool(config);
   const metrics = writerMetrics();
   let metricsServer = null;
@@ -195,7 +240,7 @@ async function run(config, { once, allowPaid, maxWinc = null }) {
   let done = 0;
   const limit = new SpendLimit(maxWinc);
   if (maxWinc !== null) log(`spending limit for this run: ${maxWinc} winc (${creditsText(maxWinc)} credits)`);
-  const ctx = { profile: config.profile, publisher, transport, metrics };
+  const ctx = { profile: config.profile, publisher, transport, metrics, byteLimit };
   try {
     while (!stopping) {
       const r = await processOne(pool, ctx);
@@ -205,8 +250,10 @@ async function run(config, { once, allowPaid, maxWinc = null }) {
         continue;
       }
       if (!r.ok) {
-        log(`job ${r.job}: ${r.errorKind}${r.failed ? ' (failed for good; see the admin panel)' : ', will retry'}`);
-        continue;
+        const stopCode = afterFailure(r);
+        if (stopCode === null) continue;
+        code = stopCode;
+        break;
       }
       done += 1;
       // Ballot proofs: no id in the log (the log is not where a ballot's item is looked up).
@@ -276,7 +323,13 @@ async function main(argv) {
     }
     if (args.command === 'preflight') return await preflight(config);
     if (args.command === 'estimate') {
-      if (config.profile !== 'turbo-dev') throw new ConfigError('estimate is for turbo-dev (ARWEAVE_PROFILE=turbo-dev)');
+      if (config.profile === 'arweave-mainnet') {
+        const { address } = loadPublisher(config);
+        const credit = await (await transportFor(config.endpoints, {})).balance(address);
+        console.log(JSON.stringify(await planMainnet(config.endpoints, { address, credit, voters: args.voters, profile: args.profile })));
+        return 0;
+      }
+      if (config.profile !== 'turbo-dev') throw new ConfigError('estimate is for turbo-dev and arweave-mainnet (ARWEAVE_PROFILE)');
       console.log(JSON.stringify(await estimate(config.endpoints, args.voters, args.profile)));
       return 0;
     }

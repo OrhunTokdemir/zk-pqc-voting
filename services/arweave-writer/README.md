@@ -40,15 +40,16 @@ yeniden yüklenmez.
 Depo kökünden; ayarlar `.env` katmanlarından (`scripts/lib/envfile.mjs`):
 
 ```bash
-node services/arweave-writer/src/main.mjs run [--once] [--allow-paid [--max-winc N]]
+node services/arweave-writer/src/main.mjs run [--once] [--allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]]
 node services/arweave-writer/src/main.mjs address     # bildirgeye yazılacak yayıncı adresi
 node services/arweave-writer/src/main.mjs preflight   # salt okunur: kredi, ücretsiz katman, bekleyen öğeler
-node services/arweave-writer/src/main.mjs estimate --voters N --profile babybear4|babybear8   # salt okunur, turbo-dev
+node services/arweave-writer/src/main.mjs estimate --voters N --profile babybear4|babybear8   # salt okunur, turbo-dev ve arweave-mainnet
 node services/arweave-writer/src/main.mjs topup --sol X   # yalnızca turbo-dev, proje sahibi: make turbo-dev-topup SOL=X
 ```
 
 Çıkış kodları: 0 tamam, 1 çalışma hatası, 2 ayar ya da kullanım hatası, 3 ücretli yüklemeden sonra durdu,
-4 harcama sınırına (`--max-winc`) geldi.
+4 harcama sınırına (`--max-winc`) geldi,
+5 ücretsiz sınır bitti (`--max-bytes` ya da Turbo'nun HTTP 402'si).
 
 ## Profiller ve güvenlik
 
@@ -56,13 +57,15 @@ node services/arweave-writer/src/main.mjs topup --sol X   # yalnızca turbo-dev,
 |---|---|---|---|
 | `arlocal` | `http://127.0.0.1:$ARLOCAL_PORT` | `DEV_SOLANA_SEED_FILE` (`make keys-dev`) | Testler ve ölçümler; ArLocal paketteki öğe imzalarını doğrulamaz (bilinen sınır). |
 | `turbo-dev` | `upload.services.ar-io.dev`, `ar-io.dev` | `SOLANA_PRIVATE_KEY_FILE` (0600 dosya, `make setup-ui`) | Veri ~3 gün kalır; ücretsiz katman öğe başına ≤5 MiB, cüzdan başına 100 MiB. Yalnızca proje sahibi çalıştırır (`make e2e-turbo-dev`). |
-| `arweave-mainnet` | `upload.ardrive.io`, `arweave.net` | `SOLANA_PRIVATE_KEY_FILE` | Kalıcı. `ARWEAVE_MAINNET_MAX_AR > 0` ve terminalde profil adını yazmak gerekir; yazıcı burada ücretli yükleme yapmaz. Yalnızca proje sahibi çalıştırır. |
+| `arweave-mainnet` | `upload.ardrive.io`, `arweave.net` | `SOLANA_PRIVATE_KEY_FILE` | Kalıcı. `ARWEAVE_MAINNET_MAX_AR > 0`, `--max-bytes` ve terminalde profil adını yazmak gerekir. Ücretli yükleme yapılmaz: kredili cüzdan reddedilir. Yalnızca proje sahibi çalıştırır (`make e2e-arweave-mainnet`). |
 
 - Her profilin URL'leri sabittir; yalnızca okuma ağ geçidi aynı profilin listesindeki başka bir adrese
   değiştirilebilir. CI ve uçtan uca test katmanları yalnızca `arlocal`'ı kabul eder.
 - Turbo'da ücret alınan bir yüklemeden sonra yazıcı durur; `--allow-paid` yalnızca turbo-dev'de (devnet
   kredisi) kabul edilir. `--max-winc N` ile yazıcı o çalışmada harcanan kredi N winc'e ulaşınca durur; iş
   kuyrukta kalır. `make e2e-turbo-dev PAID=1` sınırı tahminin 1,5 katı verir ve sınırda sorar.
+- **arweave-mainnet** ücretsiz sınırın içinde kalır: yazıcı başlarken Turbo'ya cüzdanın kalan ücretsiz baytını sorar ve her öğeden önce bakar;
+  öğe sığmıyorsa hiçbir parçası gönderilmez, iş kuyrukta kalır, yazıcı durur. `estimate` orada seçimin tahmini boyutunu kalanla karşılaştırır.
 - Yükleme anahtarsız istemciyle yapılır; ücret cüzdanın Turbo kredi bakiyesinden düşer, yükleme sırasında SOL
   ödenmez. Kredi `topup` ile alınır (`src/funding.mjs`): yalnızca turbo-dev, Solana RPC'nin devnet olduğu
   doğrulanır, bir seferde en çok 1 SOL, bakiyeler gösterilir ve terminalde "topup" yazılması beklenir.

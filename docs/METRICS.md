@@ -194,6 +194,8 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
   bulana dek dakikada bir, en çok on kez dener). `PAID=1` ücretli yüklemeye izin verir: onay sorusundan önce tahmini bayt, kredi
   ve devnet SOL gösterilir; yazıcı tahminin 1,5 katında durur ve betik devam edip etmeyeceğini sorar. Kredi
   `make turbo-dev-topup SOL=X` ile alınır (Faz 14, "turbo-dev'de kredi alma ve harcama sınırı").
+- Arweave ana ağında tek ölçüm (yalnızca proje sahibi; **kalıcı**): `make e2e-arweave-mainnet`, 64 sahte seçmen, BabyBear⁴, sonuç Sepolia'da. Adımlar
+  [`mainnet-runbook.md`](mainnet-runbook.md), "Arweave ana ağı koşusu".
 - Sepolia'da ölçüm (yalnızca proje sahibi, `ETH_PROFILE=sepolia`): `make e2e-sepolia VOTERS=64 NULLIFIERS=batch` (ya da `slots`;
   `TURBO=1` ile öğeler turbo-dev'de). Önce tahmin ve cüzdan gösterilir. Yalnızca tahmin: `make estimate-sepolia` (Faz 14,
   "Sepolia harcama sınırı").
