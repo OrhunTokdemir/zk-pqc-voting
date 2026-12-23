@@ -1446,6 +1446,13 @@ sırasında üretilir. *İş:* Node. *Karar:* Faz 13, "Cüzdan anahtarlarının 
 
 *İş:* Node. *Karar:* "Güvenlik bakımı", "pre-push sır taraması".
 
+### `scripts/test/install-scripts.test.mjs`
+**Özet:** Kurulumda betik çalıştırmak isteyen her npm paketi için `allowScripts`'te bir karar var; yalnızca bilinen betik çalışıyor.
+
+Kök çalışma alanında hiçbir betiğe, `tools/arlocal`'da yalnızca `sqlite3@5.1.7`'ye izin verilir. Yeni bir paketin betiği kararsız kalırsa
+test kalır: npm 12 onu engeller, ama npm 11 (Node 24 ve CI) yalnızca uyarıp çalıştırır. Ayrıca `bigint-buffer`'ın açık içeren C kodunun
+derlenmemiş olduğuna bakar. *İş:* Node. *Karar:* Faz 15, "ArLocal uyarıları ve Turbo SDK zinciri".
+
 ### `scripts/test/keys-dev.test.mjs`
 **Özet:** `make keys-dev` geliştirme anahtarlarını 600 izinle üretiyor, değer basmıyor, sormadan üzerine yazmıyor.
 

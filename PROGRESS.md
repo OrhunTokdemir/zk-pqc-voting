@@ -710,9 +710,14 @@ Kararlar karar kaydında ("Faz 15").
 - [x] [`docs/SECURITY.md`](docs/SECURITY.md): korunan değerler, kimin neyi gördüğü, tehditler ve dayanakları, 30 bilinen sınır, kurulum koşulları.
 - [x] Ana ağ kılavuzunun Arweave ücreti ve `docs/METRICS.md`'nin zamanlama ifadeleri düzeltildi.
 
+**ArLocal uyarıları ve Turbo SDK zinciri** (bitti; PR #59)
+
+- [x] ArLocal'ın bağımlılıkları yamalı sürümlere zorlandı: 62 uyarıdan 3'ü kaldı, yüksek ya da kritik olan yok.
+- [x] npm kurulum betikleri kökte de adıyla reddedildi: `bigint-buffer`'ın açık içeren C kodu artık npm 11'de de derlenmiyor.
+- [x] Turbo SDK zinciri incelendi: yaması olmayan iki uyarı (`bigint-buffer`, `elliptic`) yazıcının kullandığı yolda değil.
+
 **Sıradaki PR'lar**
 
-- [ ] ArLocal uyarıları ve Turbo SDK zinciri.
 - [ ] devtool'da Arweave ana ağı (ücretsiz sınır içinde 64 oy; koşuyu proje sahibi çalıştırır).
 - [ ] `docs/api.md`, port tablosu, `docs/database.md` ve koddan sapmayı yakalayan test.
 - [ ] Arayüzün görünümü (ekranlar proje sahibiyle tek tek).
