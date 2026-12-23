@@ -48,6 +48,8 @@ use zkv_core::merkle::MerklePath;
 use zkv_core::poseidon2::{Domain, EXT_LEN};
 use zkv_core::suite::{self, Narrow, Suite, SuiteDigest, Wide};
 
+use crate::CircuitError;
+
 pub const SBOX_DEGREE: u64 = BABYBEAR_S_BOX_DEGREE;
 pub const SBOX_REGISTERS: usize = 1;
 /// Full rounds on each side; the same for both widths (8 full rounds in all).
@@ -57,11 +59,34 @@ pub const PARTIAL_ROUNDS: usize = BABYBEAR_POSEIDON2_PARTIAL_ROUNDS_16;
 /// Partial rounds of the wide suite (width 32).
 pub const PARTIAL_ROUNDS_WIDE: usize = BABYBEAR_POSEIDON2_PARTIAL_ROUNDS_32;
 
-/// Trace height (2^8 rows). The hiding PCS needs `height >= 2 · (queries + 4 · opening points)`: 92 with the
-/// BabyBear⁴ profile's 38 queries, 168 with the BabyBear⁸ profile's 76. The soundness estimates in
-/// [`crate::security`] use this height.
+/// Trace height (2^8 rows). The hiding PCS needs `height >= 2 · (queries + D · opening points)`, D the degree of
+/// the extension field and two opening points: 92 with the BabyBear⁴ profile's 38 queries, 184 with the
+/// BabyBear⁸ profile's 76. The soundness estimates in [`crate::security`] use this height, and the verifiers
+/// accept no other ([`check_height`]).
 pub const LOG_TRACE_ROWS: usize = 8;
 pub const TRACE_ROWS: usize = 1 << LOG_TRACE_ROWS;
+
+/// `degree_bits` of every honest voter proof: log₂ of the trace height, plus one because the hiding PCS
+/// commits to the trace interleaved with as many random rows.
+const PROOF_DEGREE_BITS: usize = LOG_TRACE_ROWS + 1;
+
+/// Refuses a voter proof whose trace is not [`TRACE_ROWS`] high.
+///
+/// The height is a field of the proof, so its prover chooses it, and the STARK verifier accepts every height
+/// whose constraints hold: an eligible voter can repeat the padding rows. Every native verifier of a voter
+/// proof calls this first, for two reasons:
+///
+/// - The aggregation circuit is built for proofs of one shape. One counted ballot of another height would
+///   make the aggregation of the whole election fail, after the voting has closed.
+/// - The published bit levels ([`crate::security`]) are computed for this height; soundness falls as the
+///   trace grows.
+pub(crate) fn check_height(degree_bits: usize) -> Result<(), CircuitError> {
+    if degree_bits == PROOF_DEGREE_BITS {
+        Ok(())
+    } else {
+        Err(CircuitError::Height(degree_bits))
+    }
+}
 
 /// Constraint degree of every row (Poseidon2 with one S-box register, and the Merkle mux).
 pub const MAX_CONSTRAINT_DEGREE: usize = 3;

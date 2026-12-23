@@ -46,6 +46,8 @@ pub enum CircuitError {
     Vote(u32),
     #[error("wrong number of items: {0}")]
     Count(usize),
+    #[error("proof over a trace of another height (degree_bits {0})")]
+    Height(usize),
     #[error("randomness unavailable")]
     Rng,
     #[error("proving failed: {0}")]
