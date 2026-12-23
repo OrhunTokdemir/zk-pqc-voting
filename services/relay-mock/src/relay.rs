@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest as _, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -166,11 +166,16 @@ impl RelayState {
 async fn forward(
     State(state): State<Arc<RelayState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    body: Bytes,
+    request: Request,
 ) -> Response {
+    // Before the body is read: an address over its limit must not make the relay hold 1.25 MiB for it.
     if let Err(refused) = state.admit(peer.ip()) {
         return refused;
     }
+    let body = match Bytes::from_request(request, &()).await {
+        Ok(body) => body,
+        Err(refused) => return refused.into_response(),
+    };
     if !padding::is_valid_request_len(body.len()) {
         RelayCounters::bump(&state.counters.rejected);
         return AppError::bad_request("not a padded OHTTP request").into_response();

@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest as _, Request, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -267,11 +267,16 @@ async fn handle(state: &GatewayState, plain: &[u8]) -> Inner {
 async fn decapsulate(
     State(state): State<Arc<GatewayState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    body: Bytes,
+    request: Request,
 ) -> Response {
+    // Before the body is read: only an allowed peer may make the gateway hold 1.25 MiB for it.
     if let Err(refused) = state.check_relay(peer) {
         return refused;
     }
+    let body = match Bytes::from_request(request, &()).await {
+        Ok(body) => body,
+        Err(refused) => return refused.into_response(),
+    };
     let Ok(_slot) = state.in_flight.clone().try_acquire_owned() else {
         GatewayCounters::bump(&state.counters.busy);
         return AppError::unavailable().into_response();

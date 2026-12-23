@@ -18,6 +18,30 @@ use std::time::{Duration, Instant};
 
 /// Above this many tracked addresses, buckets that have refilled completely are pruned.
 const PRUNE_ABOVE: usize = 100_000;
+/// At most this often: pruning reads the whole map while every request waits for its lock. A flood from more
+/// addresses than [`PRUNE_ABOVE`] would otherwise make each request pay for it.
+const PRUNE_EVERY: Duration = Duration::from_secs(10);
+
+/// When a map of counters is pruned: above `above` entries, and not again within [`PRUNE_EVERY`]. Shared by the
+/// address buckets here and e-Devlet's per-identity counters.
+#[derive(Debug, Default)]
+pub struct Pruning {
+    last: Option<Instant>,
+}
+
+impl Pruning {
+    /// Whether a map of `len` entries is to be pruned now. A `true` counts as done.
+    pub fn due(&mut self, len: usize, now: Instant) -> bool {
+        let due = len > PRUNE_ABOVE
+            && self
+                .last
+                .is_none_or(|t| now.saturating_duration_since(t) >= PRUNE_EVERY);
+        if due {
+            self.last = Some(now);
+        }
+        due
+    }
+}
 
 /// Size and refill rate of each address's bucket.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,17 +87,24 @@ struct Bucket {
     updated: Instant,
 }
 
+/// What the lock of an [`AddressLimiter`] protects.
+#[derive(Default)]
+struct Buckets {
+    by_address: HashMap<IpAddr, Bucket>,
+    pruning: Pruning,
+}
+
 /// Token buckets keyed by [`address_key`].
 pub struct AddressLimiter {
     limit: RateLimit,
-    buckets: Mutex<HashMap<IpAddr, Bucket>>,
+    buckets: Mutex<Buckets>,
 }
 
 impl AddressLimiter {
     pub fn new(limit: RateLimit) -> Self {
         Self {
             limit,
-            buckets: Mutex::new(HashMap::new()),
+            buckets: Mutex::default(),
         }
     }
 
@@ -81,7 +112,7 @@ impl AddressLimiter {
         self.limit
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<IpAddr, Bucket>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Buckets> {
         // A panic while holding the lock leaves plain counters behind; they are still usable.
         self.buckets.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -89,13 +120,17 @@ impl AddressLimiter {
     /// Takes one attempt from `ip`'s bucket. `Err(seconds)` (at least 1) if the bucket is empty.
     pub fn check(&self, ip: IpAddr, now: Instant) -> Result<(), u64> {
         let RateLimit { burst, per_minute } = self.limit;
-        let mut buckets = self.lock();
-        if buckets.len() > PRUNE_ABOVE {
+        let mut guard = self.lock();
+        let Buckets {
+            by_address,
+            pruning,
+        } = &mut *guard;
+        if pruning.due(by_address.len(), now) {
             // A bucket that has had time to refill completely carries no information.
             let full_after = self.limit.full_after();
-            buckets.retain(|_, b| now.saturating_duration_since(b.updated) < full_after);
+            by_address.retain(|_, b| now.saturating_duration_since(b.updated) < full_after);
         }
-        let bucket = buckets.entry(address_key(ip)).or_insert(Bucket {
+        let bucket = by_address.entry(address_key(ip)).or_insert(Bucket {
             tokens: burst,
             updated: now,
         });
@@ -113,7 +148,7 @@ impl AddressLimiter {
 
     /// Forgets every bucket (tests that send many requests on purpose).
     pub fn clear(&self) {
-        self.lock().clear();
+        self.lock().by_address.clear();
     }
 }
 
@@ -153,6 +188,33 @@ mod tests {
         assert!(l.check(same_64, t0).is_err());
         let other_64 = IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0xdb8, 0, 2, 0, 0, 0, 1));
         assert!(l.check(other_64, t0).is_ok());
+    }
+
+    #[test]
+    fn a_full_map_is_pruned_but_not_at_every_request() {
+        let l = twenty(); // a bucket is full again after 60 s
+        let t0 = Instant::now();
+        let ip = |i: u32| IpAddr::V4(std::net::Ipv4Addr::from_bits(i));
+        let tracked = |l: &AddressLimiter| l.lock().by_address.len();
+        for i in 0..=PRUNE_ABOVE as u32 {
+            l.check(ip(i), t0).unwrap();
+        }
+        assert_eq!(tracked(&l), PRUNE_ABOVE + 1);
+
+        // Over the threshold: the first request looks through the map (nothing is old enough to go) ...
+        l.check(ip(u32::MAX), t0).unwrap();
+        assert_eq!(tracked(&l), PRUNE_ABOVE + 2);
+        assert_eq!(l.lock().pruning.last, Some(t0));
+        // ... and the next one, within PRUNE_EVERY, does not.
+        let soon = t0 + PRUNE_EVERY / 2;
+        l.check(ip(u32::MAX), soon).unwrap();
+        assert_eq!(l.lock().pruning.last, Some(t0));
+
+        // Later the refilled buckets go; the one used last stays.
+        let later = t0 + Duration::from_secs(60);
+        l.check(ip(u32::MAX), later).unwrap();
+        assert_eq!(tracked(&l), 1);
+        assert_eq!(l.lock().pruning.last, Some(later));
     }
 
     #[test]

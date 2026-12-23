@@ -7,10 +7,13 @@
 
 mod common;
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
 use common::*;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use zk_pqc_voting_relay_mock::gateway::{GatewayConfig, GatewayCounters, GatewayState};
 use zk_pqc_voting_relay_mock::relay::RelayCounters;
 use zkv_api::ProofBytes;
@@ -460,6 +463,56 @@ async fn the_relay_limits_each_device_address_except_exempt_ones() {
             .rate_limited
             .load(Ordering::Relaxed),
         1
+    );
+}
+
+/// The status line of the answer to a request whose body never arrives: the header announces 1 MB, and nothing
+/// follows.
+async fn status_without_the_body(from: IpAddr, to: SocketAddr) -> String {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind(SocketAddr::new(from, 0)).unwrap();
+    let mut tcp = socket.connect(to).await.unwrap();
+    let head = format!(
+        "POST /v1/ohttp HTTP/1.1\r\nHost: x\r\nContent-Type: {}\r\nContent-Length: 1000000\r\n\r\n",
+        zkv_ohttp::REQUEST_MEDIA_TYPE
+    );
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    let mut status = [0u8; 12];
+    // Far below the 60 s a body may take: the answer does not wait for it.
+    tokio::time::timeout(Duration::from_secs(10), tcp.read_exact(&mut status))
+        .await
+        .expect("an answer before the body")
+        .unwrap();
+    String::from_utf8(status.to_vec()).unwrap()
+}
+
+/// Who may ask is decided before the body (up to 1.25 MiB) is read, at the relay and at the gateway: a refused
+/// client cannot make either hold memory for it.
+#[tokio::test]
+async fn a_refused_client_is_answered_before_its_body_is_read() {
+    let net = Net::start(Options {
+        relay_limit: RateLimit::new(1, 1).unwrap(),
+        ..Options::default()
+    })
+    .await;
+    // The device's only attempt is used up.
+    let keys = raw(
+        device(7),
+        net.relay,
+        Method::GET,
+        "/v1/ohttp-keys",
+        &[],
+        vec![],
+    );
+    assert_eq!(keys.await.0, StatusCode::OK);
+    assert_eq!(
+        status_without_the_body(device(7), net.relay).await,
+        "HTTP/1.1 429"
+    );
+    // Not the relay's address.
+    assert_eq!(
+        status_without_the_body(device(9), net.gateway).await,
+        "HTTP/1.1 403"
     );
 }
 
