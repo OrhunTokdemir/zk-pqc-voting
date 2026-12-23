@@ -2993,7 +2993,7 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
 - **`MAINNET_KEYSTORE_PATH`'te `~` açılmıyor:** `.env.example`'daki ve kurulum sayfasındaki örnek tam yola çevrildi. `doctor` `~`'yi açtığı
   için "file present" der; davranışı değiştirilmedi.
 - **`1.json` işlemler onaylanmadan önce yazılır:** kılavuz, dağıtımı zincirdeki kodu yerel derlemeyle karşılaştırarak denetler.
-- **Arweave ana ağının ücretsiz sınırı** (öğe başına 107.520 B) tek bir oy ispatından küçüktür. `ARWEAVE_MAINNET_MAX_AR` harcama sınırı değildir.
+- **Arweave ana ağının ücretsiz sınırı** (öğe başına 107.520 B) tek bir oy ispatından küçüktür. (Yanlış çıktı: kayıtlar parçalara bölünür, bağlayıcı olan 10 MiB'lık toplamdır; bkz. "Faz 15".) `ARWEAVE_MAINNET_MAX_AR` harcama sınırı değildir.
 - **Osaka'da dağıtım:** 1.390.389 gas (yerel).
 
 ## Faz 15 — 2026-12-23
@@ -3071,3 +3071,18 @@ kuyruğu, taslak uçları, imza panelinin bir bölümü). Oy sahteciliğine, çi
 ### Oylama sunucusunun anahtarı — teknik (düzeltme PR'ı, 2026-12-23)
 - Oylama sunucusu `SERVER_MLDSA_PUBLIC_KEY_FILE`'ı okur; özel seed yalnızca doğrulama işçisinde kalır. `APP_ENV=dev` iken dosya yoksa
   öteki açık anahtarlar gibi geliştirme seed'inden türetilir.
+
+### Güvenlik belgesi — teknik (`SECURITY.md` PR'ı, 2026-12-23)
+- **İnceleme tamamlandı.** Kalan bölümler (doğrulayıcının Ethereum ve son ispat kısımları, Arweave yükleme kuyruğu, taslak uçları, imza paneli)
+  okundu; oy sahteciliğine, çift oya ya da sır sızıntısına yol açan bir şey bulunmadı. Belge yazılırken üç bulgu eklendi, üçü de koddan:
+
+| # | Önem | Bulgu | Öneri |
+|---|---|---|---|
+| 7 | düşük | Oylama sunucusu, doğrulama işçisi, birleştirici, yönetim API'si ve `arweave-writer` veritabanına aynı `voting` rolüyle bağlanır; rol şemanın sahibidir. Biri ele geçirilirse oyları okuyabilir, satırları değiştirebilir. Yanlış sonucu imza öncesi yeniden sayım engeller | Servis başına en az yetkili rol, önce `arweave-writer` için |
+| 8 | düşük | Bağımsız doğrulayıcı yalnızca yönetimin anahtarını sabitler; e-Devlet'inkini imzalı bildirgeden alır ve parmak izini göstermez. Yönetim kendi anahtarını e-Devlet diye yazarsa doğrulayıcı fark etmez (seçmen cihazları reddeder) | Parmak izini göstermek ve isteğe bağlı bir `--edevlet-key` |
+| 9 | orta | Seçmen uygulaması oylama ağacını oy vermeden hemen önce doğrudan oylama sunucusundan indirir (IP görünür), oyu 0–10 s sonra aktarıcıdan gönderir. Az kişi oy verirken ele geçirilmiş bir sunucu ikisini zamanla eşleştirebilir; e-Devlet'te uygunluk ağacı ile izin isteği arasında aynı bağ vardır (IP ↔ C_e) | Ağacı oy vermeden çok önce indirip saklamak ya da sunucudan bağımsız bir yerden (Arweave) almak; içerik zaten imzayla denetlenir |
+
+- Üçünün düzeltmesi de davranışı değiştirir; şimdilik bilinen sınır olarak yazıldı (`SECURITY.md` L20, L14, L5), düzeltilip düzeltilmeyeceği proje sahibine soruldu.
+- **Belgenin biçimi:** her önlemin dayanağı yazılı (T: test dosyası, K: koddan okundu); sınırlar L1–L30 diye numaralı, raporlarda bu
+  numaralarla anılabilir.
+- **Düzeltilen yanlış ifadeler:** ana ağ kılavuzundaki "her oy ücretlidir" (Arweave) ve `METRICS.md`'deki koşulsuz "zamanlama yok".

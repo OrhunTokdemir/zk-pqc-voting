@@ -86,6 +86,8 @@ adreslerinin Keccak-256'sı FIPS 202'nin SHA-3'ü değildir. Hibritlerin X25519 
 
 ## Bilinen sınırlar
 
+Tehdit modeli ve bütün sınırlar: [`docs/SECURITY.md`](docs/SECURITY.md). Öne çıkan ikisi:
+
 - **N_e kaydı zincire oylama sonunda yazılır.** Oylama sürerken aynı N_e'li ikinci oyu sunucu eler; çift sayımı
   birleşik ispat ve `NullifierRegistry` engeller. Sunucu bir oyu düşürürse seçmen bunu, liste yayımlanınca imzalı
   fişiyle kanıtlar. Gelecek hedefi canlı akıllı sözleşme denetimidir
@@ -108,7 +110,8 @@ services/   voting-server, verifier-worker, aggregator, edevlet-mock, relay-mock
 apps/       voter-web, admin-web, verifier-web, verifier-cli, devtool, setup-ui
 contracts/  Foundry sözleşmeleri
 deploy/     docker-compose (yalnızca PostgreSQL; isteğe bağlı metrik profili)
-docs/       karar kaydı ve belgeler (veritabanı şeması: docs/database.md; ana ağ kılavuzu: docs/mainnet-runbook.md)
+docs/       karar kaydı ve belgeler (güvenlik: docs/SECURITY.md; veritabanı şeması: docs/database.md; ana ağ kılavuzu:
+            docs/mainnet-runbook.md)
 scripts/    geliştirme, denetim ve kurulum betikleri
 ```
 
@@ -184,7 +187,8 @@ wide hashes, 128 provable bits with 76 queries; overall 128 bits, capped by the 
 nullifier record and the signed result, since writing every ballot proof there would cost ~650 times more.
 Its proofs are ~403 KB (BabyBear⁴: ~121 KB) and faster to make (a ballot proof takes ~270 ms in Chromium against ~540 ms); a
 local independent recount of 1,014 ballots (~411 MB) took 7.5 s.
-See `docs/proof-profiles.md`, `docs/METRICS.md` and `docs/decisions.md`.
+See `docs/proof-profiles.md`, `docs/METRICS.md` and `docs/decisions.md`; the threat model and the known limits are in
+`docs/SECURITY.md` (with an English summary).
 
 Standards met (algorithm conformance, not FIPS 140-3 module validation: aws-lc-rs is built without its FIPS mode): ML-DSA-65
 FIPS 204 (aws-lc-rs; libcrux-ml-dsa for verification in the browser; tested with NIST ACVP vectors), the ML-KEM-768 part of
