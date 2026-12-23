@@ -14,7 +14,6 @@ import { toLocal } from '../../apps/admin-web/src/core/times.mjs';
 import { createSteps } from '../../apps/voter-web/browser/steps.mjs';
 import verifier from '../../apps/verifier-web/messages/tr.json' with { type: 'json' };
 import voter from '../../apps/voter-web/messages/tr.json' with { type: 'json' };
-import { loadConfig } from '../lib/envfile.mjs';
 import { TEXTS } from './page/texts.mjs';
 import { Demo } from './run.mjs';
 import { serve } from './server.mjs';
@@ -28,10 +27,9 @@ let browser;
 let demo;
 let server;
 before(async () => {
-  const config = loadConfig({ root: ROOT, env: { ...process.env, ZKV_CONFIG: 'e2e' } }).values;
-  demo = new Demo({ root: ROOT, votingServer: `http://127.0.0.1:${config.get('VOTING_SERVER_PORT')}` });
-  const at = (key) => `http://127.0.0.1:${config.get(key)}`;
-  server = await serve({ demo, voterApp: at('VOTER_WEB_PORT'), verifierApp: at('VERIFIER_WEB_PORT') });
+  // This computer only: the test chooses no test network, and asking for a wallet would fail it.
+  demo = new Demo({ root: ROOT });
+  server = await serve({ demo, wallets: () => assert.fail('a local election opens no wallet') });
   browser = await playwright[process.env.BROWSER ?? 'chromium'].launch();
 });
 after(async () => {

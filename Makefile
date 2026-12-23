@@ -300,10 +300,10 @@ panel: admin-web ## Open the administration panel on this computer (real electio
 # in memory (an Arweave gateway and an Ethereum node, no service). The files run one after another: in parallel,
 # one file's load (the records' proofs at its start) shifted another's timing on CI. BROWSER=firefox picks
 # another browser; install them once with `npx playwright install chromium firefox`.
-browser-test: wasm-pkg voter-web admin-web verifier-web ## Voter application, panel, verifier and setup pages in a real browser (Playwright): flow, storage, what leaves the device, screens
+browser-test: wasm-pkg voter-web admin-web verifier-web ## Voter application, panel, verifier, setup and demo pages in a real browser (Playwright): flow, storage, what leaves the device, screens
 	cargo build --locked -p zk-pqc-voting-devtool --example voter_fixture
 	cargo build --locked -p zk-pqc-voting-verify --features aws-lc --example records_fixture
-	node --test --test-concurrency=1 $(NODE_TEST_REPORTERS) "apps/{voter,admin,verifier}-web/browser/*.test.mjs" "apps/setup-ui/browser/*.test.mjs"
+	node --test --test-concurrency=1 $(NODE_TEST_REPORTERS) "apps/{voter,admin,verifier}-web/browser/*.test.mjs" "apps/setup-ui/browser/*.test.mjs" "scripts/demo/browser/*.test.mjs"
 
 # The simd128 build goes to its own target folder: another RUSTFLAGS value would rebuild everything in
 # target/wasm32-unknown-unknown each time.

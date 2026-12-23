@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// The page of `make demo` (scripts/demo): which programs it starts and stops, with what, and who may ask.
+// The page of `make demo` (scripts/demo): which programs it starts and stops, with what, and who may ask. No test
+// network is ever reached: the script, the wallets and the network are stand-ins, and .env is a temporary file.
 
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +13,10 @@ import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { TEXTS } from '../demo/page/texts.mjs';
+import { layerOf, originsOf, walletsOf } from '../demo/networks.mjs';
 import { Demo, LENGTHS, options } from '../demo/run.mjs';
 import { serve } from '../demo/server.mjs';
+import { DEMO_LAYERS } from '../lib/envfile.mjs';
 
 const ASK = { voters: 8, length: 'short', signing: 'automatic', cheating: false, profile: 'babybear4', lang: 'en' };
 const TOKEN = 'ab'.repeat(32);
@@ -23,6 +26,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 /** A demo whose programs are stand-ins; `programs` lists them in the order they were started. */
 function standIn() {
   const programs = [];
+  const layers = [];
   const start = (command, args, opts) => {
     const child = Object.assign(new EventEmitter(), { command, args, opts, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), killed: [] });
     child.kill = (signal) => {
@@ -33,14 +37,18 @@ function standIn() {
     return child;
   };
   // Nobody listens on port 9, so there is no election to show.
-  return { demo: new Demo({ root, votingServer: 'http://127.0.0.1:9', start }), programs };
+  const origins = (layer) => {
+    layers.push(layer);
+    return { voting: 'http://127.0.0.1:9', voter: 'http://127.0.0.1:3000', verifier: 'http://127.0.0.1:3002' };
+  };
+  return { demo: new Demo({ root, start, origins }), programs, layers };
 }
 const until = async (check) => {
   for (let i = 0; i < 1_000 && !check(); i++) await turn();
   assert.ok(check());
 };
 
-test('only known choices become options, and never another network', () => {
+test('only known choices become options, and never a main network', () => {
   const args = options(ASK);
   assert.deepEqual(args.slice(0, 3), ['--demo', '--voters', '8']);
   assert.equal(args[args.indexOf('--register') + 1], String(LENGTHS.short.register));
@@ -59,6 +67,24 @@ test('only known choices become options, and never another network', () => {
     assert.throws(() => options({ ...ASK, ...bad }), Error, JSON.stringify(bad));
   }
   assert.throws(() => options(), Error);
+
+  // Local unless a test network is named; the page's choice leads only to the closed list of layers.
+  assert.equal(layerOf(ASK), 'e2e');
+  assert.ok(!args.includes('--sepolia') && !args.includes('--turbo-dev'));
+  for (const [choice, layer, flags] of [
+    [{ ethereum: 'sepolia', arweave: 'local' }, 'demo-sepolia', ['--sepolia']],
+    [{ ethereum: 'local', arweave: 'turbo-dev' }, 'demo-turbo-dev', ['--turbo-dev']],
+    [{ ethereum: 'sepolia', arweave: 'turbo-dev' }, 'demo-sepolia-turbo-dev', ['--sepolia', '--turbo-dev']],
+  ]) {
+    assert.equal(layerOf(choice), layer);
+    assert.ok(Object.hasOwn(DEMO_LAYERS, layer));
+    assert.deepEqual(options({ ...ASK, ...choice }).slice(0, flags.length + 2), ['--demo', ...flags, '--voters']);
+  }
+  for (const bad of [{ ethereum: 'mainnet' }, { arweave: 'arweave-mainnet' }, { ethereum: '' }, { ethereum: null }, { arweave: 'toString' }, { ethereum: ['sepolia'] }]) {
+    assert.throws(() => options({ ...ASK, ...bad }), Error, JSON.stringify(bad));
+    assert.throws(() => layerOf(bad), Error, JSON.stringify(bad));
+  }
+  for (const settings of Object.values(DEMO_LAYERS)) assert.ok(!/mainnet/.test(JSON.stringify(settings)));
 });
 
 test('a run starts the services, then the panel, and gives a new login link each time', async () => {
@@ -115,6 +141,82 @@ test('a run that ends by itself before the election does has failed, and says wh
   assert.equal(demo.state, 'idle');
 });
 
+test('on a test network the script asks, and only the answer to its open question reaches it', async () => {
+  const { demo, programs, layers } = standIn();
+  demo.begin({ ...ASK, ethereum: 'sepolia', arweave: 'turbo-dev' });
+  const [script] = programs;
+  assert.deepEqual([layers, script.opts.env.ZKV_CONFIG], [['demo-sepolia-turbo-dev'], 'demo-sepolia-turbo-dev']);
+  const sent = () => String(script.stdin.read() ?? '');
+  assert.throws(() => demo.answer({ id: 1, word: 'sepolia' }), /question/, 'nothing was asked yet');
+
+  script.stdout.write('e2e: question 1 sepolia sepolia 600 {"costWei":"5","stepWei":"9"}\n');
+  await until(() => demo.question !== null);
+  const { question, networks } = await demo.view();
+  assert.deepEqual([question.id, question.kind, question.word, question.shown], [1, 'sepolia', 'sepolia', { costWei: '5', stepWei: '9' }]);
+  assert.ok(question.until > Date.now() + 590_000);
+  assert.deepEqual(networks, { ethereum: 'sepolia', arweave: 'turbo-dev' });
+  for (const bad of [{}, { id: 1 }, { id: 2, word: 'sepolia' }, { id: '1', word: 'sepolia' }, { id: 1, word: 'turbo-dev' }, { id: 1, word: 'sepolia\n2 turbo-dev' }]) {
+    assert.throws(() => demo.answer(bad), Error, JSON.stringify(bad));
+  }
+  assert.equal(sent(), '');
+  demo.answer({ id: 1, word: 'sepolia' });
+  assert.equal(sent(), '1 sepolia\n');
+  assert.throws(() => demo.answer({ id: 1, word: 'sepolia' }), /question/, 'answered once');
+  script.stdout.write('e2e: answer 1 yes\n');
+
+  script.stdout.write('e2e: the mock election runs\n');
+  await until(() => programs.length === 2);
+  assert.equal(programs[1].opts.env.ZKV_CONFIG, 'demo-sepolia-turbo-dev', 'the panel reads the same settings');
+  script.stdout.write('e2e: the Sepolia limit is reached; the write waits for the panel\n');
+  await until(() => demo.atLimit);
+  assert.equal((await demo.view()).atLimit, true);
+
+  // Paid uploads: no answer in time ends the run, and the page says why.
+  script.stdout.write('e2e: question 2 paid turbo-dev 600 {"bytes":1}\n');
+  await until(() => demo.question !== null);
+  script.stdout.write('e2e: answer 2 timeout\n');
+  await until(() => demo.question === null);
+  assert.throws(() => demo.answer({ id: 2, word: 'turbo-dev' }), /question/, 'too late');
+  script.emit('close', 1);
+  await demo.ended;
+  const ended = await demo.view();
+  assert.deepEqual([ended.state, ended.declined], ['failed', 'timeout']);
+});
+
+test('.env and the wallets are opened only for a chosen test network, and only addresses and balances leave', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zkv-demo-wallets-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const example = 'ETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nVOTING_SERVER_PORT=8080\nVOTER_WEB_PORT=3000\nVERIFIER_WEB_PORT=3002\nSEPOLIA_RPC_URL=\nSOLANA_RPC_URL=\nSEPOLIA_PRIVATE_KEY_FILE=\nSOLANA_PRIVATE_KEY_FILE=\nARWEAVE_JWK_FILE=\n';
+  writeFileSync(join(dir, '.env.example'), example);
+  writeFileSync(join(dir, '.env.e2e'), 'VOTING_SERVER_PORT=18080\n');
+  const env = { ...process.env, CI: '', GITHUB_ACTIONS: '' };
+
+  // Not an env file at all: opening it would throw.
+  writeFileSync(join(dir, '.env'), 'broken', { mode: 0o600 });
+  assert.equal(originsOf(dir, 'e2e', env).voting, 'http://127.0.0.1:18080');
+  assert.deepEqual(await walletsOf(dir, { ethereum: 'local', arweave: 'local' }, { env }), {});
+  await assert.rejects(walletsOf(dir, { ethereum: 'sepolia' }, { env }), /\.env:1/);
+
+  // Anvil's public test key; the provider's address holds a made-up access key.
+  const key = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+  writeFileSync(join(dir, 'eth-key'), `${key}\n`, { mode: 0o600 });
+  writeFileSync(join(dir, '.env'), 'ETH_PROFILE=mainnet\nVOTING_SERVER_PORT=8090\nSEPOLIA_RPC_URL=https://node.example/ACCESS-KEY\nSEPOLIA_PRIVATE_KEY_FILE=eth-key\nSOLANA_PRIVATE_KEY_FILE=closed\n');
+  chmodSync(join(dir, '.env'), 0o600);
+  assert.equal(originsOf(dir, 'demo-sepolia', env).voting, 'http://127.0.0.1:8090');
+  const asked = [];
+  const fetchImpl = async (url) => {
+    asked.push(String(url));
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x16345785d8a0000' }));
+  };
+  const sepolia = await walletsOf(dir, { ethereum: 'sepolia', arweave: 'local' }, { env, fetchImpl });
+  assert.deepEqual(sepolia, { sepolia: { address: '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266', eth: '0.1' } });
+  assert.deepEqual(asked, ['https://node.example/ACCESS-KEY']);
+  // A wallet that cannot be used is `null`: the page says so and does not start.
+  const both = await walletsOf(dir, { ethereum: 'sepolia', arweave: 'turbo-dev' }, { env, fetchImpl });
+  assert.equal(both.solana, null);
+  assert.ok(!/ACCESS-KEY|ac0974be/.test(JSON.stringify(both)));
+});
+
 test('stopping ends the panel and the services', async () => {
   const { demo, programs } = standIn();
   demo.begin(ASK);
@@ -131,14 +233,16 @@ test('stopping ends the panel and the services', async () => {
 test('only the page itself can start, stop and open something', async () => {
   const calls = [];
   const demo = {
+    at: { voter: 'http://127.0.0.1:3000', verifier: 'http://127.0.0.1:3002' },
     busy: true,
     begin: (asked) => calls.push(asked),
     stop: async () => calls.push('stop'),
+    answer: (given) => calls.push(given),
     link: async () => `http://127.0.0.1:3001/#login=${TOKEN}`,
     finished: async () => null,
     view: async () => ({ state: 'idle' }),
   };
-  const { origin, close } = await serve({ demo, voterApp: 'http://127.0.0.1:3000', verifierApp: 'http://127.0.0.1:3002' });
+  const { origin, close } = await serve({ demo, wallets: async (choice) => (calls.push(choice), { sepolia: null }) });
   const ask = (path, { method = 'GET', headers = {}, body } = {}) =>
     new Promise((done, failed) => {
       const r = httpRequest(`${origin}${path}`, { method, headers }, (answer) => {
@@ -154,8 +258,12 @@ test('only the page itself can start, stop and open something', async () => {
   assert.equal((await post('/start', { ...json, Origin: origin })).status, 200);
   assert.deepEqual(calls.splice(0), [{ voters: 8 }]);
   for (const headers of [json, { ...json, Origin: 'http://127.0.0.1:3000' }, { ...json, Origin: 'null' }, { Origin: origin, 'Content-Type': 'text/plain' }]) {
-    for (const path of ['/start', '/stop']) assert.equal((await post(path, headers)).status, 403);
+    for (const path of ['/start', '/stop', '/answer', '/wallets']) assert.equal((await post(path, headers)).status, 403);
   }
+  assert.deepEqual(JSON.parse((await post('/wallets', { ...json, Origin: origin }, '{"ethereum":"sepolia"}')).text), { sepolia: null });
+  assert.equal((await post('/answer', { ...json, Origin: origin }, '{"id":1,"word":"no"}')).status, 200);
+  assert.deepEqual(calls.splice(0), [{ ethereum: 'sepolia' }, { id: 1, word: 'no' }]);
+  for (const path of ['/wallets', '/answer']) assert.equal((await ask(path)).status, 404, 'never with a plain link');
   assert.equal((await post('/start', { ...json, Origin: origin }, 'x'.repeat(2_000))).status, 400);
   assert.equal((await post('/start', { ...json, Origin: origin }, '{')).status, 400);
   // A name that was pointed at this computer.
@@ -187,6 +295,7 @@ test('both languages have every text of the page', () => {
   const used = [...page.matchAll(/data-text="(\w+)"/g)].map((found) => found[1]);
   assert.ok(used.length > 20);
   for (const key of used) assert.ok(Object.hasOwn(TEXTS.tr, key), key);
-  for (const state of ['starting', 'running', 'finished', 'stopping', 'failed']) assert.ok(TEXTS.tr[`state_${state}`]);
+  for (const state of ['starting', 'starting_live', 'running', 'finished', 'stopping', 'failed', 'question', 'declined', 'no_answer']) assert.ok(TEXTS.tr[`state_${state}`]);
+  for (const kind of ['sepolia', 'turbo-dev', 'paid', 'limit']) assert.ok(TEXTS.tr[`question_${kind}`] && TEXTS.tr[`question_${kind}_text`]);
   for (const phase of ['registration', 'preparation', 'voting', 'counting', 'final']) assert.ok(TEXTS.tr[`phase_${phase}`]);
 });

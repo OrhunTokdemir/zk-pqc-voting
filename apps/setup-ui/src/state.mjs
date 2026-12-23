@@ -85,12 +85,15 @@ export function status(root, env) {
   };
 }
 
-/** The PUBLIC addresses of the configured wallets (for the balances), by wallet name. */
-export function addresses(root, env) {
+/**
+ * The PUBLIC addresses of the configured wallets (for the balances), by wallet name. `only`: the names to look up;
+ * the key files of the others are not opened.
+ */
+export function addresses(root, env, only = null) {
   const { values } = loadConfig({ root, env });
   const out = {};
   for (const f of FIELDS.values()) {
-    if (f.kind !== 'wallet') continue;
+    if (f.kind !== 'wallet' || (only && !only.includes(f.wallet))) continue;
     const s = fieldStatus(f, values, root);
     if (s.address) out[f.wallet] = s.address;
   }

@@ -208,11 +208,12 @@ yakalanır. Veritabanındaki durum ve neden adları serde adlarıyla aynı. *İ�
 "Oylama ağacı yayını".
 
 ### `crates/config/src/lib.rs`
-**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da ve e2e katmanında `.env` hiç açılmıyor.
+**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da ve e2e katmanında `.env` hiç açılmıyor; demonun ağ katmanları ana ağa çıkamıyor.
 
 Rust ve Node aynı `.env` kurallarını uygulamalı (`scripts/test/fixtures/envfile/cases.json`); sır alanları
 yalnızca dosya yolu olarak okunur. `ZKV_CONFIG=e2e` repodaki açık `.env.e2e`'yi seçer, yalnızca anvil ve
-arlocal'ı kabul eder; bilinmeyen katman adı hatadır. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar";
+arlocal'ı kabul eder; `demo-sepolia`, `demo-turbo-dev` ve `demo-sepolia-turbo-dev`, `.env`'in ağ satırlarının yerine deneme
+ağlarını koyar ve CI'da reddedilir; bilinmeyen katman adı hatadır. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar";
 Faz 8, "e2e ayarları".
 
 ---
@@ -1046,6 +1047,11 @@ profilleri gerçek seçmenler için tasarlanan sınırları korur. *İş:* Rust.
 Sıra (aynı anda en çok 32 istek) bütün sahte seçmenlerin aynı makineden gelmesinin sonucudur; gerçek seçmende yoktur. *İş:* Rust.
 *Karar:* Faz 14, "İşçinin eşzamanlılığı ve Postgres ayarı".
 
+### `apps/devtool/src/voter_config.rs`
+**Özet:** Doğrulayıcı sayfasının ayar dosyası deneme ağlarında yalnızca herkese açık adresleri taşıyor; proje sahibinin sağlayıcı URL'si (anahtar içerebilir) dosyaya girmiyor; ana ağ profilleri reddediliyor.
+
+Dosya sayfayı açan herkese gider. *İş:* Rust. *Karar:* "Sahte oylama sayfasında deneme ağları".
+
 ### `apps/devtool/src/store.rs`
 **Özet:** Sahte seçmen sırlarının klasörü 0700, dosyaları 0600; bir seçmen kaydı Debug çıktısında hiçbir değerini göstermiyor.
 
@@ -1333,12 +1339,19 @@ bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *�
 `e2e-admin`). *Karar:* "CI süresi".
 *Karar:* Faz 10, "Sahte oylama sayfası".
 
+### `scripts/demo/browser/networks.test.mjs`
+**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; onay ancak ağın adı yazılınca veriliyor, "Vazgeç" koşuyu durduruyor.
+
+Cüzdanlar uydurmadır. Betiğin yerinde `confirm.sh`'in gerçek sorularını soran birkaç satır bash çalışır; ağa çıkılmaz, `.env` açılmaz.
+*İş:* Tarayıcı (`make browser-test`). *Karar:* "Sahte oylama sayfasında deneme ağları".
+
 ### `scripts/test/demo.test.mjs`
-**Özet:** Sayfa yalnızca bilinen seçeneklerle yerel deneme düzenini başlatıyor, durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor.
+**Özet:** Sayfa yalnızca bilinen seçeneklerle, yerelde ya da seçilen deneme ağında oylama başlatıyor (ana ağ seçilemiyor); `.env` ve cüzdanlar yalnızca deneme ağı seçilince açılıyor, sayfaya yalnızca adres ve bakiye gidiyor; cevap yalnızca açık soruya iletiliyor; durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor.
 
 Sahte seçmenler seçilen ispat profilinde ispatlar (BabyBear⁸'de grup boyu verilmez). devtool panelden gelen bir oylamayı
 reddettiğinde nedeni, sonraki oylamayı kabul edene kadar sayfada görünür.
-*İş:* Node. *Karar:* Faz 10, "Sahte oylama sayfası"; Faz 11b, "Ekranlar — teknik (PR 4b-ii)".
+*İş:* Node. *Karar:* Faz 10, "Sahte oylama sayfası"; Faz 11b, "Ekranlar — teknik (PR 4b-ii)"; "Sahte oylama sayfasında deneme
+ağları".
 
 ---
 
@@ -1389,7 +1402,7 @@ Sır kullanımı, tehlikeli tetikleyiciler, SHA sabitleme, log güvenliği gibi 
 *İş:* Node. *Karar:* Faz 0, "Teknik kararlar".
 
 ### `scripts/test/confirm.test.mjs`
-**Özet:** Gerçek ağ koşusunun soruları sahte bir terminalde: yalnızca kelimenin kendisi onaydır; sorudan önce basılan tuşlar cevaba karışmaz, soru görünmeden yazılan kelime onay sayılmaz.
+**Özet:** Gerçek ağ koşusunun soruları sahte bir terminalde: yalnızca kelimenin kendisi onaydır; sorudan önce basılan tuşlar cevaba karışmaz, soru görünmeden yazılan kelime onay sayılmaz. Demo sayfasının sorusunda yalnızca o sorunun numarasıyla gelen kelime onaydır; süre dolması ve sayfanın kapanması "hayır"dır.
 
 Yanlış cevap gösterilip yeniden sorulur, en çok üç kez; boş Enter ve girdinin sonu "hayır"dır. Terminali `script` (util-linux) kurar.
 Eski `read` satırının aynı tuşlarla iptal ettiği de denetlenir. *İş:* Node. *Karar:* Faz 14, "Koşunun soruları".
@@ -1415,6 +1428,13 @@ gösterdiği 0600 dosyadan okunur; `.env`'deki eski satır, açık ya da bozuk d
 Cüzdan anahtarlarını kendi dosyalarından okur, biçimini denetler ve adreslerini türetir; açık izinli dosyayı ve
 `.env`'de kalmış eski cüzdan satırını sorun sayar. *İş:* Node. *Karar:* CLAUDE.md, "Sırlar"; Faz 13, "Cüzdan
 anahtarlarının yeri".
+
+### `scripts/test/e2e-demo.test.mjs`
+**Özet:** Gerçek `scripts/e2e`, demonun deneme ağı koşusunda: onaylardan önce hiçbir servis başlamıyor; yazıcı ücretsiz sınırda durup sayfaya soruyor, izinsiz ücretli yükleme yok; Sepolia sınırında birleştirici onaysız yeniden başlıyor ve paneli bekliyor; "hayır" ve cevapsızlık koşuyu durduruyor.
+
+Deponun geçici bir kopyasında bütün programların yerine nasıl çağrıldıklarını yazan sahteler durur; hiçbir şey gönderilmez, gerçek
+`.env` açılmaz. Gerçek ağdaki davranışı göstermez; onu proje sahibinin koşusu gösterir. *İş:* Node. *Karar:* "Sahte oylama sayfasında
+deneme ağları".
 
 ### `scripts/test/env-files.test.mjs`
 **Özet:** `.env.example` ve `.env.ci`: gerçek sır yok; tek özel anahtar Anvil'in açık test anahtarı; CI profilleri.

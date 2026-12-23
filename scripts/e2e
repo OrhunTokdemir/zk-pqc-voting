@@ -18,6 +18,14 @@
 #                                                  started by scripts/demo (make demo): the voter application
 #                                                  and admin-api together, no terminal; a line on standard
 #                                                  input ends it after the election
+#   ZKV_CONFIG=demo-… scripts/e2e --demo [--sepolia] [--turbo-dev] <devtool options>
+#                                                  the same on the test networks chosen on the demo's page: .env with
+#                                                  the owner's wallets, the networks fixed by ZKV_CONFIG
+#                                                  (scripts/lib/envfile.mjs, DEMO_LAYERS), never a main network. The
+#                                                  questions below are asked on the page instead of a terminal; no
+#                                                  answer in ten minutes is a no. Uploads are free of charge until
+#                                                  the person allows paid ones on the page; at the Sepolia limit the
+#                                                  write waits for the panel ("Sepolia harcaması")
 #   ZKV_CONFIG=e2e scripts/e2e --bench N [devtool options]
 #                                                  make bench (N=64) and make bench-heavy (N=1024): a
 #                                                  measurement with N fake voters on this machine, never
@@ -130,6 +138,13 @@ elif [[ "${1:-}" == "--demo" ]]; then
   manual=1
   demo=1
   shift
+  while :; do
+    case "${1:-}" in
+      --sepolia) sepolia=1; shift ;;
+      --turbo-dev) turbo=1; shift ;;
+      *) break ;;
+    esac
+  done
   (( $# )) || die "--demo needs devtool's options: start it with 'make demo'"
 elif [[ "${1:-}" == "--bench" ]]; then
   bench="${2:-}"
@@ -149,7 +164,13 @@ elif [[ "${1:-}" == "--web" ]]; then
     [[ -t 0 ]] || die "--manual is for a person: run it from a terminal"
   fi
 fi
-if (( turbo || sepolia )); then
+if (( demo && (turbo || sepolia) )); then
+  [[ "${CI:-}" != "true" && "${GITHUB_ACTIONS:-}" != "true" ]] || die "the demo's test networks are never used in CI"
+  layer=demo
+  if (( sepolia )); then layer+=-sepolia; fi
+  if (( turbo )); then layer+=-turbo-dev; fi
+  [[ "${ZKV_CONFIG:-}" == "$layer" ]] || die "the demo's page starts this run (make demo)"
+elif (( turbo || sepolia )); then
   [[ -z "${ZKV_CONFIG:-}" ]] || die "--turbo-dev and --sepolia use .env; unset ZKV_CONFIG"
   [[ "${CI:-}" != "true" && "${GITHUB_ACTIONS:-}" != "true" ]] || die "--turbo-dev and --sepolia never run in CI"
 else
@@ -395,17 +416,22 @@ case "$profile" in
   *) die "PROFILE: babybear4 or babybear8" ;;
 esac
 
-# The number of fake voters, for the turbo-dev estimate: the measurement's N, else the last --voters among
-# devtool's options, else the default election's 8.
-voters_of_run() {
-  if (( bench )); then echo "$bench"; return; fi
-  local v=8 prev=""
+# option_of NAME DEFAULT <devtool's options>: the last value of NAME among them.
+option_of() {
+  local name="$1" v="$2" prev="" a
+  shift 2
   for a in "$@"; do
-    [[ "$prev" == "--voters" ]] && v="$a"
+    [[ "$prev" == "$name" ]] && v="$a"
     prev="$a"
   done
   echo "$v"
 }
+# The number of fake voters, for the estimates: the measurement's N, else devtool's option, else the default election's 8.
+voters_of_run() {
+  if (( bench )); then echo "$bench"; else option_of --voters 8 "$@"; fi
+}
+# The election's proof profile, for the estimates: E2E_PROFILE, else devtool's option (the demo's page), else its default.
+profile_of_run() { echo "${profile:-$(option_of --profile babybear4 "$@")}"; }
 
 bin="$root/target/release"
 build() {
@@ -422,24 +448,29 @@ build() {
 # only then the question. The estimate needs the programs, so this run builds them first.
 aggregator_args=(run)
 if (( sepolia )); then
-  [[ -t 0 ]] || die "--sepolia asks for confirmation; run it from a terminal"
+  (( demo )) || [[ -t 0 ]] || die "--sepolia asks for confirmation; run it from a terminal"
   build
   mkdir -p data/e2e
-  "$bin/devtool" estimate --voters "$(voters_of_run "$@")" --profile "${profile:-babybear4}" \
+  "$bin/devtool" estimate --voters "$(voters_of_run "$@")" --profile "$(profile_of_run "$@")" \
     --nullifiers "${nullifiers:-batch}" --json data/e2e/estimate.json || die "the estimate failed"
   echo
-  "$bin/aggregator" preflight "$(node -p 'JSON.parse(require("node:fs").readFileSync("data/e2e/estimate.json", "utf8")).cases[0].cost_wei')" \
-    || die "the Sepolia wallet is not ready; nothing was sent"
-  echo "e2e: the result of ${profile:-babybear4}'s election with $(voters_of_run "$@") voters goes to Sepolia from this wallet"
-  echo "     (test money). At the limit (SEPOLIA_BUDGET_ETH) the writes stop and this script asks again."
-  confirm_word sepolia "Type 'sepolia' to run the election and send its transactions: " || die "cancelled; nothing was sent"
+  cost_wei="$(node -p 'JSON.parse(require("node:fs").readFileSync("data/e2e/estimate.json", "utf8")).cases[0].cost_wei')"
+  "$bin/aggregator" preflight "$cost_wei" || die "the Sepolia wallet is not ready; nothing was sent"
+  if (( demo )); then
+    confirm_page sepolia sepolia "$(node -p 'const e = JSON.parse(require("node:fs").readFileSync("data/e2e/estimate.json", "utf8"));
+      JSON.stringify({ costWei: String(e.cases[0].cost_wei), stepWei: String(e.step_wei) })')" || die "not confirmed; nothing was sent"
+  else
+    echo "e2e: the result of $(profile_of_run "$@")'s election with $(voters_of_run "$@") voters goes to Sepolia from this wallet"
+    echo "     (test money). At the limit (SEPOLIA_BUDGET_ETH) the writes stop and this script asks again."
+    confirm_word sepolia "Type 'sepolia' to run the election and send its transactions: " || die "cancelled; nothing was sent"
+  fi
   # The mode is given even when it is the default, so the run is the one the estimate showed.
   aggregator_args+=(--allow-sepolia --nullifiers "${nullifiers:-batch}")
 fi
 
 writer_args=(run)
 if (( turbo )); then
-  [[ -t 0 ]] || die "--turbo-dev asks for confirmation; run it from a terminal"
+  (( demo )) || [[ -t 0 ]] || die "--turbo-dev asks for confirmation; run it from a terminal"
   echo "e2e: turbo-dev uploads the election's items with your Solana devnet key (the data is deleted after"
   echo "     about three days). What the writer sees first (read only):"
   # The writer looks into the database for items that still wait: Postgres has to run (both steps are repeated
@@ -447,11 +478,13 @@ if (( turbo )); then
   node scripts/keys-dev.mjs < /dev/null
   scripts/dev db-up
   node services/arweave-writer/src/main.mjs preflight || die "preflight failed"
-  if (( paid )); then
+  if (( paid || demo )); then
     # Read only: Turbo's prices for the estimated bytes and for one SOL. Shown before the question.
     estimate="$(node services/arweave-writer/src/main.mjs estimate --voters "$(voters_of_run "$@")" \
-      --profile "${profile:-babybear4}")" || die "the cost estimate failed"
+      --profile "$(profile_of_run "$@")")" || die "the cost estimate failed"
     limit_winc="$(node -p 'JSON.parse(process.argv[1]).limitWinc' "$estimate")"
+  fi
+  if (( paid )); then
     node -e '
       const e = JSON.parse(process.argv[1]);
       const mb = (e.bytes / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -461,10 +494,17 @@ if (( turbo )); then
       console.log(`     The writer stops at ${e.limitCredits} credits (1.5 × the estimate) and this script asks whether to go on.`);
     ' "$estimate"
     writer_args+=(--allow-paid --max-winc "$limit_winc")
+  elif (( demo )); then
+    # Nothing is charged before the person allowed it: the writer stops before the first upload that is not free.
+    writer_args+=(--free-only)
   else
     echo "e2e: free tier only: the writer stops at the first paid upload (to allow paid ones, start again with PAID=1)."
   fi
-  confirm_word turbo-dev "Type 'turbo-dev' to run the election and upload its items: " || die "cancelled; nothing was sent"
+  if (( demo )); then
+    confirm_page turbo-dev turbo-dev "$estimate" || die "not confirmed; nothing was sent"
+  else
+    confirm_word turbo-dev "Type 'turbo-dev' to run the election and upload its items: " || die "cancelled; nothing was sent"
+  fi
 elif (( mainnet )); then
   # Read only. Refused here (nothing sent) when the election is larger than the free allowance left, or when the
   # wallet has Turbo credits that an upload could spend.
@@ -494,7 +534,19 @@ writer_limit_reached() {
   local spent
   spent="$(grep -o 'spending limit reached: spent [0-9]* of [0-9]* winc' "$logs/arweave-writer.log" | tail -n 1)"
   echo "e2e: the writer reached its spending limit (${spent#spending limit reached: })." >&2
+  if (( demo )); then confirm_page limit turbo-dev "$estimate"; return; fi
   confirm_word evet "Allow as much again, $(node -p '(Number(process.argv[1]) / 1e12).toFixed(4)' "$limit_winc") more credits? Type 'evet' to go on: "
+}
+
+# The demo's writer stopped before an upload that is not free (exit code 5), or after one Turbo charged although the
+# wallet's free allowance was not used up (3: the network's own allowance was, which cannot be looked up). Asks on the
+# page; yes starts a writer that may spend the wallet's Turbo credits up to 1.5 × the estimate, no or no answer stops
+# the run. Asked again when the wallet turns out to have no credits (5 as well).
+free_tier_used_up() {
+  echo "e2e: the free uploads are used up; asking on the page whether paid ones are allowed" >&2
+  confirm_page paid turbo-dev "$estimate" || return 1
+  paid=1
+  writer_args=(run --allow-paid --max-winc "$limit_winc")
 }
 
 (( sepolia )) || build
@@ -557,7 +609,7 @@ if (( web )); then
   (( demo )) && fresh=(--fresh)
   start voter-web node apps/voter-web/scripts/serve.mjs --port "$VOTER_WEB_PORT" --out "$app" "${fresh[@]}"
   wait_until "voter application" 100 port_in_use "$VOTER_WEB_PORT"
-  # The verifier page, with the administration's key, ArLocal and Anvil.
+  # The verifier page, with the administration's key and the public addresses of this run's networks.
   verifier_app="$root/data/e2e/verifier"
   rm -rf "$verifier_app"
   cp -r apps/verifier-web/out "$verifier_app"
@@ -645,6 +697,22 @@ while :; do
         pids[i]=$!
         status=0
         echo "e2e: the writer goes on"
+        continue 2
+      fi
+      if (( demo && turbo )) && [[ "${names[$i]}" == arweave-writer ]] && (( status == 3 || status == 5 )) && free_tier_used_up; then
+        setsid node services/arweave-writer/src/main.mjs "${writer_args[@]}" >>"$logs/arweave-writer.log" 2>&1 < /dev/null &
+        pids[i]=$!
+        status=0
+        echo "e2e: the writer goes on"
+        continue 2
+      fi
+      # In the demo the write goes on waiting, without this script's approval: the panel's button allows more.
+      if (( demo && sepolia )) && [[ "${names[$i]}" == aggregator ]] && (( status == 4 )); then
+        aggregator_args=(run --nullifiers batch)
+        setsid "$bin/aggregator" "${aggregator_args[@]}" >>"$logs/aggregator.log" 2>&1 < /dev/null &
+        pids[i]=$!
+        status=0
+        echo "e2e: the Sepolia limit is reached; the write waits for the panel"
         continue 2
       fi
       # The chain write waits at its Sepolia limit. allow-more shows the numbers and asks; 3 = not allowed.

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // One mock election at a time: starts scripts/e2e with the chosen options and the panel next to it, follows
-// what they print, and stops them. Only the public settings of .env.e2e, development keys, Anvil and ArLocal:
-// the script refuses everything else.
+// what they print, and stops them. By default only the public settings of .env.e2e, development keys, Anvil and
+// ArLocal. When the person chose a test network (networks.mjs), the script asks before anything is sent; this file
+// shows its questions to the page and hands the page's answers back.
 
 import { spawn } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { layerOf, originsOf } from './networks.mjs';
 
 /** Seconds the registration stays open, and what is added to the preparation and to the voting for people. */
 export const LENGTHS = {
@@ -24,19 +26,26 @@ export const PROFILES = ['babybear4', 'babybear8'];
 /** devtool's lines when its fake voters cannot take part in an election from the panel, and when they can. */
 const REFUSED = 'devtool: sahte seçmenler bu oylamaya katılamaz: ';
 const ACCEPTED = 'devtool: sahte seçmenler bu oylamaya katılıyor: ';
+/** A question of the script (scripts/lib/confirm.sh, `confirm_page`): number, kind, word, seconds, what to show. */
+const QUESTION = /^e2e: question (\d+) (sepolia|turbo-dev|paid|limit) (sepolia|turbo-dev) (\d+) (\{.*\})$/;
+const ANSWERED = /^e2e: answer (\d+) (yes|no|timeout|closed)$/;
+/** The script's line when the write waits at its Sepolia limit. */
+const AT_LIMIT = 'e2e: the Sepolia limit is reached; the write waits for the panel';
 /** Longest wait for a new login link of the panel. */
 const LINK_WAIT = 10_000;
 /** Lines of output kept for the page when something fails. */
 const KEPT = 30;
 
 /** The options of scripts/e2e for what the page asked for, or an `Error` whose message is the reason. */
-export function options({ voters, length, signing, cheating, profile } = {}) {
+export function options({ voters, length, signing, cheating, profile, ethereum, arweave } = {}) {
+  layerOf({ ethereum, arweave }); // refuses an unknown network
   if (!Number.isInteger(voters) || voters < VOTERS.least || voters > VOTERS.most) throw new Error('voters');
   if (signing !== 'panel' && signing !== 'automatic') throw new Error('signing');
   if (typeof cheating !== 'boolean' || (cheating && voters < 8)) throw new Error('cheating');
   if (!PROFILES.includes(profile)) throw new Error('profile');
   const wide = profile === 'babybear8';
-  const out = ['--demo', '--voters', String(voters), ...(cheating ? CHEATING : []), '--profile', profile];
+  const live = [...(ethereum === 'sepolia' ? ['--sepolia'] : []), ...(arweave === 'turbo-dev' ? ['--turbo-dev'] : [])];
+  const out = ['--demo', ...live, '--voters', String(voters), ...(cheating ? CHEATING : []), '--profile', profile];
   // In the panel the person decides what the election is like, its schedule included. The fake voters
   // prove in `profile`: they take part in an election of that profile only.
   if (signing === 'panel') return [...out, '--guest', '10', '--panel'];
@@ -56,9 +65,12 @@ function fresh(file, since) {
 }
 
 export class Demo {
-  /** `root` is the repository, `votingServer` its origin. `start` is replaced by the tests. */
-  constructor({ root, votingServer, start = spawn }) {
-    Object.assign(this, { root, votingServer, spawn: start });
+  /**
+   * `root` is the repository. `start` and `origins` (settings layer → the addresses of the applications) are
+   * replaced by the tests.
+   */
+  constructor({ root, start = spawn, origins = (layer) => originsOf(root, layer) }) {
+    Object.assign(this, { root, spawn: start, origins });
     this.reset();
   }
 
@@ -70,6 +82,15 @@ export class Demo {
     this.lines = [];
     /** Why devtool's fake voters cannot take part in the last election from the panel; `null` if they can. */
     this.refused = null;
+    /** The run's settings layer, its applications' addresses, and where its records go. */
+    this.layer = 'e2e';
+    this.at = null;
+    this.networks = { ethereum: 'local', arweave: 'local' };
+    /** The script's open question; why a run ended when its last question was not answered with yes. */
+    this.question = null;
+    this.declined = null;
+    /** The write waits at its Sepolia limit for the person at the panel. */
+    this.atLimit = false;
     this.services = null;
     this.panel = null;
     /** The functions waiting for the panel's next link. */
@@ -84,7 +105,11 @@ export class Demo {
   begin(request) {
     const args = options(request);
     if (this.busy) throw new Error('busy');
+    const layer = layerOf(request);
+    // Read before anything starts: broken settings are the request's failure.
+    const at = this.origins(layer);
     this.reset();
+    Object.assign(this, { layer, at, networks: { ethereum: request.ethereum ?? 'local', arweave: request.arweave ?? 'local' } });
     this.state = 'starting';
     this.signing = request.signing;
     this.lang = request.lang === 'en' ? 'en' : 'tr';
@@ -92,7 +117,7 @@ export class Demo {
     // Its own process group, so that stopping also reaches a build that is still running.
     const child = this.spawn(join(this.root, 'scripts/e2e'), args, {
       cwd: this.root,
-      env: { ...process.env, ZKV_CONFIG: 'e2e' },
+      env: { ...process.env, ZKV_CONFIG: layer },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: true,
     });
@@ -104,6 +129,7 @@ export class Demo {
       child.once('close', (code) => done(code ?? 1));
     }).then((code) => {
       this.services = null;
+      this.question = null;
       this.closePanel();
       if (this.state === 'stopping') this.reset();
       else if (this.state !== 'finished' || code !== 0) this.state = 'failed';
@@ -113,6 +139,23 @@ export class Demo {
 
   /** One line of the script or of devtool. */
   heard(line) {
+    const asked = QUESTION.exec(line);
+    if (asked) {
+      const [, id, kind, word, seconds, shown] = asked;
+      try {
+        this.question = { id: Number(id), kind, word, until: Date.now() + Number(seconds) * 1000, shown: JSON.parse(shown) };
+      } catch {
+        // Not a question this page can show: it stays unanswered, which is a no.
+      }
+      return;
+    }
+    const [, answered, answer] = ANSWERED.exec(line) ?? [];
+    if (answered) {
+      this.question = null;
+      this.declined = answer === 'yes' ? null : answer;
+      return;
+    }
+    if (line === AT_LIMIT) this.atLimit = true;
     this.lines = [...this.lines, line].slice(-KEPT);
     if (line.startsWith(REFUSED)) this.refused = line.slice(REFUSED.length);
     if (line.startsWith(ACCEPTED)) this.refused = null;
@@ -123,11 +166,22 @@ export class Demo {
     if (this.state === 'running' && line === 'e2e: the mock election is finished') this.state = 'finished';
   }
 
+  /**
+   * The person's answer to the open question: its word, or `no`. Anything else, and an answer to a question that is
+   * not open, is an `Error` and reaches nothing.
+   */
+  answer({ id, word } = {}) {
+    if (!this.question || this.question.id !== id) throw new Error('question');
+    if (word !== this.question.word && word !== 'no') throw new Error('word');
+    this.question = null;
+    this.services.stdin.write(`${id} ${word}\n`);
+  }
+
   /** The panel with the development key, which needs no password. */
   openPanel() {
     const child = this.spawn(join(this.root, 'target/release/admin-cli'), ['--dev-seed', '--yes', '--lang', this.lang, 'panel'], {
       cwd: this.root,
-      env: { ...process.env, ZKV_CONFIG: 'e2e' },
+      env: { ...process.env, ZKV_CONFIG: this.layer },
       stdio: ['pipe', 'pipe', 'pipe'],
       // Ctrl-C at the terminal is for the demo, which then stops the panel itself.
       detached: true,
@@ -176,6 +230,7 @@ export class Demo {
     }
     const finished = this.state === 'finished';
     this.state = 'stopping';
+    this.question = null;
     this.closePanel();
     this.services.stdin.end();
     // After the election the script only waits for that line; it then stops the services itself.
@@ -192,7 +247,7 @@ export class Demo {
   /** The elections on the voting server: public data, the newest schedule first. */
   async elections() {
     try {
-      const answer = await fetch(`${this.votingServer}/v1/elections`, { signal: AbortSignal.timeout(2_000) });
+      const answer = await fetch(`${this.at.voting}/v1/elections`, { signal: AbortSignal.timeout(2_000) });
       const { elections } = await answer.json();
       return elections.map(({ manifest: { manifest }, phase, preparation_end: early }) => ({
         id: manifest.election_id,
@@ -228,6 +283,10 @@ export class Demo {
       checks: summary?.checks.map(({ name, ok, detail }) => ({ name, ok, detail })) ?? [],
       lines: this.state === 'failed' ? this.lines : [],
       refused: this.state === 'running' ? this.refused : null,
+      networks: this.networks,
+      question: this.question && { ...this.question },
+      declined: this.state === 'failed' ? this.declined : null,
+      atLimit: this.state === 'running' && this.atLimit,
     };
   }
 }

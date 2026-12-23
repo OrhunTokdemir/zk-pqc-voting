@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The real scripts/e2e as the demo's page starts it for the test networks, in a temporary copy of the repository
+// where every program is a stand-in that writes down how it was called: nothing is sent and the real .env is never
+// opened. What is checked is the order (nothing starts before the person said yes) and what the programs are allowed
+// to spend: free uploads until the page allows paid ones, and no second Sepolia step without the panel.
+
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Demo } from '../demo/run.mjs';
+import { ROOT } from './helpers.mjs';
+
+const PORTS = ['VOTING_SERVER_PORT', 'EDEVLET_MOCK_PORT', 'EDEVLET_ANON_PORT', 'RELAY_PORT', 'OHTTP_GATEWAY_PORT', 'ANVIL_PORT', 'ARLOCAL_PORT', 'VOTER_WEB_PORT', 'VERIFIER_WEB_PORT', 'ADMIN_API_PORT'];
+const ASK = { voters: 8, length: 'short', signing: 'automatic', cheating: false, profile: 'babybear8', lang: 'en', ethereum: 'sepolia', arweave: 'turbo-dev' };
+
+/** Free ports, all held at once so that they differ. */
+async function freePorts(count) {
+  const held = await Promise.all(Array.from({ length: count }, () => new Promise((done) => {
+    const s = createServer().listen(0, '127.0.0.1', () => done(s));
+  })));
+  const ports = held.map((s) => s.address().port);
+  await Promise.all(held.map((s) => new Promise((done) => s.close(done))));
+  return ports;
+}
+
+/**
+ * The stand-in for every program, by the name it is called with. Each call is a line of calls.log. A service listens
+ * on its ports until it is stopped.
+ */
+const STAND_IN = `
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer as createHttp } from 'node:http';
+import { createServer } from 'node:net';
+const [name, ...args] = process.argv.slice(2);
+appendFileSync('calls.log', [name, ...args].join(' ') + '\\n');
+const ports = JSON.parse(process.env.STAND_IN_PORTS);
+const value = (flag) => args[args.indexOf(flag) + 1];
+const stay = () => setInterval(() => {}, 1000);
+const listen = (...keys) => keys.forEach((k) => createServer().listen(ports[k], '127.0.0.1'));
+// Like the real ones, which have no job before the election: a stop at a limit comes only while it runs.
+const leave = (code) => setInterval(() => readFileSync('calls.log', 'utf8').includes('devtool scenario') && process.exit(code), 50);
+const services = {
+  'edevlet-mock': ['EDEVLET_MOCK_PORT', 'EDEVLET_ANON_PORT'], 'voting-server': ['VOTING_SERVER_PORT'], 'ohttp-gateway': ['OHTTP_GATEWAY_PORT'],
+  'relay-mock': ['RELAY_PORT'], 'admin-api': ['ADMIN_API_PORT'], 'verifier-worker': [], 'admin-cli': [],
+};
+if (services[name]) { listen(...services[name]); stay(); }
+if (name === 'anvil') createHttp((_, answer) => answer.end('{}')).listen(ports.ANVIL_PORT, '127.0.0.1');
+if (name === 'serve') { createServer().listen(Number(value('--port')), '127.0.0.1'); }
+if (name === 'devtool' && args[0] === 'estimate') writeFileSync(value('--json'), JSON.stringify({ step_wei: '100000000000000000', cases: [{ cost_wei: '70000000000000000' }] }));
+if (name === 'devtool' && args[1] === 'full') setInterval(() => existsSync('election-over') && process.exit(0), 50);
+if (name === 'aggregator' && args[0] === 'run') (args.includes('--allow-sepolia') ? leave(4) : stay());
+if (name === 'writer' && args[0] === 'estimate') console.log(JSON.stringify({ bytes: 7240000, credits: '0.0800', sol: '0.004', limitWinc: '120000000000', limitCredits: '0.1200' }));
+if (name === 'writer' && args[0] === 'run') {
+  const before = readFileSync('calls.log', 'utf8').split('writer run --allow-paid').length - 1; // this call included
+  if (args.includes('--free-only')) leave(5);
+  else if (before === 1) { console.error('arweave-writer: spending limit reached: spent 9 of 8 winc; stopping'); leave(4); } else stay();
+}
+`;
+
+/** A temporary repository with the real runner and stand-ins for everything it starts. `wait`: PAGE_WAIT. */
+async function standInRepo(wait) {
+  const dir = mkdtempSync(join(tmpdir(), 'zkv-e2e-demo-'));
+  const put = (path, text, mode) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+    if (mode) chmodSync(join(dir, path), mode);
+  };
+  for (const file of ['scripts/e2e', 'scripts/lib/envfile.mjs', 'scripts/config-shell.mjs', 'scripts/tool-versions', '.env.example']) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    cpSync(join(ROOT, file), join(dir, file));
+  }
+  put('scripts/lib/confirm.sh', readFileSync(join(ROOT, 'scripts/lib/confirm.sh'), 'utf8').replace('PAGE_WAIT=600', `PAGE_WAIT=${wait}`));
+  const numbers = await freePorts(PORTS.length);
+  const ports = Object.fromEntries(PORTS.map((k, i) => [k, numbers[i]]));
+  // The networks in the file are main networks: the demo's layer must win.
+  put('.env', `ETH_PROFILE=mainnet\nARWEAVE_PROFILE=arweave-mainnet\n${PORTS.map((k) => `${k}=${ports[k]}`).join('\n')}\n`, 0o600);
+  put('stand-in.mjs', STAND_IN);
+  const shell = (name) => `#!/usr/bin/env bash\nexec "${process.execPath}" "${dir}/stand-in.mjs" ${name} "$@"\n`;
+  for (const name of ['devtool', 'zkv-db', 'edevlet-mock', 'voting-server', 'verifier-worker', 'ohttp-gateway', 'relay-mock', 'aggregator', 'admin-api', 'admin-cli']) put(`target/release/${name}`, shell(name), 0o755);
+  for (const name of ['cargo', 'forge', 'anvil']) put(`bin/${name}`, shell(name), 0o755);
+  put('scripts/dev', shell('dev'), 0o755);
+  const script = (name) => `process.argv.splice(2, 0, '${name}'); await import('${join(dir, 'stand-in.mjs')}');\n`;
+  put('scripts/keys-dev.mjs', script('keys-dev'));
+  put('scripts/deploy-contracts.mjs', script('deploy-contracts'));
+  put('services/arweave-writer/src/main.mjs', script('writer'));
+  for (const app of ['voter-web', 'verifier-web']) {
+    put(`apps/${app}/out/index.html`, '');
+    put(`apps/${app}/scripts/build-core.mjs`, script('build-core'));
+    put(`apps/${app}/scripts/serve.mjs`, script('serve'));
+  }
+  put('apps/admin-web/out/headers.json', '{}');
+  put('target/wasm-pkg/web/zk_pqc_voting_wasm_bg.wasm', '');
+  put('target/wasm-pkg/verify/zk_pqc_voting_verify_wasm_bg.wasm', '');
+  for (const d of ['node_modules/pg', 'node_modules/@ardrive/turbo-sdk', 'contracts']) mkdirSync(join(dir, d), { recursive: true });
+
+  const env = { ...process.env, CI: '', GITHUB_ACTIONS: '', E2E_PROFILE: '', PATH: `${join(dir, 'bin')}:${process.env.PATH}`, STAND_IN_PORTS: JSON.stringify(ports) };
+  const start = (command, args, options) => spawn(command, args, { ...options, env: { ...env, ZKV_CONFIG: options.env.ZKV_CONFIG } });
+  const demo = new Demo({ root: dir, start });
+  after(async () => {
+    await demo.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const calls = () => (existsSync(join(dir, 'calls.log')) ? readFileSync(join(dir, 'calls.log'), 'utf8').trim().split('\n') : []);
+  const until = async (what, check) => {
+    for (let i = 0; i < 600; i++) {
+      if (check()) return;
+      assert.notEqual(demo.state, 'failed', `${what}: ${demo.lines.join('\n')}`);
+      await sleep(50);
+    }
+    assert.fail(`${what}: ${demo.lines.join('\n')}`);
+  };
+  return { dir, demo, calls, until };
+}
+const started = (calls) => calls.filter((c) => /^(zkv-db|voting-server|aggregator run|writer run|devtool scenario)/.test(c));
+
+test('both test networks: nothing starts before two yes, paid uploads wait for a third, the Sepolia limit for the panel', { timeout: 60_000 }, async () => {
+  const { dir, demo, calls, until } = await standInRepo(30);
+  demo.begin(ASK);
+  await until('the Sepolia question', () => demo.question?.kind === 'sepolia');
+  assert.deepEqual(demo.question.shown, { costWei: '70000000000000000', stepWei: '100000000000000000' });
+  assert.ok(calls().some((c) => c.startsWith('devtool estimate --voters 8 --profile babybear8 ')), 'the estimate is of the chosen profile');
+  assert.ok(calls().includes('aggregator preflight 70000000000000000'));
+  assert.deepEqual(started(calls()), []);
+  demo.answer({ id: demo.question.id, word: 'sepolia' });
+
+  await until('the turbo-dev question', () => demo.question?.kind === 'turbo-dev');
+  assert.equal(demo.question.shown.bytes, 7240000);
+  assert.ok(calls().includes('writer estimate --voters 8 --profile babybear8'));
+  assert.deepEqual(started(calls()), []);
+  demo.answer({ id: demo.question.id, word: 'turbo-dev' });
+
+  await until('the paid question', () => demo.question?.kind === 'paid');
+  const runs = (name) => calls().filter((c) => c.startsWith(`${name} run`));
+  assert.deepEqual(runs('writer'), ['writer run --free-only'], 'nothing paid without a question');
+  assert.ok(calls().some((c) => /^devtool scenario full .*--profile babybear8 .*--eth sepolia$/.test(c)));
+  demo.answer({ id: demo.question.id, word: 'turbo-dev' });
+  await until('the question at the limit', () => demo.question?.kind === 'limit');
+  assert.equal(runs('writer').length, 2);
+  demo.answer({ id: demo.question.id, word: 'turbo-dev' });
+  await until('the third writer', () => runs('writer').length === 3);
+  assert.deepEqual(runs('writer').slice(1), Array(2).fill('writer run --allow-paid --max-winc 120000000000'));
+
+  await until('the Sepolia limit', () => demo.atLimit);
+  await until('the second aggregator', () => runs('aggregator').length === 2);
+  assert.deepEqual(runs('aggregator'), ['aggregator run --allow-sepolia --nullifiers batch', 'aggregator run --nullifiers batch']);
+
+  writeFileSync(join(dir, 'election-over'), '');
+  await until('the end', () => demo.state === 'finished');
+  await demo.stop();
+  assert.equal(demo.state, 'idle');
+  // Anvil and ArLocal have no part in this election.
+  assert.ok(!calls().some((c) => /^(anvil|deploy-contracts)/.test(c)));
+});
+
+test('a no and no answer start nothing', { timeout: 60_000 }, async () => {
+  const no = await standInRepo(30);
+  no.demo.begin(ASK);
+  await no.until('the question', () => no.demo.question);
+  no.demo.answer({ id: no.demo.question.id, word: 'no' });
+  await no.demo.ended;
+  assert.deepEqual([no.demo.state, no.demo.declined, started(no.calls())], ['failed', 'no', []]);
+
+  const silent = await standInRepo(1);
+  silent.demo.begin({ ...ASK, ethereum: 'local' });
+  await silent.demo.ended;
+  assert.deepEqual([silent.demo.state, silent.demo.declined, started(silent.calls())], ['failed', 'timeout', []]);
+});
+
+test('no answer to the paid question ends the running election', { timeout: 60_000 }, async () => {
+  const { demo, calls, until } = await standInRepo(2);
+  demo.begin({ ...ASK, ethereum: 'local' });
+  await until('the turbo-dev question', () => demo.question?.kind === 'turbo-dev');
+  demo.answer({ id: demo.question.id, word: 'turbo-dev' });
+  await until('the paid question', () => demo.question?.kind === 'paid');
+  await demo.ended;
+  assert.deepEqual([demo.state, demo.declined], ['failed', 'timeout']);
+  assert.deepEqual(calls().filter((c) => c.startsWith('writer run')), ['writer run --free-only']);
+});
+
+test('the runner takes a test network only from the demo\'s own layer, and never in CI', () => {
+  // Refused before any setting is read: the e2e layer and CI have no test network even if this check were gone.
+  const run = (args, env) => spawnSync('scripts/e2e', [...args, '--voters', '2'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, CI: '', GITHUB_ACTIONS: '', ...env } });
+  for (const [args, env, why] of [
+    [['--demo', '--sepolia'], { ZKV_CONFIG: 'e2e' }, /the demo's page starts this run/],
+    [['--demo', '--turbo-dev'], { ZKV_CONFIG: 'e2e' }, /the demo's page starts this run/],
+    [['--demo', '--sepolia'], { ZKV_CONFIG: 'demo-sepolia', CI: 'true' }, /never used in CI/],
+  ]) {
+    const r = run(args, env);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, why);
+  }
+});

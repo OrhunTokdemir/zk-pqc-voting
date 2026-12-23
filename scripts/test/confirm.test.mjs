@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // The questions of scripts/e2e (scripts/lib/confirm.sh) on a real pseudo-terminal, made by `script` (util-linux):
-// only the exact word is a yes, and keys pressed before the question was shown never become part of the answer.
+// only the exact word is a yes, and keys pressed before the question was shown never become part of the answer. At the end:
+// the same questions on the page of `make demo`, through a pipe.
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -74,4 +75,38 @@ test('Enter alone and the end of the input mean no', async () => {
     const r = await ask({ answers: [answer] });
     assert.deepEqual([r.result, r.asked], ['no', 1], JSON.stringify(answer));
   }
+});
+
+/** Runs `confirm_page` with a wait of `wait` seconds; `answer` gets the question's number and the pipe. */
+function askPage({ wait = 5, answer = () => {}, times = 1 }) {
+  const once = 'confirm_page paid turbo-dev "{\\"a\\":1}" && echo RESULT-yes || echo RESULT-no';
+  const code = `set -euo pipefail; source scripts/lib/confirm.sh; PAGE_WAIT=${wait}; ${Array(times).fill(once).join('; ')}`;
+  const child = spawn('bash', ['--norc', '-c', code], { cwd: ROOT });
+  child.stdin.on('error', () => {});
+  let out = '';
+  let seen = 0;
+  child.stdout.on('data', (d) => {
+    out += d;
+    const asked = [...out.matchAll(/^e2e: question (\d+) paid turbo-dev \d+ \{"a":1\}$/gm)];
+    for (; seen < asked.length; seen++) answer(Number(asked[seen][1]), child.stdin);
+  });
+  return new Promise((done, failed) => {
+    child.on('error', failed);
+    child.on('close', () => done({ results: out.match(/RESULT-\w+/g), said: out.match(/(?<=^e2e: answer \d )\w+/gm) }));
+  });
+}
+
+test('on the page: only the word with its question\'s number is a yes', async () => {
+  assert.deepEqual(await askPage({ answer: (n, pipe) => pipe.write(`turbo-dev\n7 turbo-dev\n${n} sepolia\n\n${n} turbo-dev\n`) }), { results: ['RESULT-yes'], said: ['yes'] });
+  assert.deepEqual(await askPage({ answer: (n, pipe) => pipe.write(`${n} no\n`) }), { results: ['RESULT-no'], said: ['no'] });
+  // The answer to the first question does not answer the second.
+  const twice = await askPage({ times: 2, answer: (n, pipe) => pipe.write(n === 1 ? '1 turbo-dev\n1 turbo-dev\n' : '2 no\n') });
+  assert.deepEqual(twice.said, ['yes', 'no']);
+});
+
+test('on the page: no answer in time and a closed page are a no', async () => {
+  const early = Date.now();
+  assert.deepEqual(await askPage({ wait: 1 }), { results: ['RESULT-no'], said: ['timeout'] });
+  assert.ok(Date.now() - early >= 900);
+  assert.deepEqual(await askPage({ answer: (_, pipe) => pipe.end() }), { results: ['RESULT-no'], said: ['closed'] });
 });
