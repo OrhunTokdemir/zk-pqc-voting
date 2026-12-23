@@ -730,8 +730,15 @@ Kararlar karar kaydında ("Faz 15").
 - [x] `scripts/test/api-docs.test.mjs`: belgeler koddan saparsa ve panelin sayfası karşılıksız bir yol isterse CI kalır.
 - [ ] **Açık iş:** doğrulayıcının e-Devlet anahtarının parmak izini göstermesi (bulgu 8, L14) sonraya bırakıldı.
 
+**Arayüzün görünümü** (bitti; PR #62)
+
+- [x] Beş sayfanın eski ekranları proje sahibine tek tek gösterildi, öneriler ve yeni görünüm onaylandı.
+- [x] Seçmen uygulaması, panel, doğrulayıcı, demo ve kurulum sayfası aynı mor renkleri ve işaretleri kullanıyor; koyu tema beşinde de var.
+- [x] Panelin geniş tabloları telefonda sayfayı taşırmıyor, kendi kutusunda kayıyor. Akış, metinler ve güvenlik davranışı değişmedi.
+- [x] `scripts/test/ui-colors.test.mjs`: renk blokları ayrışırsa, karşıtlık yetmezse ya da stil dosyası bir şey yüklerse CI kalır.
+- [ ] **Açık iş (küçük):** doğrulayıcının denetim ayrıntıları Türkçe sayfada da İngilizce ("5 eligible voters").
+
 **Sıradaki PR'lar**
 
-- [ ] Arayüzün görünümü (ekranlar proje sahibiyle tek tek).
 - [ ] `docs/architecture.md`, akışlar, `USER_GUIDE.md`, README.
 - [ ] CHANGELOG ve sürüm.
