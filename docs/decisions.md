@@ -3086,3 +3086,28 @@ kuyruğu, taslak uçları, imza panelinin bir bölümü). Oy sahteciliğine, çi
 - **Belgenin biçimi:** her önlemin dayanağı yazılı (T: test dosyası, K: koddan okundu); sınırlar L1–L30 diye numaralı, raporlarda bu
   numaralarla anılabilir.
 - **Düzeltilen yanlış ifadeler:** ana ağ kılavuzundaki "her oy ücretlidir" (Arweave) ve `METRICS.md`'deki koşulsuz "zamanlama yok".
+
+### ArLocal uyarıları ve Turbo SDK zinciri — teknik (2026-12-23)
+Karar: 2026-12-13, "Dependabot uyarıları". Başlangıç: 64 açık uyarı (62'si `tools/arlocal`, 2'si kök kilit dosyası).
+- **ArLocal'ın yeni sürümü yok** (1.1.66, 2024). Bağımlılıkları npm `overrides` ile yamalı sürümlere zorlandı. En az 7 günlük sürümler
+  seçildi (Dependabot'taki bekleme kuralı):
+
+| Paket | Önce | Sonra | Not |
+|---|---|---|---|
+| `tar` | 6.2.1 | 8.1.9 | tek kritik uyarı; yalnızca `sqlite3` kaynaktan derlenirse kullanılır |
+| `axios` | 0.21.4 | 0.36.0 | `arbundles`'ın yükleme yolu; ArLocal kullanmaz |
+| `knex` | 0.95.15 | 2.5.1 | veritabanı sorguları |
+| `@koa/cors` | 3.4.3 | 5.0.0 | cevap artık isteğin kaynağını yinelemez, `*` der |
+| `@graphql-tools/{mock,schema,utils}` | 8.7.20, 8.5.1, 8.9.0 ve 9.2.1 | 10.1.5, 11.0.10, 13.2.3 | üçü birlikte |
+| `jayson` | 4.3.0 | 5.1.0 | `stream-json` ve `uuid` 8 ağaçtan çıktı (kökteki gibi) |
+| `ws` 8 · `uuid` 9 · `node-gyp` | 8.18.0 · 9.0.1 · 8.4.1 | 8.23.2 · 11.1.1 · 13.2.0 | `node-gyp` ile `@tootallnate/once` çıktı |
+
+- **Sonuç:** 62 uyarıdan 3'ü kalır, üçünün de ArLocal'ın kullandığı ana sürümde yaması yok: `apollo-server-core` (orta), `koa` ve `elliptic`
+  (düşük). ArLocal dağıtılmaz ve yalnızca `127.0.0.1`'i dinler. Paket sayısı 555'ten 500'e indi.
+- **Kurulum betikleri — bulgu (denendi):** kök `package.json`'da `allowScripts` yoktu. npm 12 kararsız betiği engeller, npm 11.19 (Node 24
+  ile gelir; CI da onu kullanır) yalnızca uyarır ve çalıştırır. Bu yüzden `bigint-buffer`'ın açık içeren C kodu (GHSA-3gc7-fjrx-p6mg) CI'da
+  ve npm 11 kullanan bilgisayarda derleniyordu. Beş paketin betiği artık adıyla kapalı; npm 11.19.1 ile denendi, derlenmiyor.
+  `scripts/test/install-scripts.test.mjs` yeni bir kararsız betiği yakalar.
+- **Turbo SDK zinciri:** `@ardrive/turbo-sdk` 2.2.0 en yeni sürüm. Yaması olmayan iki uyarı kalır. `bigint-buffer` yüklenir, ama açık
+  derlenmeyen C kodundadır ve Solana token yoluna aittir. `elliptic` yüklenir, ama uyarı ECDSA imzasıyla ilgilidir; yazıcı yalnızca
+  Ed25519 kullanır. `@dha-team/arbundles` 2.0.0 aynı bağımlılıkları taşıdığı için yükseltilmedi.

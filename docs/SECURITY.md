@@ -145,7 +145,7 @@ bağlar (L4); **oylama sunucusu tek başına** zamana bakarak tahmin edebilir (L
 | Sırrın repoya girmesi | gitleaks (commit, push, CI); CI'da sır yok | T `scripts/test/{hooks,check-workflows}.test.mjs` | |
 | İstenmeyen harcama (Ethereum) | Her işlemden önce bütçe ve gas fiyatı tavanı; ana ağ, tavanlar 0 iken kapalı ve yazılı onay ister; Sepolia sınırı seçim başına, artırmak onay ister | T `crates/chain/tests/anvil.rs`, `crates/db/tests/spending.rs` | Geri dönen işlemin ücreti kaydedilmez (L27) |
 | İstenmeyen harcama (Arweave) | Ana ağ bütçe, terminal ve yazılı onay ister; ücretli ilk yüklemede yazıcı durur | T `services/arweave-writer/test/{config,funding}.test.mjs` | Bütçe bir harcama sınırı değildir (L27) |
-| Bozuk ya da kötü niyetli bağımlılık | Kilit dosyaları, `cargo deny`, lisans denetimi; GitHub eylemleri commit özetiyle, araçlar ve imajlar SHA-256 ile sabit | K `deny.toml`, `.github/workflows`, `scripts/tool-versions` | Ön sürüm kütüphaneler (L24), npm zinciri (L20) |
+| Bozuk ya da kötü niyetli bağımlılık | Kilit dosyaları, `cargo deny`, lisans denetimi; GitHub eylemleri commit özetiyle, araçlar ve imajlar SHA-256 ile sabit; npm kurulum betikleri adıyla izinli ya da kapalı | K `deny.toml`, `.github/workflows`, `scripts/tool-versions`; T `scripts/test/install-scripts.test.mjs` | Ön sürüm kütüphaneler (L24), npm zinciri (L20) |
 
 ### 4.10 Kuantum bilgisayar
 
@@ -219,6 +219,8 @@ BabyBear⁸ ~65 kanıtlanabilir).
   güvenilmez, ama kuantum bilgisayarla cüzdan ele geçirilebilir ve sunucu taklit edilebilir. ML-KEM bilmeyen TLS istemcisi X25519 kullanır.
 - **L24. Ön sürüm ve taslak parçalar.** Plonky3 `0.9.0-rc.2`, Plonky3-recursion bir git commit'i, `libcrux-ml-dsa` 0.0.13; X-Wing ve
   HPKE'nin ML-KEM kullanımı IETF taslağıdır. alloy'un getirdiği `crypto-bigint` 0.5 için RUSTSEC-2026-0387 istisnası vardır (`deny.toml`).
+  `arweave-writer`'ın npm zincirinde yaması olmayan iki uyarı kalır: `bigint-buffer` (açık yalnızca C kodunda; o derlenmez) ve `elliptic`
+  (yalnızca ECDSA imzasında; yazıcı Ed25519 ile imzalar).
 - **L25. Hedefin altındaki bitler.** BabyBear⁴ oy ispatı 101,5 tahmini (72,9 kanıtlanabilir), birleşik ispat 90,2 (74,0): 128 bit hedefinin altında.
   BabyBear⁸ 129,8 kanıtlanabilir; profilin geneli 128'dir. ePrint 2026/306'nın Poseidon2'nin 32 genişliğine etkisi doğrulanmadı.
 - **L26. FIPS 140-3 modül doğrulaması yoktur;** uyum algoritma düzeyindedir. STARK, FRI ve Poseidon2 için NIST standardı yoktur.
