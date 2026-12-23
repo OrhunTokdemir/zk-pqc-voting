@@ -62,24 +62,26 @@ export function Wallets() {
           {data.transactions.length === 0 ? (
             <p>{t('no_transactions')}</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t('hash')}</th>
-                  <th scope="col" className="number">{t('block')}</th>
-                  <th scope="col" className="number">{t('fee')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.transactions.map((x) => (
-                  <tr key={x.hash}>
-                    <td><Code>{x.hash}</Code></td>
-                    <td className="number">{format.number(x.block)}</td>
-                    <td className="number"><Money value={x.fee} unit="ethereum" /></td>
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('hash')}</th>
+                    <th scope="col" className="number">{t('block')}</th>
+                    <th scope="col" className="number">{t('fee')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {data.transactions.map((x) => (
+                    <tr key={x.hash}>
+                      <td><Code>{x.hash}</Code></td>
+                      <td className="number">{format.number(x.block)}</td>
+                      <td className="number"><Money value={x.fee} unit="ethereum" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           <small>
             {t('read_at')}: <Time seconds={data.read_at} />

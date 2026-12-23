@@ -26,6 +26,8 @@ import { Wizard } from './wizard.jsx';
 const MESSAGES = { tr, en };
 /** The screens the menu leads to. */
 const MENU = ['home', 'elections', 'reports', 'audit', 'wallets', 'keys', 'jobs'];
+/** The menu's screen that the other screens belong to: it stays marked while one of them is open. */
+const PART_OF = { wizard: 'elections', draft: 'elections', election: 'elections', result: 'elections', report: 'reports' };
 
 export default function App() {
   return (
@@ -93,17 +95,27 @@ function Screens() {
   return (
     <>
       <nav aria-label={t('menu')}>
-        {MENU.map((at) => (
-          <button key={at} type="button" className="link" aria-current={view.at === at ? 'page' : undefined} onClick={() => view.at !== at && go({ at })}>
-            {t(at)}
+        <div>
+          {MENU.map((at) => (
+            <button
+              key={at}
+              type="button"
+              className="link"
+              aria-current={view.at === at ? 'page' : PART_OF[view.at] === at ? 'true' : undefined}
+              onClick={() => view.at !== at && go({ at })}
+            >
+              {t(at)}
+            </button>
+          ))}
+        </div>
+        <div className="session">
+          <span className="key-state">
+            {session.key_until ? t.rich('key_open', { time: () => <Clock seconds={session.key_until} /> }) : t('key_locked')}
+          </span>
+          <button type="button" className="link" onClick={logout}>
+            {t('logout')}
           </button>
-        ))}
-        <button type="button" className="link" onClick={logout}>
-          {t('logout')}
-        </button>
-        <span className="key-state">
-          {session.key_until ? t.rich('key_open', { time: () => <Clock seconds={session.key_until} /> }) : t('key_locked')}
-        </span>
+        </div>
       </nav>
       {/* The key makes each visit a new screen: nothing of the one before stays in its fields. */}
       <div className="screen" key={views.length}>

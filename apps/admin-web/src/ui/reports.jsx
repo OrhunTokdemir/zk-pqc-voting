@@ -23,28 +23,30 @@ export function Reports({ go }) {
       <Loading live={live} />
       {elections?.length === 0 && <p>{t('none')}</p>}
       {elections?.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{t('election')}</th>
-              <th scope="col">{t('phase')}</th>
-              <th scope="col">{t('report')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {elections.map((e) => (
-              <tr key={e.election_id}>
-                <td>{e.name}</td>
-                <td>{phaseName({ ...e, schedule: inForce(e) }, now)}</td>
-                <td>
-                  <button type="button" className="link" onClick={() => go({ at: 'report', id: e.election_id })}>
-                    {t('open')}
-                  </button>
-                </td>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t('election')}</th>
+                <th scope="col">{t('phase')}</th>
+                <th scope="col">{t('report')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {elections.map((e) => (
+                <tr key={e.election_id}>
+                  <td>{e.name}</td>
+                  <td>{phaseName({ ...e, schedule: inForce(e) }, now)}</td>
+                  <td>
+                    <button type="button" className="link" onClick={() => go({ at: 'report', id: e.election_id })}>
+                      {t('open')}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Screen>
   );
@@ -126,56 +128,60 @@ export function Report({ id, onBack, back }) {
           {r.transactions.length === 0 ? (
             <p>{t('no_transactions')}</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t('tx_kind')}</th>
-                  <th scope="col">{t('hash')}</th>
-                  <th scope="col" className="number">{t('gas')}</th>
-                  <th scope="col" className="number">{t('fee')}</th>
-                  <th scope="col" className="number">USD</th>
-                </tr>
-              </thead>
-              <tbody>
-                {r.transactions.map((x) => (
-                  <tr key={x.hash}>
-                    <td>{t.has(`tx_${x.kind}`) ? t(`tx_${x.kind}`) : x.kind} ({x.profile})</td>
-                    <td><Code>{x.hash}</Code></td>
-                    <td className="number">{format.number(x.gas_used)}</td>
-                    <td className="number"><Units value={x.fee_wei} unit="ethereum" /></td>
-                    <td className="number"><Usd value={usd(x.fee_wei, 'ethereum', r.rates)} /></td>
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('tx_kind')}</th>
+                    <th scope="col">{t('hash')}</th>
+                    <th scope="col" className="number">{t('gas')}</th>
+                    <th scope="col" className="number">{t('fee')}</th>
+                    <th scope="col" className="number">USD</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {r.transactions.map((x) => (
+                    <tr key={x.hash}>
+                      <td>{t.has(`tx_${x.kind}`) ? t(`tx_${x.kind}`) : x.kind} ({x.profile})</td>
+                      <td><Code>{x.hash}</Code></td>
+                      <td className="number">{format.number(x.gas_used)}</td>
+                      <td className="number"><Units value={x.fee_wei} unit="ethereum" /></td>
+                      <td className="number"><Usd value={usd(x.fee_wei, 'ethereum', r.rates)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
           <h2>{t('uploads')}</h2>
           {r.uploads.length === 0 ? (
             <p>{t('no_uploads')}</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t('item_kind')}</th>
-                  <th scope="col" className="number">{t('items')}</th>
-                  <th scope="col" className="number">{t('bytes')}</th>
-                  <th scope="col" className="number">{t('credits')}</th>
-                  <th scope="col" className="number">USD</th>
-                </tr>
-              </thead>
-              <tbody>
-                {r.uploads.map((u) => (
-                  <tr key={u.kind}>
-                    <td>{kind.has(u.kind) ? kind(u.kind) : u.kind}</td>
-                    <td className="number">{t('items_done', { uploaded: u.uploaded, total: u.items })}</td>
-                    <td className="number">{format.number(Number(u.bytes))}</td>
-                    <td className="number"><Units value={u.winc} unit="credit" /></td>
-                    <td className="number"><Usd value={usd(u.winc, 'credit', r.rates)} /></td>
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('item_kind')}</th>
+                    <th scope="col" className="number">{t('items')}</th>
+                    <th scope="col" className="number">{t('bytes')}</th>
+                    <th scope="col" className="number">{t('credits')}</th>
+                    <th scope="col" className="number">USD</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {r.uploads.map((u) => (
+                    <tr key={u.kind}>
+                      <td>{kind.has(u.kind) ? kind(u.kind) : u.kind}</td>
+                      <td className="number">{t('items_done', { uploaded: u.uploaded, total: u.items })}</td>
+                      <td className="number">{format.number(Number(u.bytes))}</td>
+                      <td className="number"><Units value={u.winc} unit="credit" /></td>
+                      <td className="number"><Usd value={usd(u.winc, 'credit', r.rates)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {r.uploads.some((u) => u.unrecorded > 0) && <p>{t('unrecorded')}</p>}
 

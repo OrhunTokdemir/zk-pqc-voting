@@ -1,77 +1,113 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* What the panel adds to the voter application's styles (apps/voter-web/app/globals.css). */
-:root { --bar: light-dark(#1d4ed8, #5c8df0); }
-main, nav, footer { max-width: 60rem; }
+main, footer { max-width: 62.5rem; }
 .screen { display: contents; }
-nav { flex-wrap: wrap; justify-content: flex-start; align-items: baseline; }
-nav .link[aria-current] { font-weight: 700; text-decoration: none; color: var(--text); }
-.key-state { margin-left: auto; color: var(--muted); font-size: 0.875rem; }
 
-.phase.waiting { border-color: var(--warning); color: var(--warning); font-weight: 600; }
+/* The menu is a bar as wide as the window: the screens on the left, the session on the right. */
+nav { max-width: none; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 1.5rem; padding: 0.35rem max(1.25rem, calc((100vw - 76rem) / 2)); background: var(--panel); border-bottom: 1px solid var(--line); }
+nav > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem; }
+nav button.link { padding: 0 0.6rem; font-size: 0.95rem; }
+nav .link[aria-current] { background: var(--accent); color: var(--on-accent); }
+nav .link[aria-current]:hover:not(:disabled) { background: var(--accent); text-decoration: none; }
+nav .session { margin-left: auto; }
+.key-state { color: var(--muted); font-size: 0.875rem; padding: 0 0.5rem; }
+
+.phase.waiting { background: var(--warning-bg); border-color: var(--warning); color: var(--text); }
+.phase.waiting::before { content: '! '; content: '! ' / ''; font-weight: 800; }
 .gates, .choices, .pictures { list-style: none; padding: 0; }
-.gate, .choices > li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 0.5rem; }
-.gate { border-left: 4px solid var(--line); }
-.gate.waiting { border-left-color: var(--warning); }
-.gate.signed { border-left-color: var(--success); }
+.gate, .choices > li { display: flex; gap: 0.9rem; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.75rem 1rem; margin-bottom: 0.5rem; }
+/* A signature's state has a mark: a check, an exclamation, or an empty ring for one whose time has not come. */
+.gate::before { content: ''; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 2px dashed var(--edge); font: 700 1rem/1.6rem system-ui, sans-serif; text-align: center; }
+.gate.signed::before { content: '✓'; content: '✓' / ''; border: 0; background: var(--success); color: var(--success-bg); }
+.gate.waiting { background: var(--warning-bg); border-color: var(--warning); }
+.gate.waiting::before { content: '!'; content: '!' / ''; border: 0; background: var(--warning); color: var(--on-warning); }
 .gate small, .choices small { display: block; color: var(--muted); }
 .choices .description { white-space: pre-line; }
-.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 
-/* A bar starts at the left edge and is round only at its end; the track is a light step of the same blue. */
-.bar { position: relative; display: block; height: 0.75rem; margin-top: 0.4rem; border-radius: 0 4px 4px 0; background: color-mix(in oklab, var(--bar) 18%, var(--panel)); }
-.bar > span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--bar); }
-.bar:hover::after { content: attr(data-tip); position: absolute; z-index: 1; bottom: calc(100% + 0.3rem); left: 0; padding: 0.2rem 0.6rem; border-radius: 0.35rem; background: var(--text); color: var(--bg); font-size: 0.85rem; font-weight: 400; }
+/* A table wider than the window scrolls by itself; the page does not. */
+.scroll { overflow-x: auto; margin: 1rem 0; }
+.scroll > table { margin: 0; }
+.scroll td > .bytes { display: block; min-width: 14rem; }
+.scroll td small { line-height: 1.45; }
+.scroll td > time { display: inline-block; min-width: 7rem; }
+tbody tr:has(.bar) > * { vertical-align: middle; }
+
+/* A bar starts at the left edge and is round only at its end; the track is a light step of the same colour. */
+.bar { position: relative; display: block; height: 0.75rem; margin-top: 0.4rem; border-radius: 0 4px 4px 0; background: var(--line); }
+.bar > span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--link); }
+.bar:hover::after { content: attr(data-tip); position: absolute; z-index: 1; bottom: calc(100% + 0.3rem); left: 0; padding: 0.2rem 0.6rem; border-radius: 0.35rem; background: var(--text); color: var(--bg); font-size: 0.85rem; font-weight: 400; white-space: nowrap; }
 /* A larger area than the bar itself answers to the pointer. */
 .bar::before { content: ''; position: absolute; inset: -0.4rem 0; }
 .money { white-space: nowrap; }
 
-select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.55rem 0.75rem; }
-.check { display: flex; gap: 0.5rem; align-items: baseline; margin: 0.75rem 0; }
-input[type='checkbox'], input[type='radio'] { width: auto; flex: none; }
+select { min-height: 2.75rem; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; padding: 0.55rem 0.75rem; }
+.check { display: flex; flex-wrap: wrap; gap: 0 0.6rem; align-items: center; margin: 0.25rem 0; min-height: 2.25rem; }
+.check > small { flex-basis: 100%; padding-left: 1.8rem; color: var(--muted); line-height: 1.45; }
 input[aria-invalid='true'] { border-color: var(--danger); outline: 1px solid var(--danger); }
 .length { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; gap: 0 0.75rem; align-items: start; }
-.length select { margin-top: 1.75rem; }
-.box { background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 1rem; }
+.length select { margin-top: 1.85rem; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1rem 1.1rem; }
 .box h2 { margin-top: 0; }
-.box .candidate { align-items: flex-start; }
+/* The heading of a candidate stands inside its box; a floating legend does, a plain one cuts the edge. */
+.box > legend { float: left; width: 100%; font-size: 1.05rem; margin-bottom: 0.75rem; }
+.box > legend + * { clear: both; }
+.box .candidate { align-items: flex-start; gap: 1.1rem; }
 .box .portrait { width: 6rem; height: 6rem; }
 .box input, .box textarea { background: var(--bg); }
+.box + .link { display: flex; align-items: center; min-height: 2.75rem; }
 .side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-.provinces { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0 1rem; max-height: 20rem; overflow-y: auto; border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.25rem 1rem; }
-.provinces .check { margin: 0.25rem 0; }
-.steps { display: flex; flex-wrap: wrap; gap: 0.25rem 2rem; padding-left: 1.25rem; color: var(--muted); }
+.provinces { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0 1rem; max-height: 20rem; overflow-y: auto; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; padding: 0.25rem 1rem; }
+
+/* The wizard's steps: numbers in circles; the ones behind have a check, the current one is filled. */
+.steps { list-style: none; counter-reset: step; display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem; padding: 0; margin: 1rem 0 1.5rem; color: var(--muted); }
+.steps li { counter-increment: step; display: flex; align-items: center; gap: 0.5rem; }
+.steps li::before { content: counter(step); flex: none; width: 1.75rem; height: 1.75rem; border: 1px solid var(--edge); border-radius: 50%; font: 700 0.9rem/1.65rem system-ui, sans-serif; text-align: center; }
+.steps li:has(~ [aria-current])::before { content: '✓'; border-color: var(--link); background: var(--tint); color: var(--text); }
 .steps [aria-current] { color: var(--text); font-weight: 700; }
+.steps [aria-current]::before { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* Search and filters side by side; under each other on a narrow screen. */
-.filters { display: grid; grid-template-columns: 2fr 1fr; gap: 0 1rem; align-items: start; margin-top: 1rem; }
+.filters { display: grid; grid-template-columns: 2fr 1fr; gap: 0 1rem; align-items: start; margin-top: 1.25rem; }
 .filters select { width: 100%; }
 
 .dates, .timeline { list-style: none; padding: 0; }
-.dates li, .timeline li { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.dates li, .timeline li { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
 .dates time, .timeline time { color: var(--muted); }
 /* What happened has a filled mark, what is planned an empty one; the words say the same. */
 .timeline li { border-bottom: 0; border-left: 2px solid var(--line); margin-left: 0.4rem; padding-left: 1.1rem; position: relative; }
-.timeline li::before { content: ''; position: absolute; left: -0.42rem; top: 0.85rem; width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 2px solid var(--bar); background: var(--bg); }
-.timeline li.done::before { background: var(--bar); }
+.timeline li::before { content: ''; position: absolute; left: -0.48rem; top: 0.85rem; width: 0.8rem; height: 0.8rem; border-radius: 50%; border: 2px solid var(--link); background: var(--bg); }
+.timeline li.done::before { background: var(--link); }
 .timeline li.planned { color: var(--muted); }
 
 /* The signature window: what is signed scrolls by itself, the buttons stay in sight. */
-dialog.sign { width: min(52rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--bg); color: var(--text); }
-dialog.sign::backdrop { background: rgb(0 0 0 / 55%); }
-dialog.sign h2 { margin-top: 0; font-size: 1.35rem; }
-.content { max-height: 45vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem 1rem; }
+dialog.sign { width: min(52rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1.35rem 1.5rem; border: 1px solid var(--line); border-radius: 0.9rem; background: var(--bg); color: var(--text); }
+dialog.sign::backdrop { background: rgb(30 26 43 / 65%); }
+dialog.sign h2 { margin-top: 0; font-size: 1.4rem; }
+.content { max-height: 45vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.75rem; padding: 0.75rem 1rem; }
 .content, .pictures { margin-bottom: 1rem; }
 .line { margin: 0.2rem 0; overflow-wrap: anywhere; }
 .line .label { color: var(--muted); }
 .line .label::after { content: ': '; }
 .line.heading { font-weight: 700; margin-top: 0.6rem; }
-.line.warning { color: var(--danger); font-weight: 600; }
-.line.check { display: block; color: var(--success); }
+.line.check { display: block; min-height: 0; color: var(--success); }
 .line.check::before { content: '✓ '; }
 .level-1 { padding-left: 1.25rem; }
 .level-2 { padding-left: 2.5rem; }
+.line.warning { margin: 0.6rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--warning); border-left-width: 5px; border-radius: 0.5rem; background: var(--warning-bg); font-weight: 600; }
+.line.warning::before { content: '! '; font-weight: 800; }
 .pictures { display: flex; flex-wrap: wrap; gap: 1rem; }
 .pictures .portrait { width: 7rem; height: 7rem; }
 .left { margin-left: 0.75rem; color: var(--muted); }
 .detail { display: block; color: var(--muted); overflow-wrap: anywhere; }
-@media (max-width: 40rem) { .side-by-side, .filters, .dates li, .timeline li { grid-template-columns: 1fr; } .gate { flex-direction: column; align-items: flex-start; } }
+@media (max-width: 40rem) {
+  .side-by-side, .filters, .dates li, .timeline li { grid-template-columns: 1fr; }
+  nav { padding-inline: 0.75rem; }
+  nav button.link { min-height: 2.4rem; }
+  /* The key's state and the way out share the last line. */
+  nav .session { width: 100%; flex-wrap: nowrap; justify-content: space-between; gap: 0; margin-left: 0; }
+  nav .session .link { flex: none; }
+  .key-state { font-size: 0.75rem; padding-right: 0; }
+  /* The labels of the panel are sentences: under the name there is room for them. */
+  .card > .phase { grid-column: 1; justify-self: start; margin-block: 0.15rem; }
+  .box .candidate { flex-direction: column; align-items: stretch; }
+}

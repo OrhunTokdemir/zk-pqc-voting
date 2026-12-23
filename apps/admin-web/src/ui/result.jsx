@@ -36,28 +36,30 @@ export function Result({ id, onBack }) {
           )}
           {differs && <Notice kind="danger">{t('differs')}</Notice>}
           {sum === 0 && <Notice kind="warning">{t('no_votes')}</Notice>}
-          <table>
-            <caption>{t('table')}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t('choice')}</th>
-                <th scope="col" className="number">{t('votes')}</th>
-                <th scope="col" className="number">{t('share')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {votes.map((n, i) => (
-                <tr key={i}>
-                  <th scope="row">
-                    {name(i)}
-                    <Bar value={n} whole={sum} label={name(i)} />
-                  </th>
-                  <td className="number">{format.number(n)}</td>
-                  <td className="number">{percent(n, sum)}</td>
+          <div className="scroll">
+            <table>
+              <caption>{t('table')}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t('choice')}</th>
+                  <th scope="col" className="number">{t('votes')}</th>
+                  <th scope="col" className="number">{t('share')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {votes.map((n, i) => (
+                  <tr key={i}>
+                    <th scope="row">
+                      {name(i)}
+                      <Bar value={n} whole={sum} label={name(i)} />
+                    </th>
+                    <td className="number">{format.number(n)}</td>
+                    <td className="number">{percent(n, sum)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {signed && (
             <Facts
               rows={[
