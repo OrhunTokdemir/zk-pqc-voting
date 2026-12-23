@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { originsOf } from '../demo/networks.mjs';
 import { Demo } from '../demo/run.mjs';
 import { ROOT } from './helpers.mjs';
 
@@ -101,7 +102,8 @@ async function standInRepo(wait) {
 
   const env = { ...process.env, CI: '', GITHUB_ACTIONS: '', E2E_PROFILE: '', PATH: `${join(dir, 'bin')}:${process.env.PATH}`, STAND_IN_PORTS: JSON.stringify(ports) };
   const start = (command, args, options) => spawn(command, args, { ...options, env: { ...env, ZKV_CONFIG: options.env.ZKV_CONFIG } });
-  const demo = new Demo({ root: dir, start });
+  // In CI the demo's layers are refused (the last test); here everything runs against stand-ins, so without CI's marks.
+  const demo = new Demo({ root: dir, start, origins: (layer) => originsOf(dir, layer, env) });
   after(async () => {
     await demo.stop();
     rmSync(dir, { recursive: true, force: true });
