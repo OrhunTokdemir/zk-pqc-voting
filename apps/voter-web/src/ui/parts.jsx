@@ -71,9 +71,10 @@ export function Field({ label, hint, ...input }) {
 
 /**
  * A form around one operation: one run at a time, its error above the button. `onSubmit` gets the typed
- * values by field name. They are read from the form and not kept in React's state.
+ * values by field name. They are read from the form and not kept in React's state. `plain`: the button is not
+ * the main thing to do on its screen.
  */
-export function ActionForm({ submit, onSubmit, children, danger = false }) {
+export function ActionForm({ submit, onSubmit, children, danger = false, plain = false }) {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
   const mounted = useRef(true);
@@ -100,7 +101,7 @@ export function ActionForm({ submit, onSubmit, children, danger = false }) {
     <form onSubmit={run} autoComplete="off">
       {children}
       <ErrorNotice code={error?.message} detail={error?.detail} />
-      <button type="submit" className={danger ? 'danger' : 'primary'} disabled={running} aria-busy={running}>
+      <button type="submit" className={danger ? 'danger' : plain ? undefined : 'primary'} disabled={running} aria-busy={running}>
         {submit}
       </button>
     </form>

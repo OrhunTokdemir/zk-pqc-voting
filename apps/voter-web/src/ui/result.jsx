@@ -38,10 +38,11 @@ function Survey({ id }) {
           {outcome.first ? t(`answered_${outcome.answer}`) : t('already', { answer: t(`name_${outcome.answer}`) })}
         </Notice>
       ) : (
-        <p>
-          <button type="button" className="primary" disabled={running} onClick={() => send('confirm')}>
+        // Both answers look the same: the page must not lean towards one of them.
+        <p className="actions">
+          <button type="button" disabled={running} onClick={() => send('confirm')}>
             {t('confirm')}
-          </button>{' '}
+          </button>
           <button type="button" disabled={running} onClick={() => send('dispute')}>
             {t('dispute')}
           </button>
