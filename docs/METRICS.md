@@ -801,7 +801,8 @@ sonrası yok). Tablo bu tanı koşularındandır (pencere ortalamaları).
 - **Fiyatlar o anındır:** ana ağ 0,0679 gwei, 1 ETH = 1.485,32 USD (canlı). Sepolia'nın gas fiyatı 0,000143 gwei'di (64 oy, `batch`: %20 payla
   0,0000993 SepoliaETH); dakikalar içinde kat kat değişebilir. SepoliaETH gerçek para değildir. "Sınır" sütunu %20 payı içerir.
 - Gas, Faz 7'nin boş zincirde ölçtükleriyle birkaç yüz gas içinde aynıdır: Sepolia'nın canlı durumu yazımın maliyetini değiştirmez.
-- Sözleşmelerin dağıtımı bir kezdir: 3 işlem, 9.425.623 gas. 2026-12-22'de Sepolia'ya dağıtıldılar
+- Sözleşmelerin dağıtımı bir kezdir: 3 işlem, 9.425.623 gas; ana ağın bugünkü kurallarında 1.390.389 gas (2026-12-23, yerel Anvil).
+  Ana ağın maliyeti ve adımları: [`mainnet-runbook.md`](mainnet-runbook.md). 2026-12-22'de Sepolia'ya dağıtıldılar
   ([`contracts/deployments/11155111.json`](../contracts/deployments/11155111.json)).
 
 ## Faz 14 ölçümleri — işçinin eşzamanlılığı ve Postgres ayarı (2026-12-22)
