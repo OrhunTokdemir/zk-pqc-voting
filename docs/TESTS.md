@@ -246,7 +246,7 @@ Seçmen, oyunun sayıldığını kendi fişiyle denetler. *İş:* Rust. *Karar:*
 ### `crates/circuits/src/security.rs`
 **Özet:** İspat güvenlik hesabı: profiller hedef bit düzeyine en az sorguyla ulaşıyor, AIR şekilleri devreden okunuyor.
 
-Bilinen sınır (oy ispatı 101,5 bit, birleştirme 90,2 bit tahmini) buradaki hesapla üretilir ve README'deki
+Bilinen sınır (oy ispatı 101,5 bit, birleştirme 90,2 bit tahmini) buradaki hesapla üretilir ve `docs/security-levels.md`'deki
 sayılarla tutarlı kalmalı. BabyBear⁸ profili için test, kanıtlanabilir sağlamlık, devre içi özetin ve iç katmanın
 çakışma sınırı, sponge ve sorgucu kapasitesi ya da tuz 128 bitin altına düşerse, ya da buradaki parametreler ispatı
 üreten yapılandırmadan (`stark_bb8`) ayrılırsa kırılır. *İş:* Rust. *Karar:* Faz 1, "Kriptografik parametre

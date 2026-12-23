@@ -80,7 +80,7 @@ Chromium'da 271 ms, Firefox'ta 338 ms; BabyBear⁴'te 539 ve 660 ms.
 **NIST ile ilişkisi:** NIST, STARK'lar ve Poseidon2 için bir standart yayımlamamıştır; bu yüzden "NIST uyumlu" ya da "onaylı" değil,
 "denk güvenlik düzeyi hedefi" denir. Profilin NIST standardı olan tek parçası iç katmanın SHA-256'sıdır (FIPS 180-4, `sha2` 0.11.3
 üstünde `p3-sha256`). İspatların dışında sistemin gerçekten uyduğu standartların listesi (ML-DSA-65 FIPS 204, ML-KEM-768 FIPS 203,
-SHA-256 FIPS 180-4, AES-256-GCM FIPS 197 + SP 800-38D; IETF protokolleri): README, "Uyulan standartlar".
+SHA-256 FIPS 180-4, AES-256-GCM FIPS 197 + SP 800-38D; IETF protokolleri): [`security-levels.md`](security-levels.md#uyulan-standartlar).
 - NIST'in güvenlik kategorileri simetrik ilkellere göre tanımlanır: kategori 1 AES-128 anahtar araması, kategori 2 SHA-256 çakışması,
   kategori 3 AES-192, kategori 5 AES-256.
 - BabyBear⁸ profilinin hedefi, ispatlarda **kategori 1'e denk** düzeyi (≥ 128 bit) varsayıma değil, kanıtlanabilir bite dayanarak
