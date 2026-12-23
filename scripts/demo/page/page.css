@@ -1,39 +1,84 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-:root { color-scheme: light dark; --bg: light-dark(#f6f8fa, #11151b); --panel: light-dark(#fff, #1b2028); --text: light-dark(#1b1f24, #e6e9ee); --muted: light-dark(#57606a, #a3adba); --line: light-dark(#d0d7de, #363e4a); --accent: light-dark(#1d4ed8, #8ab4ff); --on-accent: light-dark(#fff, #0b1220); --good: light-dark(#166534, #7ddc9a); --bad: light-dark(#b42318, #ff9c94); }
-* { box-sizing: border-box; }
+/* The colours are those of apps/voter-web/app/globals.css; scripts/test/ui-colors.test.mjs keeps them equal. The page
+   is served as it is, without a build and with nothing from another site. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f5fa, #1e1a2b);
+  --panel: light-dark(#ffffff, #2a2440);
+  --text: light-dark(#1e1a2b, #f6f5fa);
+  --muted: light-dark(#5a5470, #b8b1d0);
+  --line: light-dark(#d8d4e6, #4a4170);
+  --edge: light-dark(#827a9e, #8f86b5);
+  --accent: light-dark(#3d2c6b, #b9aee6);
+  --on-accent: light-dark(#ffffff, #1e1a2b);
+  --link: light-dark(#5e5190, #c9c0ee);
+  --tint: light-dark(#ebe7f6, #3d2c6b);
+  --danger: light-dark(#a8261e, #ff9f97);
+  --danger-bg: light-dark(#fbecea, #43222f);
+  --warning: light-dark(#ffd21f, #ffd94d);
+  --on-warning: light-dark(#1e1a2b, #1e1a2b);
+  --warning-bg: light-dark(#fff6cc, #3a3340);
+  --success: light-dark(#2e6b47, #85d3a4);
+  --success-bg: light-dark(#eaf4ee, #20362f);
+  --banner: light-dark(#1e1a2b, #3d2c6b);
+  --on-banner: light-dark(#ffffff, #ffffff);
+}
+*, ::before, ::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
-.mock { background: #6d28d9; color: #fff; text-align: center; font-weight: 700; padding: 0.5rem 1rem; }
-main, footer { max-width: 56rem; margin: 0 auto; padding: 1rem 1.25rem; }
-footer { display: flex; justify-content: space-between; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 1rem/1.55 system-ui, sans-serif; accent-color: var(--accent); }
+/* Lighter than the banner of the real applications: a mock election must not be taken for one of them. */
+.mock { background: #5e5190; color: #ffffff; text-align: center; font-weight: 700; padding: 0.55rem 1rem; }
+main, footer { width: 100%; max-width: 58rem; margin: 0 auto; padding: 0 1.25rem; }
+main { flex: 1; padding-bottom: 2.5rem; }
+footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; padding-bottom: 0.75rem; color: var(--muted); font-size: 0.875rem; }
+footer::before { content: ''; flex-basis: 100%; border-top: 1px solid var(--line); margin-bottom: 0.5rem; }
+h1 { font-size: 1.65rem; line-height: 1.25; margin: 1.25rem 0 0.75rem; }
+h2 { font-size: 1.2rem; line-height: 1.3; }
 label, legend { font-weight: 600; }
-form > label, #length-part > label { display: block; margin-top: 1rem; }
-small { display: block; color: var(--muted); }
-fieldset { border: 0; padding: 0; margin: 1rem 0; }
-.choice { display: flex; gap: 0.5rem; align-items: baseline; margin: 0.6rem 0; font-weight: 400; }
-input[type='number'], select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.55rem 0.75rem; min-width: 16rem; }
-button, .button { display: inline-block; font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.6rem 1.1rem; cursor: pointer; text-decoration: none; }
-.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-button:disabled { opacity: 0.6; cursor: default; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-footer button { border: 0; background: none; padding: 0 0.25rem; color: var(--accent); font-weight: 400; text-decoration: underline; }
-footer button[aria-pressed='true'] { font-weight: 700; text-decoration: none; }
-.status { font-size: 1.15rem; font-weight: 600; }
-.status.failed { color: var(--bad); }
-.status.finished { color: var(--good); }
+form > label:not(.choice), #length-part > label { display: block; margin: 1.25rem 0 0.3rem; }
+small { display: block; color: var(--muted); line-height: 1.45; margin-top: 0.35rem; }
+fieldset { border: 0; padding: 0; margin: 1.25rem 0; }
+legend { padding: 0; margin-bottom: 0.5rem; }
+.choice { display: flex; gap: 0.75rem; align-items: center; margin: 0 0 0.5rem; padding: 0.7rem 1rem; font-weight: 400; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; cursor: pointer; }
+.choice:hover { border-color: var(--edge); }
+/* The chosen one: the filled mark of the button, a thicker edge and another ground. */
+.choice:has(:checked) { background: var(--tint); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+input[type='radio'], input[type='checkbox'] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; }
+#length-part + .choice { margin: 1.25rem 0; }
+input[type='number'], select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; min-height: 2.75rem; padding: 0.55rem 0.75rem; width: 100%; max-width: 20rem; }
+button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; padding: 0.5rem 1.15rem; cursor: pointer; text-decoration: none; }
+button:hover:not(:disabled), .button:hover { background: var(--tint); }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover:not(:disabled), .button.primary:hover { background: color-mix(in oklab, var(--accent) 86%, var(--panel)); }
+button:disabled { opacity: 0.55; cursor: default; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+footer button { border: 0; background: none; padding: 0 0.75rem; color: var(--link); text-decoration: underline; text-underline-offset: 0.15em; }
+footer button[aria-pressed='true'] { font-weight: 700; text-decoration: none; background: var(--tint); color: var(--text); }
+
+/* What the election is doing: the mark says it as well as the colour. The mark has an empty text for screen
+   readers; a browser that does not know that form takes the line before it. */
+.status { position: relative; font-size: 1.1rem; font-weight: 600; margin: 1rem 0; padding: 0.85rem 1rem 0.85rem 3.2rem; background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--edge); border-radius: 0.75rem; overflow-wrap: anywhere; }
+.status::before { content: 'i'; content: 'i' / ''; position: absolute; left: 0.9rem; top: 0.95rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--muted); color: var(--panel); font: 700 0.95rem/1.5rem system-ui, sans-serif; text-align: center; }
+.status.failed { background: var(--danger-bg); border-color: var(--danger); }
+.status.failed::before { content: '✕'; content: '✕' / ''; background: var(--danger); color: var(--danger-bg); }
+.status.finished { background: var(--success-bg); border-color: var(--success); }
+.status.finished::before { content: '✓'; content: '✓' / ''; background: var(--success); color: var(--success-bg); }
 #elections p { margin: 0 0 0.75rem; }
 .doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: 1rem 0; }
-.door { display: flex; flex-direction: column; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1rem 1.25rem; }
+.door { display: flex; flex-direction: column; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.1rem 1.25rem; }
 .door h2 { margin: 0; }
 .door .button { margin-top: auto; }
+/* A door whose button is not there yet. */
+.door:has(> .button[hidden]) { background: none; border: 1px dashed var(--edge); color: var(--muted); }
 dl { margin: 0 0 1rem; }
 dt { color: var(--muted); font-size: 0.9rem; }
-dd { margin: 0 0 0.5rem; }
-dd button { padding: 0.1rem 0.6rem; font-size: 0.85rem; }
+dd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; margin: 0 0 0.5rem; }
+dd button { min-height: 2.1rem; padding: 0.1rem 0.75rem; font-size: 0.875rem; }
 code, pre { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
-pre { background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem; white-space: pre-wrap; font-size: 0.85rem; }
+pre { background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.75rem 1rem; white-space: pre-wrap; font-size: 0.875rem; }
 #checks { list-style: none; padding: 0; }
-#checks .ok::before { content: '✓ '; color: var(--good); font-weight: 700; }
-#checks .wrong::before { content: '✗ '; color: var(--bad); font-weight: 700; }
-#problem { color: var(--bad); font-weight: 600; }
-@media (max-width: 40rem) { .doors { grid-template-columns: 1fr; } }
+#checks li { padding: 0.2rem 0; }
+#checks .ok::before { content: '✓ '; color: var(--success); font-weight: 700; }
+#checks .wrong::before { content: '✕ '; color: var(--danger); font-weight: 700; }
+#problem { color: var(--danger); font-weight: 600; }
+#problem::before { content: '✕ '; content: '✕ ' / ''; }

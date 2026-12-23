@@ -31,39 +31,41 @@ export function FailedJobs({ go }) {
       <ErrorNotice code={error?.message} detail={error?.detail} />
       {jobs?.length === 0 && <p>{t('none')}</p>}
       {jobs?.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{t('kind')}</th>
-              <th scope="col">{t('election')}</th>
-              <th scope="col" className="number">{t('attempts')}</th>
-              <th scope="col">{t('last_error')}</th>
-              <th scope="col">{t('action')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {jobs.map((job) => (
-              <tr key={job.id}>
-                <th scope="row">{t.has(`kind_${job.kind}`) ? t(`kind_${job.kind}`) : job.kind}</th>
-                <td>{name(job.election_id)}</td>
-                <td className="number">{format.number(job.attempts)}</td>
-                <td><code>{job.last_error ?? '–'}</code></td>
-                <td>
-                  {atLimit(job) ? (
-                    // Trying again would stop at the same limit: the approval is on the election's screen.
-                    <button type="button" className="link" onClick={() => go({ at: 'election', id: job.election_id })}>
-                      {t('at_limit')}
-                    </button>
-                  ) : (
-                    <button type="button" aria-label={`${t('requeue')}: ${job.id}`} onClick={() => requeue(job.id)}>
-                      {t('requeue')}
-                    </button>
-                  )}
-                </td>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t('kind')}</th>
+                <th scope="col">{t('election')}</th>
+                <th scope="col" className="number">{t('attempts')}</th>
+                <th scope="col">{t('last_error')}</th>
+                <th scope="col">{t('action')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {jobs.map((job) => (
+                <tr key={job.id}>
+                  <th scope="row">{t.has(`kind_${job.kind}`) ? t(`kind_${job.kind}`) : job.kind}</th>
+                  <td>{name(job.election_id)}</td>
+                  <td className="number">{format.number(job.attempts)}</td>
+                  <td><code>{job.last_error ?? '–'}</code></td>
+                  <td>
+                    {atLimit(job) ? (
+                      // Trying again would stop at the same limit: the approval is on the election's screen.
+                      <button type="button" className="link" onClick={() => go({ at: 'election', id: job.election_id })}>
+                        {t('at_limit')}
+                      </button>
+                    ) : (
+                      <button type="button" aria-label={`${t('requeue')}: ${job.id}`} onClick={() => requeue(job.id)}>
+                        {t('requeue')}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Screen>
   );

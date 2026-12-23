@@ -117,26 +117,28 @@ function Entries({ filter, name, go }) {
       <Loading live={live} />
       {known?.entries.length === 0 && <p>{t('none')}</p>}
       {known?.entries.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{t('at')}</th>
-              <th scope="col">{t('what')}</th>
-              <th scope="col">{t('who')}</th>
-              <th scope="col">{t('election')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {known.entries.map((entry) => (
-              <tr key={entry.id}>
-                <td><Time seconds={entry.at} /></td>
-                <td><What entry={entry} /></td>
-                <td><Who actor={entry.actor} /></td>
-                <td><Which id={entry.election_id} name={name(entry.election_id)} go={go} /></td>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t('at')}</th>
+                <th scope="col">{t('what')}</th>
+                <th scope="col">{t('who')}</th>
+                <th scope="col">{t('election')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {known.entries.map((entry) => (
+                <tr key={entry.id}>
+                  <td><Time seconds={entry.at} /></td>
+                  <td><What entry={entry} /></td>
+                  <td><Who actor={entry.actor} /></td>
+                  <td><Which id={entry.election_id} name={name(entry.election_id)} go={go} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <ErrorNotice code={error?.message} detail={error?.detail} />
       {known?.more && (

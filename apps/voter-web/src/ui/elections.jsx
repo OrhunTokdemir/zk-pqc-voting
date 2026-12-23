@@ -66,6 +66,7 @@ export function Elections({ open, go }) {
         </section>
       ))}
       <ActionForm
+        plain
         submit={t('refresh')}
         onSubmit={async () => {
           setError(null);
@@ -264,12 +265,14 @@ function Ballot({ election }) {
           </p>
         </div>
         <Notice kind="warning">{t('confirm_warning')}</Notice>
-        <button type="button" className="primary" onClick={() => operate('vote', election.id, chosen)}>
-          {t('send')}
-        </button>{' '}
-        <button type="button" onClick={() => setConfirming(false)}>
-          {t('change')}
-        </button>
+        <div className="actions">
+          <button type="button" className="primary" onClick={() => operate('vote', election.id, chosen)}>
+            {t('send')}
+          </button>
+          <button type="button" onClick={() => setConfirming(false)}>
+            {t('change')}
+          </button>
+        </div>
       </section>
     );
   }

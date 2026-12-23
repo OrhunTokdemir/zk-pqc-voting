@@ -204,31 +204,33 @@ function Turnout({ election }) {
     <>
       <h2>{t('title')}</h2>
       <p>{eligible === null ? t('no_tree') : t('eligible', { count: eligible })}</p>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{t('step')}</th>
-            <th scope="col" className="number">{t('accepted')}</th>
-            <th scope="col" className="number">{t('share')}</th>
-            <th scope="col" className="number">{t('pending')}</th>
-            <th scope="col" className="number">{t('rejected')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([key, counts]) => (
-            <tr key={key}>
-              <th scope="row">
-                {t(key)}
-                {eligible !== null && <Bar value={counts.accepted} whole={eligible} label={t(key)} />}
-              </th>
-              <td className="number">{format.number(counts.accepted)}</td>
-              <td className="number">{eligible === null ? '–' : percent(counts.accepted, eligible)}</td>
-              <td className="number">{format.number(counts.pending)}</td>
-              <td className="number">{format.number(rejected(counts))}</td>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t('step')}</th>
+              <th scope="col" className="number">{t('accepted')}</th>
+              <th scope="col" className="number">{t('share')}</th>
+              <th scope="col" className="number">{t('pending')}</th>
+              <th scope="col" className="number">{t('rejected')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map(([key, counts]) => (
+              <tr key={key}>
+                <th scope="row">
+                  {t(key)}
+                  {eligible !== null && <Bar value={counts.accepted} whole={eligible} label={t(key)} />}
+                </th>
+                <td className="number">{format.number(counts.accepted)}</td>
+                <td className="number">{eligible === null ? '–' : percent(counts.accepted, eligible)}</td>
+                <td className="number">{format.number(counts.pending)}</td>
+                <td className="number">{format.number(rejected(counts))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <Reasons rows={rows} />
     </>
   );

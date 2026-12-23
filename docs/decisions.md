@@ -3153,3 +3153,27 @@ Karar: "Ana ağ denemesi — soru". Koşu kodu hazır; **koşunun kendisi henüz
 - **Karar (proje sahibi):** şimdi düzeltilmez, çünkü bu deneysel koddur; bilinen sınır (L14) olarak kalır.
 - **Geliştirilirse:** doğrulayıcı e-Devlet anahtarının parmak izini raporda gösterir; isteğe bağlı `--edevlet-key` ile sabitlenebilir.
 - Bulgu 7 ve 9'un cevabı bekleniyor.
+
+### Arayüzün görünümü — karar (2026-12-23)
+Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve yeni ekranlar ayrı ayrı onaylandı.
+
+| Soru | Karar |
+|---|---|
+| Ana renkler | mor ve siyaha yakın tonlar: `#3d2c6b`, `#5e5190`, `#1e1a2b`, açık zemin `#f6f5fa`; zeytin ve kahverengi yok |
+| Başarı ve hata | yeşil `#2e6b47`, kırmızı `#a8261e` (koyu temada açık karşılıkları) |
+| Uyarı | sarı `#ffd21f`, koyu yazıyla; mor bir sayfada mor uyarı göze çarpmaz (dört seçenek çizilip gösterildi) |
+| Koyu tema | kalır, mor tonlarda; kurulum sayfasına da eklendi |
+| Panelin geniş tabloları | kendi kutusunda yana kayar |
+| Panelin menüsü | üstte sekmeler; anahtarın durumu ve çıkış ayrı, sağda |
+| Anket cevapları | iki düğme aynı görünür: sayfa bir cevabı öne çıkarmaz |
+| Doğrulayıcının İngilizce ayrıntıları | bu PR'da değil, açık iş |
+
+### Arayüzün görünümü — teknik (2026-12-23)
+- **Yalnızca görünüm:** adımlar, metinler, istekler ve güvenlik davranışı aynı. Yeni bağımlılık, yazı tipi ya da dış kaynak yok.
+- **Renk tek başına anlam taşımaz:** kutuların ve durumların işareti (i, !, ✕, ✓) var. İşaretler karakterdir, resim değil: sayfaların
+  Content-Security-Policy'si stil dosyasından resim yüklenmesine izin vermez ve gevşetilmedi.
+- **Ortak renk bloğu:** panel ve doğrulayıcı, seçmen uygulamasının `globals.css` dosyasını içe aktarır. Demo ve kurulum sayfası derlenmeden
+  sunulduğu için bloğu kopya olarak taşır; `scripts/test/ui-colors.test.mjs` üçünü eşit tutar.
+- **Karşıtlık:** yazı taşıyan çiftler en az 4,5 : 1, alan kenarları en az 3 : 1 (WCAG 2.2), iki temada; aynı test hesaplar.
+- **Denendi:** tarayıcı testleri iki genişlikte ve iki temada görüntü alınarak çalıştırıldı. Önce panelin 11 telefon görüntüsü taşıyordu
+  (en çok 78 piksel), şimdi hiçbiri taşmıyor.

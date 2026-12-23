@@ -1,19 +1,34 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-/* System fonts; the only pictures are the candidates'. The page loads nothing from another site. */
+/* The look that all pages share: the panel and the verifier import this file and add their own parts.
+   System fonts; the only pictures are the candidates'. The page loads nothing from another site, and the marks
+   (check, cross, exclamation) are characters, because the Content-Security-Policy allows no picture from here. */
+
+/* The colours: purple and near-black, light and dark. scripts/demo/page/page.css and apps/setup-ui/public/app.css
+   are served without a build and repeat this block; scripts/test/ui-colors.test.mjs keeps the three equal and
+   checks the contrast of every pair that carries text. */
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f7f8fa, #12151a);
-  --panel: light-dark(#ffffff, #1b2027);
-  --text: light-dark(#1a1f26, #e8ebef);
-  --muted: light-dark(#55606e, #a3adba);
-  --line: light-dark(#d5dae1, #38414d);
-  --accent: light-dark(#1d4ed8, #8ab0ff);
-  --on-accent: light-dark(#ffffff, #0d1420);
-  --danger: light-dark(#b3261e, #ff9b93);
-  --warning: light-dark(#8a5300, #f5c062);
-  --success: light-dark(#17693a, #7ed6a0);
+  --bg: light-dark(#f6f5fa, #1e1a2b);
+  --panel: light-dark(#ffffff, #2a2440);
+  --text: light-dark(#1e1a2b, #f6f5fa);
+  --muted: light-dark(#5a5470, #b8b1d0);
+  --line: light-dark(#d8d4e6, #4a4170);
+  --edge: light-dark(#827a9e, #8f86b5);
+  --accent: light-dark(#3d2c6b, #b9aee6);
+  --on-accent: light-dark(#ffffff, #1e1a2b);
+  --link: light-dark(#5e5190, #c9c0ee);
+  --tint: light-dark(#ebe7f6, #3d2c6b);
+  --danger: light-dark(#a8261e, #ff9f97);
+  --danger-bg: light-dark(#fbecea, #43222f);
+  --warning: light-dark(#ffd21f, #ffd94d);
+  --on-warning: light-dark(#1e1a2b, #1e1a2b);
+  --warning-bg: light-dark(#fff6cc, #3a3340);
+  --success: light-dark(#2e6b47, #85d3a4);
+  --success-bg: light-dark(#eaf4ee, #20362f);
+  --banner: light-dark(#1e1a2b, #3d2c6b);
+  --on-banner: light-dark(#ffffff, #ffffff);
 }
-* { box-sizing: border-box; }
+*, ::before, ::after { box-sizing: border-box; }
 body {
   margin: 0;
   min-height: 100vh;
@@ -22,80 +37,130 @@ body {
   font: 1rem/1.55 system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
+  accent-color: var(--accent);
 }
 main, nav, footer { width: 100%; max-width: 44rem; margin: 0 auto; padding: 0 1.25rem; }
-main { flex: 1; padding-bottom: 2rem; }
-nav { display: flex; gap: 1.25rem; justify-content: flex-end; padding-top: 0.75rem; }
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; padding-block: 1rem; color: var(--muted); font-size: 0.875rem; border-top: 1px solid var(--line); }
-footer .link { margin-left: 0.75rem; }
-footer .link[aria-pressed='true'] { font-weight: 700; text-decoration: none; }
-.research { background: var(--warning); color: var(--bg); text-align: center; font-weight: 600; font-size: 0.875rem; padding: 0.4rem 1rem; }
-h1 { font-size: 1.6rem; line-height: 1.25; margin: 1.5rem 0 0.75rem; }
+main { flex: 1; padding-bottom: 2.5rem; }
+nav { display: flex; gap: 0.25rem 1.25rem; justify-content: flex-end; padding-top: 0.25rem; }
+/* The line above the footer is as wide as the text, not as the padding. */
+footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.5rem; padding-bottom: 0.75rem; color: var(--muted); font-size: 0.875rem; }
+footer::before { content: ''; flex-basis: 100%; border-top: 1px solid var(--line); margin-bottom: 0.5rem; }
+footer > span:last-child { margin-left: auto; }
+footer button.link { padding: 0 0.6rem; }
+footer button.link[aria-pressed='true'] { font-weight: 700; text-decoration: none; background: var(--tint); color: var(--text); }
+.research { background: var(--banner); color: var(--on-banner); text-align: center; font-weight: 600; font-size: 0.875rem; padding: 0.45rem 1rem; }
+h1 { font-size: 1.65rem; line-height: 1.25; margin: 1.25rem 0 0.75rem; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
-h2 { font-size: 1.15rem; margin: 2rem 0 0.5rem; }
-main > .link { margin-top: 1rem; }
+h2 { font-size: 1.2rem; line-height: 1.3; margin: 2rem 0 0.6rem; }
+h3 { font-size: 1.05rem; line-height: 1.3; margin: 1.75rem 0 0.5rem; }
+main > .link + h1 { margin-top: 0.25rem; }
 
-button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.55rem 1.1rem; cursor: pointer; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-button.danger { background: var(--danger); border-color: var(--danger); color: var(--bg); font-weight: 600; }
-button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+/* Everything that is clicked is at least 2.75rem (44px) high, so that a finger finds it. */
+button { font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; min-height: 2.75rem; padding: 0.5rem 1.15rem; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--tint); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.danger { background: var(--danger); border-color: var(--danger); color: var(--bg); }
+button.primary:hover:not(:disabled), button.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 86%, var(--panel)); }
+button.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 86%, var(--panel)); }
+button.link { background: none; border: 0; min-height: 0; padding: 0; color: var(--link); font-weight: 400; text-align: left; text-decoration: underline; text-underline-offset: 0.15em; }
+button.link:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
+nav .link, main > .link, main > p > .link:only-child, footer .link { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600; border-radius: 0.625rem; }
+nav .link, main > .link { text-decoration: none; }
+nav .link:hover:not(:disabled), main > .link:hover:not(:disabled) { text-decoration: underline; }
 button:disabled { opacity: 0.55; cursor: progress; }
-a { color: var(--accent); }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 
 form { margin: 1rem 0; }
-.field { margin: 0 0 1rem; }
-.field label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
-.field small, .option small, .progress small, dd small { display: block; color: var(--muted); }
-input:not([type='radio']), textarea { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.55rem 0.75rem; }
-fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+.field { margin: 0 0 1.1rem; }
+.field label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+.field small, .option small, .progress small, dd small { display: block; color: var(--muted); line-height: 1.45; }
+.field small { margin-top: 0.35rem; }
+input:not([type='radio'], [type='checkbox']), textarea { width: 100%; min-height: 2.75rem; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; padding: 0.55rem 0.75rem; }
+input[type='file'] { padding: 0.35rem; }
+::file-selector-button { font: inherit; font-weight: 600; font-size: 0.9rem; color: var(--text); background: var(--tint); border: 0; border-radius: 0.4rem; padding: 0.35rem 0.8rem; margin-right: 0.75rem; cursor: pointer; }
+input[type='radio'], input[type='checkbox'] { width: 1.2rem; height: 1.2rem; margin: 0; flex: none; }
+fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; }
 legend { font-weight: 600; padding: 0; margin-bottom: 0.5rem; }
-.option { display: flex; gap: 0.75rem; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 0.5rem; cursor: pointer; }
-.option:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.option input { margin-top: 0.3rem; }
-.option strong { display: block; }
+.option { display: flex; gap: 0.9rem; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.75rem 1rem; margin-bottom: 0.6rem; cursor: pointer; }
+.option:hover { border-color: var(--edge); }
+/* The chosen option: the filled mark of the radio button, a thicker edge and another ground. */
+.option:has(:checked) { background: var(--tint); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.option:has(:focus-visible) { outline: 3px solid var(--link); outline-offset: 2px; }
+.option strong { display: block; overflow-wrap: anywhere; }
+.option:has(:checked) small { color: var(--text); }
 .choice { display: flex; gap: 1rem; align-items: center; font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
 .choice p { margin: 0; }
 /* A picture of any shape fills the same square, so no candidate gets more room than another. */
-.portrait { display: block; flex: none; width: 4rem; height: 4rem; object-fit: cover; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--bg); }
+.portrait { display: block; flex: none; width: 4rem; height: 4rem; object-fit: cover; border: 1px solid var(--line); border-radius: 0.625rem; background: var(--bg); }
 svg.portrait { fill: var(--line); }
 .image-problem { display: block; font-size: 0.875rem; font-weight: 400; color: var(--muted); }
 small.image-problem.refused { color: var(--danger); font-weight: 600; }
 .candidate { display: flex; gap: 0.75rem; align-items: center; }
-.candidate > div { flex: 1; overflow-wrap: anywhere; }
+.candidate > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .candidate .portrait { width: 3rem; height: 3rem; }
 .choice .portrait { width: 7rem; height: 7rem; }
 
-.notice { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 0.5rem; padding: 0.75rem 1rem; margin: 1rem 0; }
+/* A box that says something. Its kind is told by the mark and by its colour, never by the colour alone. The mark
+   has an empty text for screen readers; a browser that does not know that form takes the line before it. */
+.notice { position: relative; background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--edge); border-radius: 0.75rem; padding: 0.8rem 1rem 0.8rem 3.1rem; margin: 1rem 0; overflow-wrap: anywhere; }
+.notice::before { content: 'i'; content: 'i' / ''; position: absolute; left: 0.9rem; top: 0.85rem; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--muted); color: var(--panel); font: 700 0.95rem/1.45rem system-ui, sans-serif; text-align: center; }
 .notice > strong { display: block; }
 .notice p { margin: 0.35rem 0; }
-.notice .detail { display: block; color: var(--muted); overflow-wrap: anywhere; }
-.notice.danger { border-left-color: var(--danger); }
-.notice.warning { border-left-color: var(--warning); }
-.notice.success { border-left-color: var(--success); }
+.notice p:first-child { margin-top: 0; }
+.notice p:last-child { margin-bottom: 0; }
+.notice button:not(.link) { margin-top: 0.35rem; }
+.notice ul { margin: 0.35rem 0; padding-left: 1.1rem; }
+.notice .detail { display: block; color: var(--muted); }
+.notice.danger { background: var(--danger-bg); border-color: var(--danger); }
+.notice.danger::before { content: '✕'; content: '✕' / ''; background: var(--danger); color: var(--danger-bg); }
+.notice.warning { background: var(--warning-bg); border-color: var(--warning); }
+.notice.warning::before { content: '!'; content: '!' / ''; background: var(--warning); color: var(--on-warning); }
+.notice.success { background: var(--success-bg); border-color: var(--success); }
+.notice.success::before { content: '✓'; content: '✓' / ''; background: var(--success); color: var(--success-bg); }
 
-.words { columns: 3 8rem; padding-left: 2.25rem; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding-block: 1rem; font-weight: 600; }
+.words { columns: 3 8rem; padding-left: 2.75rem; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding-block: 1rem; font-weight: 600; line-height: 1.75; }
 .words li::marker { color: var(--muted); font-weight: 400; }
-.fingerprint { font-size: 1.5rem; }
+.fingerprint { font-size: 1.5rem; text-align: center; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.75rem; padding: 1rem; }
 .bytes { overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 0.9em; }
 
-.cards { list-style: none; padding: 0; }
-.card { display: grid; gap: 0.25rem; width: 100%; text-align: left; margin-bottom: 0.75rem; padding: 1rem; }
-.card strong { font-size: 1.1rem; }
-.phase { justify-self: start; display: inline-block; border: 1px solid var(--line); border-radius: 1rem; padding: 0 0.7rem; font-size: 0.85rem; color: var(--muted); }
-.phase.preparation, .phase.voting { border-color: var(--accent); color: var(--accent); }
+/* An election in a list: its name and what comes next on the left, its phase on the right. */
+.cards { list-style: none; padding: 0; margin: 0 0 1rem; }
+.card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: dense; align-items: center; gap: 0.15rem 1rem; width: 100%; text-align: left; font-weight: 400; margin-bottom: 0.6rem; padding: 0.9rem 2.75rem 0.9rem 1.1rem; border-color: var(--line); border-radius: 0.75rem; }
+.card:hover:not(:disabled) { background: var(--panel); border-color: var(--accent); }
+.card::after { content: '›'; content: '›' / ''; position: absolute; right: 1.1rem; top: 50%; translate: 0 -55%; font-size: 1.6rem; line-height: 1; color: var(--link); }
+.card > * { grid-column: 1; }
+.card > .phase { grid-column: 2; justify-self: end; }
+.card strong { font-size: 1.1rem; overflow-wrap: anywhere; }
+.card small { color: var(--muted); }
+.phase { justify-self: start; display: inline-block; border: 1px solid var(--line); border-radius: 1rem; padding: 0.05rem 0.8rem; font-size: 0.85rem; font-weight: 600; background: var(--panel); color: var(--muted); }
+.phase.preparation, .phase.voting { background: var(--tint); border-color: var(--link); color: var(--text); }
 
 .progress { margin: 1rem 0; }
 progress { width: 100%; accent-color: var(--accent); }
-dl > div { display: grid; grid-template-columns: minmax(9rem, 1fr) 2fr; gap: 0.25rem 1rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+/* A share of a whole, the same in every browser. Without a value it stays the browser's own moving bar. */
+progress[value] { appearance: none; display: block; height: 0.65rem; border: 0; border-radius: 1rem; overflow: hidden; background: var(--line); }
+progress[value]::-webkit-progress-bar { background: var(--line); }
+progress[value]::-webkit-progress-value { background: var(--link); }
+progress[value]::-moz-progress-bar { background: var(--link); }
+dl > div { display: grid; grid-template-columns: minmax(9rem, 1fr) 2fr; gap: 0.25rem 1rem; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
 dt { color: var(--muted); }
-dd { margin: 0; overflow-wrap: anywhere; }
+dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
 caption { text-align: left; font-weight: 600; margin-bottom: 0.25rem; }
-th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th, td { text-align: left; padding: 0.55rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { color: var(--muted); font-size: 0.9rem; vertical-align: bottom; }
 tbody th { font-weight: 500; width: 60%; }
-tbody th progress { display: block; height: 0.5rem; }
+tbody th progress { margin-top: 0.3rem; }
+tbody tr:has(progress) > * { vertical-align: middle; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
-details { margin: 0.75rem 0; }
-summary { cursor: pointer; }
-@media (max-width: 30rem) { dl > div { grid-template-columns: 1fr; } }
+details { margin: 0.5rem 0; }
+summary { cursor: pointer; padding: 0.5rem 0; font-weight: 600; color: var(--link); }
+.survey p > small { display: block; color: var(--muted); line-height: 1.45; }
+/* On a phone a short value stands at the end of its name's line; a long one takes the line below. */
+@media (max-width: 30rem) {
+  dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+  dd { max-width: 100%; }
+  .card > small { grid-column: 1 / -1; }
+}
