@@ -23,8 +23,8 @@ Hiçbir adım gerçek ana ağda denenmedi.
 | Yazımın maliyetini ana ağın kopyasında ölçmek | `aggregator chain preview` | var; yerelde denendi |
 | Zincirdeki bir sonucu okumak | `aggregator chain read --network mainnet` | var; yerelde denendi |
 | Bir sonucu elle yazmak | `aggregator chain write --network mainnet` | var ve yerelde denendi, ama bugün ona verilecek geçerli bir sonuç klasörü üretilemiyor |
-| Arweave ana ağına yüklemek | arweave-writer, `arweave-mainnet` profili | yalnızca ücretsiz sınır içinde (toplam 10 MiB; aşağıda, "Arweave (Turbo)"); ana ağda denenmedi |
-| Panelden ya da `devtool` ile ana ağ seçimi | – | yok; `devtool` ve `scripts/e2e` ana ağı reddeder |
+| Arweave ana ağına yüklemek (sonuç Sepolia'da) | `make e2e-arweave-mainnet` | var, yalnızca ücretsiz sınır içinde: en çok 64 sahte seçmen (aşağıda, "Arweave ana ağı koşusu"); ana ağda denenmedi |
+| Panelden ya da `devtool` ile Ethereum ana ağında seçim | – | yok; `devtool` ve `scripts/e2e` Ethereum ana ağını reddeder |
 
 ## 26 Ocak 2027: gas kuralları değişiyor
 
@@ -78,6 +78,23 @@ Turbo 1 GiB = 36,12 USD (`payment.ardrive.io`).
 - Tablodaki tutarlar bütün verinin ücretli olduğu durum içindir. Yazıcı ana ağda ücretli yüklemeyi sürdürmez; sınırı aşan satırlar bugün
   yapılamayan bir işin tahminidir.
 
+#### Arweave ana ağı koşusu
+
+Tek bir sahte seçim: 64 sahte seçmen, BabyBear⁴, sonuç Sepolia'da. **Yüklenen kayıtlar kalıcı ve herkese açıktır, silinemez.** Ücretsiz sınır
+cüzdan başına bir seçime yeter; yarıda kalan koşu tekrarlanamaz. Önce aynı seçimi `make e2e-sepolia VOTERS=64 TURBO=1` ile deneyin.
+
+1. **Cüzdan:** Turbo kredisi olmayan bir Solana hesabı (`SOLANA_PRIVATE_KEY_FILE`). turbo-dev'de kullanılan hesap olur: orada alınan kredi test
+   ağındadır, ana ağda sayılmaz. Hesapta gerçek SOL bulunmasın.
+2. **Ayar (`.env`):** `ETH_PROFILE=sepolia`, `ARWEAVE_PROFILE=arweave-mainnet`, `ARWEAVE_GATEWAY_URL` boş, `ARWEAVE_MAINNET_MAX_AR=0.01`.
+   Son değer yalnızca ana ağı açar; AR ya da kredi harcanmaz.
+3. **Koşu:** `make e2e-arweave-mainnet`. Sırayla Sepolia tahmini ve "sepolia" sorusu, sonra Arweave denetimi (yayıncı adresi, tahmini boyut, kalan
+   ücretsiz bayt) ve "arweave-mainnet" sorusu gelir. **Dur:** adres beklediğiniz değilse ya da kalan ücretsiz bayt ~10,49 MB'ın altındaysa Enter ile
+   çıkın; hiçbir şey gönderilmemiş olur.
+4. **Sonunda** rapor `reports/<gün>-sepolia-arweave-mainnet-64oy-bb4/`'tedir; içindeki `admin.pub` ile seçimi herkes `verifier-cli` ile
+   doğrulayabilir. `ARWEAVE_PROFILE`'ı eski değerine, `ARWEAVE_MAINNET_MAX_AR`'ı `0`'a çevirin.
+
+Yazıcı çıkış kodu 5 ile durursa ücretsiz sınır bitmiştir (Turbo'nun IP aralığı sınırı da olabilir): gönderilen kısım Arweave'de kalır, ücret alınmaz.
+
 ### Toplam, 0,0649 gwei'de (dağıtım hariç)
 
 | Oylama | Bugün | Amsterdam sonrası |
@@ -121,7 +138,7 @@ kullanıcıların da okuyabileceği izinle açtı.
 - Bu değerler **yalnızca sözleşme dağıtımı** içindir. 1 gwei tavanla dağıtım en çok ~0,0014 ETH tutar (Amsterdam'da ~0,0094 ETH).
 - `0` ana ağın kapalı olması demektir; başlangıç değeri budur.
 - Komuttaki `--budget` ve `--max-gas-price` zorunludur ve ayarları ancak düşürebilir.
-- `ARWEAVE_MAINNET_MAX_AR` bir harcama sınırı **değildir**: kod yalnızca sıfırdan büyük olup olmadığına bakar. `0` kalsın.
+- `ARWEAVE_MAINNET_MAX_AR` bir harcama sınırı **değildir**: kod yalnızca sıfırdan büyük olup olmadığına bakar. Arweave ana ağı koşusu dışında `0` kalsın.
 
 ## Adımlar: sözleşmeleri dağıtmak
 

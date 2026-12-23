@@ -1565,13 +1565,14 @@ async fn full_as<P: Run>(
             Err(e) => summary.check("Arweave öğeleri okunuyor", false, e),
         }
     } else {
-        // turbo-dev items are read through an ar.io gateway (TLS), which devtool does not do yet: the
-        // receipt commitment is checked against this run's own list instead.
+        // Turbo's items are read through an ar.io gateway (TLS), which devtool does not do: the receipt
+        // commitment is checked against this run's own list instead. The independent verifier reads them
+        // back afterwards (scripts/e2e).
         let (rebuilt, _) = P::rebuilt_receipt_commitment(&entries, &folder)?;
         summary.check(
             "fiş taahhüdü (bu koşunun listesinden) imzalı sonuçtakiyle aynı",
             rebuilt == *result.receipt_commitment,
-            "turbo-dev: Arweave'den geri okuma yapılmadı",
+            format!("{}: Arweave'den geri okuma yapılmadı", arweave.as_str()),
         );
     }
     // Gas and transactions of the institution's account during the run (report only; not a check).
@@ -1812,8 +1813,9 @@ fn number(config: &Config, key: &str) -> Result<u32, String> {
         .map_err(|_| format!("{key}: not a number"))
 }
 
-/// The profiles of a run: devtool's flags against the configuration the services run with. A main
-/// network anywhere is refused (usage error).
+/// The profiles of a run: devtool's flags against the configuration the services run with. Ethereum's main
+/// network is refused anywhere (usage error); Arweave's is taken only when `--arweave arweave-mainnet` names
+/// it, which checks the election too (`args::check_permanent`): a setting left in `.env` is not enough.
 pub fn resolve_profiles(
     config_eth: Option<&str>,
     config_arweave: Option<&str>,
@@ -1832,6 +1834,12 @@ pub fn resolve_profiles(
     // Such a run spends on the manifest and shows nothing for it: only where it costs nothing.
     if s.voting_only && (eth, configured) != (EthProfile::Anvil, ArweaveProfile::Arlocal) {
         return Err("--voting-only: anvil and arlocal only".into());
+    }
+    if configured == ArweaveProfile::ArweaveMainnet && s.arweave.is_none() {
+        return Err(
+            "ARWEAVE_PROFILE: arweave-mainnet is permanent; only with --arweave arweave-mainnet"
+                .into(),
+        );
     }
     match s.arweave {
         Some(a) if a != configured => Err(format!(
@@ -1953,11 +1961,18 @@ mod tests {
                 .unwrap_err()
                 .contains("no mainnet")
         );
+        // Arweave mainnet has to be named: a setting left over from an earlier run is refused.
         assert!(
             resolve_profiles(Some("anvil"), Some("arweave-mainnet"), &s)
                 .unwrap_err()
-                .contains("no arweave-mainnet")
+                .contains("only with --arweave arweave-mainnet")
         );
+        let named = scenario(EthProfile::Sepolia, Some(ArweaveProfile::ArweaveMainnet));
+        assert_eq!(
+            resolve_profiles(Some("sepolia"), Some("arweave-mainnet"), &named).unwrap(),
+            (EthProfile::Sepolia, ArweaveProfile::ArweaveMainnet)
+        );
+        assert!(resolve_profiles(Some("sepolia"), Some("turbo-dev"), &named).is_err());
         assert_eq!(
             resolve_profiles(Some("anvil"), Some("turbo-dev"), &s).unwrap(),
             (EthProfile::Anvil, ArweaveProfile::TurboDev)

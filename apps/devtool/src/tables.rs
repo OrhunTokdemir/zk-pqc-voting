@@ -802,6 +802,10 @@ pub fn network_notes(i: &Inputs) -> Vec<&'static str> {
             "turbo-dev'in kredisi Solana devnet SOL'uyla alınan test kredisidir, gerçek para değildir: SOL ve USD karşılıkları \
              ana ağ fiyatlarıyla hesaplanmış tahminlerdir.",
         ),
+        "arweave-mainnet" => notes.push(
+            "Arweave öğeleri ana ağdadır: kalıcı ve herkese açıktır. Yükleme Turbo'nun ücretsiz sınırı içinde yapılır \
+             (öğe başına 107.520 bayt, cüzdan başına toplam 10 MiB); kredi harcanmaz.",
+        ),
         _ => {}
     }
     notes

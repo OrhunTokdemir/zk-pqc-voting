@@ -6,12 +6,15 @@
 //
 // - estimate: bytes from the voters and profile, Turbo's prices for them, the SOL and the 1.5 × limit;
 // - SpendLimit and the writer's stop rule: exit 3 for a paid upload without --allow-paid, 4 at the limit;
+// - planMainnet and ByteLimit: an Arweave mainnet run starts only when the measured size fits what the wallet may
+//   still upload for free and the wallet has no credits; an unreadable answer stops it too;
 // - parseSol / solText: decimal SOL only, more than zero, at most 1 SOL;
 // - the transaction signer: plain Ed25519 over the message (what a Solana transaction needs);
 // - topup: refused outside turbo-dev, without a terminal, on a network that is not devnet, above the wallet's
 //   SOL and without the typed word; with it, the payment client gets exactly the amount asked for.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { PassThrough } from 'node:stream';
@@ -19,9 +22,10 @@ import { test } from 'node:test';
 import bs58 from 'bs58';
 import { SolanaToken } from '@ardrive/turbo-sdk';
 import {
-  BYTES_PER_VOTER, FIXED_BYTES, SOLANA_DEVNET_GENESIS, SpendLimit, TOPUP_MAX_SOL, estimate, estimateBytes, parseSol, solText, topup,
+  BYTES_PER_VOTER, ByteLimit, ByteLimitError, FIXED_BYTES, MAINNET_MAX_VOTERS, SOLANA_DEVNET_GENESIS, SpendLimit, TOPUP_MAX_SOL,
+  estimate, estimateBytes, freeTier, mainnetBytes, parseSol, planMainnet, solText, topup,
 } from '../src/funding.mjs';
-import { afterCharge } from '../src/main.mjs';
+import { afterCharge, afterFailure } from '../src/main.mjs';
 import { publicKeyOfSeed, transactionSignerFromSeed } from '../src/signer.mjs';
 
 /** A made-up Solana key for the test: 64 bytes, seed ‖ public key, base58 (the format wallets export). */
@@ -226,4 +230,54 @@ test('topup: after the typed word the payment client gets exactly the amount, an
   } finally {
     await s.close();
   }
+});
+
+/** Turbo's mainnet answers of 2026-12-23, with another allowance left. */
+const FREE_TIER = 10_485_760;
+function fakeFree({ left = FREE_TIER, answer = { bytesRemaining: left }, status = 200, info = { freeTier: { lifetimeBytes: FREE_TIER, maxItemBytes: 107_520 } } } = {}) {
+  return async (url) => (String(url).endsWith('/info')
+    ? { ok: true, status: 200, json: async () => info }
+    : { ok: status === 200, status, json: async () => answer });
+}
+const ENDPOINTS = { upload: 'https://upload.example', payment: 'https://payment.example' };
+
+test('mainnet size: above both measured 64-voter elections, inside the free tier, nothing larger', () => {
+  const bytes = mainnetBytes(MAINNET_MAX_VOTERS, 'babybear4');
+  // The two measured runs' own records (reports/): the estimate must not be below what they uploaded.
+  for (const run of ['2026-12-22-sepolia-turbo-dev-64oy-bb4', '2026-12-22-sepolia-turbo-dev-64oy-bb4-slots']) {
+    const spending = JSON.parse(readFileSync(new URL(`../../../reports/${run}/spending.json`, import.meta.url), 'utf8'));
+    assert.ok(bytes > Number(spending.totals.upload_bytes), run);
+  }
+  assert.ok(bytes < FREE_TIER);
+  assert.throws(() => mainnetBytes(MAINNET_MAX_VOTERS + 1, 'babybear4'), /1 to 64 voters/);
+  assert.throws(() => mainnetBytes(8, 'babybear8'), /babybear4 only/);
+});
+
+test('mainnet plan: refused when the allowance is short, the wallet has credits or Turbo gives no clear answer', async () => {
+  const run = { address: 'A', credit: 0n, voters: 64, profile: 'babybear4' };
+  const plan = await planMainnet(ENDPOINTS, run, fakeFree());
+  assert.deepEqual([plan.publisher, plan.bytes, plan.freeBytes, plan.maxItemBytes], ['A', mainnetBytes(64, 'babybear4'), FREE_TIER, 107_520]);
+  await assert.rejects(planMainnet(ENDPOINTS, run, fakeFree({ left: plan.bytes - 1 })), /nothing was sent/);
+  await assert.rejects(planMainnet(ENDPOINTS, { ...run, credit: 1n }, fakeFree()), /has Turbo credits/);
+  // `null` is how the SDK says "no limit" and also what it makes of a missing answer: never taken as a yes.
+  for (const bad of [{ left: null }, { answer: {} }, { left: '10485760' }, { status: 404 }, { status: 500 }, { info: {} }]) {
+    await assert.rejects(freeTier(ENDPOINTS, 'A', fakeFree(bad)), /Turbo free allowance/, JSON.stringify(bad));
+  }
+});
+
+test('the end of the free tier stops the writer with exit code 5; a passing failure does not', () => {
+  assert.equal(afterFailure({ job: 1, errorKind: 'byte_limit', overLimit: 'why' }), 5);
+  assert.equal(afterFailure({ job: 1, errorKind: 'payment_required', failed: false }), 5);
+  assert.equal(afterFailure({ job: 1, errorKind: 'upload_unavailable', failed: false }), null);
+});
+
+test('byte limit: an item is refused before any of it is sent; without a limit everything passes', () => {
+  const limit = new ByteLimit(1_000, 600);
+  limit.admit([600, 400]);
+  limit.add(600);
+  assert.throws(() => limit.admit([300, 101]), ByteLimitError);
+  assert.throws(() => limit.admit([601]), /larger than the free 600/);
+  limit.admit([300, 100]);
+  assert.equal(limit.sent, 600, 'asking counts nothing');
+  new ByteLimit().admit([1e12]);
 });

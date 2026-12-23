@@ -2,20 +2,24 @@
 //
 // The Turbo transport against a FAKE Turbo service on loopback (offline; no real network, no credits): the
 // SDK's signed-item upload reaches the endpoint we expect, the receipt id must be the item's own id, a
-// charge is reported, an id Turbo already has is not sent again, and retries cover passing failures only.
+// charge is reported, an id Turbo already has is not sent again, and retries cover passing failures only. With a
+// byte limit (Arweave mainnet) an item that does not fit is not started, and a payment Turbo asks for stops the item.
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { DataItem } from '@dha-team/arbundles';
+import { ByteLimit, ByteLimitError } from '../src/funding.mjs';
+import { sha256Hex } from '../src/format.mjs';
 import { signItem } from '../src/items.mjs';
 import { classifyError, retry } from '../src/retry.mjs';
 import { publisherFromSeed } from '../src/signer.mjs';
 import { turboTransport } from '../src/transport.mjs';
+import { errorKindOf, uploadJob } from '../src/upload.mjs';
 
 /** A minimal Turbo: POST /v1/tx/solana, GET /tx/:id/status, GET /v1/account/balance/solana, GET /:id. */
-async function fakeTurbo({ charge = '0', lieAboutId = false, failFirst = 0 } = {}) {
+async function fakeTurbo({ charge = '0', lieAboutId = false, failFirst = 0, freeItems = Infinity } = {}) {
   const store = new Map();
   const calls = [];
   let failures = failFirst;
@@ -33,6 +37,7 @@ async function fakeTurbo({ charge = '0', lieAboutId = false, failFirst = 0 } = {
         failures -= 1;
         return json(503, { error: 'busy' });
       }
+      if (store.size >= freeItems) return json(402, { error: 'Insufficient balance' });
       const item = new DataItem(raw);
       if (!(await DataItem.verify(raw))) return json(400, { error: 'bad signature' });
       store.set(item.id, Buffer.from(item.rawData));
@@ -94,6 +99,53 @@ test('turbo: a busy service is retried with a fresh stream, and an item Turbo al
     assert.equal(busy.calls.filter((c) => c === 'POST /v1/tx/solana').length, 3);
   } finally {
     await busy.close();
+  }
+});
+
+/** An upload job whose database holds only this item's row; `updates` collects what the job writes. */
+function jobOf(publisher, updates) {
+  const row = {
+    kind: item.kind, election_id: item.electionId, proof_id: null, layer: null, payload: item.bytes, sha256: sha256Hex(item.bytes),
+    index_id: null, arweave_profile: 'arweave-mainnet', arweave_publisher: publisher.address,
+  };
+  return { payload: { item: 1 }, client: { query: async (sql) => (sql.includes('SELECT') ? { rows: [row] } : (updates.push(sql), { rows: [] })) } };
+}
+
+test('byte limit: an item that does not fit is not started; what Turbo already has does not count', async () => {
+  const turbo = await fakeTurbo();
+  try {
+    const publisher = publisherFromSeed(randomBytes(32));
+    const signed = await signItem(item, publisher);
+    const sizes = [...signed.chunks, signed.index].map((d) => d.raw.length);
+    assert.ok(Math.max(...sizes) < 107_520, 'a full chunk with its header is inside the free size of one item');
+    const total = sizes.reduce((a, s) => a + s, 0);
+    const updates = [];
+    const ctx = (max) => ({ profile: 'arweave-mainnet', publisher, transport: turboTransport(turbo.endpoints), byteLimit: new ByteLimit(max, 107_520) });
+
+    await assert.rejects(uploadJob(jobOf(publisher, updates), ctx(total - 1)), ByteLimitError);
+    assert.deepEqual([turbo.store.size, updates.length], [0, 0], 'nothing sent, nothing recorded');
+
+    const exact = ctx(total);
+    const done = await uploadJob(jobOf(publisher, updates), exact);
+    assert.deepEqual([done.sent, done.bytes, exact.byteLimit.sent, updates.length], [3, total, total, 1]);
+    // The same job again (a crash before its commit): everything is there, so even no allowance is enough.
+    assert.equal((await uploadJob(jobOf(publisher, updates), ctx(0))).sent, 0);
+  } finally {
+    await turbo.close();
+  }
+});
+
+test('a payment Turbo asks for (HTTP 402) is not retried and has its own error kind', async () => {
+  const turbo = await fakeTurbo({ freeItems: 1 });
+  try {
+    const publisher = publisherFromSeed(randomBytes(32));
+    const updates = [];
+    const e = await uploadJob(jobOf(publisher, updates), { profile: 'arweave-mainnet', publisher, transport: turboTransport(turbo.endpoints) }).catch((x) => x);
+    assert.equal(errorKindOf(e), 'payment_required');
+    assert.equal(turbo.calls.filter((c) => c === 'POST /v1/tx/solana').length, 2, 'the free one, then one refusal');
+    assert.equal(updates.length, 0);
+  } finally {
+    await turbo.close();
   }
 });
 

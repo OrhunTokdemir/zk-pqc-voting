@@ -96,24 +96,37 @@ test('secret files: must be private (chmod 600); errors name the key, never the 
   }
 });
 
-test('mainnet guard: off without a budget, and never without a terminal to type the confirmation', async () => {
+test('mainnet guard: off without the switch or a byte limit, and never without the typed confirmation', async () => {
   const notTty = { isTTY: false };
   const mainnet = { profile: 'arweave-mainnet', mainnetMaxAr: 0 };
-  await assert.rejects(confirmMainnet(mainnet, { input: notTty, output: notTty }), /ARWEAVE_MAINNET_MAX_AR=0/);
-  await assert.rejects(confirmMainnet({ ...mainnet, mainnetMaxAr: 0.01 }, { input: notTty, output: notTty }), /needs a terminal/);
-  // Other profiles are not asked.
-  await confirmMainnet({ profile: 'turbo-dev', mainnetMaxAr: 0 }, { input: notTty, output: notTty });
+  const io = { input: notTty, output: notTty };
+  const confirmed = { maxBytes: 9_600_000, ownerConfirmed: true };
+  // The switch in the settings holds even after scripts/e2e asked its question.
+  await assert.rejects(confirmMainnet(mainnet, confirmed, io), /ARWEAVE_MAINNET_MAX_AR=0/);
+  const on = { ...mainnet, mainnetMaxAr: 0.01 };
+  await assert.rejects(confirmMainnet(on, {}, io), /needs --max-bytes/);
+  await assert.rejects(confirmMainnet(on, { ownerConfirmed: true }, io), /needs --max-bytes/);
+  await assert.rejects(confirmMainnet(on, { maxBytes: 9_600_000 }, io), /needs a terminal/);
+  await confirmMainnet(on, confirmed, io);
+  // Other profiles are not asked, and the mainnet options do not go with them.
+  await confirmMainnet({ profile: 'turbo-dev', mainnetMaxAr: 0 }, {}, io);
+  await assert.rejects(confirmMainnet({ profile: 'turbo-dev', mainnetMaxAr: 0 }, confirmed, io), /arweave-mainnet only/);
 });
 
 test('command line: known commands and options only; --allow-paid is refused outside turbo-dev', () => {
-  assert.deepEqual(parseArgs(['run', '--once']), { command: 'run', once: true, allowPaid: false, maxWinc: null });
+  const none = { once: false, allowPaid: false, maxWinc: null, maxBytes: null, ownerConfirmed: false };
+  assert.deepEqual(parseArgs(['run', '--once']), { ...none, command: 'run', once: true });
+  assert.deepEqual(parseArgs(['run', '--owner-confirmed', '--max-bytes', '9600000']), { ...none, command: 'run', maxBytes: 9_600_000, ownerConfirmed: true });
+  assert.throws(() => parseArgs(['run', '--owner-confirmed']), /goes with --max-bytes/);
+  assert.throws(() => parseArgs(['run', '--max-bytes', '0']), /above zero/);
+  assert.throws(() => parseArgs(['run', '--max-bytes', '1', '--allow-paid']), /arweave-mainnet/);
   assert.equal(parseArgs(['run', '--allow-paid', '--max-winc', '1500']).maxWinc, 1500n);
   assert.throws(() => parseArgs(['run', '--max-winc', '1500']), /goes with --allow-paid/);
   assert.throws(() => parseArgs(['run', '--allow-paid', '--max-winc', '0']));
   assert.throws(() => parseArgs(['run', '--allow-paid', '--max-winc']), /needs a value/);
   assert.deepEqual(
     { ...parseArgs(['estimate', '--voters', '1024', '--profile', 'babybear8']) },
-    { command: 'estimate', once: false, allowPaid: false, maxWinc: null, voters: 1024, profile: 'babybear8' },
+    { ...none, command: 'estimate', voters: 1024, profile: 'babybear8' },
   );
   assert.throws(() => parseArgs(['estimate', '--voters', '10', '--profile', 'goldilocks']));
   assert.equal(parseArgs(['topup', '--sol', '0.15']).sol, '0.15');
@@ -136,12 +149,17 @@ test('estimate and topup are refused outside turbo-dev, before any key or networ
   const e = spawnSync(process.execPath, [MAIN, 'estimate', '--voters', '8', '--profile', 'babybear4'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(e.status, 2, e.stderr);
   assert.match(e.stderr, /estimate is for turbo-dev/);
+  const m = spawnSync(process.execPath, [MAIN, 'run', '--once', '--max-bytes', '1', '--owner-confirmed'], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(m.status, 2, m.stderr);
+  assert.match(m.stderr, /for arweave-mainnet only/);
   const t = spawnSync(process.execPath, [MAIN, 'topup', '--sol', '0.1'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(t.status, 2, t.stderr);
   assert.match(t.stderr, /topup is for turbo-dev only/);
 });
 
-test("scripts/e2e's verifier reads turbo-dev from the writer's own turbo-dev gateway", () => {
+test("scripts/e2e's verifier reads turbo-dev and Arweave from the writer's own gateways", () => {
   const script = readFileSync(join(ROOT, 'scripts/e2e'), 'utf8');
-  assert.match(script, new RegExp(`^TURBO_DEV_GATEWAY="${PROFILES['turbo-dev'].gateways[0].replace(/\./g, '\\.')}"$`, 'm'));
+  for (const [name, profile] of [['TURBO_DEV_GATEWAY', 'turbo-dev'], ['ARWEAVE_GATEWAY', 'arweave-mainnet']]) {
+    assert.match(script, new RegExp(`^${name}="${PROFILES[profile].gateways[0].replace(/\./g, '\\.')}"$`, 'm'));
+  }
 });

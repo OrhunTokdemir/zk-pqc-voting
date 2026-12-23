@@ -3,10 +3,13 @@
 //! The command line, and the rules about networks and development conveniences that apply before
 //! anything runs.
 //!
-//! - **No main network.** devtool has no `mainnet` and no `arweave-mainnet` profile: asking for one is a
-//!   usage error (exit code 2), whatever the configuration says. For Ethereum it is `anvil`, or `sepolia` in
-//!   the project owner's own runs (scripts/e2e --sepolia: the estimate, the question and the spending limit are
-//!   there and in the aggregator; devtool itself sends no transaction).
+//! - **No Ethereum main network.** devtool has no `mainnet` profile: asking for it is a usage error (exit code
+//!   2), whatever the configuration says. It is `anvil`, or `sepolia` in the project owner's own runs
+//!   (scripts/e2e --sepolia: the estimate, the question and the spending limit are there and in the aggregator;
+//!   devtool itself sends no transaction).
+//! - **Arweave mainnet only when it is named, and only as the one election that was measured for it**
+//!   ([`check_permanent`]): what goes there is permanent. A configuration that says `arweave-mainnet` is not
+//!   enough. scripts/e2e --arweave-mainnet asks the owner first; the writer keeps inside the free tier.
 //! - **Single-machine conveniences only in development** (`APP_ENV=dev`): sending straight to the
 //!   services instead of through the relay (`--direct`), no random wait between a device's requests, and
 //!   opening `TEST-` accounts in the e-Devlet mock. Outside development devtool behaves like the voter
@@ -23,8 +26,9 @@ pub const USAGE: &str = "usage:
       --concurrency K          proofs at once (default: from the cores and free memory)
       --eth anvil|sepolia      Ethereum profile (devtool has no mainnet profile; sepolia: the owner's own runs
                                only, started by scripts/e2e --sepolia)
-      --arweave arlocal|turbo-dev
-                               Arweave profile of the election (turbo-dev: the owner's own runs only)
+      --arweave arlocal|turbo-dev|arweave-mainnet
+                               Arweave profile of the election (the last two: the owner's own runs only;
+                               arweave-mainnet is PERMANENT: with --eth sepolia, babybear4, at most 64 voters)
       --distribution W,W,..    vote shares per choice, candidates then the blank vote (default even)
       --candidates C           number of candidates, 1-8 (default 2; a blank vote is always offered)
       --profile babybear4|babybear8
@@ -99,6 +103,9 @@ pub struct Estimate {
     pub json: Option<PathBuf>,
 }
 
+/// Ballots per group proof unless `--group-size` says otherwise.
+const DEFAULT_GROUP_SIZE: u16 = 32;
+
 /// `voter-config`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VoterConfig {
@@ -120,7 +127,7 @@ pub struct Scenario {
     pub concurrency: Option<usize>,
     /// `anvil`, or `sepolia` (the parser refuses every other profile).
     pub eth: EthProfile,
-    /// `None` = the writer's configured profile (arlocal or turbo-dev).
+    /// `None` = the writer's configured profile (arlocal or turbo-dev; arweave-mainnet has to be named).
     pub arweave: Option<ArweaveProfile>,
     /// Vote shares per choice (candidates, then the blank vote), normalized to sum to 1; `None` = even.
     pub distribution: Option<Vec<f64>>,
@@ -336,7 +343,7 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
         distribution: None,
         candidates: 2,
         profile: Profile::BabyBear4,
-        group_size: 32,
+        group_size: DEFAULT_GROUP_SIZE,
         injections: Injections::default(),
         jitter_secs: 0.0,
         guest_secs: None,
@@ -429,6 +436,9 @@ fn parse_scenario(args: Vec<&str>) -> Result<Scenario, String> {
                 .into(),
         );
     }
+    if s.arweave == Some(ArweaveProfile::ArweaveMainnet) {
+        check_permanent(&s)?;
+    }
     if s.injections.total() > MAX_INJECTED {
         return Err("the injected shares add up to more than three quarters of the voters".into());
     }
@@ -489,15 +499,35 @@ pub fn eth_profile(value: &str) -> Result<EthProfile, String> {
     }
 }
 
-/// The Arweave profiles devtool accepts: arlocal and turbo-dev (no arweave-mainnet profile at all).
 pub fn arweave_profile(value: &str) -> Result<ArweaveProfile, String> {
-    match value.parse::<ArweaveProfile>().ok() {
-        Some(ArweaveProfile::ArweaveMainnet) => {
-            Err("devtool has no arweave-mainnet profile".into())
-        }
-        Some(p) => Ok(p),
-        None => Err(format!("unknown Arweave profile {value:?}")),
-    }
+    value
+        .parse::<ArweaveProfile>()
+        .map_err(|_| format!("unknown Arweave profile {value:?}"))
+}
+
+/// The most fake voters of an election on Arweave mainnet: what Turbo's free tier (10 MiB per wallet, for
+/// good) has room for. The writer has the same number (services/arweave-writer/src/funding.mjs).
+pub const PERMANENT_MAX_VOTERS: usize = 64;
+
+/// The only election devtool puts on Arweave mainnet (docs/decisions.md, "Arweave ana ağı koşusu"): BabyBear⁴
+/// with at most [`PERMANENT_MAX_VOTERS`] voters, whose size was measured, with its result on Sepolia. No
+/// person takes part in it (`--panel`, `--guest`): it holds fake voters' records only.
+pub fn check_permanent(s: &Scenario) -> Result<(), String> {
+    let problem = if s.eth != EthProfile::Sepolia {
+        "it goes with --eth sepolia"
+    } else if s.profile != Profile::BabyBear4 {
+        "babybear4 only"
+    } else if s.voters > PERMANENT_MAX_VOTERS {
+        "at most 64 voters"
+    } else if s.group_size != DEFAULT_GROUP_SIZE {
+        // Smaller groups mean more layer proofs, so more bytes than were measured.
+        "the default --group-size only"
+    } else if s.panel || s.guest_secs.is_some() {
+        "fake voters only (not with --panel or --guest)"
+    } else {
+        return Ok(());
+    };
+    Err(format!("--arweave arweave-mainnet is permanent: {problem}"))
 }
 
 /// The single-machine conveniences a scenario uses. Each one is something real voters' traffic never
@@ -551,16 +581,35 @@ mod tests {
     }
 
     #[test]
+    fn arweave_mainnet_takes_only_the_measured_election() {
+        let ok = "--voters 64 --eth sepolia --arweave arweave-mainnet";
+        let s = scenario(ok).unwrap();
+        assert_eq!(s.arweave, Some(ArweaveProfile::ArweaveMainnet));
+        for (options, why) in [
+            (
+                "--voters 64 --arweave arweave-mainnet",
+                "goes with --eth sepolia",
+            ),
+            (
+                "--voters 65 --eth sepolia --arweave arweave-mainnet",
+                "at most 64",
+            ),
+            (&format!("{ok} --profile babybear8"), "babybear4 only"),
+            (&format!("{ok} --group-size 2"), "--group-size"),
+            (&format!("{ok} --panel"), "fake voters only"),
+            (&format!("{ok} --guest 60"), "fake voters only"),
+        ] {
+            let e = scenario(options).unwrap_err();
+            assert!(e.contains("permanent") && e.contains(why), "{options}: {e}");
+        }
+    }
+
+    #[test]
     fn there_is_no_main_network_profile() {
         assert!(
             scenario("--voters 8 --eth mainnet")
                 .unwrap_err()
                 .contains("no mainnet")
-        );
-        assert!(
-            scenario("--voters 8 --arweave arweave-mainnet")
-                .unwrap_err()
-                .contains("no arweave-mainnet")
         );
         assert_eq!(
             scenario("--voters 8 --eth sepolia").unwrap().eth,

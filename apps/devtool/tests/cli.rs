@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The `devtool` binary's refusals, before it touches any service: a main-network profile is a usage
-//! error (exit code 2) whatever else is asked, and outside development (here CI's settings,
+//! The `devtool` binary's refusals, before it touches any service: an Ethereum main-network
+//! profile, or Arweave's without its restrictions, is a usage error (exit code 2) whatever else is asked, and outside development (here CI's settings,
 //! `APP_ENV=ci`) every scenario is refused with exit code 2, because opening `TEST-` accounts, sending
 //! without the relay and not waiting between requests are development conveniences. No service runs;
 //! `.env` is never opened (`CI=true` selects `.env.ci`).
@@ -40,7 +40,21 @@ fn there_is_no_main_network_profile() {
             "--arweave",
             "arweave-mainnet",
         ]),
-        "no arweave-mainnet profile",
+        "permanent: it goes with --eth sepolia",
+    );
+    // Named properly it still stops at the services' settings, which in CI never are the live networks.
+    refused(
+        &devtool(&[
+            "scenario",
+            "full",
+            "--voters",
+            "8",
+            "--eth",
+            "sepolia",
+            "--arweave",
+            "arweave-mainnet",
+        ]),
+        "ETH_PROFILE=anvil",
     );
     // Sepolia only when the services are configured for it, which CI's settings never are.
     refused(

@@ -750,19 +750,21 @@ yalnızca oy ispatındadır; N_e 64 (BabyBear⁴) ya da 120 (BabyBear⁸) küç�
 *Karar:* Faz 8, "Öğe biçimi", "Etiketler ve Kind değerleri"; Faz 11b.
 
 ### `services/arweave-writer/test/config.test.mjs`
-**Özet:** Profil uçları sabit; başka ağ geçidi, döngü dışı ArLocal ve CI/e2e'de arlocal dışı profil reddediliyor; sır dosyası 600 olmalı; ana ağ koruması ve komut satırı; `estimate` ve `topup` turbo-dev dışında reddediliyor.
+**Özet:** Profil uçları sabit; başka ağ geçidi, döngü dışı ArLocal ve CI/e2e'de arlocal dışı profil reddediliyor; sır dosyası 600 olmalı; ana ağ koruması ve komut satırı; `estimate` ve `topup` yerel profilde reddediliyor; `scripts/e2e`'nin doğrulayıcısı yazıcının ağ geçitlerini okuyor.
 
 Okuma ağ geçidi yalnızca aynı profilin listesindeki adrese değişebilir (benzer görünen alan adı da
-reddedilir). arweave-mainnet bütçesiz kapalıdır ve terminalde onay olmadan açılmaz. Testler gerçek `.env`'i
+reddedilir). arweave-mainnet anahtarı (`ARWEAVE_MAINNET_MAX_AR`), bayt sınırı ya da yazılı onayı olmadan açılmaz. Testler gerçek `.env`'i
 açmaz: geçici kopyalar ya da `ZKV_CONFIG=e2e` kullanılır. *İş:* Node. *Karar:* Faz 8, "e2e ayarları"; CLAUDE.md §2.
 
 ### `services/arweave-writer/test/funding.test.mjs`
-**Özet:** turbo-dev ücretleri: tahmin (bayt, kredi, SOL, 1,5 kat sınır), harcama sınırında durma, SOL miktarının denetimi, işlem imzası ve `topup`'ın reddettiği durumlar, sahte servislerle.
+**Özet:** turbo-dev ücretleri: tahmin (bayt, kredi, SOL, 1,5 kat sınır), harcama sınırında durma, SOL miktarının denetimi, işlem imzası ve `topup`'ın reddettiği durumlar; Arweave ana ağı koşusunun boyut denetimi ve bayt sınırı; sahte servislerle.
 
 Sahte Turbo fiyat servisi ve sahte Solana RPC döngü adresinde çalışır; anahtar test için üretilir, ağa hiçbir
 şey gönderilmez. `topup` turbo-dev dışında, terminalsiz, devnet olmayan ağda, yetersiz bakiyede ve yazılı onay
 olmadan reddedilir; onayla ödeme istemcisine tam istenen miktar gider, anahtar ekrana çıkmaz. SDK'nın Solana
-transferi bizim imzalayıcımızla doğrulanır. *İş:* Node. *Karar:* Faz 14, "turbo-dev'de kredi alma ve harcama sınırı".
+transferi bizim imzalayıcımızla doğrulanır. Ana ağda 64 oyun tahmini, ölçülen iki koşunun kayıtlı boyutundan büyük ve ücretsiz sınırın içindedir;
+kalan bayt yetmiyorsa, cüzdanda kredi varsa ya da Turbo'nun cevabı açık bir sayı değilse koşu başlamaz. *İş:* Node. *Karar:* Faz 14, "turbo-dev'de kredi alma ve
+harcama sınırı"; Faz 15, "Arweave ana ağı koşusu".
 
 ### `services/arweave-writer/test/signer.test.mjs`
 **Özet:** Yayıncı anahtarı RFC 8032 vektörüyle doğru; bozuk cüzdan anahtarı yankılanmadan reddediliyor; turbo-dev anahtarı kendi 0600 dosyasından okunuyor, eski `.env` satırı reddediliyor; aynı öğe hep aynı veri öğesi kimliklerini veriyor.
@@ -772,14 +774,14 @@ türü 4, çapasız), owner'ı yayıncının anahtarıdır; index'teki kimlikler
 *İş:* Node. *Karar:* Faz 8, "Etiketler ve Kind değerleri" (yayıncı).
 
 ### `services/arweave-writer/test/turbo.test.mjs`
-**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor.
+**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor; bayt sınırına sığmayan öğenin hiçbir parçası gönderilmiyor, istenen ödeme (HTTP 402) işi durduruyor.
 
 Gerçek ağa ve krediye dokunmaz. Yeniden denemeden önce Turbo'nun öğeyi almış olup olmadığına bakılır (iki kez
 ücret alınmasın). Yalnızca 429, 5xx ve ağ hataları yeniden denenir; URL ya da kimlik içindeki rakamlar
-durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1.
+durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1; Faz 15, "Arweave ana ağı koşusu".
 
 ### `services/arweave-writer/test/arlocal.integration.test.mjs`
-**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bozuk yük ve yanlış yayıncı reddediliyor.
+**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bayt sınırına sığmayan iş kuyruğa değişmeden dönüyor; bozuk yük ve yanlış yayıncı reddediliyor.
 
 Öğe owner ve etiketlerle GraphQL'den bulunur; yüklenen oy ispatının oyu `stored` olur. Saklanan yükte çevrilen
 bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Koşudan önceki bakış
@@ -1033,7 +1035,7 @@ yapılır. Sahte seçmenin cihazı, seçmen uygulamasının isteklerini, ispatla
 varsayılan olarak aktarıcı (OHTTP relay) üzerinden gider.
 
 ### `apps/devtool/src/args.rs`
-**Özet:** devtool'da ana ağ profili yok (`mainnet`, `arweave-mainnet` çıkış kodu 2); seçenekler ve `estimate`'in listeleri tam okunuyor (`--profile babybear8` dahil), yazım hataları, sınır dışı değerler ve BabyBear⁸'de grup boyutu reddediliyor; `--voting-only` panel, misafir ve raporla birlikte kullanılamıyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
+**Özet:** devtool'da Ethereum ana ağ profili yok (çıkış kodu 2); `arweave-mainnet` yalnızca Sepolia, babybear4 ve en çok 64 sahte seçmenle kabul ediliyor; seçenekler ve `estimate`'in listeleri tam okunuyor (`--profile babybear8` dahil), yazım hataları, sınır dışı değerler ve BabyBear⁸'de grup boyutu reddediliyor; `--voting-only` panel, misafir ve raporla birlikte kullanılamıyor; tek makine kolaylıkları yalnızca APP_ENV=dev'de açık.
 
 Kolaylıklar: aktarıcısız gönderim (`--direct`), beklemesiz istekler ve `TEST-` hesapları. Üretim
 profilleri gerçek seçmenler için tasarlanan sınırları korur. *İş:* Rust. *Karar:* Faz 8, "devtool".
@@ -1060,7 +1062,7 @@ Tek makinede 1.024 sahte seçmen belleği tüketmemeli ve aktarıcıyı kendi ke
 Raporun sayıları bunlardan gelir. *İş:* Rust.
 
 ### `apps/devtool/src/scenario.rs`
-**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar (aynı anda iki oy dahil) her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki bir ana ağ profili de reddediliyor; `--voting-only` yalnızca Anvil ve ArLocal'da çalışıyor.
+**Özet:** Oylar dağılıma en büyük kalan yöntemiyle bölünüp seçeneklere sırayla dağıtılıyor, enjeksiyonlar (aynı anda iki oy dahil) her seçeneğe düşüyor ve beklenen sayım her oy veren sahte seçmeni bir kez sayıyor; ağaç derinliği ve takvim pencereleri işe göre büyüyor; ayardaki Ethereum ana ağı ve adı verilmemiş `arweave-mainnet` da reddediliyor; `--voting-only` yalnızca Anvil ve ArLocal'da çalışıyor.
 
 Beklenen sayım (`expected.json`) ispatlanan sayımla karşılaştırılır; bu yüzden atamanın kendisi
 sınanır. *İş:* Rust. *Karar:* Faz 8, "devtool".

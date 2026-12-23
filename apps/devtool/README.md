@@ -75,7 +75,7 @@ git'e girmez. `--max-delay MS` uygulamanın istekler arasındaki rastgele beklem
 | `--guest S` | bir misafir seçmen: oyunu tarayıcıdan, seçmen uygulamasıyla verir; hazırlık ve oylama S saniye (10–3.600) uzar. `make e2e-web` kullanır |
 | `--direct` | aktarıcı yerine doğrudan servislere (yalnızca geliştirme) |
 | `--eth anvil\|sepolia` | Ethereum profili; servislerin ayarıyla (`ETH_PROFILE`) aynı olmalı. `sepolia` yalnızca proje sahibinindir (`make e2e-sepolia`) |
-| `--arweave arlocal\|turbo-dev` | Arweave profili; yazıcının ayarıyla aynı olmalı |
+| `--arweave arlocal\|turbo-dev\|arweave-mainnet` | Arweave profili; yazıcının ayarıyla aynı olmalı. `arweave-mainnet` **kalıcıdır**: yalnızca `--eth sepolia`, babybear4 ve en çok 64 sahte seçmenle (`make e2e-arweave-mainnet`) |
 | `--out DIR` | koşu klasörü (varsayılan `data/devtool/runs/<oylama-hex>`) |
 
 Paylar `0.02` ya da `2%` biçiminde yazılır; toplamları en çok %75 olabilir. Reddedilen enjeksiyonlardan sonra
@@ -128,7 +128,9 @@ reddedilen profil ya da geliştirme dışında istenen bir kolaylık.
 
 ## Güvenlik kuralları
 
-- **Ana ağ profili yoktur:** `--eth mainnet` ve `--arweave arweave-mainnet` (ayarda da olsa) çıkış kodu 2.
+- **Ethereum ana ağ profili yoktur:** `--eth mainnet` (ayarda da olsa) çıkış kodu 2.
+- **Arweave ana ağı** yalnızca `--arweave arweave-mainnet` ile adı verilince kabul edilir; ayarda kalmış olması yetmez (çıkış kodu 2). Yalnızca
+  proje sahibi çalıştırır: `make e2e-arweave-mainnet` (karar kaydı, Faz 15, "Arweave ana ağı koşusu").
 - Tek makine kolaylıkları (aktarıcısız gönderim, beklemesiz istekler, `TEST-` hesapları) yalnızca
   `APP_ENV=dev`'de açıktır; başka her profilde devtool çalışmaz. Üretim profilleri gerçek seçmenler için
   tasarlanan sınırları korur.

@@ -3111,3 +3111,28 @@ Karar: 2026-12-13, "Dependabot uyarıları". Başlangıç: 64 açık uyarı (62'
 - **Turbo SDK zinciri:** `@ardrive/turbo-sdk` 2.2.0 en yeni sürüm. Yaması olmayan iki uyarı kalır. `bigint-buffer` yüklenir, ama açık
   derlenmeyen C kodundadır ve Solana token yoluna aittir. `elliptic` yüklenir, ama uyarı ECDSA imzasıyla ilgilidir; yazıcı yalnızca
   Ed25519 kullanır. `@dha-team/arbundles` 2.0.0 aynı bağımlılıkları taşıdığı için yükseltilmedi.
+
+- **Birleştikten sonra (2026-12-23):** GitHub'daki açık uyarılar beklendiği gibi 64'ten 5'e indi.
+
+### Arweave ana ağı koşusu — teknik (2026-12-23)
+Karar: "Ana ağ denemesi — soru". Koşu kodu hazır; **koşunun kendisi henüz yapılmadı** (proje sahibi çalıştırır).
+- **Komut:** `make e2e-arweave-mainnet` (`scripts/e2e --sepolia --arweave-mainnet --bench 64`). Sonuç Sepolia'ya, öğeler Arweave ana ağına
+  yazılır. En çok 64 sahte seçmen, yalnızca BabyBear⁴, devtool seçeneği alınmaz: boyut denetimi başka bir seçim için geçerli olmazdı.
+- **Boyut denetimi (yüklemeden önce, salt okunur):** tahmin 1.600.000 + N × 125.000 bayt; 64 oy için 9,60 MB. Ölçülen iki koşu 9.206.125 ve
+  9.235.372 bayttı; tahmin bilerek onların üstünde. Cüzdanın kalan ücretsiz baytı Turbo'ya sorulur
+  (`payment.ardrive.io/v1/account/free`); seçim sığmıyorsa hiçbir şey gönderilmez.
+- **SDK'nın `getFreeStatus`'u kullanılmadı:** cevapsız kalan alanı `null` yapar, `null` ise "sınırsız" demektir. Yazıcı yalnızca açık bir
+  sayıyı kabul eder.
+- **Para harcanamaz:** Turbo kredisi olan cüzdan reddedilir; kredisiz cüzdanda ücretli yükleme HTTP 402 ile döner. Yazıcı her öğeden önce
+  kalan sınıra bakar ve sığmayacaksa hiçbir parçasını göndermeden durur (çıkış kodu 5); 402'de de durur.
+- **Onay:** `.env`'de `ARWEAVE_PROFILE=arweave-mainnet` ve `ARWEAVE_MAINNET_MAX_AR` > 0 (açma anahtarı, harcama sınırı değil), sonra terminalde
+  "sepolia" ve "arweave-mainnet" sözcükleri. Yazıcı arka planda terminalsiz çalıştığı için betik ona sorunun cevaplandığını
+  `--owner-confirmed` ile bildirir (birleştiricinin `--allow-sepolia`'sı gibi). devtool ayarı tek başına kabul etmez, `--arweave
+  arweave-mainnet` ister. Komutlar `.claude/settings.json`'da yapay zekâ araçlarına yasaktır.
+- **Kalıcı olarak yayımlanan:** yalnızca sahte seçimin kayıtları. Bildirgede oylamanın adı ("devtool sahte seçmen senaryosu"), "Aday 1", …
+  ve iki cüzdanın (Solana, Sepolia) açık adresleri vardır.
+- **Doğrulama:** servisler durunca `verifier-cli` `arweave.net`'ten okur, dakikada bir en çok 30 kez dener. Rapor klasörüne yönetimin açık
+  anahtarı (`admin.pub`) konur: seçimi sonradan herkes doğrulayabilir.
+- **Kalan riskler:** Turbo'nun IP aralığı başına da 10 MiB sınırı vardır ve sorgulanamaz; başkaları doldurduysa seçim yarıda kalır ve gönderilen
+  kısım Arweave'de kalır. Cüzdan başına sınır ikinci bir denemeye yetmez.
+- **Denenen:** sahte Turbo sunucusu ve ArLocal ile sınırlar, betiğin reddettiği durumlar; ana ağ uçlarına yalnızca okuma istekleri.

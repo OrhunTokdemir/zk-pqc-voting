@@ -7,8 +7,8 @@
 // - Each profile has a fixed set of URLs. Only the read gateway may be changed (ARWEAVE_GATEWAY_URL), and only
 //   to another URL on the same profile's list; anything else is refused. arlocal only talks to loopback.
 // - In CI and in the end-to-end layer (.env.ci, .env.e2e) the loader accepts the arlocal profile only.
-// - arweave-mainnet (permanent, paid) needs ARWEAVE_MAINNET_MAX_AR > 0 AND the owner typing the profile name on
-//   a terminal (main.mjs). Only the project owner runs it; AI tools never do (CLAUDE.md §2).
+// - arweave-mainnet (permanent) needs ARWEAVE_MAINNET_MAX_AR > 0, a byte limit inside Turbo's free tier AND the
+//   owner typing the profile name on a terminal (main.mjs, scripts/e2e). Only the project owner runs it; AI tools never do (CLAUDE.md §2).
 // - Secrets (the Solana key, the database password) are read from the config only when needed, are never
 //   printed, and error messages name the key, never the value.
 
