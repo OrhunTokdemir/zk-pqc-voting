@@ -22,7 +22,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use zkv_api::publication::{Kind, Part};
 use zkv_core::ElectionId;
 
@@ -32,6 +32,37 @@ use crate::{Error, JobKind, Result, enqueue};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Upload {
     pub item: i64,
+}
+
+/// How `arweave_items` names an item besides its kind: the columns `proof_id` and `layer`.
+fn names(part: Part) -> (Option<Vec<u8>>, Option<String>) {
+    match part {
+        Part::Only => (None, None),
+        Part::Ballot(n) => (Some(n.0.to_bytes().to_vec()), None),
+        Part::BallotWide(n) => (Some(n.0.to_bytes().to_vec()), None),
+        Part::Layer(l) => (None, Some(l.to_string())),
+    }
+}
+
+/// The bytes of an item that arweave-writer has uploaded; `None` while it has not, or without such an item.
+/// This is the writer's own copy, not a reading from Arweave.
+pub async fn uploaded(
+    pool: &PgPool,
+    election: &ElectionId,
+    kind: Kind,
+    part: Part,
+) -> Result<Option<Vec<u8>>> {
+    let (proof_id, layer) = names(part);
+    Ok(sqlx::query_scalar(
+        "SELECT payload FROM arweave_items WHERE election_id = $1 AND kind = $2 \
+         AND proof_id IS NOT DISTINCT FROM $3 AND layer IS NOT DISTINCT FROM $4 AND index_id IS NOT NULL",
+    )
+    .bind(election.to_bytes().as_slice())
+    .bind(kind.tag())
+    .bind(proof_id)
+    .bind(layer)
+    .fetch_optional(pool)
+    .await?)
 }
 
 /// Stores `bytes` as the `kind` item of `election` (`part`: which one, for the kinds that have several)
@@ -51,12 +82,7 @@ pub async fn publish(
             "an Arweave item is named as its kind requires, and has some bytes",
         ));
     }
-    let (proof_id, layer) = match part {
-        Part::Only => (None, None),
-        Part::Ballot(n) => (Some(n.0.to_bytes().to_vec()), None),
-        Part::BallotWide(n) => (Some(n.0.to_bytes().to_vec()), None),
-        Part::Layer(l) => (None, Some(l.to_string())),
-    };
+    let (proof_id, layer) = names(part);
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO arweave_items (election_id, kind, proof_id, layer, payload, sha256) \
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id",

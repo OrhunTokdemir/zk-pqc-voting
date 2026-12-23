@@ -298,3 +298,37 @@ async fn limits_that_break_the_rules_are_refused() {
     }
     t.cleanup().await.unwrap();
 }
+
+/// The copy an item was uploaded from: only once it is uploaded, and only the one that was asked for.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn an_uploaded_item_is_read_back_by_its_name() {
+    use zk_pqc_voting_db::arweave::{publish, uploaded};
+    use zkv_api::publication::{Kind, Part};
+
+    let db = test_db(Database::Voting).await;
+    let e = election_id(1);
+    add_election(&db.pool, &e).await;
+    let id = zkv_core::ElectionId::from_bytes(&e).unwrap();
+    let ballot = |n: u8| Part::Ballot(zkv_core::Secret::from_bytes([n; 32]).nullifier(&id));
+    let mut conn = db.pool.acquire().await.unwrap();
+    for (kind, part, bytes) in [
+        (Kind::BallotList, Part::Only, b"list".as_slice()),
+        (Kind::BallotProof, ballot(1), b"one"),
+        (Kind::BallotProof, ballot(2), b"two"),
+    ] {
+        publish(&mut conn, &id, kind, part, bytes).await.unwrap();
+    }
+    let read = |kind, part| uploaded(&db.pool, &id, kind, part);
+    assert_eq!(read(Kind::BallotList, Part::Only).await.unwrap(), None);
+    sqlx::query("UPDATE arweave_items SET index_id = $1, chunk_ids = ARRAY[$1]")
+        .bind("a".repeat(43))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let list = read(Kind::BallotList, Part::Only).await.unwrap();
+    assert_eq!(list.as_deref(), Some(b"list".as_slice()));
+    let two = read(Kind::BallotProof, ballot(2)).await.unwrap();
+    assert_eq!(two.as_deref(), Some(b"two".as_slice()));
+    assert_eq!(read(Kind::BallotProof, ballot(3)).await.unwrap(), None);
+}
