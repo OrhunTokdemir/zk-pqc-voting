@@ -29,6 +29,8 @@ const ACCEPTED = 'devtool: sahte seçmenler bu oylamaya katılıyor: ';
 /** A question of the script (scripts/lib/confirm.sh, `confirm_page`): number, kind, word, seconds, what to show. */
 const QUESTION = /^e2e: question (\d+) (sepolia|turbo-dev|paid|limit) (sepolia|turbo-dev) (\d+) (\{.*\})$/;
 const ANSWERED = /^e2e: answer (\d+) (yes|no|timeout|closed)$/;
+/** The script's line when it begins with something that takes a while. */
+const STEP = /^e2e: step (build|estimate|uploads|services)$/;
 /** The script's line when the write waits at its Sepolia limit. */
 const AT_LIMIT = 'e2e: the Sepolia limit is reached; the write waits for the panel';
 /** Longest wait for a new login link of the panel. */
@@ -53,6 +55,12 @@ export function options({ voters, length, signing, cheating, profile, ethereum, 
   const { register, extra } = LENGTHS[length];
   // A BabyBear⁸ election aggregates nothing, so it has no group size.
   return [...out, '--guest', String(extra), '--register', String(register), '--candidates', '3', ...(wide ? [] : ['--group-size', '8'])];
+}
+
+/** What the script does before the election starts, in its order. */
+export function stepsOf({ ethereum, arweave }) {
+  const uploads = arweave === 'turbo-dev' ? ['uploads'] : [];
+  return ethereum === 'sepolia' ? ['build', 'estimate', ...uploads, 'services'] : [...uploads, 'build', 'services'];
 }
 
 /** The JSON of `file` if it was written after `since` (milliseconds); an earlier run left the other ones. */
@@ -80,6 +88,8 @@ export class Demo {
     this.signing = null;
     this.startedAt = 0;
     this.lines = [];
+    /** What the script is busy with, and since when. */
+    this.step = null;
     /** Why devtool's fake voters cannot take part in the last election from the panel; `null` if they can. */
     this.refused = null;
     /** The run's settings layer, its applications' addresses, and where its records go. */
@@ -153,6 +163,11 @@ export class Demo {
     if (answered) {
       this.question = null;
       this.declined = answer === 'yes' ? null : answer;
+      return;
+    }
+    const [, step] = STEP.exec(line) ?? [];
+    if (step) {
+      this.step = { name: step, since: Date.now() };
       return;
     }
     if (line === AT_LIMIT) this.atLimit = true;
@@ -284,6 +299,15 @@ export class Demo {
       lines: this.state === 'failed' ? this.lines : [],
       refused: this.state === 'running' ? this.refused : null,
       networks: this.networks,
+      // Before the election: the steps, the one it is at, whole seconds, and the programs' last line, so that a
+      // person sees that a long step is still working.
+      progress: this.state === 'starting' ? {
+        steps: stepsOf(this.networks),
+        at: this.step?.name ?? null,
+        seconds: Math.floor((Date.now() - this.startedAt) / 1000),
+        stepSeconds: this.step ? Math.floor((Date.now() - this.step.since) / 1000) : 0,
+        line: this.lines.findLast((l) => l.trim() !== '')?.trim().slice(0, 160) ?? '',
+      } : null,
       question: this.question && { ...this.question },
       declined: this.state === 'failed' ? this.declined : null,
       atLimit: this.state === 'running' && this.atLimit,

@@ -3241,4 +3241,6 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   olan "Sepolia harcaması" bölümünden izin verilir. Bu bekleyişte süre sınırı yoktur, çünkü beklerken para harcanmaz.
 - **Doğrulayıcı sayfası** herkese açık ağ geçidini (`ar-io.dev`) ve Sepolia düğümünü (publicnode) okur. Proje sahibinin sağlayıcı URL'si anahtar
   içerebileceği için bu dosyaya hiç yazılmaz.
+- **Bekleme göstergesi (kullanıcı isteği, 2026-12-24):** başlangıçta sayfa adımları (derleme, maliyet, servisler), geçen süreyi ve programların son
+  satırını gösterir. Bir milyonda birden küçük tutar 0 değil `<0,000001` yazılır.
 - **Denenmedi:** gerçek ağda bir koşu (proje sahibi çalıştırır). Betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`).

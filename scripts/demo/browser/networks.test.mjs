@@ -20,7 +20,11 @@ const m = TEXTS.tr;
 const RUNNER = `
 set -euo pipefail
 source scripts/lib/confirm.sh
-confirm_page sepolia sepolia '{"costWei":"70123456789000000","stepWei":"100000000000000000"}' || exit 1
+echo 'e2e: step build'
+echo '   Compiling zk-pqc-voting-chain v0.1.0' >&2
+sleep 3
+echo 'e2e: step estimate'
+confirm_page sepolia sepolia '{"costWei":"193956270","stepWei":"100000000000000000"}' || exit 1
 confirm_page paid turbo-dev '{"bytes":7240000,"credits":"0.0825","sol":"0.0041","limitCredits":"0.1238"}' || exit 1
 echo 'e2e: the mock election runs'
 sleep 60
@@ -105,8 +109,13 @@ test('a local election asks for no wallet; a test network shows addresses and ba
 test('only the typed word confirms, and a no ends the run', async () => {
   await button(m.start).click();
   const form = page.locator('#question');
+  // A long step shows that it is working: which one, for how long, and the programs' last line.
+  await page.locator('#steps .running', { hasText: m.step_build }).waitFor();
+  await page.getByText('Compiling zk-pqc-voting-chain v0.1.0').waitFor();
+  assert.equal(await page.locator('#steps li').count(), 4);
+  await picture('progress');
   await form.getByText(m.question_sepolia, { exact: true }).waitFor();
-  await form.getByText('0,070123 SepoliaETH').waitFor();
+  await form.getByText('<0,000001 SepoliaETH').waitFor();
   await form.getByText(SEPOLIA.address).waitFor();
   await form.getByText(/^Kalan süre (10:00|9:\d\d)\./).waitFor();
   await picture('question');

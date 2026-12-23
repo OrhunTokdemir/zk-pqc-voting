@@ -55,6 +55,11 @@
 
       <section id="running" hidden aria-live="polite">
         <p id="status" class="status"></p>
+        <div id="progress" class="progress" aria-live="off" hidden>
+          <ol id="steps"></ol>
+          <p id="elapsed"></p>
+          <p><code id="last-line"></code></p>
+        </div>
         <p id="refused" class="status failed" hidden></p>
         <p id="at-limit" class="status asking" data-text="at_limit" hidden></p>
         <form id="question" class="question" hidden>

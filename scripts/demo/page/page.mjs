@@ -42,11 +42,15 @@ const chosen = () => {
 };
 const live = ({ ethereum, arweave }) => ethereum !== 'local' || arweave !== 'local';
 
-/** A decimal text with at most `places` places, cut and not rounded: a balance never looks larger than it is. */
+/**
+ * A decimal text with at most `places` places, cut and not rounded: a balance never looks larger than it is. An amount
+ * too small for them is `<0.000001`, never 0.
+ */
 const short = (text, places) => {
   const [whole, part = ''] = text.split('.');
   const kept = part.slice(0, places).replace(/0+$/, '');
-  const number = kept ? `${whole}.${kept}` : whole;
+  const tiny = !kept && /^0*$/.test(whole) && /[1-9]/.test(part);
+  const number = tiny ? `<0.${'1'.padStart(places, '0')}` : kept ? `${whole}.${kept}` : whole;
   return language === 'tr' ? number.replace('.', ',') : number;
 };
 /** `amount`, a whole number of the smallest unit as text, in units of 10^`decimals`. */
@@ -109,6 +113,27 @@ async function readWallets(choice, again = false) {
   render();
 }
 
+/** Minutes and seconds, `2:05`. */
+const minutes = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+/** The steps before the election: done, running (with its time) or still to come, and the programs' last line. */
+function renderProgress(progress, waiting) {
+  $('progress').hidden = !progress;
+  if (!progress) return;
+  const { steps, at, seconds, stepSeconds, line } = progress;
+  const now = steps.indexOf(at);
+  $('steps').replaceChildren(...steps.map((name, i) => {
+    const running = i === now && !waiting;
+    const entry = row('li', t(`step_${name}`), i < now ? 'done' : i > now ? '' : waiting ? 'waiting' : 'running');
+    if (running) entry.append(row('span', ` ${minutes(stepSeconds)}`, 'time'));
+    if (i === now) entry.setAttribute('aria-current', 'step');
+    return entry;
+  }));
+  $('elapsed').textContent = t('elapsed').replace('{time}', minutes(seconds));
+  // While the person is asked nothing runs, and the last line would say otherwise.
+  $('last-line').textContent = waiting ? '' : line;
+}
+
 /** The open question: what it costs, the wallets, the word to type and the time left. */
 function renderQuestion(question) {
   $('question').hidden = !question;
@@ -133,7 +158,7 @@ function renderQuestion(question) {
   fill($('question-wallets'), walletRows());
   $('word-label').textContent = t('question_word').replace('{word}', word);
   const left = Math.max(0, Math.round((until - Date.now()) / 1000));
-  $('time-left').textContent = t('question_left').replace('{time}', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+  $('time-left').textContent = t('question_left').replace('{time}', minutes(left));
   $('allow').disabled = $('word').value.trim() !== word;
 }
 
@@ -157,7 +182,7 @@ function render() {
   $('length-part').hidden = byHand;
   $('profile-panel').hidden = !byHand;
   if (!last) return;
-  const { state, voter, elections, checks, lines, panel, signing, refused, question, declined, atLimit } = last;
+  const { state, voter, elections, checks, lines, panel, signing, refused, question, declined, atLimit, progress } = last;
   const up = state === 'running' || state === 'finished';
   $('setup').hidden = state !== 'idle';
   $('running').hidden = state === 'idle';
@@ -165,6 +190,7 @@ function render() {
   $('status').textContent = status(last);
   $('status').className = `status ${question ? 'asking' : state}`;
   $('at-limit').hidden = !atLimit;
+  renderProgress(progress, Boolean(question));
   renderQuestion(question);
   // devtool's own reason is in Turkish, as all its lines are.
   $('refused').hidden = !refused;

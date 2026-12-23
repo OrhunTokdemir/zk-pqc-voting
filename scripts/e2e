@@ -88,6 +88,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 die() { echo "e2e: $*" >&2; exit 1; }
+# What the run is busy with before the election starts; the demo's page shows it (scripts/demo/run.mjs, `stepsOf`).
+step() { if (( demo )); then echo "e2e: step $1"; fi; }
 # shellcheck source=scripts/lib/confirm.sh
 source scripts/lib/confirm.sh
 
@@ -435,6 +437,7 @@ profile_of_run() { echo "${profile:-$(option_of --profile babybear4 "$@")}"; }
 
 bin="$root/target/release"
 build() {
+  step build
   echo "e2e: building the services and devtool (release)"
   cargo build --locked --release \
     -p zk-pqc-voting-db \
@@ -451,6 +454,7 @@ if (( sepolia )); then
   (( demo )) || [[ -t 0 ]] || die "--sepolia asks for confirmation; run it from a terminal"
   build
   mkdir -p data/e2e
+  step estimate
   "$bin/devtool" estimate --voters "$(voters_of_run "$@")" --profile "$(profile_of_run "$@")" \
     --nullifiers "${nullifiers:-batch}" --json data/e2e/estimate.json || die "the estimate failed"
   echo
@@ -471,6 +475,7 @@ fi
 writer_args=(run)
 if (( turbo )); then
   (( demo )) || [[ -t 0 ]] || die "--turbo-dev asks for confirmation; run it from a terminal"
+  step uploads
   echo "e2e: turbo-dev uploads the election's items with your Solana devnet key (the data is deleted after"
   echo "     about three days). What the writer sees first (read only):"
   # The writer looks into the database for items that still wait: Postgres has to run (both steps are repeated
@@ -555,6 +560,7 @@ free_tier_used_up() {
 # below would delete that election's data.
 check_ports
 
+step services
 # Development keys and database passwords (secrets/dev/): without a terminal, keys-dev only creates the
 # missing files and keeps every existing one; it prints no value.
 node scripts/keys-dev.mjs < /dev/null

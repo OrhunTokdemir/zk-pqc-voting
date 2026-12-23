@@ -63,6 +63,19 @@ footer button[aria-pressed='true'] { font-weight: 700; text-decoration: none; ba
 .status.failed::before { content: '✕'; content: '✕' / ''; background: var(--danger); color: var(--danger-bg); }
 .status.finished { background: var(--success-bg); border-color: var(--success); }
 .status.finished::before { content: '✓'; content: '✓' / ''; background: var(--success); color: var(--success-bg); }
+/* What happens before the election. The mark tells the state without the colour; the running one turns. */
+.progress { margin: 1rem 0; }
+.progress ol { list-style: none; margin: 0 0 0.75rem; padding: 0; }
+.progress li { display: flex; align-items: center; gap: 0.7rem; padding: 0.3rem 0; color: var(--muted); }
+.progress li::before { content: ''; flex: none; width: 1.1rem; height: 1.1rem; border: 2px solid var(--edge); border-radius: 50%; }
+.progress li.done, .progress li.running, .progress li.waiting { color: var(--text); }
+.progress li.done::before { content: '✓'; content: '✓' / ''; border: 0; color: var(--success); font: 700 1.1rem/1.1rem system-ui, sans-serif; text-align: center; }
+.progress li.running { font-weight: 600; }
+.progress li.running::before { border-color: var(--accent); border-right-color: transparent; animation: turn 1s linear infinite; }
+.progress .time { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.progress p { margin: 0 0 0.35rem; color: var(--muted); font-size: 0.9rem; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .progress li.running::before { animation: none; } }
 /* Waiting for the person: the question, and the Sepolia limit. */
 .status.asking { background: var(--warning-bg); border-color: var(--warning); }
 .status.asking::before { content: '!'; content: '!' / ''; background: var(--warning); color: var(--on-warning); }

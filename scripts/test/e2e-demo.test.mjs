@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { originsOf } from '../demo/networks.mjs';
-import { Demo } from '../demo/run.mjs';
+import { Demo, stepsOf } from '../demo/run.mjs';
 import { ROOT } from './helpers.mjs';
 
 const PORTS = ['VOTING_SERVER_PORT', 'EDEVLET_MOCK_PORT', 'EDEVLET_ANON_PORT', 'RELAY_PORT', 'OHTTP_GATEWAY_PORT', 'ANVIL_PORT', 'ARLOCAL_PORT', 'VOTER_WEB_PORT', 'VERIFIER_WEB_PORT', 'ADMIN_API_PORT'];
@@ -104,6 +104,12 @@ async function standInRepo(wait) {
   const start = (command, args, options) => spawn(command, args, { ...options, env: { ...env, ZKV_CONFIG: options.env.ZKV_CONFIG } });
   // In CI the demo's layers are refused (the last test); here everything runs against stand-ins, so without CI's marks.
   const demo = new Demo({ root: dir, start, origins: (layer) => originsOf(dir, layer, env) });
+  const steps = [];
+  const heard = demo.heard.bind(demo);
+  demo.heard = (line) => {
+    if (line.startsWith('e2e: step ')) steps.push(line.slice('e2e: step '.length));
+    heard(line);
+  };
   after(async () => {
     await demo.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -117,12 +123,12 @@ async function standInRepo(wait) {
     }
     assert.fail(`${what}: ${demo.lines.join('\n')}`);
   };
-  return { dir, demo, calls, until };
+  return { dir, demo, calls, until, steps };
 }
 const started = (calls) => calls.filter((c) => /^(zkv-db|voting-server|aggregator run|writer run|devtool scenario)/.test(c));
 
 test('both test networks: nothing starts before two yes, paid uploads wait for a third, the Sepolia limit for the panel', { timeout: 60_000 }, async () => {
-  const { dir, demo, calls, until } = await standInRepo(30);
+  const { dir, demo, calls, until, steps } = await standInRepo(30);
   demo.begin(ASK);
   await until('the Sepolia question', () => demo.question?.kind === 'sepolia');
   assert.deepEqual(demo.question.shown, { costWei: '70000000000000000', stepWei: '100000000000000000' });
@@ -154,6 +160,8 @@ test('both test networks: nothing starts before two yes, paid uploads wait for a
 
   writeFileSync(join(dir, 'election-over'), '');
   await until('the end', () => demo.state === 'finished');
+  // The page's list of steps is the script's own order.
+  assert.deepEqual(steps, stepsOf(ASK));
   await demo.stop();
   assert.equal(demo.state, 'idle');
   // Anvil and ArLocal have no part in this election.
@@ -175,13 +183,14 @@ test('a no and no answer start nothing', { timeout: 60_000 }, async () => {
 });
 
 test('no answer to the paid question ends the running election', { timeout: 60_000 }, async () => {
-  const { demo, calls, until } = await standInRepo(2);
+  const { demo, calls, until, steps } = await standInRepo(2);
   demo.begin({ ...ASK, ethereum: 'local' });
   await until('the turbo-dev question', () => demo.question?.kind === 'turbo-dev');
   demo.answer({ id: demo.question.id, word: 'turbo-dev' });
   await until('the paid question', () => demo.question?.kind === 'paid');
   await demo.ended;
   assert.deepEqual([demo.state, demo.declined], ['failed', 'timeout']);
+  assert.deepEqual(steps, stepsOf({ ethereum: 'local', arweave: 'turbo-dev' }));
   assert.deepEqual(calls().filter((c) => c.startsWith('writer run')), ['writer run --free-only']);
 });
 
