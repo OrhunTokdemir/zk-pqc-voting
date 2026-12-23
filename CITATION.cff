@@ -6,9 +6,11 @@ title: "zk-pqc-voting: Blok Zincir Tabanlı Kuantum Sonrası Sıfır Bilgi İspa
 abstract: >-
   A research and graduation project: a blockchain-backed, post-quantum, anonymous and end-to-end
   verifiable e-voting proof of concept built only on hash-based cryptography (Poseidon2), Plonky3
-  zk-STARKs with hiding FRI and ML-DSA-65 (FIPS 204) signatures, without elliptic curves or
-  STARK-to-SNARK wrapping. Unaudited research code; not for real elections.
+  zk-STARKs with hiding FRI and ML-DSA-65 (FIPS 204) signatures, without relying on elliptic curves
+  and without STARK-to-SNARK wrapping. Unaudited research code; not for real elections.
 type: software
+version: 0.1.0
+date-released: "2026-12-23"
 authors:
   - family-names: Tokdemir
     given-names: Doğan Orhun
