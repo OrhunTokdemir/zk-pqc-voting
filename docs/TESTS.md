@@ -1439,6 +1439,13 @@ değişmeyen değer dosyayı yeniden yazdırmaz. Yazılamayan değerler (satır 
 Yeniden paketleme, yalnızca eski arşivde duran dosyaları kaybetmez; aynı dosyalar aynı arşivi verir. İçinde başka bir dosya olan arşiv
 açılmaz. *İş:* Node. *Karar:* Faz 14, "Ham ölçüm dosyaları git'te arşivde durur".
 
+### `scripts/test/ui-colors.test.mjs`
+**Özet:** Beş sayfanın renkleri: üç kopya renk bloğu aynı, yazı taşıyan her renk çifti iki temada en az 4,5 : 1 karşıtlıkta, stil dosyaları dışarıdan hiçbir şey yüklemiyor.
+
+Yalnızca stil dosyalarını okur; tarayıcı ya da derleme gerekmez. Alan kenarları için sınır 3 : 1'dir (WCAG 2.2). Renk bloğunun dışında
+yazılmış renk bulursa kalır (iki istisna: demo sayfasının bandı ve paneldeki pencerenin arkasındaki gölge). Hangi rengin hangi zeminde
+kullanıldığını sayfadan çıkarmaz; çiftlerin listesi testin içindedir. *İş:* Node. *Karar:* Faz 15, "Arayüzün görünümü".
+
 ### `scripts/test/wallets.test.mjs`
 **Özet:** Cüzdan anahtarları kendi dosyalarında: dosya yalnızca özel (0600) ve düzenli dosyaysa okunuyor; eski `.env` satırı reddediliyor; `make wallets-migrate` eski satırları 0600 dosyalara taşıyor, `.env`'in öteki satırlarını değiştirmiyor, hiçbir şeyin üzerine yazmıyor, değer basmıyor.
 
