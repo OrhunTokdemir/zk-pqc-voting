@@ -1375,6 +1375,13 @@ boşaltmaz. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13, "Kurulum 
 
 ## Repo betikleri: `scripts/test`
 
+### `scripts/test/api-docs.test.mjs`
+**Özet:** `docs/api.md` ve `docs/database.md` koddan sapmıyor: uç noktalar, hata kodları, portlar, sınırlar, tablolar, sütunlar ve ER diyagramları iki yönde karşılaştırılıyor; panelin sayfasının istediği her yolu panelin sunucusu karşılıyor.
+
+Yalnızca kaynak dosyaları okur (rota tanımları, göçler, `.env.example`); servis ya da veritabanı gerekmez. Tanımadığı bir rota ya da göç
+biçimini atlamaz, kalır. İstek ve cevap alanlarını, açıklamaları ve sütun türlerini (diyagramdakiler dışında) denetlemez. *İş:* Node.
+*Karar:* Faz 15, "API ve veritabanı belgeleri".
+
 ### `scripts/test/check-workflows.test.mjs`
 **Özet:** İş akışı kuralları denetleyicisi: iyi örnekler geçiyor, her kötü örnek tam kendi kuralıyla reddediliyor.
 
