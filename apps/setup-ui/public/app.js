@@ -104,7 +104,7 @@ function walletForm(def, s, label) {
     return say('bad', m.key_errors[r.code]);
   };
   input.addEventListener('input', look);
-  const form = el('form', { autocomplete: 'off' }, input, el('button', { type: 'submit' }, s.set ? m.replace : m.save));
+  const form = el('form', { autocomplete: 'off' }, input, el('button', { type: 'submit', class: s.set ? null : 'primary' }, s.set ? m.replace : m.save));
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const r = readKey(def.wallet, input.value);
@@ -146,7 +146,7 @@ function fieldRow(def, s) {
     form = walletForm(def, s, label);
   } else if (def.secret) {
     const input = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': label, name: `f-${def.key.toLowerCase()}` });
-    const clearBtn = def.optional && s.set ? el('button', { type: 'button', class: 'secondary', onclick: async () => { if (confirm(m.confirm_clear)) await submit(def.key, ''); } }, m.clear) : null;
+    const clearBtn = def.optional && s.set ? el('button', { type: 'button', onclick: async () => { if (confirm(m.confirm_clear)) await submit(def.key, ''); } }, m.clear) : null;
     form = el('form', { autocomplete: 'off' }, input, el('button', { type: 'submit' }, m.save), clearBtn);
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -202,7 +202,7 @@ function testTab(s) {
     [el('span', { class: 'num' }, String(n + 1)), el('span', { class: 'title' }, title),
       n < done.length ? el('span', { class: `badge ${done[n] ? 'set' : 'unset'}` }, done[n] ? m.done : m.todo) : null,
       note ? el('span', { class: 'note mono' }, note) : null],
-    { open, cls: 'step' }, el('div', { class: 'body' }, ...children.flat()));
+    { open, cls: done[n] ? 'step done' : 'step' }, el('div', { class: 'body' }, ...children.flat()));
 
   const choose = (networks, text, kind) => el('button', { type: 'button', class: kind, onclick: async () => {
     if (s.networks === 'custom' && !confirm(m.confirm_networks)) return;
@@ -219,7 +219,7 @@ function testTab(s) {
     wallets.map(({ g, f }, n) => step(n, `group-${g.id}`, labelOf(f.key), f.address, n === next || g.fields.some((x) => x.key === flash?.key),
       el('p', { class: 'help' }, m.groups[g.id][1]), groupRows(g))),
     step(2, 'step-networks', m.networks_title, null, next === 2,
-      el('p', {}, m.networks[s.networks]), el('p', {}, on ? choose('local', m.use_local, 'secondary') : choose('test', m.use_test))),
+      el('p', {}, m.networks[s.networks]), el('p', {}, on ? choose('local', m.use_local, null) : choose('test', m.use_test, 'primary'))),
     step(3, 'step-run', m.run_title, null, next === -1,
       next === -1 ? [el('p', {}, m.next), el('pre', { class: 'mono' }, m.commands.join('\n'))] : el('p', {}, m.run_wait)),
     balancesSection()].flat();
@@ -284,7 +284,7 @@ function balancesSection() {
     rows.length
       ? el('table', {}, rows.map(([name, address, amounts]) => el('tr', {}, el('td', {}, name), el('td', { class: 'mono' }, address), el('td', {}, amounts))))
       : el('p', {}, b ? m.no_wallets : '…'),
-    el('p', {}, el('button', { type: 'button', class: 'secondary', onclick: () => loadBalances() }, m.refresh)));
+    el('p', {}, el('button', { type: 'button', onclick: () => loadBalances() }, m.refresh)));
 }
 
 function render() {
@@ -300,7 +300,7 @@ function render() {
   if (s.envMode && s.envMode !== '600') parts.push(el('div', { class: 'notice' }, m.config_mode_bad));
   if (s.legacy.length) {
     parts.push(el('div', { class: 'notice' }, fill(m.legacy, { keys: s.legacy.join(', ') }), ' ',
-      el('button', { type: 'button', onclick: async () => {
+      el('button', { type: 'button', class: 'primary', onclick: async () => {
         const r = await call('POST', '/api/migrate', {});
         if (r.ok) {
           const text = [r.data.moved.length ? fill(m.migrated, { keys: r.data.moved.join(', ') }) : '',
