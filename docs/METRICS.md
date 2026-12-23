@@ -202,7 +202,7 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 |---|---|---|
 | `run.json` | Commit (ve kaydedilmemiş değişiklik), cihaz modeli (üretici + model; CI'da runner türü), işlemci modeli, mantıksal çekirdek, RAM, işletim sistemi ve çekirdek sürümü, AVX2/AVX-512 (işlemcide ve derlemede), konteyner içinde mi, Postgres'in yeri (Docker Engine ya da Docker Desktop'ın sanal makinesi; çekirdek ve bellek), işçinin eşzamanlılığı ve Postgres'in kendisinden okunan ayarları (boyutlar, `max_connections`, dayanıklılık), profiller, ağaç derinliği, grup boyutu, seçmen ve aday sayısı, enjeksiyon payları, seed (her zaman `null`, aşağıda), makinenin bellek kullanımı (başta ve en çok) | GiB, bayt |
 | `summary.json` | devtool'un özeti: aşamalar, aşama başına yüzdelikler, boyutlar, ret kodları, sayımlar, son denetimler | ms, s, bayt |
-| `timings.csv` | Ham süreler: `(aşama, ms)`; sıralı, olayların sırası kalmaz | ms |
+| `timings.csv` | Ham süreler: `(aşama, ms)`; sıralı, olayların sırası kalmaz. Git'te `raw.tar.gz` içinde | ms |
 | `spending.json` | Oylamanın veritabanındaki harcama kaydı (işlem başına gas, etkin gas fiyatı, ücret; öğe türüne göre bayt ve Turbo kredisi), kullanılan USD kurları ve ana ağ fiyatları (SOL kuru, 1 SOL'un winc'i, Ethereum ana ağının gas fiyatı) | wei, winc, bayt |
 | `verifier.txt` | Bağımsız doğrulayıcının çıktısı (`make bench` ve turbo-dev ölçümü); yerel düğüm adresleri silinmiş | s |
 | `stages.csv` | Aşama başına n, p50, p90, p95, p99, en kötü, ortalama (`timings.csv`'den) | ms |
@@ -219,6 +219,10 @@ make report-paper               # reports/ altındaki deneylerin Markdown tablol
 | `charts/*.svg` | Her grafik ayrı dosya (S12.1; PNG yok): sayım, aşamalar, aşama başına histogram (p50, p90), gas ve yüklenen bayt türüne göre | — |
 | `report.html` | Tek dosya (betik ve dış istek yok), her grafiğin tablosuyla | — |
 
+- **Ham dosyalar git'te arşivdedir:** `timings.csv` ve ölçüm araçlarının örnekleri (`metrics.txt`, `cpu.txt`, `vmstat.txt`, `waits.txt`,
+  `wal.txt`, `rtt.txt`, `heat.txt`) her rapor klasörünün `raw.tar.gz`'sindedir; açık hâllerini git yok sayar. Yeni rapor commit edilmeden
+  önce `make reports-pack` (arşivi yazar, geri okuyup dosyalarla karşılaştırır, hiçbir dosyayı silmez); yeniden hesaplamak için
+  `make reports-unpack`. gitleaks arşivin içine kendiliğinden bakmaz: `gitleaks dir reports/<klasör> --max-archive-depth 1`.
 - **Tekrar üretilebilirlik:** raporun her dosyası koşu klasöründeki girdilerin (`summary.json`, `timings.csv`, `run.json`,
   `spending.json`, `verifier.txt`) işlevidir; aynı klasörden iki kez üretilen rapor bayt bayt aynıdır ve yalnızca süreleri
   farklı iki girdinin süre dışı tabloları aynıdır (ikisi de testli). Aynı deneyin yeniden koşusunda ise yarışa bağlı

@@ -11,7 +11,7 @@ MAKEFLAGS += --no-print-directory
 export PATH := $(HOME)/.local/bin:$(PATH)
 
 .PHONY: help hooks install-tools keys-dev wallets-migrate setup-ui dev db-up db-down db-reset metrics-up metrics-down doctor deploy-contracts \
-        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev e2e-sepolia estimate-sepolia turbo-dev-topup bench bench-heavy report report-paper forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
+        test test-rust test-node test-db test-heavy test-chain test-aggregator test-arweave e2e e2e-web e2e-admin demo panel e2e-turbo-dev e2e-sepolia estimate-sepolia turbo-dev-topup bench bench-heavy report report-paper reports-pack reports-unpack forge-test lint fmt-check clippy wasm wasm-pkg wasm-test voter-web verifier-web admin-web browser-test browser-measure deny \
         licenses check-workflows ci-local disk-check clean-debug
 
 help: ## List the targets
@@ -205,10 +205,17 @@ report: ## Experiment report of a run folder (RUN=, default the last e2e/bench r
 # Markdown tables for the written report: one column per experiment folder under reports/ (make e2e's own
 # reports/e2e/ left out), into data/report-paper.md. An experiment folder is one with devtool's summary.json:
 # other folders may hold a run.json of another measurement (reports/2026-12-11-stark-profilleri).
-report-paper: ## Markdown tables over the experiment reports under reports/ (REPORTS=folders) into data/report-paper.md
+report-paper: reports-unpack ## Markdown tables over the experiment reports under reports/ (REPORTS=folders) into data/report-paper.md
 	@mkdir -p data
 	cargo run --locked -q -p zk-pqc-voting-devtool -- report-paper --out data/report-paper.md \
 	  $(or $(REPORTS),$(filter-out reports/e2e,$(patsubst %/summary.json,%,$(wildcard reports/*/summary.json))))
+
+# The raw measurement files (single timings, samples) stay out of git; each report folder's raw.tar.gz holds them.
+reports-pack: ## Pack the raw measurement files of reports/ into each folder's raw.tar.gz, and compare (before committing a report)
+	node scripts/reports-raw.mjs pack
+
+reports-unpack: ## Put the raw measurement files back from the archives (existing files are kept)
+	node scripts/reports-raw.mjs unpack
 
 forge-test: ## Foundry: format check, build and tests of contracts/
 	cd contracts && forge fmt --check && forge build && forge test

@@ -1410,6 +1410,12 @@ Geçici dosya + yeniden adlandırma sonrası geride geçici dosya kalmaz; bağla
 değişmeyen değer dosyayı yeniden yazdırmaz. Yazılamayan değerler (satır sonu, iki tür tırnak) yankısız reddedilir.
 *İş:* Node. *Karar:* Faz 13, "`.env`'e yazım".
 
+### `scripts/test/reports-raw.test.mjs`
+**Özet:** Raporların ham ölçüm dosyaları arşive girip bayt bayt aynı çıkıyor; var olan dosyanın üzerine yazılmıyor; git'te yalnızca arşivler var.
+
+Yeniden paketleme, yalnızca eski arşivde duran dosyaları kaybetmez; aynı dosyalar aynı arşivi verir. İçinde başka bir dosya olan arşiv
+açılmaz. *İş:* Node. *Karar:* Faz 14, "Ham ölçüm dosyaları git'te arşivde durur".
+
 ### `scripts/test/wallets.test.mjs`
 **Özet:** Cüzdan anahtarları kendi dosyalarında: dosya yalnızca özel (0600) ve düzenli dosyaysa okunuyor; eski `.env` satırı reddediliyor; `make wallets-migrate` eski satırları 0600 dosyalara taşıyor, `.env`'in öteki satırlarını değiştirmiyor, hiçbir şeyin üzerine yazmıyor, değer basmıyor.
 

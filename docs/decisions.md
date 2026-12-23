@@ -2965,3 +2965,13 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
 - **Ana ağ tarihi:** Amsterdam kuralları ana ağ için 26 Ocak 2027 14:40 UTC'ye ayarlandı (consensus-specs `mainnet.yaml`, dönem 505.600; 17
   Aralık'ta birleştirildi; ertelenebilir). BabyBear⁴ paketinin gas'ı o günden sonra ~7 kattır. 5. PR'daki kılavuz iki kural setinin maliyetini
   de verecek.
+
+### Ham ölçüm dosyaları git'te arşivde durur — karar (kullanıcı, 2026-12-23)
+- **Sorun:** deponun 675.000 satırının 529.000'i `reports/`'taydı; ~516.000'i kimsenin satır satır okumadığı ham ölçümdü (tek tek süreler,
+  saniyelik örnekler).
+- **Seçenekler:** bütün `reports/` git dışında · yalnızca ham dosyalar arşivde (önerilen) · olduğu gibi.
+- **Karar:** her rapor klasörünün ham dosyaları `raw.tar.gz`'ye girer, açık hâlleri `.gitignore`'dadır. Özetler, tablolar, grafikler,
+  `report.html` ve ölçüm araçları açık kalır.
+- **Gerekçe:** belgeler raporlara bağlantı verir ve sayıların dayanağı depoda kalmalıdır; arşiv ikisini de korur.
+- **Denetim:** 216 dosyanın arşivdeki hâli git'teki blob'uyla aynıdır. Aynı dosyalar hep aynı arşivi verir; arşivde kullanıcı adı ve tarih yoktur.
+- **Geçmiş değişmedi:** eski commit'lerdeki satırlar GitHub'ın grafiğinde görünür; geçmişi yeniden yazmak önerilmedi.

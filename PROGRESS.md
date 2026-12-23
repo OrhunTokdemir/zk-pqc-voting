@@ -679,4 +679,8 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 
 - [x] Sorudan önce basılan tuşlar atılır, yanlış cevap yeniden sorulur; ikinci bir koşu ilkinin verisini silmeden durur.
 
+**Ara PR: ham ölçüm dosyaları arşivde** (bitti; PR #55)
+
+- [x] `reports/`'taki 216 ham dosya klasör başına bir `raw.tar.gz`'de; açık hâlleri git dışında (`make reports-pack`, `make reports-unpack`).
+
 **5. PR: `docs/mainnet-runbook.md`** — sırada.
