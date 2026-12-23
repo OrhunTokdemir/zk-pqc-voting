@@ -722,9 +722,16 @@ Kararlar karar kaydında ("Faz 15").
 - [x] Yüklemeden önce boyut denetimi, gönderimden önce duran bayt sınırı, kredili cüzdanın reddi, yazılı onay.
 - [ ] Koşunun kendisi (proje sahibi çalıştırır) ve ölçümlerinin belgelere işlenmesi.
 
+**API ve veritabanı belgeleri** (bitti; PR #61)
+
+- [x] **Hata düzeltildi:** panelin rapor sayfası açılmıyordu (404). Panelin yerel sunucusu `/report` yolunu yönetim API'sine iletmiyordu.
+- [x] [`docs/api.md`](docs/api.md): genel kurallar, bütün uç noktalar, hata kodları, sınırlar, kim neyi çağırır, portlar.
+- [x] [`docs/database.md`](docs/database.md): eksik göçler, tablolar ve 60 baytlık özetler eklendi; iki ER diyagramı.
+- [x] `scripts/test/api-docs.test.mjs`: belgeler koddan saparsa ve panelin sayfası karşılıksız bir yol isterse CI kalır.
+- [ ] **Açık iş:** doğrulayıcının e-Devlet anahtarının parmak izini göstermesi (bulgu 8, L14) sonraya bırakıldı.
+
 **Sıradaki PR'lar**
 
-- [ ] `docs/api.md`, port tablosu, `docs/database.md` ve koddan sapmayı yakalayan test.
 - [ ] Arayüzün görünümü (ekranlar proje sahibiyle tek tek).
 - [ ] `docs/architecture.md`, akışlar, `USER_GUIDE.md`, README.
 - [ ] CHANGELOG ve sürüm.

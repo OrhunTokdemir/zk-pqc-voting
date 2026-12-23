@@ -264,7 +264,7 @@ Oy sahteciliğine, çift oya ya da sır sızıntısına yol açan bir şey bulun
 | 5 | düşük | Oylama sunucusu fişin özel anahtarını gereksiz okuyordu | koddan | düzeltildi (PR #57) |
 | 6 | düşük | İki yanlış kod yorumu | koddan | düzeltildi (PR #57) |
 | 7 | düşük | Beş servis aynı veritabanı rolünü kullanıyor | koddan | bilinen sınır (L20) |
-| 8 | düşük | Doğrulayıcı e-Devlet anahtarını sabitlemiyor ve göstermiyor | koddan | bilinen sınır (L14) |
+| 8 | düşük | Doğrulayıcı e-Devlet anahtarını sabitlemiyor ve göstermiyor | koddan | bilinen sınır (L14); düzeltmesi sonraya bırakıldı |
 | 9 | orta | Oylama ağacı doğrudan indiriliyor: sunucu IP adresini zamanla oya eşleyebilir | koddan | bilinen sınır (L5) |
 
 ---

@@ -3136,3 +3136,20 @@ Karar: "Ana ağ denemesi — soru". Koşu kodu hazır; **koşunun kendisi henüz
 - **Kalan riskler:** Turbo'nun IP aralığı başına da 10 MiB sınırı vardır ve sorgulanamaz; başkaları doldurduysa seçim yarıda kalır ve gönderilen
   kısım Arweave'de kalır. Cüzdan başına sınır ikinci bir denemeye yetmez.
 - **Denenen:** sahte Turbo sunucusu ve ArLocal ile sınırlar, betiğin reddettiği durumlar; ana ağ uçlarına yalnızca okuma istekleri.
+
+### API ve veritabanı belgeleri — teknik (2026-12-23)
+- **Bulunan hata (düzeltildi):** panelin rapor sayfası eklendiği günden (2026-12-21) beri açılmıyordu. Sayfa ve `admin-api` `/report` yolunu tanıyordu, panelin
+  yerel sunucusundaki sabit iletme listesi tanımıyordu (404). Eski testler sayfayı sahte bir sunucuyla, `admin-api`'yi panelsiz denediği için
+  görmedi. Artık panel testi raporu gerçek `admin-api`'den okur; ayrıca sayfanın istediği her yol panelin listesiyle karşılaştırılır.
+- **Belgeyi üretmek yerine denetlemek:** `docs/api.md` elle yazılır, test listeleri kodla karşılaştırır. OpenAPI üretimi yeni bir bağımlılık ve
+  her işleyicide ek işaret isterdi. Test kaynak metni okur; tanımadığı bir yazım biçiminde atlamaz, kalır.
+- **Testin sınırı:** uç nokta, hata kodu, port, ayarlanabilir sınır, tablo, sütun ve diyagramlar denetlenir. İstek ve cevap alanları ile
+  açıklamalar denetlenmez; bu PR'da koddan okunarak yazıldı.
+- **Denendi:** kod ya da belge 19 ayrı yerde bilerek bozuldu, test hepsinde kaldı (panelin hatası dahil).
+- **Belgelenirken görülenler (değiştirilmedi):** `ADMIN_WEB_PORT` ayarını ve `results.aggregate_proof` sütununu hiçbir program kullanmıyor;
+  e-Devlet'in `counts` ucunu yalnızca testler çağırıyor.
+
+### Bulgu 8 (doğrulayıcı ve e-Devlet anahtarı) — karar (2026-12-23)
+- **Karar (proje sahibi):** şimdi düzeltilmez, çünkü bu deneysel koddur; bilinen sınır (L14) olarak kalır.
+- **Geliştirilirse:** doğrulayıcı e-Devlet anahtarının parmak izini raporda gösterir; isteğe bağlı `--edevlet-key` ile sabitlenebilir.
+- Bulgu 7 ve 9'un cevabı bekleniyor.
