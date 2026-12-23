@@ -773,8 +773,8 @@ Hepsinde önerilen seçenek seçildi.
   kelimelerdir (`db_error`, `bad_row`, `bad_payload`, `wrong_server_key`). Bildirgedeki `keys.server`
   işçinin anahtarı değilse fiş imzalanmaz, iş yeniden denenir: cihazın doğrulayamayacağı bir fiş hiç
   fiş olmamasından kötüdür.
-- **Sunucu anahtarı:** oylama sunucusu `SERVER_MLDSA_SEED_FILE`'dan yalnızca açık anahtarı türetir; fişi
-  işçi imzalar. Yayımlanan bildirgenin `keys.server`'ı bu anahtar olmalıdır (değilse 400).
+- **Sunucu anahtarı:** oylama sunucusu `SERVER_MLDSA_SEED_FILE`'dan yalnızca açık anahtarı türetir (Faz 15'te değişti: açık
+  anahtar dosyasını okur); fişi işçi imzalar. Yayımlanan bildirgenin `keys.server`'ı bu anahtar olmalıdır (değilse 400).
 - **Arweave iş yükü (payload):** yalnızca başvuru: `{"item": …, "election_id": "<hex>"[, "seq": n]}`.
   Öğeler: `manifest` (yayında), `eligibility_tree` (ağaç doğrulanınca), `voting_tree` (kök imzalanınca),
   `ballot_proof` (kapanışta, sayılan her oy için) ve `ballot_list` (kapanışta). Baytlar ve etiketler
@@ -2995,3 +2995,79 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
 - **`1.json` işlemler onaylanmadan önce yazılır:** kılavuz, dağıtımı zincirdeki kodu yerel derlemeyle karşılaştırarak denetler.
 - **Arweave ana ağının ücretsiz sınırı** (öğe başına 107.520 B) tek bir oy ispatından küçüktür. `ARWEAVE_MAINNET_MAX_AR` harcama sınırı değildir.
 - **Osaka'da dağıtım:** 1.390.389 gas (yerel).
+
+## Faz 15 — 2026-12-23
+
+Uçtan uca testler, belgeler, sürüm. Dallar `faz-15-<kısa-ad>`.
+
+### Faz başı denetimleri (2026-12-23)
+- Faz 14'ün PR'ları (#47–#56) birleştirildi; `main` `7ba9e48`, `ci`, `e2e` ve `guard` geçti. Birleşen `faz-14-mainnet-runbook` dalı
+  proje sahibinin onayıyla silindi.
+- Plonky3-recursion PR #484 hâlâ açık (son güncelleme 2026-11-12); özyineleme sabiti değişmez.
+- 64 açık Dependabot uyarısı: 62'si `tools/arlocal`, 2'si kök `package-lock.json` (`bigint-buffer`, `elliptic`; ikisinin de düzeltilmiş
+  sürümü yok).
+
+### PR planı — soru (kullanıcı, 2026-12-23)
+- **Seçenekler:** belgeler tek PR'da · belgeler ikiye bölünür, 5 PR (önerilen).
+- **Karar: 5 PR, belgeler ikiye bölünür.** Güvenlik incelemesi ve `SECURITY.md`; ArLocal uyarıları ve Turbo SDK zinciri; `api.md`, port
+  tablosu, `database.md` ve koddan sapmayı yakalayan test; `architecture.md`, akışlar, `USER_GUIDE.md`, README; CHANGELOG ve sürüm.
+  Aşağıdaki iki kararla bunlara Arweave ana ağı ve arayüz PR'ları, incelemenin bulgularıyla da bir düzeltme PR'ı eklendi.
+
+### Ana ağ denemesi — soru (kullanıcı, 2026-12-23)
+- **Ethereum:** ana ağ için ayrılmış para yok; Ethereum Sepolia'da kalır. Kılavuzdaki beş eksik açık kalır.
+- **Arweave — bulgu (2026-12-23, `https://upload.ardrive.io/info` ve ar.io belgesi):** ücretsiz sınır öğe başına 107.520 B ve cüzdan
+  başına, ayrıca IP aralığı başına ömür boyu toplam 10 MiB. Oy ispatları en çok 100.000 baytlık parçalara bölünür
+  (`crates/api/src/publication.rs`), yani öğe sınırına sığar; bağlayıcı olan toplamdır. 64 seçmenli BabyBear⁴ koşuları 9,21 ve 9,24 MB
+  yükledi. Faz 14'teki "tek bir oy ispatından küçüktür" notu ve kılavuzdaki karşılığı bu bakımdan yanlıştı.
+- **Seçenekler:** bu fazda, belgelerden önce (önerilen) · sürümden sonra · hiç.
+- **Karar: bu fazda, belgelerden önce.** Ayrı PR: devtool'da `arweave-mainnet` + Sepolia, yüklemeden önce toplam boyut denetimi ve yazılı
+  onay. 64 oyluk tek bir BabyBear⁴ seçimi; koşuyu proje sahibi çalıştırır.
+
+### Arayüzün görünümü — soru (kullanıcı, 2026-12-23)
+- **Karar: bu fazda, kullanıcı kılavuzundan önce.** Önce ekranlar proje sahibiyle tek tek gezilir. Renkler morumsu ve siyahımsı
+  (`#3d2c6b`, `#5e5190`, `#1e1a2b`, açık zemin `#f6f5fa`); zeytin ve kahverengi yok.
+
+### Oylama sırasında canlı N_e denetimi — soru (kullanıcı, 2026-12-23)
+- **Karar: bilinen sınır ve gelecek çalışma olarak kalır;** faz ayrılmadı.
+
+### Güvenlik incelemesinin bulguları — karar (kullanıcı, 2026-12-23)
+Kod katman katman okundu (kalan küçük bölümler `SECURITY.md` PR'ında: doğrulayıcının Ethereum ve son ispat kısımları, Arweave yükleme
+kuyruğu, taslak uçları, imza panelinin bir bölümü). Oy sahteciliğine, çift oya ya da sır sızıntısına yol açan bir şey bulunmadı. Bulgular:
+
+| # | Önem | Bulgu | Dayanak | Karar |
+|---|---|---|---|---|
+| 1 | yüksek | Doğrulayıcılar ispatın satır sayısını (trace height) denetlemiyordu: tek bir seçmen birleştirmeyi durdurabilirdi | denendi; servislerdeki etki koddan | düzeltildi (aşağıda) |
+| 2 | orta | N_e'nin sıralama anahtarı 62 bit: anlaşan iki seçmen ~2³¹ hash ile çakışan iki N_e bulup birleştirmeyi durdurabilir. Yalnızca BabyBear⁴; çift oy doğmaz | koddan | bilinen sınır; düzeltmesi devre değişikliği ister |
+| 3 | orta | Servislerde eşzamanlı bağlantı ve gövde okuma süresi sınırı yoktu; büyük adres tabloları her istekte taranıyordu; aktarıcı ve ağ geçidi gövdeyi kimin sorduğuna bakmadan okuyordu | koddan | düzeltildi (aşağıda) |
+| 4 | düşük | Prometheus açıkken 5 s'de bir okunan sayaçlar ve veritabanındaki oy sırası (`seq`) birlikte her oyun zamanını ~5 s'lik aralıkla verir | koddan | bilinen sınır; belgede yazılacak |
+| 5 | düşük | Oylama sunucusu fiş imzalama anahtarını yalnızca açık anahtarı türetmek için okuyordu | koddan | düzeltildi (aşağıda) |
+| 6 | düşük | İki kod yorumu yanlıştı (hiding PCS'in satır kuralı, aktarıcının bellek sınırı) | koddan | düzeltildi |
+
+- **Seçenekler:** düzeltmeler ayrı PR'da, `SECURITY.md`'den önce (önerilen) · hepsi bilinen sınır olarak yazılır.
+- **Karar: 1, 3 ve 5 ayrı PR'da, önce.** Böylece `SECURITY.md` düzeltilmiş hâli anlatır.
+
+### İz yüksekliği — teknik (düzeltme PR'ı, 2026-12-23)
+- **Sorun:** satır sayısını ispat taşır (`degree_bits`), yani ispatlayıcı seçer. 128, 512, 1.024, 4.096 ve 16.384 satırlı BabyBear⁴ oy
+  ispatları kabul ediliyordu. Birleştirme devresi tek bir ispat şekli için kurulur: dört oydan biri 128 ya da 512 satırlı olunca
+  birleştirme 8 denemenin 8'inde başarısız oldu. Böyle bir oy sayılır ve fiş alır, oylama kapandıktan sonra seçim sonuçsuz kalırdı.
+  Yayımlanan güvenlik bitleri de yalnızca 2⁸ satır için hesaplanmıştır (BabyBear⁴ oy ispatı tahmini: 2⁸'de 101,5, 2¹⁶'da 93,5).
+- **Düzeltme:** iki profilin izin, oy ve anket doğrulayıcıları ilk iş olarak `degree_bits`'in 2⁸ satırınki olmasını ister
+  (`rows::check_height`, `CircuitError::Height`). e-Devlet, doğrulama işçisi, birleştirici, yönetimin imza öncesi denetimi ve
+  bağımsız doğrulayıcı aynı işlevleri kullanır. Devre, FRI parametreleri ve veri biçimi değişmedi; dürüst ispatlar etkilenmez.
+- **Test:** `crates/circuits/tests/trace_height.rs`, önce Plonky3'ün kendi doğrulayıcısının ispatı kabul ettiğini gösterir.
+
+### Bağlantı sınırları — teknik (düzeltme PR'ı, 2026-12-23)
+- **Dinleyici başına** (`crates/net/src/limits.rs`): aynı anda 1.024 bağlantı (fazlası sistemin kuyruğunda bekler, reddedilmez); istek
+  gövdesi 60 s içinde gelmeli (en büyük istek 1,25 MiB için ~175 kbit/s); `accept` hatasından sonra 50 ms bekleme.
+- **Bağlantının ömrü 5 dakika**, sürmekte olan son istek için 60 s daha. Onaylanan listede yoktu: bağlantı sayısı sınırlanınca, cevabını
+  okumayan bir istemci yerini süresiz tutabilirdi. En uzun meşru istek yönetimin imza öncesi yeniden sayımıdır (bağımsız doğrulayıcı
+  1.014 oyu 7,4–7,6 s'de sayar).
+- **Adres ve kimlik tabloları** 100.000 kaydın üstünde en çok 10 s'de bir taranır (`limiter::Pruning`).
+- **Aktarıcı ve ağ geçidi** adresi, gövdeyi okumadan önce denetler. `MAX_IN_FLIGHT` (64) gövde geldikten sonra sayılır; önce sayılsaydı
+  yavaş gönderen 64 istemci aktarıcıyı kapatırdı. Gelmekte olan gövdeler en çok 1.024 × 1,25 MiB = 1,25 GiB.
+- **Kalan sınır:** sınır dinleyici başınadır, adres başına değil. Tek adresten gelen bağlantı seli başkalarını bekletebilir; adres başına
+  bağlantı sınırı öndeki güvenlik duvarının ya da ters vekilin işidir. Açık dosya sınırı (`ulimit -n`) 1.024'ün rahatça üstünde olmalıdır.
+
+### Oylama sunucusunun anahtarı — teknik (düzeltme PR'ı, 2026-12-23)
+- Oylama sunucusu `SERVER_MLDSA_PUBLIC_KEY_FILE`'ı okur; özel seed yalnızca doğrulama işçisinde kalır. `APP_ENV=dev` iken dosya yoksa
+  öteki açık anahtarlar gibi geliştirme seed'inden türetilir.

@@ -276,6 +276,14 @@ sıfır dışı bir değer yazar, permütasyonu dürüstçe yeniden hesaplar ve 
 o hücrenin kısıtı reddedebilir. Bu kısıtlar olmasaydı aynı s için ikinci bir N_e verilebilirdi. *İş:* Rust.
 *Karar:* Faz 11b.
 
+### `crates/circuits/tests/trace_height.rs`
+**Özet:** Doğrulayıcılar yalnızca 2⁸ satırlık izin (trace) ispatını kabul ediyor: başka yükseklikteki geçerli bir oy ya da izin ispatı reddediliyor.
+
+Yüksekliği ispat taşır, yani ispatlayıcı seçer. Hak sahibi bir seçmen dolgu satırlarını çoğaltarak ya da keserek başka
+yükseklikte geçerli bir ispat üretebilir; böyle tek bir oy sayılsaydı bütün seçimin birleştirmesi başarısız olurdu. Test
+önce Plonky3'ün kendi doğrulayıcısının ispatı kabul ettiğini gösterir, sonra bizimkinin yalnızca yüksekliği yüzünden
+reddettiğini. İki profilde izin, oy ve anket doğrulayıcılarının altısı da denetlenir. *İş:* Rust. *Karar:* Faz 15, "İz yüksekliği".
+
 ### `crates/circuits/tests/survey.rs`
 **Özet:** Anket ispatı yalnızca N_e'nin sahibi için ve yalnızca kendi yanıtı için doğrulanıyor; yayımlanmış oy ispatı anket yanıtı, anket ispatı da oy olarak geçmiyor.
 
@@ -437,7 +445,7 @@ e-Devlet mock'tan taşındı; e-Devlet ve oylama sunucusu aynı kapıyı kullan�
 "Tehdit modeli"; Faz 5, "Ortak HTTP kodu".
 
 ### `crates/net/src/http/limiter.rs`
-**Özet:** Adres başına hız kovası (token bucket) doluyor, IPv6 /64 ile gruplanıyor, sınırlar pozitif olmalı.
+**Özet:** Adres başına hız kovası (token bucket) doluyor, IPv6 /64 ile gruplanıyor, sınırlar pozitif olmalı; büyüyen tablo temizleniyor, ama her istekte değil.
 
 Bellekte tutulur; adres hiçbir yere yazılmaz. *İş:* Rust. *Karar:* Faz 4, "Teknik kararlar".
 
@@ -458,6 +466,12 @@ kimliksizliğini sessizce kaybetmesini önler. *İş:* Rust. *Karar:* Faz 6, "A�
 Oylama sunucusu uygunluk ağacını e-Devlet'ten bununla çeker; içerik ayrıca ML-DSA imzasıyla denetlenir.
 Aktarıcı ve ağ geçidi istekleri POST ile iletir; gönderilen başlıklar asıl göndereni ele vermez.
 *İş:* Rust. *Karar:* Faz 5, "Teknik kararlar"; Faz 6.
+
+### `crates/net/tests/limits.rs`
+**Özet:** Dinleyicinin sınırları: yavaş gelen gövde bırakılıyor, sınırın üstündeki bağlantı reddedilmeyip sırasını bekliyor, cevabını okumayan istemci yerini kaybediyor, ömrü dolan bağlantıda süren istek bitiriliyor.
+
+İstekler TCP üzerinden elle yazılır; düzgün bir istemci bunların hiçbirini yapmaz. Sınırlar testte kısadır; servislerin değerleri
+`Limits::default`'tadır. *İş:* Rust. *Karar:* Faz 15, "Bağlantı sınırları".
 
 ### `crates/net/tests/tls.rs`
 **Özet:** Gerçek el sıkışma X25519MLKEM768 kullanıyor; TLS 1.2 reddediliyor; oturum devamı (resumption) kapatılabiliyor.
@@ -712,7 +726,7 @@ gösterilir. *İş:* PostgreSQL. *Karar:* Faz 10, "Cüzdanlar".
 ## OHTTP aktarıcı ve ağ geçidi: `services/relay-mock`
 
 ### `services/relay-mock/tests/relay.rs`
-**Özet:** Hedef cihazın IP'sini ve başlıklarını görmüyor; aktarıcı içeriği görmüyor; bütün istek ve yanıtlar aynı boyutta; ağ geçidi yalnızca seçmen uçlarını iletiyor; KEM değişimi; yalnızca aktarıcı ağ geçidini çağırabiliyor; aktarıcı adres başına sınırlıyor.
+**Özet:** Hedef cihazın IP'sini ve başlıklarını görmüyor; aktarıcı içeriği görmüyor; bütün istek ve yanıtlar aynı boyutta; ağ geçidi yalnızca seçmen uçlarını iletiyor; KEM değişimi; yalnızca aktarıcı ağ geçidini çağırabiliyor; aktarıcı adres başına sınırlıyor; reddedilen istemcinin gövdesi okunmuyor.
 
 Cihaz kendi geri döngü adresinden (127.0.0.7) bağlanır ve `X-Forwarded-For`, `Forwarded`, `Via`,
 `User-Agent` ile bir işaret başlığı gönderir; saplama (stub) hedef bunların hiçbirini görmez, eş adresi
