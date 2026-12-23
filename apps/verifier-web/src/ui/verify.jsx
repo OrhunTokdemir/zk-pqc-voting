@@ -133,7 +133,7 @@ export function Verify() {
   return (
     <Screen title={t('title')}>
       <p>{t('intro')}</p>
-      <form onSubmit={submit} autoComplete="off">
+      <form className="lookup" onSubmit={submit} autoComplete="off">
         <Field label={t('link')} hint={t('link_hint')} name="link" spellCheck={false} />
         <button type="submit" className="primary">
           {t('check')}
@@ -192,9 +192,11 @@ function Run({ run, onRecount, onReceipt }) {
       )}
       <ErrorNotice code={run.error} />
       {state && (
-        <Notice kind={{ valid: 'success', invalid: 'danger', incomplete: 'warning', not_recounted: 'warning', running: 'info' }[state]} title={said(state)}>
-          {said(summaryText(state, election))}
-        </Notice>
+        <div className="verdict">
+          <Notice kind={{ valid: 'success', invalid: 'danger', incomplete: 'warning', not_recounted: 'warning', running: 'info' }[state]} title={said(state)}>
+            {said(summaryText(state, election))}
+          </Notice>
+        </div>
       )}
       {run.own && <OwnNotice own={run.own} name={name} from="link" />}
       {run.receipt && <OwnNotice own={run.receipt} name={name} from="receipt" />}
@@ -203,7 +205,8 @@ function Run({ run, onRecount, onReceipt }) {
       <h3>{t('checks')}</h3>
       <Checks checks={run.checks} />
       {ballots !== null && ballots !== undefined && run.recount === 'idle' && !run.report.checks.some((c) => c.id === 'recount') && (
-        <button type="button" onClick={onRecount}>
+        // Without an aggregate proof the recount is the only way to verify the result: then it is the main button.
+        <button type="button" className={election?.aggregated === false ? 'primary' : undefined} onClick={onRecount}>
           {t('recount', { megabytes: Math.max(1, Math.ceil(recountBytes(run.report) / 1e6)), ballots })}
         </button>
       )}
@@ -316,13 +319,11 @@ function Checks({ checks }) {
           </span>
           <div>
             <strong>{t.has(c.id) ? t(c.id) : c.id}</strong>
-            <small>
-              {status(c.state)}
-              {c.problem && ` — ${problem.has(c.problem) ? problem(c.problem) : c.problem}`}
-            </small>
+            {c.problem && <small>{problem.has(c.problem) ? problem(c.problem) : c.problem}</small>}
             {c.detail && <small lang="en">{c.detail}</small>}
             {c.total > 0 && <progress max={c.total} value={c.done} aria-label={status('progress', { done: c.done, total: c.total })} />}
           </div>
+          <span className="state">{status(c.state)}</span>
         </li>
       ))}
     </ul>

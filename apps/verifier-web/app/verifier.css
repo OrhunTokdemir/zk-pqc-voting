@@ -1,15 +1,30 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* What the verifier adds to the voter application's styles (apps/voter-web/app/globals.css). */
 main, nav, footer { max-width: 52rem; }
-.checks { list-style: none; padding: 0; margin: 1rem 0; }
-.checks li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
-.checks .mark { font-weight: 700; text-align: center; }
-.checks .passed .mark { color: var(--success); }
-.checks .failed .mark { color: var(--danger); }
-.checks .unchecked .mark { color: var(--warning); }
-.checks .running .mark, .checks .waiting .mark { color: var(--muted); }
-.checks small { display: block; color: var(--muted); overflow-wrap: anywhere; }
-.checks progress { display: block; margin-top: 0.25rem; }
-.settings { color: var(--muted); font-size: 0.9rem; }
-.file { margin: 0.5rem 0 1rem; }
-pre.command { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.75rem 1rem; font-size: 0.875rem; }
+/* The answer the page exists for is larger than what else it says. */
+.verdict > .notice { padding: 1.2rem 1.25rem 1.2rem 4.4rem; margin: 1.25rem 0; }
+.verdict > .notice > strong { font-size: 1.4rem; line-height: 1.25; margin-bottom: 0.25rem; }
+.verdict > .notice::before { left: 1.15rem; top: 1.1rem; width: 2.2rem; height: 2.2rem; font-size: 1.35rem; line-height: 2.2rem; }
+.checks { list-style: none; padding: 0; margin: 1rem 0; border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; background: var(--panel); }
+.checks li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: center; padding: 0.6rem 1rem; }
+.checks li + li { border-top: 1px solid var(--line); }
+.checks .mark { width: 1.5rem; height: 1.5rem; border-radius: 50%; font: 700 0.95rem/1.5rem system-ui, sans-serif; text-align: center; background: var(--tint); color: var(--text); }
+.checks .passed .mark { background: var(--success); color: var(--success-bg); }
+.checks .failed .mark { background: var(--danger); color: var(--danger-bg); }
+.checks .unchecked .mark { background: var(--warning); color: var(--on-warning); }
+.checks strong { font-weight: 600; }
+.checks small { display: block; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+.checks .state { font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.checks .passed .state { color: var(--success); }
+.checks .failed .state { color: var(--danger); }
+.checks .failed { background: var(--danger-bg); }
+.checks .unchecked { background: var(--warning-bg); }
+.checks progress { margin-top: 0.35rem; }
+.settings { font-size: 0.9rem; }
+.file { margin: 1.75rem 0 1rem; }
+pre.command { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 0.75rem 1rem; font-size: 0.875rem; }
+/* The field and its button on one line where there is room. */
+@media (min-width: 40rem) {
+  .lookup { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: start; }
+  .lookup > button { margin-top: 1.85rem; }
+}
