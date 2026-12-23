@@ -29,6 +29,8 @@ use std::time::Duration;
 /// with room to spare.
 pub const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Requests one process handles at once; more are answered "busy" at once instead of queueing, so a
-/// flood cannot pile up memory (each request holds up to 1.25 MiB).
+/// Requests one process handles at once; more are answered "busy" at once instead of queueing. Counted from
+/// when the body has arrived: a slot taken earlier could be held by a client that sends slowly. The bodies
+/// still arriving (up to 1.25 MiB each) are bounded by the connections of the listener
+/// ([`zkv_net::limits::Limits`]: 1,024, so 1.25 GiB at worst).
 pub const MAX_IN_FLIGHT: usize = 64;

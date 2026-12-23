@@ -26,7 +26,7 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use zkv_net::http::limiter::{AddressLimiter, RateLimit};
+use zkv_net::http::limiter::{AddressLimiter, Pruning, RateLimit};
 use zkv_net::http::peers::PeerAllowList;
 
 /// Attempts an address may make at once.
@@ -39,20 +39,24 @@ pub const FREE_FAILURES: u32 = 3;
 pub const MAX_BLOCK: Duration = Duration::from_secs(15 * 60);
 /// Failure counts older than this are forgotten.
 pub const FAILURE_MEMORY: Duration = Duration::from_secs(24 * 60 * 60);
-/// Above this many tracked identities, stale ones are pruned.
-const PRUNE_ABOVE: usize = 100_000;
-
 struct Failures {
     count: u32,
     last: Instant,
     blocked_until: Instant,
 }
 
+/// The wrong passwords per identity. A long list of them is pruned of stale ones ([`Pruning`]).
+#[derive(Default)]
+struct Identities {
+    by_identity: HashMap<String, Failures>,
+    pruning: Pruning,
+}
+
 pub struct Limiter {
     addresses: AddressLimiter,
     /// Addresses that skip the per-address bucket (development only; see [`exempt_addresses`]).
     exempt: PeerAllowList,
-    identities: Mutex<HashMap<String, Failures>>,
+    identities: Mutex<Identities>,
 }
 
 impl Default for Limiter {
@@ -97,11 +101,11 @@ impl Limiter {
                 per_minute: IP_PER_MINUTE,
             }),
             exempt,
-            identities: Mutex::new(HashMap::new()),
+            identities: Mutex::default(),
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Failures>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Identities> {
         // A panic while holding the lock leaves plain counters behind; they are still usable.
         self.identities.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -118,7 +122,7 @@ impl Limiter {
     /// Whether `identity` may try a password now. `Err(seconds)` while it is blocked.
     pub fn check_identity(&self, identity: &str, now: Instant) -> Result<(), u64> {
         let identities = self.lock();
-        match identities.get(identity) {
+        match identities.by_identity.get(identity) {
             Some(f) if f.blocked_until > now => Err(secs_until(now, f.blocked_until)),
             _ => Ok(()),
         }
@@ -127,13 +131,17 @@ impl Limiter {
     /// Records a wrong password for `identity` (also for identities that do not exist, so that the
     /// answers for existing and unknown identities look the same).
     pub fn record_failure(&self, identity: &str, now: Instant) {
-        let mut identities = self.lock();
-        if identities.len() > PRUNE_ABOVE {
-            identities.retain(|_, f| {
+        let mut guard = self.lock();
+        let Identities {
+            by_identity,
+            pruning,
+        } = &mut *guard;
+        if pruning.due(by_identity.len(), now) {
+            by_identity.retain(|_, f| {
                 f.blocked_until > now || now.saturating_duration_since(f.last) < FAILURE_MEMORY
             });
         }
-        let f = identities.entry(identity.to_owned()).or_insert(Failures {
+        let f = by_identity.entry(identity.to_owned()).or_insert(Failures {
             count: 0,
             last: now,
             blocked_until: now,
@@ -153,13 +161,13 @@ impl Limiter {
 
     /// A correct password: the identity's failure count is cleared.
     pub fn record_success(&self, identity: &str) {
-        self.lock().remove(identity);
+        self.lock().by_identity.remove(identity);
     }
 
     /// Forgets every counter (tests that send many requests on purpose).
     pub fn clear(&self) {
         self.addresses.clear();
-        self.lock().clear();
+        self.lock().by_identity.clear();
     }
 }
 

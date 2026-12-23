@@ -45,6 +45,7 @@ use zkv_core::merkle::MerklePath;
 use crate::CircuitError;
 use crate::ballot::{BallotAirWide, BallotWitness, Pv as BallotPv};
 use crate::permit::{PermitAirWide, PermitWitness, Pv as PermitPv};
+use crate::rows::check_height;
 use crate::stark::{SURVEY_DST, SurveyAnswer};
 
 /// Extension degree of the challenge field.
@@ -61,8 +62,8 @@ pub const NUM_QUERIES: usize = 76;
 const CAP_HEIGHT: usize = 0;
 
 const _: () = assert!(NUM_RANDOM_CODEWORDS >= EXTENSION_DEGREE);
-// The hiding PCS needs a trace of at least 2 · (queries + 4 · opening points) rows.
-const _: () = assert!(2 * (NUM_QUERIES + 4 * 2) <= crate::rows::TRACE_ROWS);
+// The hiding PCS needs a trace of at least 2 · (queries + D · opening points) rows (two points: ζ and the next row).
+const _: () = assert!(2 * (NUM_QUERIES + EXTENSION_DEGREE * 2) <= crate::rows::TRACE_ROWS);
 
 /// Largest BabyBear⁸ proof the services accept (bytes); honest proofs are ~400 KB (docs/METRICS.md).
 pub const MAX_PROOF_BYTES: usize = 512 * 1024;
@@ -286,6 +287,7 @@ pub fn verify_permit(
     public: &PermitPublic,
     depth: usize,
 ) -> Result<(), CircuitError> {
+    check_height(proof.degree_bits)?;
     let air = PermitAirWide::new(depth)?;
     verify(&verifier_config(), &air, proof, &public.to_fields())
         .map_err(|e| CircuitError::Verify(format!("{e:?}")))
@@ -323,6 +325,7 @@ pub fn verify_ballot(
     depth: usize,
     choices: u32,
 ) -> Result<(), CircuitError> {
+    check_height(proof.degree_bits)?;
     let air = BallotAirWide::new(depth, choices)?;
     // Checked natively too: `to_fields` reduces a vote ≥ p modulo p.
     if public.vote.0 >= choices {
@@ -366,6 +369,7 @@ pub fn verify_survey(
     depth: usize,
     choices: u32,
 ) -> Result<(), CircuitError> {
+    check_height(proof.degree_bits)?;
     let air = BallotAirWide::new(depth, choices)?;
     let config = fixed_config(survey_challenger(public.answer));
     verify(&config, &air, proof, &public.ballot().to_fields())

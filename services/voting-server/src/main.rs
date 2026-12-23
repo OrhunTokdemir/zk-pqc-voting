@@ -11,7 +11,7 @@
 //! `VOTING_SERVER_TLS_KEY_FILE` (both or neither; required off loopback), `VOTING_GATEWAY_ADDRS`,
 //! `VOTING_GATEWAY_RATE_BURST`, `VOTING_GATEWAY_RATE_PER_MINUTE`, `VOTING_RATE_BURST`,
 //! `VOTING_RATE_PER_MINUTE`, `APP_ENV`, `EDEVLET_ANON_URL` (+ `EDEVLET_ANON_CA_PATH` for https),
-//! `SERVER_MLDSA_SEED_FILE` (only the public key is derived here; the worker signs the receipts),
+//! `SERVER_MLDSA_PUBLIC_KEY_FILE` (the worker signs the receipts; this service never needs the private seed),
 //! `ADMIN_MLDSA_PUBLIC_KEY_FILE`, and the database keys. Secret files are read with the 0600 check and
 //! never printed.
 
@@ -56,10 +56,9 @@ async fn serve(config: Config) -> Result<(), String> {
         false,
     )?;
     let state_config = StateConfig {
-        // Only the public half: the worker signs the receipts.
-        server_key: settings::signing_key(&config, "SERVER_MLDSA_SEED_FILE")?
-            .public_key()
-            .clone(),
+        // Only the public half: the worker signs the receipts. (In development, where `make keys-dev` makes
+        // seeds only, it is derived from the seed.)
+        server_key: settings::server_key(&config)?,
         admin_key: settings::admin_key(&config)?,
         origins,
         access: voter_access(&config)?,

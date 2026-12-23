@@ -10,15 +10,16 @@
 //! - TLS is optional on a loopback address (local development uses plain HTTP) and **required** on any
 //!   other address: [`check_plaintext_allowed`] refuses to start a plain listener there.
 //! - [`serve`] is our own accept loop over hyper. It inserts the peer address as axum's
-//!   [`ConnectInfo`] (used only for in-memory rate limits, never stored or logged), bounds the time a
-//!   client may take for the TLS handshake and the request header (slow-client protection), and can
-//!   turn keep-alive off so that two requests never share a connection.
+//!   [`ConnectInfo`] (used only for in-memory rate limits, never stored or logged), bounds how many
+//!   connections are served at once and how long each step of one may take ([`limits`]), and can turn
+//!   keep-alive off so that two requests never share a connection.
 //! - [`http`] holds what the services' handlers share (request gate, error answer, rate limit, strict
 //!   body parsing); [`client`] is a small GET client for service-to-service reads, under the same rules.
 //! - [`metrics`]: the loopback-only `/metrics` listener and the HTTP request metrics.
 
 pub mod client;
 pub mod http;
+pub mod limits;
 pub mod metrics;
 pub mod settings;
 
@@ -37,13 +38,20 @@ use rustls::crypto::aws_lc_rs::{self as provider, kx_group};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{NoServerSessionStorage, ServerConfig};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
+
+use crate::limits::{Limits, TimedBody};
 
 /// How long a client may take for the TLS handshake, and separately for sending the request header.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Pause after a failed `accept`. When the process has no file descriptor left, every call fails at once;
+/// without a pause the loop would use a whole CPU core until one comes free.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 
 /// Errors of this crate. Messages never contain key material.
 #[derive(Debug, thiserror::Error)]
@@ -138,10 +146,21 @@ pub async fn bind(addr: SocketAddr, options: &ServeOptions) -> Result<TcpListene
     Ok(TcpListener::bind(addr).await?)
 }
 
-/// Serves `router` on `listener` until `shutdown` completes. Connections still open at shutdown finish
-/// on their own tasks. Failed handshakes and broken connections are dropped silently: nothing about a
-/// client (address, timing) is logged here.
+/// Serves `router` on `listener` until `shutdown` completes, within the default [`Limits`]. Connections still
+/// open at shutdown finish on their own tasks. Failed handshakes and broken connections are dropped silently:
+/// nothing about a client (address, timing) is logged here.
 pub async fn serve(
+    listener: TcpListener,
+    router: Router,
+    options: ServeOptions,
+    shutdown: impl Future<Output = ()>,
+) -> Result<(), Error> {
+    serve_within(Limits::default(), listener, router, options, shutdown).await
+}
+
+/// [`serve`] with other limits (tests).
+pub async fn serve_within(
+    limits: Limits,
     listener: TcpListener,
     router: Router,
     options: ServeOptions,
@@ -149,44 +168,74 @@ pub async fn serve(
 ) -> Result<(), Error> {
     let acceptor = options.tls.map(TlsAcceptor::from);
     let keep_alive = options.keep_alive;
+    let slots = Arc::new(Semaphore::new(limits.connections));
     tokio::pin!(shutdown);
     loop {
-        let (tcp, peer) = tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok(pair) => pair,
-                // Per-connection accept errors (e.g. the client reset) do not stop the server.
-                Err(_) => continue,
+        // A free slot first, then the next connection: while all slots are taken, new connections wait in the
+        // system's queue and cost this process nothing.
+        let next = async {
+            let slot = slots.clone().acquire_owned().await;
+            (slot, listener.accept().await)
+        };
+        let (slot, (tcp, peer)) = tokio::select! {
+            (slot, accepted) = next => match accepted {
+                Ok(pair) => (slot, pair),
+                // One client's error (it reset the connection) or no file descriptor left: neither stops
+                // the server.
+                Err(_) => {
+                    tokio::time::sleep(ACCEPT_PAUSE).await;
+                    continue;
+                }
             },
             () = &mut shutdown => return Ok(()),
         };
         let router = router.clone();
         let acceptor = acceptor.clone();
         tokio::spawn(async move {
-            // Each request carries the peer address for the rate limiters, as axum's ConnectInfo.
-            let service = TowerToHyperService::new(router.map_request(
-                move |mut req: axum::http::Request<Incoming>| {
-                    req.extensions_mut().insert(ConnectInfo(peer));
-                    req
-                },
-            ));
-            let mut http = hyper::server::conn::http1::Builder::new();
-            http.timer(TokioTimer::new())
-                .header_read_timeout(HEADER_READ_TIMEOUT)
-                .keep_alive(keep_alive);
+            // Held until this connection ends, however it ends.
+            let _slot = slot;
             match acceptor {
                 Some(acceptor) => {
-                    let Ok(Ok(tls)) =
+                    if let Ok(Ok(tls)) =
                         tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp)).await
-                    else {
-                        return;
-                    };
-                    let _ = http.serve_connection(TokioIo::new(tls), service).await;
+                    {
+                        connection(tls, peer, router, keep_alive, limits).await;
+                    }
                 }
-                None => {
-                    let _ = http.serve_connection(TokioIo::new(tcp), service).await;
-                }
+                None => connection(tcp, peer, router, keep_alive, limits).await,
             }
         });
+    }
+}
+
+/// Serves the requests of one connection until it ends or its time is over.
+async fn connection(
+    io: impl AsyncRead + AsyncWrite + Unpin,
+    peer: SocketAddr,
+    router: Router,
+    keep_alive: bool,
+    limits: Limits,
+) {
+    // Each request carries the peer address for the rate limiters, as axum's ConnectInfo.
+    let service = TowerToHyperService::new(router.map_request(
+        move |req: axum::http::Request<Incoming>| {
+            let mut req = req.map(|body| TimedBody::new(body, limits.body_read));
+            req.extensions_mut().insert(ConnectInfo(peer));
+            req
+        },
+    ));
+    let mut http = hyper::server::conn::http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(HEADER_READ_TIMEOUT)
+        .keep_alive(keep_alive);
+    let mut conn = std::pin::pin!(http.serve_connection(TokioIo::new(io), service));
+    if tokio::time::timeout(limits.lifetime, conn.as_mut())
+        .await
+        .is_err()
+    {
+        // Time is over: finish the request that runs, read no further one, then cut.
+        conn.as_mut().graceful_shutdown();
+        let _ = tokio::time::timeout(limits.last_request, conn).await;
     }
 }
 

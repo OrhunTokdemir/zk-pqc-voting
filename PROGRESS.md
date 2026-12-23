@@ -10,7 +10,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | bitti (PR #16) |
 | M2 | Arayüzler: seçmen, admin, doğrulama, sonuç, kurulum | 9–11, 13 | bitti (PR #46) |
 | M3 | Gerçek ağ ölçümleri: Sepolia + turbo-dev, 64/256/1.024 oy | 12, 14 | bitti (PR #54): 64 oy gerçek ağda, 256 ve 1.024 tahmin |
-| M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | — |
+| M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | sürüyor |
 | M5 | Ana ağ denemesi (yalnızca proje sahibi çalıştırır) | runbook | kılavuz hazır (PR #56); uçtan uca deneme, kılavuzdaki eksikler kapanınca |
 
 ## Fazlar
@@ -33,7 +33,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
 | 13 | Kurulum arayüzü | bitti (PR #44, #45, #46) |
 | 14 | Gerçek ağ denemeleri | bitti (PR #47–#56) |
-| 15 | Uçtan uca testler, belgeler, sürüm | — |
+| 15 | Uçtan uca testler, belgeler, sürüm | sürüyor |
 
 ## Faz 0 — Sorular, repo iskeleti, güvenlik
 
@@ -690,3 +690,26 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 - [x] Ana ağ komutları zincir kimliği 1 olan yerel bir zincirde denendi; gerçek ana ağda hiçbir şey çalıştırılmadı.
 - [ ] **Açık iş:** uçtan uca bir ana ağ seçimi için beş eksik (kılavuzun son bölümü). Kapatılıp kapatılmayacağı ve ne zaman, proje sahibinin
   kararıdır.
+
+## Faz 15 — Uçtan uca testler, belgeler, sürüm (sürüyor)
+
+Kararlar karar kaydında ("Faz 15").
+
+- [x] Faz başı denetimleri: Faz 14 birleştirildi (`main` `7ba9e48`); Plonky3-recursion PR #484 hâlâ açık.
+- [x] PR planı, ana ağ, arayüzün görünümü ve canlı N_e denetimi soruldu.
+
+**Güvenlik incelemesinin düzeltmeleri** (bitti; PR #57)
+
+- [x] Doğrulayıcılar yalnızca 2⁸ satırlık izlerin ispatını kabul eder: tek bir seçmen artık birleştirmeyi durduramaz.
+- [x] Dinleyici başına bağlantı, gövde süresi ve bağlantı ömrü sınırı; aktarıcı ve ağ geçidi adresi gövdeden önce denetler.
+- [x] Oylama sunucusu yalnızca açık anahtar dosyasını okur.
+
+**Sıradaki PR'lar**
+
+- [ ] `docs/SECURITY.md`: korunan değerler, saldırgan modelleri, bilinen sınırlar; ana ağ kılavuzunun Arweave ücreti düzeltmesi.
+- [ ] ArLocal uyarıları ve Turbo SDK zinciri.
+- [ ] devtool'da Arweave ana ağı (ücretsiz sınır içinde 64 oy; koşuyu proje sahibi çalıştırır).
+- [ ] `docs/api.md`, port tablosu, `docs/database.md` ve koddan sapmayı yakalayan test.
+- [ ] Arayüzün görünümü (ekranlar proje sahibiyle tek tek).
+- [ ] `docs/architecture.md`, akışlar, `USER_GUIDE.md`, README.
+- [ ] CHANGELOG ve sürüm.

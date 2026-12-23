@@ -32,6 +32,7 @@ use zkv_core::poseidon2::perm;
 use crate::CircuitError;
 use crate::ballot::{BallotAir, BallotPublic, BallotWitness};
 use crate::permit::{PermitAir, PermitPublic, PermitWitness};
+use crate::rows::check_height;
 
 /// Extension degree of the challenge field.
 pub const EXTENSION_DEGREE: usize = 4;
@@ -223,6 +224,7 @@ pub fn verify_permit(
     public: &PermitPublic,
     depth: usize,
 ) -> Result<(), CircuitError> {
+    check_height(proof.degree_bits)?;
     let air = PermitAir::new(depth)?;
     verify(&verifier_config(), &air, proof, &public.to_fields())
         .map_err(|e| CircuitError::Verify(format!("{e:?}")))
@@ -272,6 +274,7 @@ pub fn verify_ballot(
     depth: usize,
     choices: u32,
 ) -> Result<(), CircuitError> {
+    check_height(proof.degree_bits)?;
     let air = BallotAir::new(depth, choices)?;
     // Checked natively too: `to_fields` reduces a vote ≥ p modulo p.
     if public.vote.0 >= choices {
@@ -390,6 +393,7 @@ pub fn verify_survey(
     depth: usize,
     choices: u32,
 ) -> Result<(), CircuitError> {
+    check_height(proof.degree_bits)?;
     let air = BallotAir::new(depth, choices)?;
     let config = fixed_config(survey_challenger(public.answer));
     verify(&config, &air, proof, &public.ballot().to_fields())
