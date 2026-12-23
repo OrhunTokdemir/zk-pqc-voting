@@ -141,6 +141,20 @@ test('a run that ends by itself before the election does has failed, and says wh
   assert.equal(demo.state, 'idle');
 });
 
+test('the reason of a failure stays visible above the services\' logs', async () => {
+  const { demo, programs } = standIn();
+  demo.begin(ASK);
+  programs[0].stderr.write('devtool: the reason\n');
+  await until(() => demo.lines.length === 1);
+  programs[0].stderr.write(`----- data/e2e/logs/a.log (last 40 lines)\n${'a line\n'.repeat(40)}----- data/e2e/logs/b.log (last 40 lines)\ne2e: the run ended with status 1\n`);
+  await until(() => demo.lines.at(-1) === 'e2e: the run ended with status 1');
+  programs[0].emit('close', 1);
+  await demo.ended;
+  const { lines } = await demo.view();
+  assert.equal(lines[0], 'devtool: the reason');
+  assert.equal(lines.length, 31);
+});
+
 test('on a test network the script asks, and only the answer to its open question reaches it', async () => {
   const { demo, programs, layers } = standIn();
   demo.begin({ ...ASK, ethereum: 'sepolia', arweave: 'turbo-dev' });

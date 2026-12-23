@@ -35,8 +35,11 @@ const STEP = /^e2e: step (build|estimate|uploads|services)$/;
 const AT_LIMIT = 'e2e: the Sepolia limit is reached; the write waits for the panel';
 /** Longest wait for a new login link of the panel. */
 const LINK_WAIT = 10_000;
-/** Lines of output kept for the page when something fails. */
+/** Lines of output kept for the page when something fails, and how many of those before the services' logs. */
 const KEPT = 30;
+const CAUSE = 8;
+/** The heading of a service's log, which the script prints after something failed. */
+const LOG = '----- data/e2e/logs/';
 
 /** The options of scripts/e2e for what the page asked for, or an `Error` whose message is the reason. */
 export function options({ voters, length, signing, cheating, profile, ethereum, arweave } = {}) {
@@ -88,6 +91,8 @@ export class Demo {
     this.signing = null;
     this.startedAt = 0;
     this.lines = [];
+    /** The last lines before the services' logs: the program that failed said why there. */
+    this.cause = [];
     /** What the script is busy with, and since when. */
     this.step = null;
     /** Why devtool's fake voters cannot take part in the last election from the panel; `null` if they can. */
@@ -171,6 +176,10 @@ export class Demo {
       return;
     }
     if (line === AT_LIMIT) this.atLimit = true;
+    if (line.startsWith(LOG) && this.cause.length === 0) {
+      this.cause = this.lines.filter((l) => l.trim() !== '').slice(-CAUSE);
+      this.lines = [];
+    }
     this.lines = [...this.lines, line].slice(-KEPT);
     if (line.startsWith(REFUSED)) this.refused = line.slice(REFUSED.length);
     if (line.startsWith(ACCEPTED)) this.refused = null;
@@ -296,7 +305,7 @@ export class Demo {
       voter: guest && { identity: guest.identity, password: guest.password },
       elections: up ? await this.elections() : [],
       checks: summary?.checks.map(({ name, ok, detail }) => ({ name, ok, detail })) ?? [],
-      lines: this.state === 'failed' ? this.lines : [],
+      lines: this.state === 'failed' ? [...this.cause, ...this.lines] : [],
       refused: this.state === 'running' ? this.refused : null,
       networks: this.networks,
       // Before the election: the steps, the one it is at, whole seconds, and the programs' last line, so that a

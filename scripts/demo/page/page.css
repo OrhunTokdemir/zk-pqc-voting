@@ -82,6 +82,7 @@ footer button[aria-pressed='true'] { font-weight: 700; text-decoration: none; ba
 .question, .wallets { background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.1rem 1.25rem; margin: 1rem 0; }
 .question { border-color: var(--warning); border-width: 2px; }
 .question h2, .wallets h2 { margin: 0 0 0.5rem; }
+.question .accept { font-weight: 600; }
 .question p, .wallets p { margin: 0 0 0.75rem; }
 .wallets dd.amount, .question dd.amount { margin: 0; font-variant-numeric: tabular-nums; }
 .wallets dl > div, .question dl > div { margin-bottom: 0.9rem; }

@@ -287,13 +287,13 @@ gerçek para olan bir hesabı kullanmayın** ve kurtarma kelimelerini hiçbir al
    bakiyesi görünür. Hiçbirini işaretlemezseniz her şey bu bilgisayarda kalır ve cüzdanlar açılmaz.
 2. İspat profilini seçip başlatın. BabyBear⁴'te birleşik ispat Sepolia'ya yazılır; BabyBear⁸'de birleşik ispat yoktur, imzalı sonuç ve N_e'lerin
    özetleri yazılır.
-3. Maliyet hesaplanınca sayfa sorar; ağın adını yazıp onaylayın. **10 dakika cevap vermezseniz oylama durur.**
+3. Maliyet hesaplanınca sayfa sorar; kabul ediyorsanız **Evet, kabul ediyorum**'a basın. **10 dakika cevap vermezseniz oylama durur.**
 4. Ücretsiz yükleme hakkı (cüzdan başına 100 MiB) biterse sayfa ücretli yükleme için yeniden sorar. Kredi terminalde `make turbo-dev-topup` ile
    alınır.
 5. Sepolia harcama sınırına gelinirse yazım durur; panelde oylamanın **Sepolia harcaması** bölümünden izin verin.
 
 <img src="screens/demo-networks.png" alt="Sahte oylama sayfası: deneme ağları işaretli, cüzdanların adresi ve bakiyesi" width="600">
-<img src="screens/demo-question.png" alt="Sepolia'ya yazmadan önceki onay: tahmini maliyet, cüzdan ve yazılacak kelime" width="600">
+<img src="screens/demo-question.png" alt="Sepolia'ya yazmadan önceki onay: tahmini maliyet, cüzdan ve Evet düğmesi" width="600">
 
 Sepolia'ya yazılan silinemez; turbo-dev verileri yaklaşık üç gün durur. Doğrulayıcı yeni kayıtları birkaç dakika sonra görebilir.
 

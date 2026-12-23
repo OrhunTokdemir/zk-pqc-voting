@@ -1678,7 +1678,7 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
   deneme seçmeni. (Planda adı `--guests 1` idi; S, pencerelerin kaç saniye uzayacağıdır.) devtool misafirin s'sini bilmez: yalnızca
   `TEST-` hesabını açar, kaydını bekler ve oyunu yayımlanan listede bulur (hiçbir sahte seçmene ait olmayan tek kayıt). Tarayıcı
   testinin indirdiği fiş bu kayıtla karşılaştırılır; `--manual` koşusunda fiş dosyası verilmezse yalnızca liste denetlenir.
-  Yalnızca geliştirmede (`APP_ENV=dev`) ve ArLocal ile çalışır; servislerde ve oy kurallarında değişiklik yoktur.
+  Yalnızca geliştirmede (`APP_ENV=dev`) ve ArLocal ile çalışır (2026-12-24'ten beri turbo-dev ile de); servislerde ve oy kurallarında değişiklik yoktur.
 - **Doğrulama bağlantısı:** `<doğrulayıcı>/verify#e=<oylama>&n=<N_e>`. Doğrulayıcının adresi ayar dosyasında isteğe bağlı
   `verifier` alanıdır; sayfası Faz 11'de yapılır. Tanımlı değilse bağlantının yalnızca `#` sonrası gösterilir.
 - **Bilinen sınır:** parmak izi onayında seçmen, cihazdaki K parmak izini e-Devlet hesabında görünenle karşılaştırır; e-Devlet
@@ -3243,4 +3243,11 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   içerebileceği için bu dosyaya hiç yazılmaz.
 - **Bekleme göstergesi (kullanıcı isteği, 2026-12-24):** başlangıçta sayfa adımları (derleme, maliyet, servisler), geçen süreyi ve programların son
   satırını gösterir. Bir milyonda birden küçük tutar 0 değil `<0,000001` yazılır.
-- **Denenmedi:** gerçek ağda bir koşu (proje sahibi çalıştırır). Betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`).
+- **Değişen karar (kullanıcı, 2026-12-24):** onay için ağın adı yazılmaz; sayfa "Kabul ediyor musunuz?" diye sorar, **Evet, kabul ediyorum** ya da
+  **Hayır, durdur** düğmesine basılır. Her soru ayrıca onaylanır, süre yine 10 dakikadır. Terminaldeki komutlarda kelime yazmak sürer.
+- **İlk canlı denemede bulunan hata (2026-12-24):** devtool misafirli koşuyu yalnızca ArLocal ile kabul ediyordu; demo her koşuda misafir açtığı için
+  turbo-dev seçilince oylama kurulmadan duruyordu (hiçbir şey gönderilmedi). Sahte devtool kullanan test bunu göremedi. Artık misafirin oyu, yazıcının
+  yüklediği kaydın veritabanındaki kopyasından bulunur; ağ geçidi yeni öğeleri geç gösterdiği için oradan beklenmez. ArLocal'da bütün öğeler yine
+  geri okunup karşılaştırılır. Arweave ana ağında misafir reddedilir.
+- **Hata nedeni sayfada:** servis günlükleri basılmadan önceki son satırlar da gösterilir; önce günlükler asıl hatayı listeden itiyordu.
+- **Denenmedi:** gerçek ağda tamamlanmış bir koşu (proje sahibi çalıştırır). Betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`).

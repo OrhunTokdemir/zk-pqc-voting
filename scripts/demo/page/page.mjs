@@ -134,17 +134,16 @@ function renderProgress(progress, waiting) {
   $('last-line').textContent = waiting ? '' : line;
 }
 
-/** The open question: what it costs, the wallets, the word to type and the time left. */
+/** The open question: what it costs, the wallets and the time left. */
 function renderQuestion(question) {
   $('question').hidden = !question;
   if (!question) {
     shown = null;
     return;
   }
-  const { id, kind, word, until, shown: s } = question;
+  const { id, kind, until, shown: s } = question;
   if (shown !== id) {
     shown = id;
-    $('word').value = '';
     // The balances as they are at the question, not as they were at the start.
     readWallets(last.networks, true);
   }
@@ -156,10 +155,8 @@ function renderQuestion(question) {
   $('question-title').textContent = t(`question_${kind}`);
   $('question-text').textContent = t(`question_${kind}_text`).replace(/\{(\w+)\}/g, (_, name) => values[name]);
   fill($('question-wallets'), walletRows());
-  $('word-label').textContent = t('question_word').replace('{word}', word);
   const left = Math.max(0, Math.round((until - Date.now()) / 1000));
   $('time-left').textContent = t('question_left').replace('{time}', minutes(left));
-  $('allow').disabled = $('word').value.trim() !== word;
 }
 
 const row = (tag, text, name = '') => Object.assign(document.createElement(tag), { textContent: text, className: name });
@@ -254,7 +251,6 @@ $('setup').addEventListener('submit', (event) => {
     lang: language,
   });
 });
-$('word').addEventListener('input', () => renderQuestion(last.question));
 const answer = (word) => {
   const id = last.question?.id;
   if (id === undefined) return;
@@ -264,7 +260,8 @@ const answer = (word) => {
 };
 $('question').addEventListener('submit', (event) => {
   event.preventDefault();
-  if (last.question && $('word').value.trim() === last.question.word) answer(last.question.word);
+  // The server and the script take the network's name for a yes: a yes to one network never fits another's question.
+  if (last.question) answer(last.question.word);
 });
 $('decline').addEventListener('click', () => answer('no'));
 $('stop').addEventListener('click', () => {

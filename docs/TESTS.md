@@ -1340,7 +1340,7 @@ bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *�
 *Karar:* Faz 10, "Sahte oylama sayfası".
 
 ### `scripts/demo/browser/networks.test.mjs`
-**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; onay ancak ağın adı yazılınca veriliyor, "Vazgeç" koşuyu durduruyor.
+**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor.
 
 Cüzdanlar uydurmadır. Betiğin yerinde `confirm.sh`'in gerçek sorularını soran birkaç satır bash çalışır; ağa çıkılmaz, `.env` açılmaz.
 *İş:* Tarayıcı (`make browser-test`). *Karar:* "Sahte oylama sayfasında deneme ağları".

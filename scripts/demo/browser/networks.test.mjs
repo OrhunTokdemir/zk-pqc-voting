@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // The demo's page in a real browser, for the test networks: a local choice opens no wallet; a test network shows the
-// wallets' addresses and balances; nothing is confirmed without the typed word. The wallets are made up and the runner
+// wallets' addresses and balances; nothing is confirmed without a click on yes. The wallets are made up and the runner
 // is a few lines of bash with the real questions of scripts/lib/confirm.sh: no network and no .env is touched.
 // BROWSER=firefox picks another browser; SCREENSHOTS=<folder> keeps pictures.
 
@@ -106,7 +106,7 @@ test('a local election asks for no wallet; a test network shows addresses and ba
   await picture('networks');
 });
 
-test('only the typed word confirms, and a no ends the run', async () => {
+test('only a yes confirms, each question for itself, and a no ends the run', async () => {
   await button(m.start).click();
   const form = page.locator('#question');
   // A long step shows that it is working: which one, for how long, and the programs' last line.
@@ -119,19 +119,12 @@ test('only the typed word confirms, and a no ends the run', async () => {
   await form.getByText(SEPOLIA.address).waitFor();
   await form.getByText(/^Kalan süre (10:00|9:\d\d)\./).waitFor();
   await picture('question');
-  const word = page.locator('#word');
-  for (const wrong of ['', 'Sepolia', 'turbo-dev']) {
-    await word.fill(wrong);
-    assert.equal(await button(m.question_allow).isDisabled(), true, wrong);
-  }
-  await word.fill('sepolia');
-  // The two-second refresh keeps what was typed.
-  await page.waitForTimeout(2_500);
-  assert.equal(await word.inputValue(), 'sepolia');
+  await form.getByText(m.question_accept, { exact: true }).waitFor();
+  assert.equal(demo.question.kind, 'sepolia', 'nothing is confirmed by itself');
   await button(m.question_allow).click();
 
   await form.getByText(m.question_paid, { exact: true }).waitFor();
-  assert.equal(await word.inputValue(), '', 'every question needs its own word');
+  assert.equal(demo.question.kind, 'paid', 'the first yes does not answer the second question');
   await form.getByText(/make turbo-dev-topup SOL=0\.005/).waitFor();
   await picture('paid');
   await button(m.question_decline).click();
