@@ -110,3 +110,4 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+__pycache__/

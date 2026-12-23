@@ -2975,3 +2975,23 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
 - **Gerekçe:** belgeler raporlara bağlantı verir ve sayıların dayanağı depoda kalmalıdır; arşiv ikisini de korur.
 - **Denetim:** 216 dosyanın arşivdeki hâli git'teki blob'uyla aynıdır. Aynı dosyalar hep aynı arşivi verir; arşivde kullanıcı adı ve tarih yoktur.
 - **Geçmiş değişmedi:** eski commit'lerdeki satırlar GitHub'ın grafiğinde görünür; geçmişi yeniden yazmak önerilmedi.
+
+### Ana ağ kılavuzunun kapsamı — soru (kullanıcı, 2026-12-23)
+- **Bulgu (koddan):** uçtan uca bir ana ağ seçimi var olan komutlarla mümkün değil: bildirge üretilemiyor, imzalı sonuç klasöre konmuyor, seçim
+  kapanmıyor, Arweave'e ücretli yükleme yok. Sözleşme dağıtımı, okuma ve elle yazım komutları var.
+- **Seçenekler:** yalnızca bugün çalışanlar, eksikler listede (önerilen) · önce eksikleri kapatan bir kod PR'ı, sonra uçtan uca kılavuz ·
+  yalnızca hazırlık ve maliyet.
+- **Karar: yalnızca bugün çalışanlar.** Kod değişmez; eksikler `docs/mainnet-runbook.md`'nin son bölümündedir.
+- **Yerel prova (kullanıcı onayladı):** ana ağ komutları, `.env`'i olmayan ayrı bir çalışma kopyasında, zincir kimliği 1 olan yerel Anvil'e karşı,
+  Anvil'in açık test anahtarından yapılmış geçici bir keystore ile çalıştırıldı.
+
+### Ana ağ provasının bulguları — teknik (PR 5, 2026-12-23)
+- **Amsterdam tarihi yeniden denetlendi:** consensus-specs `mainnet.yaml`, `GLOAS_FORK_EPOCH: 505600`, 26 Ocak 2027 14:40:23 UTC.
+- **BabyBear⁴ o günden sonra yazılamaz:** `Fork::of_chain(1)` sabit olarak Osaka'dır. Amsterdam kurallı yerel zincirde `DeployFailed`, gönderilen
+  işlem 0. BabyBear⁸ ve sözleşme dağıtımı çalıştı. Düzeltmesi kapsam dışı; eksikler listesinde.
+- **`chain preview` ana ağı hep Osaka kurallarıyla çalıştırır:** o tarihten sonra maliyeti düşük gösterir. Ayar yalnızca `.env`'den okunur.
+- **`MAINNET_KEYSTORE_PATH`'te `~` açılmıyor:** `.env.example`'daki ve kurulum sayfasındaki örnek tam yola çevrildi. `doctor` `~`'yi açtığı
+  için "file present" der; davranışı değiştirilmedi.
+- **`1.json` işlemler onaylanmadan önce yazılır:** kılavuz, dağıtımı zincirdeki kodu yerel derlemeyle karşılaştırarak denetler.
+- **Arweave ana ağının ücretsiz sınırı** (öğe başına 107.520 B) tek bir oy ispatından küçüktür. `ARWEAVE_MAINNET_MAX_AR` harcama sınırı değildir.
+- **Osaka'da dağıtım:** 1.390.389 gas (yerel).

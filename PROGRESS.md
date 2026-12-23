@@ -9,9 +9,9 @@ verilebilecek, kolay ayrılan işlerdir.
 |---|---|---|---|
 | M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | bitti (PR #16) |
 | M2 | Arayüzler: seçmen, admin, doğrulama, sonuç, kurulum | 9–11, 13 | bitti (PR #46) |
-| M3 | Gerçek ağ ölçümleri: Sepolia + turbo-dev, 64/256/1.024 oy | 12, 14 | — |
+| M3 | Gerçek ağ ölçümleri: Sepolia + turbo-dev, 64/256/1.024 oy | 12, 14 | bitti (PR #54): 64 oy gerçek ağda, 256 ve 1.024 tahmin |
 | M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | — |
-| M5 | Ana ağ denemesi (yalnızca proje sahibi çalıştırır) | runbook | — |
+| M5 | Ana ağ denemesi (yalnızca proje sahibi çalıştırır) | runbook | kılavuz hazır (PR #56); uçtan uca deneme, kılavuzdaki eksikler kapanınca |
 
 ## Fazlar
 
@@ -32,7 +32,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | 11b | BabyBear⁸ ispat profili (birleştirmesiz) | bitti (PR #30, #31, #32, #33, #34, #35, #36, #37, #38) |
 | 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
 | 13 | Kurulum arayüzü | bitti (PR #44, #45, #46) |
-| 14 | Gerçek ağ denemeleri | sürüyor |
+| 14 | Gerçek ağ denemeleri | bitti (PR #47–#56) |
 | 15 | Uçtan uca testler, belgeler, sürüm | — |
 
 ## Faz 0 — Sorular, repo iskeleti, güvenlik
@@ -623,7 +623,7 @@ ana ağ kuruyla ve ana ağ gas fiyatıyla tahmin ediliyor.
 Sonraki fazlara devredilenler (Faz 12'den kalanlar aynen): turbo-dev'de 1.024 oy ve `--bench` ile `--turbo-dev` (Faz 14'ün ilk PR'ı;
 koşuları proje sahibi çalıştırır); gerçek kurulumda işçinin eşzamanlılığı ve Postgres'in ayarı (Faz 14).
 
-## Faz 14 — Gerçek ağ denemeleri (sürüyor)
+## Faz 14 — Gerçek ağ denemeleri (bitti; PR #47–#56)
 
 Kararlar karar kaydında ("Faz 14"). Sepolia ve turbo-dev koşularını proje sahibi çalıştırır. Efor: para harcayan yollar ve ana ağ
 kılavuzu `xhigh`, koşular ve raporlar `high`.
@@ -683,4 +683,10 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 
 - [x] `reports/`'taki 216 ham dosya klasör başına bir `raw.tar.gz`'de; açık hâlleri git dışında (`make reports-pack`, `make reports-unpack`).
 
-**5. PR: `docs/mainnet-runbook.md`** — sırada.
+**5. PR: ana ağ kılavuzu** (bitti; PR #56)
+
+- [x] [`docs/mainnet-runbook.md`](docs/mainnet-runbook.md): bugün çalışan adımlar, iki ispat profili ve iki kural seti için maliyet, durma
+  noktaları, hata durumları, bağımsız doğrulama, N_e listesinin kopyaları.
+- [x] Ana ağ komutları zincir kimliği 1 olan yerel bir zincirde denendi; gerçek ana ağda hiçbir şey çalıştırılmadı.
+- [ ] **Açık iş:** uçtan uca bir ana ağ seçimi için beş eksik (kılavuzun son bölümü). Kapatılıp kapatılmayacağı ve ne zaman, proje sahibinin
+  kararıdır.
