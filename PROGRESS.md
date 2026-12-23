@@ -10,7 +10,7 @@ verilebilecek, kolay ayrılan işlerdir.
 | M1 | Yerel uçtan uca: CLI ile tam oylama, Anvil + ArLocal, doğrulama | 0–8 | bitti (PR #16) |
 | M2 | Arayüzler: seçmen, admin, doğrulama, sonuç, kurulum | 9–11, 13 | bitti (PR #46) |
 | M3 | Gerçek ağ ölçümleri: Sepolia + turbo-dev, 64/256/1.024 oy | 12, 14 | bitti (PR #54): 64 oy gerçek ağda, 256 ve 1.024 tahmin |
-| M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | sürüyor |
+| M4 | Teslim: belgeler, raporlar, CI, sürüm | 15 | bitti (PR #64) |
 | M5 | Ana ağ denemesi (yalnızca proje sahibi çalıştırır) | runbook | kılavuz hazır (PR #56); uçtan uca deneme, kılavuzdaki eksikler kapanınca |
 
 ## Fazlar
@@ -33,7 +33,25 @@ verilebilecek, kolay ayrılan işlerdir.
 | 12 | Metrikler ve raporlama | bitti (PR #39, #40, #41, #42, #43) |
 | 13 | Kurulum arayüzü | bitti (PR #44, #45, #46) |
 | 14 | Gerçek ağ denemeleri | bitti (PR #47–#56) |
-| 15 | Uçtan uca testler, belgeler, sürüm | sürüyor |
+| 15 | Uçtan uca testler, belgeler, sürüm | bitti (PR #57–#64) |
+
+## Açık işler
+
+Plandaki fazlar bitti. Kalanların tek listesi budur; hiçbiri için faz ya da tarih ayrılmadı. Bilinen sınırların tamamı:
+[`docs/SECURITY.md`](docs/SECURITY.md#5-bilinen-sınırlar).
+
+| İş | Durum | Ayrıntı |
+|---|---|---|
+| **26 Ocak 2027: ana ağın gas kuralları değişiyor** | Kod değişmezse o tarihten sonra BabyBear⁴ paketi ana ağa yazılamaz ve `chain preview` düşük maliyet gösterir. Sepolia etkilenmez | [`mainnet-runbook.md`](docs/mainnet-runbook.md#26-ocak-2027-gas-kuralları-değişiyor) |
+| **Ethereum ana ağında uçtan uca seçim: beş eksik** | Kapatılıp kapatılmayacağı ve ne zaman, proje sahibinin kararı | [`mainnet-runbook.md`](docs/mainnet-runbook.md#uçtan-uca-seçim-için-eksikler), L28 |
+| **Arweave ana ağı koşusu** | Kod hazır (PR #60), koşu yapılmadı. Proje sahibi çalıştırır; sonra ölçümler belgelere işlenir | [`mainnet-runbook.md`](docs/mainnet-runbook.md#arweave-ana-ağı-koşusu) |
+| **Plonky3-recursion PR #484** | Upstream'de açık (2026-12-23'te bakıldı). Birleşince sürüm, proje sahibinin onayıyla yükseltilir ve birleştirme yeniden ölçülür | [`proof-profiles.md`](docs/proof-profiles.md), L17 |
+| **Oylama sürerken canlı N_e denetimi** | Gelecek çalışma: sözleşme arayüzünü ve protokolü değiştirir, önce sorulur | Karar kaydı, "Oylama sırasında N_e denetimi"; L13 |
+| **Doğrulayıcının e-Devlet anahtarını göstermesi** (bulgu 8) | Sonraya bırakıldı: parmak izi raporda, isteğe bağlı `--edevlet-key` | Karar kaydı, "Bulgu 8"; L14 |
+| **Yaması olmayan beş Dependabot uyarısı** | GitHub'da açık duruyor; yama çıkınca güncellenir | Karar kaydı, "ArLocal uyarıları ve Turbo SDK zinciri"; L24 |
+| Düşük güçlü cihazda ispat süresi | Ölçülmedi (Faz 9'dan Faz 12'ye bırakılmıştı, yapılmadı) | [`METRICS.md`](docs/METRICS.md) |
+| Doğrulayıcının denetim ayrıntıları | Türkçe sayfada da İngilizce ("5 eligible voters") | `crates/verify`, `apps/verifier-web` |
+| Kullanılmayan iki ad | `ADMIN_WEB_PORT` ayarı ve `results.aggregate_proof` sütunu | [`api.md`](docs/api.md), [`database.md`](docs/database.md) |
 
 ## Faz 0 — Sorular, repo iskeleti, güvenlik
 
@@ -313,7 +331,7 @@ verilebilecek, kolay ayrılan işlerdir.
       kullanır. README'ler.
 - Sonraya bırakılanlar:
   - Aday resmi: SHA-256 özeti imzalı bildirgede, resim oylama sunucusundan → Faz 10'un başı (yapıldı).
-  - Doğrulama bağlantısının açtığı sayfa → Faz 11. Düşük güçlü cihazda süre ölçümü → Faz 12.
+  - Doğrulama bağlantısının açtığı sayfa → Faz 11. Düşük güçlü cihazda süre ölçümü → Faz 12 (yapılmadı; "Açık işler").
   - Arayüzlerin görsel incelemesi → son fazda ya da sonrasında.
 
 ## Faz 10 — Yönetim API'si, admin CLI ve panel (bitti)
@@ -688,10 +706,9 @@ kılavuzu `xhigh`, koşular ve raporlar `high`.
 - [x] [`docs/mainnet-runbook.md`](docs/mainnet-runbook.md): bugün çalışan adımlar, iki ispat profili ve iki kural seti için maliyet, durma
   noktaları, hata durumları, bağımsız doğrulama, N_e listesinin kopyaları.
 - [x] Ana ağ komutları zincir kimliği 1 olan yerel bir zincirde denendi; gerçek ana ağda hiçbir şey çalıştırılmadı.
-- [ ] **Açık iş:** uçtan uca bir ana ağ seçimi için beş eksik (kılavuzun son bölümü). Kapatılıp kapatılmayacağı ve ne zaman, proje sahibinin
-  kararıdır.
+- Uçtan uca bir ana ağ seçimi için beş eksik kaldı (yukarıda, "Açık işler").
 
-## Faz 15 — Uçtan uca testler, belgeler, sürüm (sürüyor)
+## Faz 15 — Uçtan uca testler, belgeler, sürüm (bitti; PR #57–#64)
 
 Kararlar karar kaydında ("Faz 15").
 
@@ -720,7 +737,7 @@ Kararlar karar kaydında ("Faz 15").
 
 - [x] `make e2e-arweave-mainnet`: 64 sahte seçmenli tek BabyBear⁴ seçimi; öğeler Arweave ana ağına, sonuç Sepolia'ya.
 - [x] Yüklemeden önce boyut denetimi, gönderimden önce duran bayt sınırı, kredili cüzdanın reddi, yazılı onay.
-- [ ] Koşunun kendisi (proje sahibi çalıştırır) ve ölçümlerinin belgelere işlenmesi.
+- Koşunun kendisi yapılmadı (yukarıda, "Açık işler").
 
 **API ve veritabanı belgeleri** (bitti; PR #61)
 
@@ -728,7 +745,7 @@ Kararlar karar kaydında ("Faz 15").
 - [x] [`docs/api.md`](docs/api.md): genel kurallar, bütün uç noktalar, hata kodları, sınırlar, kim neyi çağırır, portlar.
 - [x] [`docs/database.md`](docs/database.md): eksik göçler, tablolar ve 60 baytlık özetler eklendi; iki ER diyagramı.
 - [x] `scripts/test/api-docs.test.mjs`: belgeler koddan saparsa ve panelin sayfası karşılıksız bir yol isterse CI kalır.
-- [ ] **Açık iş:** doğrulayıcının e-Devlet anahtarının parmak izini göstermesi (bulgu 8, L14) sonraya bırakıldı.
+- Doğrulayıcının e-Devlet anahtarının parmak izini göstermesi (bulgu 8, L14) sonraya bırakıldı.
 
 **Arayüzün görünümü** (bitti; PR #62)
 
@@ -736,7 +753,7 @@ Kararlar karar kaydında ("Faz 15").
 - [x] Seçmen uygulaması, panel, doğrulayıcı, demo ve kurulum sayfası aynı mor renkleri ve işaretleri kullanıyor; koyu tema beşinde de var.
 - [x] Panelin geniş tabloları telefonda sayfayı taşırmıyor, kendi kutusunda kayıyor. Akış, metinler ve güvenlik davranışı değişmedi.
 - [x] `scripts/test/ui-colors.test.mjs`: renk blokları ayrışırsa, karşıtlık yetmezse ya da stil dosyası bir şey yüklerse CI kalır.
-- [ ] **Açık iş (küçük):** doğrulayıcının denetim ayrıntıları Türkçe sayfada da İngilizce ("5 eligible voters").
+- Doğrulayıcının İngilizce denetim ayrıntıları sonraya bırakıldı.
 
 **Mimari, kılavuz ve README** (bitti; PR #63)
 
@@ -747,6 +764,8 @@ Kararlar karar kaydında ("Faz 15").
 - [x] README baştan yazıldı; güvenlik düzeyi ve standart tabloları [`docs/security-levels.md`](docs/security-levels.md)'ye taşındı.
 - [x] Bulgu 7 (L20) ve bulgu 9 (L5) bilinen sınır olarak bırakıldı (proje sahibinin kararı).
 
-**Sıradaki PR'lar**
+**CHANGELOG ve sürüm** (bitti; PR #64)
 
-- [ ] CHANGELOG ve sürüm.
+- [x] [`CHANGELOG.md`](CHANGELOG.md): 0.1.0, ön sürüm. Etiket ve GitHub sürümü, birleştirmeden sonra proje sahibinin onayıyla.
+- [x] Sürüm numarası bütün Rust ve npm paketlerinde, kilit dosyalarında ve `CITATION.cff`'de aynı.
+- [x] Belgelerdeki eskimiş ifadeler düzeltildi; açık işler tek listede (yukarıda).
