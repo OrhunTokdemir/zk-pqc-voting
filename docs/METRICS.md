@@ -332,7 +332,7 @@ Tek makine, tek süreç; 21 tekrarın medyanı (WASM: 11).
   tablosu (`GROUP_RAM_GB`) bu değeri kullanır. Daha küçük gruplar bellek bütçesine göre seçilir.
 - Doğrulayıcının süresinin çoğu grup anahtarını devreden kendisinin türetmesidir (toplayıcıya güvenmemek
   için); ispatları doğrulamak milisaniyeler sürer.
-- Gerçek ağlarla uçtan uca deney raporları (kapanıştan sonuca toplam süre, maliyet) Faz 12 ve 14'te.
+- Uçtan uca koşuların süreleri ve maliyetleri aşağıda: "Faz 12 ölçümleri" (yerel), "Faz 14 ölçümleri" (Sepolia ve turbo-dev).
 - Bu bölümün yerel değerleri tek iş parçacıklıdır: Plonky3'ün çok iş parçacıklı çalışması Faz 8'de açıldı
   (aşağıda "Faz 8 ölçümleri").
 
@@ -430,7 +430,7 @@ gider.
 - 1.024 N_e'de toplu mod, yalnızca olaya göre Osaka'da %27, Amsterdam'da %1,5 pahalıdır (64 N_e'de
   kapanış işleminin sabit maliyeti yüzünden 2–3 kat); karşılığında sıra denetimi, sayı ve SHA-256 zinciri
   zincirde kalır. Tek tek yuva 1.024 N_e'de toplu moddan Osaka'da 14, Amsterdam'da 53 kat pahalıdır.
-- Sepolia'nın canlı durumu üzerindeki tahmin aşağıda, "Faz 14 tahminleri"; gerçek koşular Faz 14'ün 3. PR'ındadır.
+- Sepolia'nın canlı durumu üzerindeki tahmin aşağıda, "Faz 14 tahminleri"; gerçek koşular "Faz 14 ölçümleri — Sepolia ve turbo-dev'de 64 seçmen".
 
 ## Faz 8 ölçümleri — 1.024 oyluk birleştirme ve sahte seçmenlerle uçtan uca oylama (2026-12-14 ve 16)
 
@@ -517,7 +517,7 @@ Faz 2).
 
 - **`simd128` ispatları iki tarayıcıda da 1,4–1,7 kat yavaşlatır;** uygulama `simd128` olmadan derlenir. Argon2id'de
   belirgin bir fark yoktur.
-- PIN'in açılması (Argon2id) masaüstünde ~0,25 s sürer; maliyet düşürülmedi. Düşük güçlü cihazlar Faz 12'de ölçülür.
+- PIN'in açılması (Argon2id) masaüstünde ~0,25 s sürer; maliyet düşürülmedi. Düşük güçlü cihazlarda ölçülmedi.
 - WASM paketi: 4.046.957 bayt, `gzip -9` ile 867.370 bayt. Faz 2'deki paketten (2.186.996 bayt) büyüktür; OHTTP,
   ML-DSA doğrulaması, Argon2id, BIP-39 ve cihaz durumu eklendi.
 - WASM yüklemesi her satırda tek ölçümdür, yalnızca büyüklük sırası verir.
@@ -642,7 +642,7 @@ oyluk ölçümün kapsamı").
   düğümü olmadan "tam denetlenemedi"; başka anahtarla geçersiz) tuttu.
 - **Yeniden sayımın indirmesi:** Arweave'e yazılan 411.417.757 baytın neredeyse tamamı oy öğeleridir (1.014 öğe, öğe başına 5 parça).
   Yerelde (ArLocal, aynı makine) indirme ve doğrulama birlikte saniyeler sürer. Gerçek ağda süre bağlantıya bağlıdır: 100 Mbit/s'de
-  yalnızca indirme ~33 s olur (**tahmin**, ölçülmedi; gerçek ağ ölçümleri Faz 14'te).
+  yalnızca indirme ~33 s olur (**tahmin**, ölçülmedi; BabyBear⁸ gerçek ağda koşulmadı).
 - **Birleştiricinin yeniden sayımı ve yönetimin imza öncesi yeniden sayımı ayrı zamanlanmadı:** ikisi de "kapanıştan yayına" süresinin
   içindedir; günlükleri süre yazmaz. Bu süreyi ArLocal'a yükleme belirler.
 - **ArLocal'a yükleme bu koşunun darboğazıdır:** yazıcı her oy öğesini ayrı bir paket olarak gönderir ve ardından ArLocal'a bir blok

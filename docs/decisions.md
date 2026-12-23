@@ -3197,3 +3197,21 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   düzeyi ve standart tabloları değiştirilmeden `docs/security-levels.md`'ye taşındı,
   `SECURITY.md`, `proof-profiles.md` ve `TESTS.md`'deki bağlantılar düzeltildi. Eski kararlardaki "README" sözleri bu tabloları anlatır.
 - **Belgelerin koddan sapmasını yakalayan ek test:** önerildi, **eklenmedi**.
+
+### Sürüm — karar (kullanıcı, 2026-12-23)
+| Soru | Seçenekler | Karar |
+|---|---|---|
+| Sürüm numarası | 0.1.0 ön sürüm (önerilen) · 0.1.0 normal · 1.0.0 | **0.1.0**, GitHub'da ön sürüm (pre-release): denetlenmemiş araştırma kodudur |
+| Arweave ana ağı koşusu | sonraya (önerilen) · sürümden önce · yapıldı | **Sonraya kalır**, sürüm onu beklemez |
+| Yaması olmayan beş Dependabot uyarısı | açık kalsın (önerilen) · gerekçesiyle kapatılsın | **Açık kalır:** yama çıkınca Dependabot haber verir; kapatılan uyarı kendiliğinden geri açılmaz |
+| Doğrulayıcının İngilizce ayrıntıları | sonraya (önerilen) · bu sürümde | **Sonraya kalır** |
+
+- Etiket (`v0.1.0`) ve GitHub sürümü, PR birleştikten ve `main`'in `ci`, `guard`, `e2e` koşuları geçtikten sonra proje sahibinin onayıyla oluşturulur.
+
+### Sürüm — teknik (2026-12-23)
+- **Numara:** 22 Rust paketi (çalışma alanının ortak sürümü), 7 `package.json` ve iki npm kilit dosyası zaten 0.1.0'dı; yalnızca `CITATION.cff`'ye
+  sürüm ve tarih eklendi. Yazar listesi değişmedi.
+- **Düzeltilen ifadeler:** `CITATION.cff`'nin özeti "eliptik eğri yok" diyordu, oysa hibrit anahtar değişiminde ve dış hesaplarda vardır; artık "eliptik
+  eğriye güvenmeden". `SECURITY.md` L30 1.024'ü sistemin üst sınırı gibi yazıyordu; bu, denenen en büyük sayıdır.
+- **Bulunan boşluk:** düşük güçlü cihazda ispat süresi Faz 9'da Faz 12'ye bırakılmış, ama ölçülmemişti. `METRICS.md` artık bunu söylüyor.
+- **Açık işler** artık yalnızca `PROGRESS.md`'nin başındaki listededir.
