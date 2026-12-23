@@ -1,9 +1,20 @@
 # Veritabanı şeması
 
-Kaynak: [`crates/db/migrations/voting/`](../crates/db/migrations/voting/) (0001 temel şema, 0002 oylama
-sunucusu, 0003 Arweave yayını ve sonuç, 0004 aday resimleri, 0005 hazırlığın erken bitişi, 0006 yönetim),
-[`crates/db/migrations/edevlet/`](../crates/db/migrations/edevlet/).
-Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
+Kaynak göç dosyalarıdır (migrations); çelişki olursa onlar geçerlidir. Tablo ve sütun adlarıyla diyagramlardaki alanlar ve yabancı anahtarlar
+göçlerle karşılaştırılır (`scripts/test/api-docs.test.mjs`); açıklamalar bu testin dışındadır.
+
+| Göç | [`voting/`](../crates/db/migrations/voting/) | [`edevlet/`](../crates/db/migrations/edevlet/) |
+|---|---|---|
+| 0001 | temel şema | temel şema |
+| 0002 | oylama sunucusu: takvim, oylama ağacı, karar bildirimi | oturumlar kaldırıldı, `elections` |
+| 0003 | Arweave yayını ve sonuç; `groups` kaldırıldı | hazırlığın erken bitişi |
+| 0004 | aday resimleri | BabyBear⁸ |
+| 0005 | hazırlığın erken bitişi | |
+| 0006 | yönetim: giriş bağlantıları, taslaklar | |
+| 0007 | ara katman ispatları | |
+| 0008 | BabyBear⁸ | |
+| 0009 | harcamalar | |
+| 0010 | Sepolia harcama sınırı | |
 
 ## Genel yapı
 
@@ -16,10 +27,10 @@ Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
   (`crates/db/tests/access.rs`).
 - **Gizlilik:** zaman damgası yalnızca yönetim tablolarında (`audit_log`, `admin_login_links`, `admin_sessions`,
   `election_drafts`, `wallets`; seçmenle ilgisiz).
-  Hiçbir tabloda IP, user-agent ya da kimlik sütunu yok (`voting`). Oylar zamana göre değil sıra
+  `voting`'in hiçbir tablosunda IP, user-agent ya da kimlik sütunu yok. Oylar zamana göre değil sıra
   numarasına (`seq`) göre sıralanır.
-- **Kodlamalar:** oylama_id 28 bayt; özetler (C_e, N_e, K, kökler) 32 bayt; imzalı nesneler kanonik
-  postcard `bytea`.
+- **Kodlamalar:** oylama_id 28 bayt; imzalı nesneler kanonik postcard `bytea`. C_e, N_e, ağaç yaprakları ve fiş taahhüdü
+  BabyBear⁴ oylamasında 32, BabyBear⁸ oylamasında 60 bayttır (aşağıda "32/60"). SHA-256 özetleri her zaman 32 bayttır.
 - **Durum alanları** `text + CHECK`. Değerler `crates/api` enum adlarıyla aynıdır; bir birim test bunu
   denetler.
 - **Şema (schema):** servisler `VOTING_DB_SCHEMA` / `EDEVLET_DB_SCHEMA` şemasında çalışır (varsayılan
@@ -28,18 +39,97 @@ Bu belge özettir. Çelişki olursa göç dosyaları geçerlidir.
 
 ## `voting` veritabanı
 
+Diyagram anahtarları ve ilişkileri gösterir (PK: birincil, FK: yabancı, UK: benzersiz anahtar); bütün sütunlar aşağıdaki tablolardadır.
+
 ```mermaid
 erDiagram
     elections ||--o{ candidates : "adaylar"
     elections ||--o{ commitments : "taahhütler (C_e)"
     elections ||--o{ ballots : "oylar (N_e)"
-    elections ||--o{ arweave_items : "Arweave'e yüklenen öğeler"
+    elections ||--o| voting_trees : "dondurulan oylama ağacı"
+    elections ||--o{ arweave_items : "Arweave öğeleri"
     elections ||--o| results : "sonuç"
     elections ||--o{ poll_responses : "anket"
-    elections ||--o| voting_trees : "dondurulan oylama ağacı"
+    elections ||--o{ chain_transactions : "Ethereum işlemleri"
+    elections ||--o| spending_limits : "Sepolia sınırı"
+    election_drafts ||--o{ election_draft_images : "taslağın resimleri"
+
+    elections {
+        bytea election_id PK
+        text phase
+        bytea manifest
+    }
+    candidates {
+        bytea election_id PK, FK
+        integer idx PK
+    }
+    commitments {
+        bigint id PK
+        bytea election_id FK
+        bytea commitment
+        text state
+    }
+    ballots {
+        bigint seq PK
+        bytea election_id FK
+        bytea nullifier
+        integer vote
+        text state
+    }
+    voting_trees {
+        bytea election_id PK, FK
+    }
+    arweave_items {
+        bigint id PK
+        bytea election_id FK
+        text kind
+    }
+    results {
+        bytea election_id PK, FK
+    }
+    poll_responses {
+        bytea election_id PK, FK
+        bytea nullifier PK
+    }
+    chain_transactions {
+        bigint id PK
+        bytea election_id FK
+        bytea tx_hash UK
+    }
+    spending_limits {
+        bytea election_id PK, FK
+    }
+    election_drafts {
+        bytea election_id PK
+    }
+    election_draft_images {
+        bytea election_id PK, FK
+        integer number PK
+    }
+    jobs {
+        bigint id PK
+        text kind
+        jsonb payload
+    }
+    admin_login_links {
+        bytea token_hash PK
+    }
+    admin_sessions {
+        bytea token_hash PK
+    }
+    audit_log {
+        bigint id PK
+        bytea election_id
+    }
+    wallets {
+        text role PK
+        text chain PK
+        text profile PK
+    }
 ```
 
-`jobs`, `admin_login_links`, `admin_sessions`, `election_drafts`, `audit_log` ve `wallets` bağımsız tablolardır.
+`jobs`, `admin_login_links`, `admin_sessions`, `audit_log` ve `wallets`'ın yabancı anahtarı yoktur. `jobs` satırları `payload` ile, `audit_log` ve
+`election_drafts` aynı `election_id` ile oylamaya bağlanır; taslak yayımlanmadan `elections`'ta satırı olmaz.
 
 ### elections
 | Alan | Tür | Not |
@@ -48,7 +138,7 @@ erDiagram
 | `manifest` | bytea | admin imzalı bildirge; yayından sonra değişmez |
 | `phase` | text | `registration` → `preparation` → `voting` → `counting` → `final` |
 | `eligibility_root` | bytea? | e-Devlet imzalı uygunluk kökü (kayıt kesiminden sonra) |
-| `eligibility_leaves` | bytea? | uygunluk yaprakları, 32'şer bayt, sıralı, dolgusuz; kökle birlikte yazılır |
+| `eligibility_leaves` | bytea? | uygunluk yaprakları, 32/60'ar bayt, sıralı, dolgusuz; kökle birlikte yazılır |
 | `voting_root` | bytea? | admin imzalı oylama kökü (ağaç dondurulunca) |
 | `registration_cutoff`, `preparation_start`, `preparation_end`, `voting_start`, `voting_end` | bigint | bildirgenin açık takvimi (Unix saniye; göç 0002); seçmen eylemi zamanı değil |
 | `preparation_end_signed` | bytea? | yönetimin imzaladığı erken bitiş (`PreparationEnd`); varsa taahhüt alımı ve dondurma ona göredir (göç 0005) |
@@ -59,7 +149,7 @@ erDiagram
 |---|---|---|
 | `election_id` | bytea | birincil anahtar |
 | `draft` | bytea | admin'in imzalayacağı imzasız kök (kanonik `VotingRoot`) |
-| `leaves` | bytea | kabul edilen C_e'ler, ağaç sırasıyla, 32'şer bayt, dolgusuz |
+| `leaves` | bytea | kabul edilen C_e'ler, ağaç sırasıyla, 32/60'ar bayt, dolgusuz |
 
 Hazırlık bitip bekleyen taahhüt kalmayınca bir kez yazılır, değişmez (göç 0002).
 
@@ -76,7 +166,7 @@ Hazırlık bitip bekleyen taahhüt kalmayınca bir kez yazılır, değişmez (g�
 |---|---|---|
 | `id` | bigint | otomatik |
 | `election_id` | bytea | |
-| `commitment` | bytea (32) | C_e |
+| `commitment` | bytea (32/60) | C_e |
 | `permit` | bytea | e-Devlet imzalı izin (oylama_id, C_e) |
 | `proof` | bytea? | 1. ispat; yayımlanmaz, yalnızca denetim kurumu görür |
 | `state` | text | `pending` / `accepted` / `rejected` |
@@ -90,7 +180,7 @@ Tekrarlar ve geçersizler `pending`/`rejected` olarak yanında durabilir.
 |---|---|---|
 | `seq` | bigint | sıra numarası; zaman yerine kullanılır, sistem dışına verilmez |
 | `election_id` | bytea | |
-| `nullifier` | bytea (32) | N_e |
+| `nullifier` | bytea (32/60) | N_e |
 | `vote` | int 0–255 | bildirgedeki seçenek sırası |
 | `proof` | bytea? | 2. ispat; reddedilenlerinki kapanışta silinir |
 | `state` | text | `pending` → `verified` → `stored` → `grouped` → `final`, ya da `rejected` |
@@ -104,25 +194,25 @@ bir kez sayılır. Geçersiz bir oy N_e'yi tüketmez. Sayılan oyun ispatı geç
 **Karar bildirimi:** bir taahhüt ya da oy `pending`'den çıkınca `NOTIFY zkv_decided_<şema>`
 (`commitments:<id>` / `ballots:<seq>`) gönderilir; oylama sunucusu bekleyen isteği böyle uyandırır.
 
-### arweave_items (göç 0003)
+### arweave_items
 | Alan | Tür | Not |
 |---|---|---|
 | `id` | bigint | yükleme işinin başvurduğu satır (`arweave_upload {"item": id}`) |
 | `election_id` | bytea | |
 | `kind` | text | `manifest`, `eligibility-tree`, `preparation-end` (göç 0005), `voting-tree`, `ballot-proof`, `ballot-list`, `layer-proof` (göç 0007), `aggregate-proof` |
-| `proof_id` | bytea (32)? | yalnızca `ballot-proof`'ta: N_e (`Proof-Id` etiketi) |
+| `proof_id` | bytea (32/60)? | yalnızca `ballot-proof`'ta: N_e (`Proof-Id` etiketi) |
 | `layer` | text? | yalnızca `layer-proof`'ta: ispatın birleştirmedeki yeri, `kat-sıra` (`Layer` etiketi; göç 0007) |
 | `payload` | bytea? | kanonik baytlar; yüklendikten sonra boşaltılabilir |
 | `sha256` | bytea (32) | `payload`'un özeti; yüklemeden sonra da kalır |
-| `index_id`, `chunk_ids` | text, text[]? | yüklenen index ve parça veri öğelerinin kimlikleri; birlikte yazılır |
+| `index_id`, `chunk_ids` | text?, text[]? | yüklenen index ve parça veri öğelerinin kimlikleri; birlikte yazılır |
+| `uploaded_bytes`, `credits_winc` | bigint?, numeric? | yüklenen bayt ve harcanan Turbo kredisi (winc); birlikte yazılır, göç 0009'dan önce yüklenenlerde boş |
 
 **Tekillik:** `(election_id, kind, proof_id, layer) NULLS NOT DISTINCT`: oylama başına bir bildirge, ağaç, liste
 ve birleşik ispat; N_e başına bir oy ispatı; yer başına bir ara katman ispatı. Oy ispatları kapanışta N_e sırasıyla eklenir; ne satır
 numarası ne yükleme sırası oy verme sırasını izler. Baytları Rust (oylama sunucusu, birleştirici) yazar;
 arweave-writer yalnızca böler, imzalar, yükler ve kimlikleri kaydeder. Biçim: `crates/api/src/publication.rs`.
 
-Göç 0003 hiç kullanılmamış `groups` tablosunu kaldırdı: birleştirme tek bir `aggregate` işidir; grup ve
-birleştirme ispatları oylamanın sonuç klasörüne yazılır.
+Birleştirme tek bir `aggregate` işidir; grup ve birleştirme ispatları oylamanın sonuç klasörüne yazılır.
 
 ### results
 | Alan | Tür | Not |
@@ -130,16 +220,21 @@ birleştirme ispatları oylamanın sonuç klasörüne yazılır.
 | `election_id` | bytea | birincil anahtar |
 | `tally` | int[] | seçenek başına oy (boş oy sonda) |
 | `eligible`, `commitments`, `valid_ballots` | int | sayılar |
-| `receipt_commitment` | bytea (32) | bütün fiş yapraklarının taahhüdü |
-| `aggregate_proof`, `signed_result` | bytea? | birleşik ispat (hiç oy yoksa boş), admin imzalı sonuç |
+| `receipt_commitment` | bytea (32/60) | bütün fiş yapraklarının taahhüdü |
+| `aggregate_proof` | bytea? | kullanılmıyor: hiçbir program yazmaz ya da okumaz |
+| `signed_result` | bytea? | admin imzalı sonuç |
 | `chain_done` | bool | `chain_write` işi paketi Ethereum'a yazınca `true` (göç 0003) |
 
 Birleştirici imzasız sonucu yazar; admin imzası `POST /v1/elections/{id}/result` ile gelir; zincire yazım ve
 bütün Arweave öğeleri bitince oylama `final` olur.
 
 ### poll_responses
-`(election_id, nullifier)` birincil anahtar, `answer` = `confirm` / `dispute`. N_e başına bir yanıt;
-IP ve zaman yok. Yalnızca anket ispatı doğrulanmış, sayılmış N_e'lerin ilk yanıtı yazılır; ispat saklanmaz
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id`, `nullifier` | bytea, bytea (32/60) | birincil anahtar: N_e başına bir yanıt |
+| `answer` | text | `confirm` / `dispute` |
+
+Yalnızca anket ispatı doğrulanmış, sayılmış N_e'lerin ilk yanıtı yazılır; ispat, IP ve zaman saklanmaz
 (karar kaydı, "Anket — teknik").
 
 ### jobs (iş kuyruğu)
@@ -156,24 +251,90 @@ IP ve zaman yok. Yalnızca anket ispatı doğrulanmış, sayılmış N_e'lerin i
 `NOTIFY zkv_jobs_<şema>` gönderilir. Ayrıntı: [`crates/db/src/queue.rs`](../crates/db/src/queue.rs).
 arweave-writer (Node) aynı adımları izler: `services/arweave-writer/src/queue.mjs`.
 
-### Harcamalar (göç 0009 ve 0010)
-- `chain_transactions`: oylamanın Ethereum işlemleri: ağ, tür, gas, etkin gas fiyatı, ücret (wei).
-- `spending_limits`: oylamanın Sepolia'da harcayabileceği toplam: `election_id`, `limit_wei`, `needed_wei?` (yalnızca yazım sınırda
-  beklerken: kalan yazımların tahmini). Satır, yazım Sepolia'ya ulaşınca oluşur. Zaman yoktur; onayın zamanı `audit_log`'dadır.
+### chain_transactions
+Oylamanın Ethereum işlemleri ve maliyetleri (göç 0009).
 
-### Yönetim tabloları (seçmenle ilgisiz; göç 0001 ve 0006)
-- `admin_login_links`: CLI'ın girişiyle verilen tek kullanımlık belirteç: `token_hash` (SHA-256; belirteç
-  saklanmaz), `admin_key`, `expires_at`. Oturum açılınca satır silinir.
-- `admin_sessions`: `token_hash` (belirtecin SHA-256'sı; belirteç saklanmaz), `admin_key` (admin açık
-  anahtarının SHA-256'sı), `created_at`, `expires_at`, `last_used_at` (boşta kalma süresi).
-- `election_drafts`: panelde hazırlanan, henüz imzalanmamış bildirge: `election_id`, `manifest` (kanonik baytlar,
-  imzasız), `created_by`, `created_at`; resimleri `election_draft_images`'ta. Yayımlanınca `elections`'ta aynı
-  kimlikli satır olur.
-- `audit_log`: `id`, `at`, `actor` (admin anahtar özeti ya da sistem için boş), `action` (13 sabit sözcükten biri,
-  [`crates/db/src/audit.rs`](../crates/db/src/audit.rs)), `election_id?`, `detail` (jsonb). İmzalar ve evre geçişleri,
-  kaydettikleri değişiklikle aynı veritabanı işleminde yazılır.
-- `wallets`: `(role, chain, profile)` birincil anahtar, `address`, `balance`, `credit`, `updated_at`.
-  Yalnızca açık bilgi; hiçbir anahtar tutulmaz.
+| Alan | Tür | Not |
+|---|---|---|
+| `id` | bigint | |
+| `election_id` | bytea | |
+| `profile` | text | `anvil`, `sepolia`, `mainnet` |
+| `kind` | text | işlemin türü, ör. `register`, `sstore2_write`, `nullifiers_record` |
+| `tx_hash` | bytea (32), benzersiz | |
+| `gas_used` | bigint | |
+| `gas_price_wei` | numeric | etkin gas fiyatı |
+| `fee_wei` | numeric | `gas_used × gas_price_wei` (CHECK) |
+
+### spending_limits
+Oylamanın Sepolia'da harcayabileceği toplam (göç 0010). Satır, yazım Sepolia'ya ulaşınca oluşur. Zaman yoktur; onayın zamanı
+`audit_log`'dadır.
+
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id` | bytea | birincil anahtar |
+| `limit_wei` | numeric | izin verilen toplam |
+| `needed_wei` | numeric? | yalnızca yazım sınırda beklerken: kalan yazımların tahmini |
+
+### Yönetim tabloları
+
+Seçmenle ilgisizdir (göç 0001 ve 0006). Belirteçlerin (token) kendisi saklanmaz, yalnızca SHA-256'ları.
+
+### admin_login_links
+| Alan | Tür | Not |
+|---|---|---|
+| `token_hash` | bytea (32) | birincil anahtar; girişle verilen tek kullanımlık belirtecin özeti |
+| `admin_key` | bytea (32) | yönetimin açık anahtarının SHA-256'sı |
+| `expires_at` | timestamptz | |
+
+Oturum açılınca satır silinir.
+
+### admin_sessions
+| Alan | Tür | Not |
+|---|---|---|
+| `token_hash` | bytea (32) | birincil anahtar |
+| `admin_key` | bytea (32) | yönetimin açık anahtarının SHA-256'sı |
+| `created_at`, `expires_at` | timestamptz | |
+| `last_used_at` | timestamptz | boşta kalma süresi için |
+
+### election_drafts
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id` | bytea (28) | birincil anahtar |
+| `manifest` | bytea | henüz imzalanmamış bildirge (kanonik baytlar) |
+| `created_by` | bytea (32) | yönetimin açık anahtarının SHA-256'sı |
+| `created_at` | timestamptz | |
+
+Yayımlanınca `elections`'ta aynı kimlikli satır olur.
+
+### election_draft_images
+| Alan | Tür | Not |
+|---|---|---|
+| `election_id`, `number` | bytea, int > 0 | birincil anahtar; `number` adayın numarası |
+| `image` | bytea (en çok 100.000) | JPEG ya da PNG |
+
+Taslak silinince resimleri de silinir (`ON DELETE CASCADE`).
+
+### audit_log
+| Alan | Tür | Not |
+|---|---|---|
+| `id` | bigint | |
+| `at` | timestamptz | |
+| `actor` | bytea (32)? | yönetim anahtarının özeti; sistemin yaptığı işte boş |
+| `action` | text | 13 sabit sözcükten biri ([`crates/db/src/audit.rs`](../crates/db/src/audit.rs)) |
+| `election_id` | bytea (28)? | |
+| `detail` | jsonb | |
+
+İmzalar ve evre geçişleri, kaydettikleri değişiklikle aynı veritabanı işleminde yazılır.
+
+### wallets
+| Alan | Tür | Not |
+|---|---|---|
+| `role`, `chain`, `profile` | text | birincil anahtar: kim, hangi zincir (`ethereum`, `solana`, `arweave`), hangi ağ |
+| `address` | text | açık adres |
+| `balance`, `credit` | numeric? | en küçük birimle bakiye ve Turbo kredisi |
+| `updated_at` | timestamptz | |
+
+Yalnızca açık bilgi; hiçbir anahtar tutulmaz.
 
 ## `edevlet` veritabanı
 
@@ -182,6 +343,34 @@ erDiagram
     credentials ||--o{ registrations : "K kayıtları"
     elections ||--o| eligibility_trees : "kesimde kurulan ağaç"
     eligibility_trees ||--o{ approvals : "verilen izinler"
+
+    credentials {
+        text identity PK
+        text password_hash
+        date birth_date
+        smallint province
+    }
+    registrations {
+        bigint id PK
+        text identity FK
+        bytea registration_key UK
+        bytea registration_key_wide UK
+        boolean revoked
+    }
+    elections {
+        bytea election_id PK
+        bytea signed_manifest
+    }
+    eligibility_trees {
+        bytea election_id PK, FK
+        bytea signed_root
+        bytea leaves
+    }
+    approvals {
+        bytea election_id PK, FK
+        bytea commitment PK
+        bytea permit
+    }
 ```
 
 `registrations` ile `eligibility_trees` arasında yabancı anahtar yok. Ağaç, kesim anında kayıtlardan
@@ -199,7 +388,8 @@ hesaplanır.
 |---|---|---|
 | `id` | bigint | |
 | `identity` | text | → credentials |
-| `registration_key` | bytea (32), benzersiz | K; bir K asla iki kez kaydedilemez |
+| `registration_key` | bytea (32), benzersiz | BabyBear⁴ profilinin K'si; bir K asla iki kez kaydedilemez |
+| `registration_key_wide` | bytea (60)?, benzersiz | BabyBear⁸ profilinin K'si (göç 0004); aynı sırdan türer, ikisi birlikte kaydedilir. Göçten önceki kayıtta boştur, o kayıt BabyBear⁸ oylamasının ağacına girmez |
 | `revoked` | bool | yeni K kaydedilince eskisi iptal edilir |
 
 **Tekillik:** kimlik başına tek etkin K (`WHERE NOT revoked`).
@@ -210,12 +400,12 @@ hesaplanır.
 | `election_id` | bytea (28) | birincil anahtar |
 | `signed_root` | bytea | e-Devlet imzalı kök (kök, oylama_id, yaprak sayısı, derinlik) |
 | `leaf_count`, `tree_depth` | int, 1–16 | `leaf_count ≤ 2^tree_depth` |
-| `leaves` | bytea | sıralı H(K, oylama_id) yaprakları, 32 bayt × `leaf_count` |
+| `leaves` | bytea | sıralı H(K, oylama_id) yaprakları, 32/60 bayt × `leaf_count` |
 
 ### approvals
 | Alan | Tür | Not |
 |---|---|---|
-| `election_id`, `commitment` | bytea, bytea (32) | birincil anahtar |
+| `election_id`, `commitment` | bytea, bytea (32/60) | birincil anahtar |
 | `permit` | bytea | imzalı izin; aynı C_e'ye aynı imza döner |
 
 Kimlik, IP ve zaman yok: e-Devlet hangi C_e'yi onayladığını bilir, kime ait olduğunu bilmez.
