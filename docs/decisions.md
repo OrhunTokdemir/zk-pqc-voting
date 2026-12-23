@@ -3082,7 +3082,7 @@ kuyruğu, taslak uçları, imza panelinin bir bölümü). Oy sahteciliğine, çi
 | 8 | düşük | Bağımsız doğrulayıcı yalnızca yönetimin anahtarını sabitler; e-Devlet'inkini imzalı bildirgeden alır ve parmak izini göstermez. Yönetim kendi anahtarını e-Devlet diye yazarsa doğrulayıcı fark etmez (seçmen cihazları reddeder) | Parmak izini göstermek ve isteğe bağlı bir `--edevlet-key` |
 | 9 | orta | Seçmen uygulaması oylama ağacını oy vermeden hemen önce doğrudan oylama sunucusundan indirir (IP görünür), oyu 0–10 s sonra aktarıcıdan gönderir. Az kişi oy verirken ele geçirilmiş bir sunucu ikisini zamanla eşleştirebilir; e-Devlet'te uygunluk ağacı ile izin isteği arasında aynı bağ vardır (IP ↔ C_e) | Ağacı oy vermeden çok önce indirip saklamak ya da sunucudan bağımsız bir yerden (Arweave) almak; içerik zaten imzayla denetlenir |
 
-- Üçünün düzeltmesi de davranışı değiştirir; şimdilik bilinen sınır olarak yazıldı (`SECURITY.md` L20, L14, L5), düzeltilip düzeltilmeyeceği proje sahibine soruldu.
+- Üçünün düzeltmesi de davranışı değiştirir; şimdilik bilinen sınır olarak yazıldı (`SECURITY.md` L20, L14, L5), düzeltilip düzeltilmeyeceği proje sahibine soruldu (cevap: aşağıda, "Bulgu 7 ve 9").
 - **Belgenin biçimi:** her önlemin dayanağı yazılı (T: test dosyası, K: koddan okundu); sınırlar L1–L30 diye numaralı, raporlarda bu
   numaralarla anılabilir.
 - **Düzeltilen yanlış ifadeler:** ana ağ kılavuzundaki "her oy ücretlidir" (Arweave) ve `METRICS.md`'deki koşulsuz "zamanlama yok".
@@ -3152,7 +3152,7 @@ Karar: "Ana ağ denemesi — soru". Koşu kodu hazır; **koşunun kendisi henüz
 ### Bulgu 8 (doğrulayıcı ve e-Devlet anahtarı) — karar (2026-12-23)
 - **Karar (proje sahibi):** şimdi düzeltilmez, çünkü bu deneysel koddur; bilinen sınır (L14) olarak kalır.
 - **Geliştirilirse:** doğrulayıcı e-Devlet anahtarının parmak izini raporda gösterir; isteğe bağlı `--edevlet-key` ile sabitlenebilir.
-- Bulgu 7 ve 9'un cevabı bekleniyor.
+- Bulgu 7 ve 9: aşağıda, "Bulgu 7 ve 9".
 
 ### Arayüzün görünümü — karar (2026-12-23)
 Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve yeni ekranlar ayrı ayrı onaylandı.
@@ -3177,3 +3177,23 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
 - **Karşıtlık:** yazı taşıyan çiftler en az 4,5 : 1, alan kenarları en az 3 : 1 (WCAG 2.2), iki temada; aynı test hesaplar.
 - **Denendi:** tarayıcı testleri iki genişlikte ve iki temada görüntü alınarak çalıştırıldı. Önce panelin 11 telefon görüntüsü taşıyordu
   (en çok 78 piksel), şimdi hiçbiri taşmıyor.
+
+### Bulgu 7 ve 9 — karar (kullanıcı, 2026-12-23)
+- **Bulgu 9 (L5; oylama ağacı oydan hemen önce doğrudan indiriliyor).** Seçenekler: belgelerden önce ayrı bir PR'da düzeltmek
+  (ağaç liste açılınca indirilip saklanır; bağ zayıflar, kapanmaz; önerilen) · bilinen sınır kalsın. **Karar: bilinen sınır kalır.** Mimari belgesi bağı açıkça yazar.
+- Bağ yalnızca ağaçta değildir: oylama listesi (uygulama açılınca) ve aday resimleri (oylama açılınca) da oylama sunucusundan doğrudan
+  indirilir. Ağaç isteği, aynı N_e'yi taşıyan iki aktarıcı isteğinin arasındadır.
+- **Bulgu 7 (L20; beş servis tek veritabanı rolü).** Seçenekler: bilinen sınır kalsın (önerilen) · yalnızca
+  `arweave-writer` ayrılsın · beş servis de ayrılsın. **Karar: bilinen sınır kalır.**
+
+### Mimari, kılavuz, ekranlar, README — karar (kullanıcı, 2026-12-23)
+- **Kılavuzun okuru:** dördü de (seçmen, yönetici, doğrulayan, kuran kişi). İki belgenin içindekiler listesi yazılmadan önce onaylandı.
+- **Ekranlar:** 16 seçmen ekranı aynı adlarla yenilendi, 10 ekran eklendi. Panelin üç görüntüsü, testin zararlı metin denemeleri yerine sade
+  uydurma verilerle çekildi. 256 renge indirilen 26 dosya, eski 16'sından küçüktür.
+- **Mermaid denetimi:** seçenekler: npm'den sabit sürümü geçici klasöre kurup yerel tarayıcıda çizmek (önerilen) · projeye geliştirme
+  bağımlılığı · yalnızca GitHub'da bakmak. **Karar: geçici klasör** (Mermaid 13.0.0, MIT). Projeye bağımlılık eklenmedi, diyagramlar dışarı gönderilmedi. GitHub'ın kullandığı sürüm farklı
+  olabilir; bu yüzden yalnızca temel söz dizimi kullanıldı.
+- **README:** seçenekler: tabloları taşımak (önerilen) · tablolar kalsın. **Karar: README baştan yazılsın**, çünkü proje çok gelişti. Güvenlik
+  düzeyi ve standart tabloları değiştirilmeden `docs/security-levels.md`'ye taşındı,
+  `SECURITY.md`, `proof-profiles.md` ve `TESTS.md`'deki bağlantılar düzeltildi. Eski kararlardaki "README" sözleri bu tabloları anlatır.
+- **Belgelerin koddan sapmasını yakalayan ek test:** önerildi, **eklenmedi**.

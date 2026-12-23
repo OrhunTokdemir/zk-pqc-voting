@@ -3,7 +3,7 @@
 > ⚠️ **Denetlenmemiş araştırma kodu. Gerçek bir seçimde kullanmayın.**
 
 Bu belge neyin korunduğunu, kime karşı korunduğunu, nasıl korunduğunu ve **neyin korunmadığını** anlatır. Bit değerleri ve uyulan
-standartlar [`README.md`](../README.md)'dedir ("Güvenlik düzeyleri", "Uyulan standartlar"); burada yinelenmez.
+standartlar [`security-levels.md`](security-levels.md)'dedir; burada yinelenmez.
 
 **İçindekiler:** [Açık bildirmek](#açık-bildirmek) · [1. Dayanak](#1-bu-belgenin-dayanağı) · [2. Korunan değerler](#2-korunan-değerler) ·
 [3. Kim neyi görür](#3-kim-neyi-görür) · [4. Tehditler](#4-saldırganlar-ve-tehditler) · [5. Bilinen sınırlar](#5-bilinen-sınırlar) ·
@@ -25,7 +25,7 @@ Tablolardaki her önlemin dayanağı yazılıdır:
 - **K**: kod okunarak doğrulandı, o davranışa özel bir test gösterilmiyor.
 
 İspatların sıfır bilgi (zero-knowledge) ve sağlamlık (soundness) özellikleri testle gösterilemez. Bunlar Plonky3'ün hiding FRI'sine,
-hash'lerin güvenliğine ve README'deki parametre hesabına dayanır.
+hash'lerin güvenliğine ve [`security-levels.md`](security-levels.md)'deki parametre hesabına dayanır.
 
 ## 2. Korunan değerler
 
@@ -150,7 +150,7 @@ bağlar (L4); **oylama sunucusu tek başına** zamana bakarak tahmin edebilir (L
 ### 4.10 Kuantum bilgisayar
 
 İmzalar ML-DSA-65 (FIPS 204), anahtar değişimi hibrit ML-KEM-768 (FIPS 203), ispatlar hash tabanlıdır; protokol eliptik eğriye
-güvenmez. Klasik kalan parçalar L23'de, ispatların yarılanmış kuantum bitleri README'dedir (BabyBear⁴ oy ispatı ~51, birleşik ispat ~45,
+güvenmez. Klasik kalan parçalar L23'de, ispatların yarılanmış kuantum bitleri [`security-levels.md`](security-levels.md)'dedir (BabyBear⁴ oy ispatı ~51, birleşik ispat ~45,
 BabyBear⁸ ~65 kanıtlanabilir).
 
 ## 5. Bilinen sınırlar

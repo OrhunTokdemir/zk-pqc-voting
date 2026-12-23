@@ -738,7 +738,15 @@ Kararlar karar kaydında ("Faz 15").
 - [x] `scripts/test/ui-colors.test.mjs`: renk blokları ayrışırsa, karşıtlık yetmezse ya da stil dosyası bir şey yüklerse CI kalır.
 - [ ] **Açık iş (küçük):** doğrulayıcının denetim ayrıntıları Türkçe sayfada da İngilizce ("5 eligible voters").
 
+**Mimari, kılavuz ve README** (bitti; PR #63)
+
+- [x] [`docs/architecture.md`](docs/architecture.md): bileşenler, aktörler, güven sınırları, veriler, aşamalar, yedi akış, iki profil, işler, kod
+      haritası; 13 Mermaid diyagramı, hepsi çizilerek denetlendi.
+- [x] [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md): seçmen, yönetici, doğrulayan ve kuran kişi için adım adım kullanım.
+- [x] [`docs/screens`](docs/screens/README.md): 16 görüntü yeni görünümle yenilendi; anket, panel, doğrulayıcı, demo ve kurulumdan 10 yeni ekran.
+- [x] README baştan yazıldı; güvenlik düzeyi ve standart tabloları [`docs/security-levels.md`](docs/security-levels.md)'ye taşındı.
+- [x] Bulgu 7 (L20) ve bulgu 9 (L5) bilinen sınır olarak bırakıldı (proje sahibinin kararı).
+
 **Sıradaki PR'lar**
 
-- [ ] `docs/architecture.md`, akışlar, `USER_GUIDE.md`, README.
 - [ ] CHANGELOG ve sürüm.
