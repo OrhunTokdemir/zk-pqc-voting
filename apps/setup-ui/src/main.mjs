@@ -20,8 +20,8 @@ function arg(args, name) {
 
 export async function main(args, { env = process.env, out = console.log } = {}) {
   const root = resolve(arg(args, '--root') ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../..'));
-  // The CI and end-to-end layers are never written; there is nothing to set up there.
-  if (layer(env).locked) throw new EnvFileError('setup-ui: not under CI or the end-to-end layer');
+  // Only the plain .env layer is written; there is nothing to set up in the others.
+  if (!layer(env).writable) throw new EnvFileError('setup-ui: not under CI, the end-to-end or a demo layer');
   const port = Number(arg(args, '--port') ?? loadConfig({ root, env }).values.get('SETUP_UI_PORT') ?? 8790);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new EnvFileError('SETUP_UI_PORT: not a port');
 

@@ -280,7 +280,91 @@
       "files": {
         ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n"
       },
-      "error": "ZKV_CONFIG: unknown layer (only 'e2e' is defined)"
+      "error": "ZKV_CONFIG: unknown layer ('e2e' or one of the demo's)"
+    },
+    {
+      "name": "demo layer: Sepolia and ArLocal, whatever .env says",
+      "ci": false,
+      "zkvConfig": "demo-sepolia",
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ETH_PROFILE=mainnet\nARWEAVE_PROFILE=arweave-mainnet\nARWEAVE_GATEWAY_URL=https://arweave.net\nVOTING_DB_SCHEMA=sepolia\nEDEVLET_DB_SCHEMA=sepolia\nANVIL_PORT=9545\nSECRET_A=SENTINEL-must-not-leak\n"
+      },
+      "source": ".env",
+      "values": {
+        "ETH_PROFILE": "sepolia",
+        "ARWEAVE_PROFILE": "arlocal",
+        "ARWEAVE_GATEWAY_URL": "",
+        "VOTING_DB_SCHEMA": "demo",
+        "EDEVLET_DB_SCHEMA": "demo"
+      }
+    },
+    {
+      "name": "demo layer: Anvil and turbo-dev, whatever .env says",
+      "ci": false,
+      "zkvConfig": "demo-turbo-dev",
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ETH_PROFILE=mainnet\nARWEAVE_PROFILE=arweave-mainnet\nARWEAVE_GATEWAY_URL=https://arweave.net\nVOTING_DB_SCHEMA=sepolia\nEDEVLET_DB_SCHEMA=sepolia\nANVIL_PORT=9545\nSECRET_A=SENTINEL-must-not-leak\n"
+      },
+      "source": ".env",
+      "values": {
+        "ETH_PROFILE": "anvil",
+        "ARWEAVE_PROFILE": "turbo-dev",
+        "ARWEAVE_GATEWAY_URL": "",
+        "VOTING_DB_SCHEMA": "demo",
+        "EDEVLET_DB_SCHEMA": "demo"
+      }
+    },
+    {
+      "name": "demo layer: Sepolia and turbo-dev; the rest comes from .env",
+      "ci": false,
+      "zkvConfig": "demo-sepolia-turbo-dev",
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ETH_PROFILE=mainnet\nARWEAVE_PROFILE=arweave-mainnet\nARWEAVE_GATEWAY_URL=https://arweave.net\nVOTING_DB_SCHEMA=sepolia\nEDEVLET_DB_SCHEMA=sepolia\nANVIL_PORT=9545\nSECRET_A=SENTINEL-must-not-leak\n"
+      },
+      "source": ".env",
+      "values": {
+        "ETH_PROFILE": "sepolia",
+        "ARWEAVE_PROFILE": "turbo-dev",
+        "ARWEAVE_GATEWAY_URL": "",
+        "VOTING_DB_SCHEMA": "demo",
+        "EDEVLET_DB_SCHEMA": "demo",
+        "ANVIL_PORT": "9545",
+        "SECRET_A": "SENTINEL-must-not-leak",
+        "POSTGRES_PORT": "5432"
+      }
+    },
+    {
+      "name": "demo layer is refused in CI",
+      "ci": true,
+      "zkvConfig": "demo-sepolia",
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ETH_PROFILE=mainnet\nARWEAVE_PROFILE=arweave-mainnet\nARWEAVE_GATEWAY_URL=https://arweave.net\nVOTING_DB_SCHEMA=sepolia\nEDEVLET_DB_SCHEMA=sepolia\nANVIL_PORT=9545\nSECRET_A=SENTINEL-must-not-leak\n"
+      },
+      "error": "ZKV_CONFIG: the demo's test networks are never used in CI"
+    },
+    {
+      "name": "no demo layer for a main network (demo-mainnet)",
+      "ci": false,
+      "zkvConfig": "demo-mainnet",
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ETH_PROFILE=mainnet\nARWEAVE_PROFILE=arweave-mainnet\nARWEAVE_GATEWAY_URL=https://arweave.net\nVOTING_DB_SCHEMA=sepolia\nEDEVLET_DB_SCHEMA=sepolia\nANVIL_PORT=9545\nSECRET_A=SENTINEL-must-not-leak\n"
+      },
+      "error": "ZKV_CONFIG: unknown layer ('e2e' or one of the demo's)"
+    },
+    {
+      "name": "no demo layer for a main network (demo-arweave-mainnet)",
+      "ci": false,
+      "zkvConfig": "demo-arweave-mainnet",
+      "files": {
+        ".env.example": "# header mentions [SIR] but is followed by a blank line\n\nETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nPOSTGRES_PORT=5432\n# [SIR] a secret\n# second comment line of the same block\nSECRET_A=\nSECRET_B=\n# not secret\nAFTER=x\n# [SIR] seed file\nSEED_FILE=secrets/dev/x.seed\nPUB_FILE=secrets/dev/x.pub\nKEYSTORE_PATH=\n",
+        ".env": "ETH_PROFILE=mainnet\nARWEAVE_PROFILE=arweave-mainnet\nARWEAVE_GATEWAY_URL=https://arweave.net\nVOTING_DB_SCHEMA=sepolia\nEDEVLET_DB_SCHEMA=sepolia\nANVIL_PORT=9545\nSECRET_A=SENTINEL-must-not-leak\n"
+      },
+      "error": "ZKV_CONFIG: unknown layer ('e2e' or one of the demo's)"
     }
   ]
 }
