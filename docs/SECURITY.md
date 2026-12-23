@@ -235,7 +235,7 @@ BabyBear⁸ ~65 kanıtlanabilir).
 ### Kapsam
 
 - **L29.** PostgreSQL bağlantısı TLS'sizdir; veritabanı servislerle aynı makinede olmalıdır.
-- **L30.** En çok 1.024 seçmen; eşzamanlı birden çok seçim denenmedi; telefon desteklenmez.
+- **L30.** 1.024'ten çok seçmen ve eşzamanlı birden çok seçim denenmedi; telefon desteklenmez.
 
 ## 6. Kurulum koşulları
 

@@ -140,8 +140,8 @@ BabyBear⁴ oylaması Arweave'e bunlara ek olarak grup, birleştirme ve son ispa
 
 Birleşik ispat olmayınca, sonucun ispatı olarak zincire yazılabilecek tek şey bütün oy ispatlarıdır. Bu, maddi açıdan uygulanabilir
 değildir. Gas miktarları ölçümdür: Faz 7'de yerel Anvil'de iki kural setiyle ölçülen bayt başı oranla (Osaka ~220, Amsterdam
-~1.562 gas/bayt; [`METRICS.md`](METRICS.md)) hesaplandı. Gerçek ağdaki ölçüm (Sepolia; gas, ödenen ücret, onay süresi) Faz
-14'tedir; Sepolia 2026-10-06'dan beri Amsterdam kurallarındadır. **ETH tutarları ise canlı fiyat değildir:**
+~1.562 gas/bayt; [`METRICS.md`](METRICS.md)) hesaplandı. Sepolia'daki ölçüm (64 oy, yalnızca BabyBear⁴)
+[`METRICS.md`](METRICS.md)'de, "Faz 14 ölçümleri"ndedir; Sepolia 2026-10-06'dan beri Amsterdam kurallarındadır. **ETH tutarları ise canlı fiyat değildir:**
 ETH = gas × gas fiyatı, burada fiyat 1 gwei varsayılmıştır. Gerçek tutar o günkü gas fiyatıyla çarpılarak bulunur.
 
 | | Bayt | Osaka gas (1 gwei'de) | Amsterdam gas (1 gwei'de) |
