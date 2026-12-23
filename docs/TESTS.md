@@ -1018,7 +1018,7 @@ tamamlar. BabyBear⁸ oylamasında taslak profili ister, seçmenler geniş taahh
 "Hazırlığın erken bitirilmesi"; Faz 11b, "PR 4b'nin bölünmesi".
 
 ### `apps/admin-cli/tests/panel.rs`
-**Özet:** Bir oylama panelin düğmeleriyle taslaktan sonuca ilerliyor; tarayıcıya anahtar, parola ya da yönetim API'sinin çerezi gitmiyor; yalnızca gösterilen içerik, bir kez imzalanıyor.
+**Özet:** Bir oylama panelin düğmeleriyle taslaktan sonuca ilerliyor; tarayıcıya anahtar, parola ya da yönetim API'sinin çerezi gitmiyor; yalnızca gösterilen içerik, bir kez imzalanıyor; oylama raporu oylama sürerken de panelden okunuyor.
 
 Gerçek yerel sunucu gerçek servislerle çalışır; tarayıcının yerine testin istekleri geçer. Sınananlar: uydurma, kullanılmış,
 süresi dolmuş ya da yenisiyle değiştirilmiş onay numarası imza attırmıyor; aynı anda iki onaydan biri geçiyor; anahtar 15 dakika
@@ -1277,7 +1277,7 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 *İş:* Node.
 
 ### `apps/admin-web/browser/screens.test.mjs`
-**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor.
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor; oylama raporu raporlar listesinden açılıyor.
 
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim
@@ -1374,6 +1374,13 @@ boşaltmaz. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13, "Kurulum 
 ---
 
 ## Repo betikleri: `scripts/test`
+
+### `scripts/test/api-docs.test.mjs`
+**Özet:** `docs/api.md` ve `docs/database.md` koddan sapmıyor: uç noktalar, hata kodları, portlar, sınırlar, tablolar, sütunlar ve ER diyagramları iki yönde karşılaştırılıyor; panelin sayfasının istediği her yolu panelin sunucusu karşılıyor.
+
+Yalnızca kaynak dosyaları okur (rota tanımları, göçler, `.env.example`); servis ya da veritabanı gerekmez. Tanımadığı bir rota ya da göç
+biçimini atlamaz, kalır. İstek ve cevap alanlarını, açıklamaları ve sütun türlerini (diyagramdakiler dışında) denetlemez. *İş:* Node.
+*Karar:* Faz 15, "API ve veritabanı belgeleri".
 
 ### `scripts/test/check-workflows.test.mjs`
 **Özet:** İş akışı kuralları denetleyicisi: iyi örnekler geçiyor, her kötü örnek tam kendi kuralıyla reddediliyor.

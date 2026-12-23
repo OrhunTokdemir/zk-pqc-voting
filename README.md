@@ -110,15 +110,15 @@ services/   voting-server, verifier-worker, aggregator, edevlet-mock, relay-mock
 apps/       voter-web, admin-web, verifier-web, verifier-cli, devtool, setup-ui
 contracts/  Foundry sözleşmeleri
 deploy/     docker-compose (yalnızca PostgreSQL; isteğe bağlı metrik profili)
-docs/       karar kaydı ve belgeler (güvenlik: docs/SECURITY.md; veritabanı şeması: docs/database.md; ana ağ kılavuzu:
-            docs/mainnet-runbook.md)
+docs/       karar kaydı ve belgeler (güvenlik: docs/SECURITY.md; uç noktalar ve portlar: docs/api.md; veritabanı şeması:
+            docs/database.md; ana ağ kılavuzu: docs/mainnet-runbook.md)
 scripts/    geliştirme, denetim ve kurulum betikleri
 ```
 
 ## Başlangıç
 
 Gerekenler: Rust 1.100 (`rust-toolchain.toml`), Node.js ≥ 24, Docker (yalnızca PostgreSQL için),
-Foundry 1.8.6. Araç sürümleri [`scripts/tool-versions`](scripts/tool-versions) dosyasında sabittir.
+Foundry 1.10.1. Araç sürümleri [`scripts/tool-versions`](scripts/tool-versions) dosyasında sabittir.
 
 ```sh
 make hooks          # git kancaları (sır taraması, yazarlık kuralı)
