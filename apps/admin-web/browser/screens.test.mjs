@@ -451,6 +451,16 @@ test('a signed result replaces the count, and a difference between them is an al
   clean();
 });
 
+test('an election report opens from the list of reports', async () => {
+  await button(tr.app.reports).click();
+  await page.locator('tr', { hasText: 'Sayılan oylama' }).getByRole('button', { name: tr.reports.open, exact: true }).click();
+  await heading(tr.reports.report_title);
+  await text(`0x${'0b'.repeat(32)}`);
+  assert.equal(sent(`/v1/admin/elections/${IDS.counting}/report`).length, 1);
+  await picture('report');
+  clean();
+});
+
 test('what cannot be read is said, and that there is nothing to warn of is said too', async () => {
   await open({ change: { drafts: [], jobs: [], walletsFail: true } });
   await text(tr.home.unread_wallets);

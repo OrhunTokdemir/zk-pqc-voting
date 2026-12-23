@@ -164,6 +164,17 @@ function answer(w, method, path, body, query) {
   if (area === 'elections' && rest[0] === 'tally') {
     return ['counting', 'final'].includes(election(id)?.phase) ? ok(w.tally) : refusal(403, 'forbidden');
   }
+  if (area === 'elections' && rest[0] === 'report') {
+    const e = election(id);
+    if (!e) return missing;
+    return ok({
+      election_id: id, phase: e.phase, eligible: e.eligible, commitments: e.commitments, ballots: e.ballots,
+      transactions: [{ profile: 'anvil', kind: 'register', hash: `0x${'0b'.repeat(32)}`, gas_used: 21_000, gas_price_wei: '1000000000', fee_wei: '21000000000000' }],
+      uploads: [{ kind: 'manifest', items: 1, uploaded: 1, unrecorded: 0, bytes: '4096', winc: '0' }],
+      totals: { transactions: 1, gas: '21000', fee_wei: '21000000000000', upload_bytes: '4096', winc: '0' },
+      rates: { eth_usd: 2_000, eth_source: 'local', credit_usd: 5, credit_source: 'local', read_at: null, local_date: '2026-12-20' },
+    });
+  }
   if (area === 'elections' && rest[0] === 'allow-spending') {
     // As the server: one step more for exactly the limit that was shown, and only while a write waits.
     const s = election(id)?.spending;

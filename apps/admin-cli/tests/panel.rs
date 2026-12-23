@@ -359,6 +359,13 @@ async fn an_election_signed_with_buttons_and_no_secret_in_the_browser() {
     let b = r.logged_in(&w).await;
     let tally = format!("/v1/admin/elections/{}/tally", id.to_hex());
     assert_eq!(b.get(&tally).await.status, 403);
+    // The election's report (counts and costs, no votes per candidate) is open at any time.
+    let report = b
+        .get(&format!("/v1/admin/elections/{}/report", id.to_hex()))
+        .await
+        .ok();
+    assert_eq!(report["election_id"], json!(id));
+    assert_eq!(report["commitments"]["accepted"], json!(2));
     w.set_time(s.voting_end);
     w.tick().await;
     w.aggregate(&id).await;

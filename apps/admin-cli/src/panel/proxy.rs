@@ -86,6 +86,10 @@ pub(super) fn routes() -> Router<Arc<Panel>> {
             read_election!("/v1/admin/elections/", ""),
         )
         .route(
+            "/v1/admin/elections/{election_id}/report",
+            read_election!("/v1/admin/elections/", "/report"),
+        )
+        .route(
             "/v1/admin/elections/{election_id}/tally",
             read_election!("/v1/admin/elections/", "/tally"),
         )
