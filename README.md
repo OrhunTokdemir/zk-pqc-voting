@@ -54,7 +54,8 @@ Her şey bu bilgisayarda, uydurma seçmenlerle çalışır; sır ve para gerekme
 | [`api.md`](docs/api.md) · [`database.md`](docs/database.md) | Uç noktalar ve portlar · tablolar ve ER diyagramları |
 | [`METRICS.md`](docs/METRICS.md) · [`TESTS.md`](docs/TESTS.md) | Ölçümler · test kataloğu |
 | [`mainnet-runbook.md`](docs/mainnet-runbook.md) | Ethereum ana ağında bugün yapılabilenler ve maliyetleri |
-| [`decisions.md`](docs/decisions.md) · [`PROGRESS.md`](PROGRESS.md) | Karar kaydı · ilerleme |
+| [`CHANGELOG.md`](CHANGELOG.md) | Sürüm notları |
+| [`decisions.md`](docs/decisions.md) · [`PROGRESS.md`](PROGRESS.md) | Karar kaydı · ilerleme ve açık işler |
 
 ## Durum
 
@@ -64,6 +65,8 @@ Her şey bu bilgisayarda, uydurma seçmenlerle çalışır; sır ve para gerekme
 | Deneme ağları (Sepolia, turbo-dev) | 64 sahte seçmenle, BabyBear⁴ profilinde ölçüldü |
 | Ana ağ | Uçtan uca seçim henüz mümkün değil |
 | Bağımsız güvenlik denetimi | Yapılmadı |
+
+Son sürüm: 0.1.0, ön sürüm ([sürüm notları](CHANGELOG.md)).
 
 **Öne çıkan sınırlar** (tamamı: [`SECURITY.md`](docs/SECURITY.md#5-bilinen-sınırlar)):
 
@@ -118,7 +121,7 @@ blockchain accounts) and as the classical half of hybrid key exchange, and are n
 - **Two proof profiles.** BabyBear⁴ (default) aggregates all ballots into one proof small enough for Ethereum, at 101.5 (ballot) and 90.2
   (aggregate) conjectured bits, a known limit. BabyBear⁸ has at least 128 provable bits and no aggregation: every ballot proof is recounted.
 - **Status.** Runs end to end on one machine (measured with up to 1,024 fake voters in both profiles) and on the Sepolia and turbo-dev test
-  networks (64 fake voters, BabyBear⁴). An end-to-end mainnet election is not possible yet.
+  networks (64 fake voters, BabyBear⁴). An end-to-end mainnet election is not possible yet. Release notes: [`CHANGELOG.md`](CHANGELOG.md#english-summary).
 - **Try it.** `make demo` plays a mock election in the browser. The applications are in Turkish and English; the documents are in Turkish.
 - **Read more.** English summaries: [`docs/SECURITY.md`](docs/SECURITY.md#english-summary) (threat model and known limits) and
   [`docs/security-levels.md`](docs/security-levels.md#english-summary) (security levels and standards).
