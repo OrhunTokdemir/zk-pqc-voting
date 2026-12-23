@@ -1,0 +1,250 @@
+{
+  "format": "zkv-devtool-spending/v1",
+  "transactions": [
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0xd9710bdfe4cba15453f939f75bd06e84f386650a3d89afa78ad496c39dda9aa5",
+      "gas_used": 38205061,
+      "gas_price_wei": "200029",
+      "fee_wei": "7642120146769"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x95cd72f83bf3a7e5e45d7b12432aa4324815ea7e964330b47b44960800b25d3e",
+      "gas_used": 38149669,
+      "gas_price_wei": "100032",
+      "fee_wei": "3816187689408"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x5dbdcd233dfae1c4d619358876ffa22d5999664b17fa48bb053d610d5809ca1f",
+      "gas_used": 38214877,
+      "gas_price_wei": "50032",
+      "fee_wei": "1911966726064"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x24a48ebd87c57d5d34b975c36af90a0f6194bac4bcb3c8a3cead87d3cad4c505",
+      "gas_used": 38215345,
+      "gas_price_wei": "75031",
+      "fee_wei": "2867335550695"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0xfa8ffb60d9a53ccbdb24bc180595a3356dfb33a90badb5af77a9d1321812f95b",
+      "gas_used": 38223469,
+      "gas_price_wei": "25034",
+      "fee_wei": "956886322946"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x7319c5e208e67253449d2f95923612564671a01529986cce6f70a1bafacfe790",
+      "gas_used": 38224105,
+      "gas_price_wei": "35",
+      "fee_wei": "1337843675"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x35b0d7ad728d4b5e31e7bd2fac27f27b944d2ccf9d71e4557959f17c31d90ebc",
+      "gas_used": 38216569,
+      "gas_price_wei": "35",
+      "fee_wei": "1337579915"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0xcf484c8d45302a1312d8e28241c1311a17460fc8ff2c3248c793706e1a40be5e",
+      "gas_used": 38224465,
+      "gas_price_wei": "37",
+      "fee_wei": "1414305205"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x2f3b65f39296ad02cbb1c3d3fa45778e05e8219e123ad699fbfcf2b2215a8b4e",
+      "gas_used": 38222425,
+      "gas_price_wei": "37",
+      "fee_wei": "1414229725"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x4e782dfe288210caccaec33ade1e6a24be353b8fd1edb410b391a8741d393b14",
+      "gas_used": 38223481,
+      "gas_price_wei": "39",
+      "fee_wei": "1490715759"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0xf0f46bc04a62358bc273f27c1cec0b819b080efcf8a285ab03a38741438a9827",
+      "gas_used": 38226565,
+      "gas_price_wei": "39",
+      "fee_wei": "1490836035"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x40a31e1dec05dc00533eca95d6d2b225e1684a794c081ded5d60fc52f9c6bb1e",
+      "gas_used": 38226721,
+      "gas_price_wei": "39",
+      "fee_wei": "1490842119"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x4541c4eff74b47b250a8c24d065d5b6c304bf216b2327e67cb3d3a629a501641",
+      "gas_used": 38226649,
+      "gas_price_wei": "40",
+      "fee_wei": "1529065960"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x92115f8684dc2a46495d67fe2842f507e53093f9b55b2fa5acb6a7f8ac06708a",
+      "gas_used": 38226481,
+      "gas_price_wei": "40",
+      "fee_wei": "1529059240"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "sstore2_write",
+      "hash": "0x9a1e75280bf03eb741dca65dbc14d2a7fade3b9ffc34a3172d24e2f7bf9d5ba3",
+      "gas_used": 34184474,
+      "gas_price_wei": "41",
+      "fee_wei": "1401563434"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "register",
+      "hash": "0x9441ab9e355f96647095b2712876932106958e311a69dfa08c716f976a133b8c",
+      "gas_used": 2173125,
+      "gas_price_wei": "41",
+      "fee_wei": "89098125"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "nullifiers_record",
+      "hash": "0x805a31710dcd80ca7f53221931e9e23539f2982f504d7c0cdc82f4841bc061c9",
+      "gas_used": 443673,
+      "gas_price_wei": "41",
+      "fee_wei": "18190593"
+    },
+    {
+      "profile": "sepolia",
+      "kind": "nullifiers_close",
+      "hash": "0x0fc2bdb1dd482210ab12527cad6b1194e0536164b1d166082b12577a91635f2c",
+      "gas_used": 33085,
+      "gas_price_wei": "41",
+      "fee_wei": "1356485"
+    }
+  ],
+  "uploads": [
+    {
+      "kind": "aggregate-proof",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "368830",
+      "winc": "0"
+    },
+    {
+      "kind": "ballot-list",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "3253",
+      "winc": "0"
+    },
+    {
+      "kind": "ballot-proof",
+      "items": 63,
+      "uploaded": 63,
+      "unrecorded": 0,
+      "bytes": "7726145",
+      "winc": "0"
+    },
+    {
+      "kind": "eligibility-tree",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "6582",
+      "winc": "0"
+    },
+    {
+      "kind": "layer-proof",
+      "items": 2,
+      "uploaded": 2,
+      "unrecorded": 0,
+      "bytes": "870684",
+      "winc": "0"
+    },
+    {
+      "kind": "manifest",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "10622",
+      "winc": "0"
+    },
+    {
+      "kind": "voting-tree",
+      "items": 1,
+      "uploaded": 1,
+      "unrecorded": 0,
+      "bytes": "220009",
+      "winc": "0"
+    }
+  ],
+  "totals": {
+    "transactions": 18,
+    "gas": "571860239",
+    "fee_wei": "17209041122152",
+    "upload_bytes": "9206125",
+    "winc": "0"
+  },
+  "rates": {
+    "eth_usd": 1530.33,
+    "eth_source": "live",
+    "credit_usd": 3.121723086410888,
+    "credit_source": "live",
+    "read_at": 1797974127,
+    "local_date": "2026-12-20"
+  },
+  "mainnet": {
+    "sol_usd": 60.16,
+    "sol_source": "live",
+    "winc_per_sol": "19164581528817",
+    "winc_per_sol_source": "live",
+    "gas_price_wei": "490791949",
+    "gas_price_source": "live",
+    "read_at": 1797974127,
+    "local_date": "2026-12-22"
+  },
+  "inclusion": {
+    "nullifiers_close": {
+      "transactions": 1,
+      "seconds": 7.029032967
+    },
+    "nullifiers_record": {
+      "transactions": 1,
+      "seconds": 14.030795312
+    },
+    "register": {
+      "transactions": 1,
+      "seconds": 13.945614281
+    },
+    "sstore2_write": {
+      "transactions": 15,
+      "seconds": 183.68915882099998
+    }
+  }
+}

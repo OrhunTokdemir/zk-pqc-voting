@@ -1,0 +1,4 @@
+measure,value,source,read_at_utc,local_date
+sol_usd,61.66,live,2026-12-22T22:13:00Z,2026-12-22
+turbo_winc_per_sol,19149473876393,live,2026-12-22T22:13:00Z,2026-12-22
+eth_mainnet_gas_price_wei,485606720,live,2026-12-22T22:13:00Z,2026-12-22

@@ -2943,3 +2943,25 @@ Tablolar: [`METRICS.md`](METRICS.md), "Faz 14 ölçümleri — işçinin eşzama
 - **Aynı anda iki koşu:** port denetimi sorulardan sonra yinelenir. Önceden, soruda bekleyen ikinci koşu ilkinin seçim verisini silebilirdi
   (`reset-schema`).
 - **Kapsam dışı:** `deploy-contracts`, `turbo-dev-topup` ve ana ağ sorusu; orada da fazladan tuş yalnızca iptal ettirir.
+
+### S7.2 sonucu: `batch` kalır, mimari değişmez — karar (kullanıcı, 2026-12-23)
+- **Ölçüm** (Sepolia, 63 kayıt): `batch` 476.758 gas, `slots` 7.414.029 gas (15,6 kat). 1.024 kayıtta yerel ölçüm: Osaka'da 14, Amsterdam'da 53
+  kat. Tablo: `docs/METRICS.md`, "Sepolia ve turbo-dev'de 64 seçmen".
+- **Seçenekler:** `batch` kalsın (önerilen) · `slots` · `batch` ve ona eklenen bir Merkle kökü.
+- **Karar: `batch` kalır; sözleşme ve mimari bu noktada değişmez.**
+- **Gerekçe:** iki yöntemde de aynı N_e'nin ikinci yazımını sözleşme reddeder. `slots`'un tek fazlası, başka bir sözleşmenin tek bir kaydı
+  sorabilmesidir; böyle bir sözleşme yok. Sözleşme iki modu da taşır, yani ileride yeni bir oylama `slots` ile açılabilir.
+- **Kalıcılık:** `batch`'te listenin kendisi olay kaydıdır (event log) ve düğümler onu silebilir. Sayı, son değer ve SHA-256 zinciri sözleşmenin
+  deposunda kalır; doğrulayıcı Arweave'deki listeyi bunlarla karşılaştırır, olaylara ihtiyaç duymaz. Özet, kaybolan listeyi geri getirmez:
+  bağımsız kopyaların tutulması ana ağ kılavuzuna (5. PR) yazılacak.
+- **Bakılan öteki yollar:** SSTORE2 listesi kalıcıdır, ama Amsterdam'da `batch`'in ~24 katıdır (hesap). Blob'lar ~18 gün sunulur ve KZG'ye (eliptik
+  eğri) dayanır. L2 ve öteki veri katmanları ek güven ister. Merkle kökü tek kayıt sorgusu için en ucuz ek görünür, ama ölçülmedi.
+- **Bilinen sınır:** `batch` canlı denetimde kullanılamaz (sıra hep artar). Canlı kayıt ayrı bir iştir; oyların zamanını da herkese gösterir.
+
+### 256 ve 1.024 seçmen, ve ana ağın yeni kuralları — teknik (PR 3, 2026-12-23)
+- **Kapsam:** Sepolia'da yalnızca 64 seçmenli iki koşu yapıldı (S7.2 sorusunun kararı). 256 ve 1.024 için zincir maliyeti `anvil-fork` tahminidir.
+- **İki koşu arasındaki derleme farkı:** `slots` koşusu AVX'siz derlenmişti. Karşılaştırılan gas olduğu için yinelenmedi; süreler raporda ayrıca
+  işaretli.
+- **Ana ağ tarihi:** Amsterdam kuralları ana ağ için 26 Ocak 2027 14:40 UTC'ye ayarlandı (consensus-specs `mainnet.yaml`, dönem 505.600; 17
+  Aralık'ta birleştirildi; ertelenebilir). BabyBear⁴ paketinin gas'ı o günden sonra ~7 kattır. 5. PR'daki kılavuz iki kural setinin maliyetini
+  de verecek.
