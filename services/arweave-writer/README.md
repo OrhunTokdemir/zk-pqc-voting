@@ -42,6 +42,7 @@ Depo kökünden; ayarlar `.env` katmanlarından (`scripts/lib/envfile.mjs`):
 ```bash
 node services/arweave-writer/src/main.mjs run [--once] [--free-only | --allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]]
 node services/arweave-writer/src/main.mjs address     # bildirgeye yazılacak yayıncı adresi
+node services/arweave-writer/src/main.mjs reachable   # turbo-dev şu an çalışıyor mu (yükleme, fiyat, geçit); anahtar gerekmez
 node services/arweave-writer/src/main.mjs preflight   # salt okunur: kredi, ücretsiz katman, bekleyen öğeler
 node services/arweave-writer/src/main.mjs estimate --voters N --profile babybear4|babybear8   # salt okunur, turbo-dev ve arweave-mainnet
 node services/arweave-writer/src/main.mjs topup --sol X   # yalnızca turbo-dev, proje sahibi: make turbo-dev-topup SOL=X
@@ -49,7 +50,8 @@ node services/arweave-writer/src/main.mjs topup --sol X   # yalnızca turbo-dev,
 
 Çıkış kodları: 0 tamam, 1 çalışma hatası, 2 ayar ya da kullanım hatası, 3 ücretli yüklemeden sonra durdu,
 4 harcama sınırına (`--max-winc`) geldi,
-5 ücretsiz sınır bitti (`--free-only`, `--max-bytes` ya da Turbo'nun HTTP 402'si).
+5 ücretsiz sınır bitti (`--free-only`, `--max-bytes` ya da Turbo'nun HTTP 402'si),
+6 turbo-dev şu an cevap vermiyor (`reachable`, `preflight`, `estimate`).
 
 ## Profiller ve güvenlik
 

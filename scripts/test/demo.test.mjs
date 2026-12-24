@@ -216,7 +216,7 @@ test('on a test network the script asks, and only the answer to its open questio
   script.stderr.write('   Compiling zk-pqc-voting-chain v0.1.0\n\n');
   await until(() => demo.step !== null && demo.lines.length === 2);
   const { progress } = await demo.view();
-  assert.deepEqual([progress.steps, progress.at, progress.line], [['build', 'estimate', 'uploads', 'services'], 'build', 'Compiling zk-pqc-voting-chain v0.1.0']);
+  assert.deepEqual([progress.steps, progress.at, progress.line], [['network', 'build', 'estimate', 'uploads', 'services'], 'build', 'Compiling zk-pqc-voting-chain v0.1.0']);
   assert.ok(Number.isInteger(progress.seconds) && progress.stepSeconds <= progress.seconds + 1);
 
   script.stdout.write('e2e: question 1 sepolia sepolia 600 {"costWei":"5","stepWei":"9"}\n');
@@ -367,6 +367,6 @@ test('both languages have every text of the page', () => {
   for (const key of used) assert.ok(Object.hasOwn(TEXTS.tr, key), key);
   for (const state of ['starting', 'starting_live', 'running', 'finished', 'stopping', 'failed', 'question', 'declined', 'no_answer']) assert.ok(TEXTS.tr[`state_${state}`]);
   for (const kind of ['sepolia', 'turbo-dev', 'paid', 'limit']) assert.ok(TEXTS.tr[`question_${kind}`] && TEXTS.tr[`question_${kind}_text`]);
-  for (const step of ['build', 'estimate', 'uploads', 'services']) assert.ok(TEXTS.tr[`step_${step}`]);
+  for (const step of ['network', 'build', 'estimate', 'uploads', 'services']) assert.ok(TEXTS.tr[`step_${step}`]);
   for (const phase of ['registration', 'preparation', 'voting', 'counting', 'final']) assert.ok(TEXTS.tr[`phase_${phase}`]);
 });

@@ -112,7 +112,7 @@ test('only a yes confirms, each question for itself, and a no ends the run', asy
   // A long step shows that it is working: which one, for how long, and the programs' last line.
   await page.locator('#steps .running', { hasText: m.step_build }).waitFor();
   await page.getByText('Compiling zk-pqc-voting-chain v0.1.0').waitFor();
-  assert.equal(await page.locator('#steps li').count(), 4);
+  assert.equal(await page.locator('#steps li').count(), 5);
   await picture('progress');
   await form.getByText(m.question_sepolia, { exact: true }).waitFor();
   await form.getByText('<0,000001 SepoliaETH').waitFor();
@@ -136,13 +136,32 @@ test('only a yes confirms, each question for itself, and a no ends the run', asy
   assert.deepEqual(problems, []);
 });
 
+test('when turbo-dev does not work the page says so in a sentence, without program output', async () => {
+  const view = demo.view;
+  const ended = {
+    state: 'failed', signing: 'automatic', panel: false, voter: null, checks: [], lines: ['arweave-writer: turbo-dev is out of order'], refused: null,
+    networks: { ethereum: 'local', arweave: 'turbo-dev' }, progress: null, question: null, declined: null, outage: true, atLimit: false, uploads: null,
+    joined: null, elections: [], signature: null,
+  };
+  demo.view = async () => ended;
+  try {
+    await page.getByText(m.state_outage, { exact: true }).waitFor();
+    assert.equal(await page.locator('#lines').isVisible(), false);
+    await picture('outage');
+  } finally {
+    demo.view = view;
+  }
+  await button(m.start).waitFor();
+  assert.deepEqual(problems, []);
+});
+
 test('the page calls for the signature an election waits for, and counts the uploads', async () => {
   const view = demo.view;
   const at = Math.floor(Date.now() / 1000);
   const schedule = { registration_cutoff: at - 600, preparation_end: at - 5, voting_start: at + 120, voting_end: at + 420 };
   const now = {
     state: 'running', signing: 'panel', panel: true, voter: null, checks: [], lines: [], refused: null, networks: { ethereum: 'sepolia', arweave: 'turbo-dev' },
-    progress: null, question: null, declined: null, atLimit: false, uploads: null, joined: null,
+    progress: null, question: null, declined: null, outage: false, atLimit: false, uploads: null, joined: null,
     elections: [{ id: 'ab', name: 'Kulüp başkanı', wide: false, phase: 'preparation', schedule }],
     signature: { kind: 'voting_root', name: 'Kulüp başkanı', start: schedule.voting_start },
   };

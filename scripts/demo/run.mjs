@@ -30,9 +30,11 @@ const ACCEPTED = 'devtool: sahte seçmenler bu oylamaya katılıyor: ';
 const QUESTION = /^e2e: question (\d+) (sepolia|turbo-dev|paid|limit) (sepolia|turbo-dev) (\d+) (\{.*\})$/;
 const ANSWERED = /^e2e: answer (\d+) (yes|no|timeout|closed)$/;
 /** The script's line when it begins with something that takes a while. */
-const STEP = /^e2e: step (build|estimate|uploads|services)$/;
+const STEP = /^e2e: step (network|build|estimate|uploads|services)$/;
 /** The script's line when the write waits at its Sepolia limit. */
 const AT_LIMIT = 'e2e: the Sepolia limit is reached; the write waits for the panel';
+/** The script's line when turbo-dev does not work now: the run ends before anything is sent. */
+const OUTAGE = 'e2e: turbo-dev is out of order; nothing was sent';
 /** Longest wait for a new login link of the panel. */
 const LINK_WAIT = 10_000;
 /** Lines of output kept for the page when something fails, and how many of those before the services' logs. */
@@ -88,8 +90,8 @@ export function uploadsOf(server, writer) {
 
 /** What the script does before the election starts, in its order. */
 export function stepsOf({ ethereum, arweave }) {
-  const uploads = arweave === 'turbo-dev' ? ['uploads'] : [];
-  return ethereum === 'sepolia' ? ['build', 'estimate', ...uploads, 'services'] : [...uploads, 'build', 'services'];
+  const [network, uploads] = arweave === 'turbo-dev' ? [['network'], ['uploads']] : [[], []];
+  return [...network, ...(ethereum === 'sepolia' ? ['build', 'estimate', ...uploads] : [...uploads, 'build']), 'services'];
 }
 
 /** The JSON of `file` if it was written after `since` (milliseconds); an earlier run left the other ones. */
@@ -132,6 +134,8 @@ export class Demo {
     /** The script's open question; why a run ended when its last question was not answered with yes. */
     this.question = null;
     this.declined = null;
+    /** The run ended because turbo-dev does not work now. */
+    this.outage = false;
     /** The write waits at its Sepolia limit for the person at the panel. */
     this.atLimit = false;
     this.services = null;
@@ -204,6 +208,7 @@ export class Demo {
       return;
     }
     if (line === AT_LIMIT) this.atLimit = true;
+    if (line === OUTAGE) this.outage = true;
     if (line.startsWith(LOG) && this.cause.length === 0) {
       this.cause = this.lines.filter((l) => l.trim() !== '').slice(-CAUSE);
       this.lines = [];
@@ -392,6 +397,7 @@ export class Demo {
       } : null,
       question: this.question && { ...this.question },
       declined: this.state === 'failed' ? this.declined : null,
+      outage: this.state === 'failed' && this.outage,
       atLimit: this.state === 'running' && this.atLimit,
     };
   }

@@ -316,6 +316,7 @@ gerçek para olan bir hesabı kullanmayın** ve kurtarma kelimelerini hiçbir al
 
 1. **Kayıtlar gerçekten yazılsın mı?** altında Arweave'i (turbo-dev), Ethereum'u (Sepolia) ya da ikisini işaretleyin. Cüzdanlarınızın adresi ve
    bakiyesi görünür. Hiçbirini işaretlemezseniz her şey bu bilgisayarda kalır ve cüzdanlar açılmaz.
+   turbo-dev seçiliyse sayfa önce onun çalışıp çalışmadığına bakar; çalışmıyorsa oylama başlamaz ve sayfa bunu söyler.
 2. İspat profilini seçip başlatın. BabyBear⁴'te birleşik ispat Sepolia'ya yazılır; BabyBear⁸'de birleşik ispat yoktur, imzalı sonuç ve N_e'lerin
    özetleri yazılır.
 3. Maliyet hesaplanınca sayfa sorar; kabul ediyorsanız **Evet, kabul ediyorum**'a basın. **10 dakika cevap vermezseniz oylama durur.**

@@ -3296,6 +3296,18 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
 - **Bilinen sınırlar:** cevapsız bir kopya sonradan saklanırsa turbo-dev'de aynı içerik iki kez durur (yaklaşık üç gün) ve yüklenen baytlara ikisi de yazılır. Ücretli
   yüklemenin cevabı gelmezse ücreti harcama sınırına yazılmaz (test kredisi).
 
+### turbo-dev'in kesintisi ve önceden yoklama — bulgu ve karar (kullanıcı, 2026-12-24)
+- **Olay:** `make demo` (Sepolia ve turbo-dev), derleme ve Sepolia sorusundan sonra yükleme fiyatında durdu: "Turbo byte price: HTTP 504". Bir şey gönderilmedi.
+- **Ölçüm (18.53–19.07, salt okunur):** bayt fiyatı isteyen altı sorunun hiçbiri 11 s içinde cevap almadı; aynı anda, aynı sunucuya dolar ve SOL fiyatı
+  0,3 s'de cevaplandı. `ar-io.dev` geçidi HTTP 503 verdi. Turbo'nun ana ağdaki servisi ve `arweave.net` çalışıyordu. 19.16'da üçü de geri gelmişti.
+- **Nedeni bizde değil:** IP sınırı da değil (aynı adresin öteki soruları cevap aldı), paketlerimiz de (varsayılan bağımlılıklarla ayrı kurulan SDK 2.2.0 ve
+  `curl` da cevapsız kaldı). Aynı günkü cevapsız yüklemelerin nedeni de bu olabilir; kanıtlanmadı.
+- **Karar:** (1) turbo-dev'e sorulan her küçük soru (fiyat, bakiye, durum) 8 s'de kesilip yeniden sorulur; fiyat ve bakiye önceden bir kez soruluyordu.
+  (2) turbo-dev'li koşu derlemeden ve ilk sorudan **önce** üç parçayı yoklar: yükleme servisi, bayt fiyatı, geçit. Biri cevap vermiyorsa koşu başlamaz ve sayfa
+  nedenini tek cümleyle yazar. Geçit de sayılır, çünkü doğrulayıcı kayıtları oradan okur.
+- **Çıkış kodu 6** (yazıcı): turbo-dev şu an çalışmıyor. `scripts/e2e` yalnızca bunu görünce böyle der; başka bir hata eskisi gibi satırlarıyla gösterilir.
+- **Sınır:** yoklama o anı gösterir; koşu sürerken başlayan bir kesintide yazıcı eskisi gibi yeniden dener. Ana ağın davranışı değişmedi: istekleri kesilmez.
+
 ### Panelde canlı izleme — karar ve teknik (kullanıcı, 2026-12-24)
 - **Soru:** oylama kapandıktan sonra (yükleme, birleştirme, Ethereum yazımı) panel dakikalarca hiçbir şey göstermiyordu. Seçenekler: adımlar ve olay
   akışı · servislerin ham günlükleri · yalnızca ilerleme çubukları. **Karar:** adımlar ve olay akışı.

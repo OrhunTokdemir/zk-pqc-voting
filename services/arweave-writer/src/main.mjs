@@ -43,10 +43,11 @@ import bs58 from 'bs58';
 import pg from 'pg';
 import { ConfigError, writerConfig } from './config.mjs';
 import { MAX_CHUNK_BYTES } from './format.mjs';
-import { ByteLimit, SpendLimit, creditsText, estimate, freeTier, planMainnet, refuseCredits, topup } from './funding.mjs';
+import { ByteLimit, SpendLimit, creditsText, estimate, freeTier, outOfOrder, planMainnet, refuseCredits, topup } from './funding.mjs';
 import { profileLabel, serveMetrics, writerMetrics } from './metrics.mjs';
 import { Notes } from './progress.mjs';
 import { Waiter, connectionConfig } from './queue.mjs';
+import { question, unanswered } from './retry.mjs';
 import { loadPublisher } from './signer.mjs';
 import { transportFor } from './transport.mjs';
 import { PAYMENT_REQUIRED } from './upload.mjs';
@@ -61,11 +62,11 @@ class UsageError extends Error {}
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const usage = 'usage: main.mjs run [--once] [--free-only | --allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]] | address | preflight | estimate --voters N --profile P | topup --sol X';
-  if (!['run', 'address', 'preflight', 'estimate', 'topup'].includes(command)) throw new UsageError(usage);
+  const usage = 'usage: main.mjs run [--once] [--free-only | --allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]] | address | reachable | preflight | estimate --voters N --profile P | topup --sol X';
+  if (!['run', 'address', 'reachable', 'preflight', 'estimate', 'topup'].includes(command)) throw new UsageError(usage);
   // Options: flags, and options with one value.
-  const takesValue = { run: ['--max-winc', '--max-bytes'], estimate: ['--voters', '--profile'], topup: ['--sol'], address: [], preflight: [] }[command];
-  const flagsOf = { run: ['--once', '--allow-paid', '--free-only', '--owner-confirmed'], estimate: [], topup: [], address: [], preflight: [] }[command];
+  const takesValue = { run: ['--max-winc', '--max-bytes'], estimate: ['--voters', '--profile'], topup: ['--sol'], address: [], reachable: [], preflight: [] }[command];
+  const flagsOf = { run: ['--once', '--allow-paid', '--free-only', '--owner-confirmed'], estimate: [], topup: [], address: [], reachable: [], preflight: [] }[command];
   const flags = new Set();
   const values = {};
   for (let i = 0; i < rest.length; i += 1) {
@@ -313,7 +314,8 @@ async function preflight(config) {
   const out = { profile: config.profile, permanent: config.endpoints.permanent, upload: config.endpoints.upload, gateway: config.endpoints.gateway, publisher: publisher.address, owner: ownerAddress(publisher.address) };
   if (!config.endpoints.local) {
     out.creditWinc = (await transport.balance(publisher.address)).toString();
-    const info = await fetch(`${config.endpoints.upload}/info`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const patience = config.endpoints.permanent ? { waitMs: null } : {};
+    const info = await question(`${config.endpoints.upload}/info`, 'Turbo info', patience).then((r) => JSON.parse(r.text)).catch(() => null);
     out.freeItemBytes = info?.freeUploadLimitBytes ?? info?.freeTier?.maxItemBytes ?? null;
   }
   const pool = newPool(config);
@@ -326,8 +328,12 @@ async function preflight(config) {
   return 0;
 }
 
+/** The exit code when turbo-dev does not work now: scripts/e2e tells the person so. */
+const OUT_OF_ORDER = 6;
+
 async function main(argv) {
   let args;
+  let profile = null;
   try {
     args = parseArgs(argv);
   } catch (e) {
@@ -336,6 +342,14 @@ async function main(argv) {
   }
   try {
     const config = writerConfig();
+    profile = config.profile;
+    if (args.command === 'reachable') {
+      if (profile !== 'turbo-dev') throw new ConfigError('reachable is for turbo-dev only');
+      const parts = await outOfOrder(config.endpoints);
+      if (parts.length === 0) return 0;
+      log(`turbo-dev is out of order: no answer from its ${parts.join(', ')}`);
+      return OUT_OF_ORDER;
+    }
     if (args.command === 'address') {
       const p = loadPublisher(config);
       console.log(JSON.stringify({ profile: config.profile, publisher: p.address, owner: ownerAddress(p.address) }));
@@ -362,7 +376,8 @@ async function main(argv) {
     }
     // Messages from our modules carry no values; a library's may, so only its kind is shown by default.
     log(`error: ${e?.name ?? 'Error'}${e?.code ? ` (${e.code})` : ''}: ${String(e?.message ?? '').slice(0, 200)}`);
-    return 1;
+    // Only for commands that just ask: after a top-up was sent, an error must not read as "nothing was sent".
+    return profile === 'turbo-dev' && ['preflight', 'estimate'].includes(args.command) && unanswered(e) ? OUT_OF_ORDER : 1;
   }
 }
 
