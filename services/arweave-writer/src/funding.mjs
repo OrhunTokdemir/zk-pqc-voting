@@ -22,6 +22,7 @@
 import { createInterface } from 'node:readline/promises';
 import { SolanaToken, TurboAuthenticatedPaymentService } from '@ardrive/turbo-sdk';
 import { ConfigError } from './config.mjs';
+import { question } from './retry.mjs';
 import { loadTransactionSigner } from './signer.mjs';
 
 /** At most this much devnet SOL per top-up. */
@@ -74,13 +75,41 @@ export function solText(lamports) {
 /** winc as Turbo credits, four decimals. */
 export const creditsText = (winc) => (Number(winc) / WINC_PER_CREDIT).toFixed(4);
 
-/** The winc in a Turbo price answer (`{"winc":"10661631154", …}`). */
-async function wincOf(res, what) {
+/** The winc in an answer of Turbo's payment service (`{"winc":"10661631154", …}`). */
+function wincOf(res, what) {
   if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`);
-  const body = await res.json();
-  const w = String(body?.winc ?? '');
-  if (!/^\d+$/.test(w)) throw new Error(`${what}: unreadable answer`);
-  return BigInt(w);
+  let winc;
+  try {
+    winc = String(JSON.parse(res.text).winc ?? '');
+  } catch {
+    winc = '';
+  }
+  if (!/^\d+$/.test(winc)) throw new Error(`${what}: unreadable answer`);
+  return BigInt(winc);
+}
+
+/** What `what` costs on turbo-dev, in winc: `path` is `bytes/N` or `solana/LAMPORTS`. */
+const priceOf = async (payment, path, what, options) => wincOf(await question(`${payment}/v1/price/${path}`, what, options), what);
+
+/** The Turbo credits (winc) of a Solana address on turbo-dev; 0 for an address that Turbo does not know (HTTP 404). */
+export async function creditOf(payment, address, options = {}) {
+  const res = await question(`${payment}/v1/account/balance/solana?address=${encodeURIComponent(address)}`, 'Turbo balance', options);
+  return res.status === 404 ? 0n : wincOf(res, 'Turbo balance');
+}
+
+/**
+ * What of turbo-dev does not work now: `upload` (takes the items), `price` (what a byte costs) and `gateway` (reading the
+ * items back, which the verifier needs). An empty list: everything answers. On 2026-12-24 the last two were down for a
+ * while, and a run found out only after minutes of building and a question about Sepolia. No key, nothing is sent.
+ * @param {{upload:string, payment:string, gateway:string}} endpoints
+ */
+export async function outOfOrder(endpoints, options = {}) {
+  const parts = { upload: `${endpoints.upload}/info`, price: `${endpoints.payment}/v1/price/bytes/1`, gateway: `${endpoints.gateway}/info` };
+  const answers = await Promise.all(
+    // Fewer tries than for a real question: somebody waits for this.
+    Object.entries(parts).map(([part, url]) => question(url, part, { tries: 4, ...options }).then(() => null, () => part)),
+  );
+  return answers.filter((part) => part !== null);
 }
 
 /**
@@ -89,11 +118,11 @@ async function wincOf(res, what) {
  * can be lower. `limitWinc` is the run's spending limit.
  * @param {{payment:string}} endpoints
  */
-export async function estimate(endpoints, voters, profile, fetchImpl = fetch) {
+export async function estimate(endpoints, voters, profile, options = {}) {
   const bytes = estimateBytes(voters, profile);
   const [winc, wincPerSol] = await Promise.all([
-    fetchImpl(`${endpoints.payment}/v1/price/bytes/${bytes}`).then((r) => wincOf(r, 'Turbo byte price')),
-    fetchImpl(`${endpoints.payment}/v1/price/solana/${LAMPORTS_PER_SOL}`).then((r) => wincOf(r, 'Turbo SOL price')),
+    priceOf(endpoints.payment, `bytes/${bytes}`, 'Turbo byte price', options),
+    priceOf(endpoints.payment, `solana/${LAMPORTS_PER_SOL}`, 'Turbo SOL price', options),
   ]);
   if (wincPerSol === 0n) throw new Error('Turbo SOL price: zero');
   const lamports = (winc * LAMPORTS_PER_SOL + wincPerSol - 1n) / wincPerSol;
@@ -251,10 +280,9 @@ export async function topup(config, { sol }, { input = process.stdin, output = p
   if (genesis !== SOLANA_DEVNET_GENESIS) throw new ConfigError('SOLANA_RPC_URL: not Solana devnet');
   const balance = BigInt((await solanaRpc(rpc, 'getBalance', [signer.address, { commitment: 'confirmed' }], fetchImpl))?.value ?? 0);
   const payment = config.endpoints.payment;
-  const buys = await fetchImpl(`${payment}/v1/price/solana/${lamports}`).then((r) => wincOf(r, 'Turbo SOL price'));
-  const credit = await fetchImpl(`${payment}/v1/account/balance/solana?address=${encodeURIComponent(signer.address)}`)
-    .then(async (r) => (r.ok ? BigInt(String((await r.json())?.winc ?? '0')) : 0n))
-    .catch(() => 0n);
+  const buys = await priceOf(payment, `solana/${lamports}`, 'Turbo SOL price', { fetchImpl });
+  // Only shown: without an answer the owner still sees what the amount buys.
+  const credit = await creditOf(payment, signer.address, { fetchImpl }).catch(() => 0n);
   print(`turbo-dev top-up from ${signer.address}`);
   print(`  devnet SOL now:     ${solText(balance)}`);
   print(`  Turbo credits now:  ${creditsText(credit)}`);

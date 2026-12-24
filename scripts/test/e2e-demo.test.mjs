@@ -56,6 +56,8 @@ if (name === 'serve') { createServer().listen(Number(value('--port')), '127.0.0.
 if (name === 'devtool' && args[0] === 'estimate') writeFileSync(value('--json'), JSON.stringify({ step_wei: '100000000000000000', cases: [{ cost_wei: '70000000000000000' }] }));
 if (name === 'devtool' && args[1] === 'full') setInterval(() => existsSync('election-over') && process.exit(0), 50);
 if (name === 'aggregator' && args[0] === 'run') (args.includes('--allow-sepolia') ? leave(4) : stay());
+// Exit code 6: turbo-dev does not work now; the file names the question that finds out.
+if (name === 'writer' && existsSync('turbo-down') && readFileSync('turbo-down', 'utf8') === args[0]) process.exit(6);
 if (name === 'writer' && args[0] === 'estimate') console.log(JSON.stringify({ bytes: 7240000, credits: '0.0800', sol: '0.004', limitWinc: '120000000000', limitCredits: '0.1200' }));
 if (name === 'writer' && args[0] === 'run') {
   const before = readFileSync('calls.log', 'utf8').split('writer run --allow-paid').length - 1; // this call included
@@ -180,6 +182,22 @@ test('a no and no answer start nothing', { timeout: 60_000 }, async () => {
   silent.demo.begin({ ...ASK, ethereum: 'local' });
   await silent.demo.ended;
   assert.deepEqual([silent.demo.state, silent.demo.declined, started(silent.calls())], ['failed', 'timeout', []]);
+});
+
+test('when turbo-dev is out of order the run ends before the build and says so', { timeout: 60_000 }, async () => {
+  const down = await standInRepo(30);
+  writeFileSync(join(down.dir, 'turbo-down'), 'reachable');
+  down.demo.begin(ASK);
+  await down.demo.ended;
+  assert.deepEqual([down.demo.state, (await down.demo.view()).outage, down.steps], ['failed', true, ['network']]);
+  assert.deepEqual(down.calls(), ['writer reachable'], 'nothing built, nothing asked, nothing sent');
+
+  // It may also stop answering later, at the price.
+  const later = await standInRepo(30);
+  writeFileSync(join(later.dir, 'turbo-down'), 'estimate');
+  later.demo.begin({ ...ASK, ethereum: 'local' });
+  await later.demo.ended;
+  assert.deepEqual([later.demo.state, (await later.demo.view()).outage, started(later.calls())], ['failed', true, []]);
 });
 
 test('no answer to the paid question ends the running election', { timeout: 60_000 }, async () => {

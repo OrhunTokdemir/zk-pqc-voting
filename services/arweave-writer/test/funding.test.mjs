@@ -23,7 +23,7 @@ import bs58 from 'bs58';
 import { SolanaToken } from '@ardrive/turbo-sdk';
 import {
   BYTES_PER_VOTER, ByteLimit, ByteLimitError, FIXED_BYTES, MAINNET_MAX_VOTERS, SOLANA_DEVNET_GENESIS, SpendLimit, TOPUP_MAX_SOL,
-  estimate, estimateBytes, freeTier, mainnetBytes, parseSol, planMainnet, solText, topup,
+  creditOf, estimate, estimateBytes, freeTier, mainnetBytes, outOfOrder, parseSol, planMainnet, solText, topup,
 } from '../src/funding.mjs';
 import { afterCharge, afterFailure } from '../src/main.mjs';
 import { publicKeyOfSeed, transactionSignerFromSeed } from '../src/signer.mjs';
@@ -110,6 +110,59 @@ test('estimate: bytes per voter of the profile, Turbo prices for them, SOL and t
     assert.equal(e.limitWinc, String(Math.ceil(bytes * 10 * 1.5)));
   } finally {
     await s.close();
+  }
+});
+
+/** A payment service that leaves its first `silent` requests without an answer, says 504 to the next `busy`, then answers. */
+async function sleepyServices({ silent = 0, busy = 0 } = {}) {
+  let n = 0;
+  const server = createServer((req, res) => {
+    n += 1;
+    if (n <= silent) return;
+    res.writeHead(n <= silent + busy ? 504 : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ winc: '1000' }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    base: `http://127.0.0.1:${server.address().port}`,
+    asked: () => n,
+    close: () => new Promise((r) => { server.close(r); server.closeAllConnections(); }),
+  };
+}
+
+test('a price or balance question that turbo-dev leaves without an answer, or answers with 504, is asked again', async () => {
+  const quick = { waitMs: 100, baseMs: 1 };
+  for (const first of [{ silent: 2 }, { busy: 2 }, { silent: 1, busy: 1 }]) {
+    const s = await sleepyServices(first);
+    try {
+      assert.equal((await estimate({ payment: s.base }, 8, 'babybear4', quick)).winc, '1000');
+      assert.equal(s.asked(), 4, 'two questions, two of them asked again');
+      assert.equal(await creditOf(s.base, 'anything', quick), 1000n);
+    } finally {
+      await s.close();
+    }
+  }
+  // It gives up in the end, and says what it asked for.
+  const s = await sleepyServices({ busy: 1_000 });
+  try {
+    await assert.rejects(creditOf(s.base, 'anything', quick), /Turbo balance: HTTP 504/);
+    assert.equal(s.asked(), 6);
+  } finally {
+    await s.close();
+  }
+});
+
+test('what of turbo-dev does not work is named, and nothing when all of it answers', async () => {
+  const quick = { waitMs: 100, baseMs: 1 };
+  const [up, down, quiet] = [await sleepyServices(), await sleepyServices({ busy: 1_000 }), await sleepyServices({ silent: 1_000 })];
+  try {
+    const all = { upload: up.base, payment: up.base, gateway: up.base };
+    assert.deepEqual(await outOfOrder(all, quick), []);
+    // As on 2026-12-24: no answer about the price, HTTP 503 from the gateway.
+    assert.deepEqual(await outOfOrder({ ...all, payment: quiet.base, gateway: down.base }, quick), ['price', 'gateway']);
+    assert.equal(down.asked(), 4);
+  } finally {
+    await Promise.all([up, down, quiet].map((s) => s.close()));
   }
 });
 

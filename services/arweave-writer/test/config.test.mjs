@@ -157,6 +157,9 @@ test('estimate and topup are refused outside turbo-dev, before any key or networ
   const m = spawnSync(process.execPath, [MAIN, 'run', '--once', '--max-bytes', '1', '--owner-confirmed'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(m.status, 2, m.stderr);
   assert.match(m.stderr, /for arweave-mainnet only/);
+  const r = spawnSync(process.execPath, [MAIN, 'reachable'], { cwd: ROOT, env, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /reachable is for turbo-dev only/);
   const t = spawnSync(process.execPath, [MAIN, 'topup', '--sol', '0.1'], { cwd: ROOT, env, encoding: 'utf8' });
   assert.equal(t.status, 2, t.stderr);
   assert.match(t.stderr, /topup is for turbo-dev only/);

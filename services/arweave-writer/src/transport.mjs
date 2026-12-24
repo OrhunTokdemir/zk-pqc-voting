@@ -31,15 +31,14 @@ import { Readable } from 'node:stream';
 import Arweave from 'arweave';
 import { Bundle, DataItem, longTo32ByteArray } from '@dha-team/arbundles';
 import { TurboFactory } from '@ardrive/turbo-sdk';
-import { httpError, retry, sleep, timedOut } from './retry.mjs';
+import { creditOf } from './funding.mjs';
+import { httpError, question, retry, sleep, timedOut } from './retry.mjs';
 
 /**
  * Longest wait for turbo-dev's answer to an upload, ms, one entry per try. An answer normally takes less than a second; the
  * later tries leave time for a slow line.
  */
 const UPLOAD_WAITS = [8_000, 8_000, 16_000, 30_000, 30_000, 30_000];
-/** The same for a question (a small GET). It changes nothing at Turbo, so it is simply asked again. */
-const QUESTION_WAIT = 8_000;
 /** The pauses before each look whether turbo-dev has an item that it confirmed, ms. It normally shows it at once. */
 const LOOKS = [0, 1_000, 3_000];
 
@@ -156,16 +155,16 @@ export function turboTransport(endpoints, stats = {}, { waits = UPLOAD_WAITS, lo
     paymentServiceConfig: { url: endpoints.payment },
   });
 
+  // On mainnet a question is not cut off either.
+  const patience = endpoints.permanent ? { waitMs: null } : {};
+
   // Turbo's receipt status: 200 for an item it has received (pending, confirmed or finalized), 404 when it does not know
   // the id.
-  const has = (id) => retry(async () => {
-    const signal = endpoints.permanent ? undefined : AbortSignal.timeout(QUESTION_WAIT);
-    const res = await fetch(`${endpoints.upload}/tx/${checkId(id)}/status`, { signal });
-    if (res.status === 404) return false;
-    if (!res.ok) throw httpError('turbo status', res);
-    await res.arrayBuffer();
-    return true;
-  }, stats);
+  const has = async (id) => {
+    const res = await question(`${endpoints.upload}/tx/${checkId(id)}/status`, 'turbo status', { stats, ...patience });
+    if (res.ok || res.status === 404) return res.ok;
+    throw new Error(`turbo status: HTTP ${res.status}`);
+  };
 
   /** One upload; returns the credits charged. Throws `no_answer` when none came within `waitMs`. */
   const upload = ({ id, raw }, waitMs) => {
@@ -227,6 +226,8 @@ export function turboTransport(endpoints, stats = {}, { waits = UPLOAD_WAITS, lo
     },
     fetch: (id) => fetchData(endpoints.gateway, id, stats),
     async balance(address) {
+      // The SDK waits a minute for each answer; on turbo-dev the first one often does not come (retry.mjs).
+      if (!endpoints.permanent) return creditOf(endpoints.payment, address, { stats });
       const b = await turbo.getBalance(address);
       return BigInt(String(b?.winc ?? '0'));
     },

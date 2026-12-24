@@ -44,6 +44,27 @@ export async function retry(fn, stats = {}, { tries = 6, baseMs = 500, maxMs = 3
   }
 }
 
+/** Longest wait for turbo-dev's answer to a question (a small GET), ms. */
+const QUESTION_WAIT = 8_000;
+
+/**
+ * A question to turbo-dev: a GET that changes nothing there. Turbo often leaves the first request after a quiet moment
+ * without an answer (transport.mjs), its price service too, until its own proxy says HTTP 504 after a minute. So the
+ * question is cut off early and asked again. Returns `{ ok, status, text }`, also for a refusal (4xx); throws when the
+ * last try fails. `waitMs: null` never cuts it off (arweave-mainnet).
+ */
+export async function question(url, what, { fetchImpl = fetch, stats = {}, waitMs = QUESTION_WAIT, tries = 6, baseMs = 500 } = {}) {
+  return retry(async () => {
+    const res = await fetchImpl(url, waitMs === null ? {} : { signal: AbortSignal.timeout(waitMs) });
+    if (res.status === 429 || res.status >= 500) throw httpError(what, res);
+    // The time limit covers the body as well.
+    return { ok: res.ok, status: res.status, text: await res.text() };
+  }, stats, { tries, baseMs });
+}
+
+/** Whether `e` is the end of a question that got no answer, or only server errors (5xx). */
+export const unanswered = (e) => timedOut(e) || Number(e?.status) >= 500;
+
 /** Milliseconds from a Retry-After header (seconds or an HTTP date), or 0. */
 export function retryAfterMs(res) {
   const v = res.headers.get('retry-after');

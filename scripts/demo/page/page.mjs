@@ -27,8 +27,9 @@ function phase({ phase: name, schedule, wide }) {
   return t(`phase_${key}`).replace('{time}', end ? clock(schedule[end]) : '');
 }
 
-function status({ state, voter, elections, signing, networks, question, declined }) {
+function status({ state, voter, elections, signing, networks, question, declined, outage }) {
   if (question) return t('state_question');
+  if (outage) return t('state_outage');
   if (declined) return t(declined === 'timeout' ? 'state_no_answer' : 'state_declined');
   if (state === 'starting' && live(networks)) return t('state_starting_live');
   if (state !== 'running' || elections.length > 0) return t(`state_${state}`);
@@ -202,7 +203,7 @@ function render() {
   $('length-part').hidden = byHand;
   $('profile-panel').hidden = !byHand;
   if (!last) return;
-  const { state, voter, elections, checks, lines, panel, signing, refused, question, declined, atLimit, progress } = last;
+  const { state, voter, elections, checks, lines, panel, signing, refused, question, declined, outage, atLimit, progress } = last;
   const up = state === 'running' || state === 'finished';
   $('setup').hidden = state !== 'idle';
   $('running').hidden = state === 'idle';
@@ -231,8 +232,8 @@ function render() {
   $('password').textContent = voter?.password ?? '';
   $('checks').replaceChildren(...checks.map((c) => row('li', `${c.name} (${c.detail})`, c.ok ? 'ok' : 'wrong')));
   $('lines').textContent = lines.join('\n');
-  // A person who said no needs no program output to know why it ended.
-  $('lines').hidden = lines.length === 0 || Boolean(declined);
+  // After a no, or when the test network is down, the sentence above says why it ended.
+  $('lines').hidden = lines.length === 0 || Boolean(declined) || outage;
   $('stop').disabled = state === 'stopping';
 }
 
