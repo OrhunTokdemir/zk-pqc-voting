@@ -18,6 +18,7 @@ import { Demo, stepsOf } from '../demo/run.mjs';
 import { ROOT } from './helpers.mjs';
 
 const PORTS = ['VOTING_SERVER_PORT', 'EDEVLET_MOCK_PORT', 'EDEVLET_ANON_PORT', 'RELAY_PORT', 'OHTTP_GATEWAY_PORT', 'ANVIL_PORT', 'ARLOCAL_PORT', 'VOTER_WEB_PORT', 'VERIFIER_WEB_PORT', 'ADMIN_API_PORT'];
+const PERMANENT = { voters: 8, length: 'short', signing: 'automatic', cheating: false, profile: 'babybear4', lang: 'en', ethereum: 'sepolia', arweave: 'arweave-mainnet' };
 const ASK = { voters: 8, length: 'short', signing: 'automatic', cheating: false, profile: 'babybear8', lang: 'en', ethereum: 'sepolia', arweave: 'turbo-dev' };
 
 /** Free ports, all held at once so that they differ. */
@@ -35,7 +36,7 @@ async function freePorts(count) {
  * on its ports until it is stopped.
  */
 const STAND_IN = `
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer as createHttp } from 'node:http';
 import { createServer } from 'node:net';
 const [name, ...args] = process.argv.slice(2);
@@ -54,14 +55,29 @@ if (services[name]) { listen(...services[name]); stay(); }
 if (name === 'anvil') createHttp((_, answer) => answer.end('{}')).listen(ports.ANVIL_PORT, '127.0.0.1');
 if (name === 'serve') { createServer().listen(Number(value('--port')), '127.0.0.1'); }
 if (name === 'devtool' && args[0] === 'estimate') writeFileSync(value('--json'), JSON.stringify({ step_wei: '100000000000000000', cases: [{ cost_wei: '70000000000000000' }] }));
-if (name === 'devtool' && args[1] === 'full') setInterval(() => existsSync('election-over') && process.exit(0), 50);
+if (name === 'devtool' && args[1] === 'full') setInterval(() => {
+  if (!existsSync('election-over')) return;
+  mkdirSync(value('--out'), { recursive: true });
+  writeFileSync(value('--out') + '/summary.json', JSON.stringify({ election_id: '0c'.repeat(28), checks: [] }));
+  writeFileSync(value('--out') + '/admin.pub', 'public key');
+  process.exit(0);
+}, 50);
 if (name === 'aggregator' && args[0] === 'run') (args.includes('--allow-sepolia') ? leave(4) : stay());
 // Exit code 6: turbo-dev does not work now; the file names the question that finds out.
 if (name === 'writer' && existsSync('turbo-down') && readFileSync('turbo-down', 'utf8') === args[0]) process.exit(6);
+if (name === 'writer' && args[0] === 'estimate' && process.env.ZKV_CONFIG === 'demo-sepolia-arweave-mainnet') {
+  // The writer's own refusal, once the free allowance has no room: at the first or at the second question.
+  const asked = readFileSync('calls.log', 'utf8').split('writer estimate').length - 1;
+  if (existsSync('no-room') && asked === Number(readFileSync('no-room', 'utf8'))) { console.error('arweave-writer: does not fit'); process.exit(2); }
+  console.log(JSON.stringify({ voters: 9, profile: 'babybear4', publisher: 'P', bytes: 2725000, freeBytes: 10485760, maxItemBytes: 107520 }));
+  process.exit(0);
+}
+if (name === 'devtool' && args[0] === 'report') { mkdirSync(value('--out'), { recursive: true }); writeFileSync(value('--out') + '/summary.md', ''); }
 if (name === 'writer' && args[0] === 'estimate') console.log(JSON.stringify({ bytes: 7240000, credits: '0.0800', sol: '0.004', limitWinc: '120000000000', limitCredits: '0.1200' }));
 if (name === 'writer' && args[0] === 'run') {
   const before = readFileSync('calls.log', 'utf8').split('writer run --allow-paid').length - 1; // this call included
-  if (args.includes('--free-only')) leave(5);
+  if (args.includes('--free-only') || existsSync('network-limit')) leave(5);
+  else if (args.includes('--owner-confirmed')) stay();
   else if (before === 1) { console.error('arweave-writer: spending limit reached: spent 9 of 8 winc; stopping'); leave(4); } else stay();
 }
 `;
@@ -200,6 +216,70 @@ test('when turbo-dev is out of order the run ends before the build and says so',
   assert.deepEqual([later.demo.state, (await later.demo.view()).outage, started(later.calls())], ['failed', true, []]);
 });
 
+test('Arweave\'s main network: the size first, then two yes, never a paid upload, and the report is kept', { timeout: 60_000 }, async () => {
+  const { dir, demo, calls, until, steps } = await standInRepo(30);
+  demo.begin(PERMANENT);
+  await until('the Sepolia question', () => demo.question?.kind === 'sepolia');
+  // The person is the ninth voter, and the size is looked at before the build.
+  assert.equal(calls()[0], 'writer estimate --voters 9 --profile babybear4');
+  demo.answer({ id: demo.question.id, word: 'sepolia' });
+  await until('the question about the main network', () => demo.question?.kind === 'arweave-mainnet');
+  assert.deepEqual([demo.question.shown.bytes, demo.question.shown.freeBytes], [2725000, 10485760]);
+  assert.equal(calls().filter((c) => c.startsWith('writer estimate')).length, 2, 'looked at again before the question');
+  assert.deepEqual(started(calls()), []);
+  demo.answer({ id: demo.question.id, word: 'arweave-mainnet' });
+  await until('the election', () => demo.state === 'running' && calls().some((c) => c.startsWith('devtool scenario')) && calls().some((c) => c.startsWith('writer run')));
+  const runs = calls().filter((c) => c.startsWith('writer run'));
+  assert.deepEqual(runs, ['writer run --owner-confirmed --max-bytes 10485760']);
+  const scenario = calls().find((c) => c.startsWith('devtool scenario'));
+  assert.match(scenario, /--guest .*--eth sepolia --arweave arweave-mainnet$/);
+  assert.ok(!scenario.includes('--group-size'));
+  assert.ok(!calls().some((c) => /^(anvil|deploy-contracts)/.test(c)));
+  writeFileSync(join(dir, 'election-over'), '');
+  await until('the end', () => demo.state === 'finished');
+  assert.deepEqual(steps, stepsOf(PERMANENT));
+  const { kept } = await demo.view();
+  assert.equal(kept.id, '0c'.repeat(28));
+  assert.match(kept.folder, /^reports\/\d{4}-\d\d-\d\d-arweave-mainnet-0c0c0c0c$/);
+  assert.equal(readFileSync(join(dir, kept.folder, 'admin.pub'), 'utf8'), 'public key');
+});
+
+test('Arweave\'s main network: no room and a no send nothing; a full network limit ends the run without a question about money', { timeout: 90_000 }, async () => {
+  for (const [at, steps] of [[1, ['room']], [2, ['room', 'build', 'estimate', 'uploads']]]) {
+    const full = await standInRepo(30);
+    writeFileSync(join(full.dir, 'no-room'), String(at));
+    full.demo.begin(PERMANENT);
+    if (at === 2) {
+      await full.until('the Sepolia question', () => full.demo.question);
+      full.demo.answer({ id: full.demo.question.id, word: 'sepolia' });
+    }
+    await full.demo.ended;
+    assert.deepEqual([full.demo.state, (await full.demo.view()).partial, full.steps, started(full.calls())], ['failed', false, steps, []]);
+  }
+
+  const no = await standInRepo(30);
+  no.demo.begin(PERMANENT);
+  await no.until('the Sepolia question', () => no.demo.question?.kind === 'sepolia');
+  no.demo.answer({ id: no.demo.question.id, word: 'sepolia' });
+  await no.until('the question about the main network', () => no.demo.question?.kind === 'arweave-mainnet');
+  no.demo.answer({ id: no.demo.question.id, word: 'no' });
+  await no.demo.ended;
+  assert.deepEqual([no.demo.declined, (await no.demo.view()).partial, started(no.calls())], ['no', false, []]);
+
+  // The free limit of the network (IP) cannot be looked up: the writer finds it, and nothing is paid instead.
+  const limit = await standInRepo(30);
+  writeFileSync(join(limit.dir, 'network-limit'), '');
+  limit.demo.begin(PERMANENT);
+  for (const kind of ['sepolia', 'arweave-mainnet']) {
+    await limit.until(kind, () => limit.demo.question?.kind === kind);
+    limit.demo.answer({ id: limit.demo.question.id, word: kind });
+  }
+  await limit.demo.ended;
+  const view = await limit.demo.view();
+  assert.deepEqual([view.state, view.partial, limit.demo.question], ['failed', true, null]);
+  assert.equal(limit.calls().filter((c) => c.startsWith('writer run')).length, 1);
+});
+
 test('no answer to the paid question ends the running election', { timeout: 60_000 }, async () => {
   const { demo, calls, until, steps } = await standInRepo(2);
   demo.begin({ ...ASK, ethereum: 'local' });
@@ -212,13 +292,16 @@ test('no answer to the paid question ends the running election', { timeout: 60_0
   assert.deepEqual(calls().filter((c) => c.startsWith('writer run')), ['writer run --free-only']);
 });
 
-test('the runner takes a test network only from the demo\'s own layer, and never in CI', () => {
+test('the runner takes a live network only from the demo\'s own layer, and never in CI', () => {
   // Refused before any setting is read: the e2e layer and CI have no test network even if this check were gone.
   const run = (args, env) => spawnSync('scripts/e2e', [...args, '--voters', '2'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, CI: '', GITHUB_ACTIONS: '', ...env } });
   for (const [args, env, why] of [
     [['--demo', '--sepolia'], { ZKV_CONFIG: 'e2e' }, /the demo's page starts this run/],
     [['--demo', '--turbo-dev'], { ZKV_CONFIG: 'e2e' }, /the demo's page starts this run/],
     [['--demo', '--sepolia'], { ZKV_CONFIG: 'demo-sepolia', CI: 'true' }, /never used in CI/],
+    [['--demo', '--sepolia', '--arweave-mainnet'], { ZKV_CONFIG: 'demo-sepolia' }, /the demo's page starts this run/],
+    [['--demo', '--sepolia', '--arweave-mainnet'], { ZKV_CONFIG: 'demo-sepolia-arweave-mainnet', CI: 'true' }, /never used in CI/],
+    [['--demo', '--arweave-mainnet'], { ZKV_CONFIG: 'demo-sepolia-arweave-mainnet' }, /goes with --sepolia/],
   ]) {
     const r = run(args, env);
     assert.equal(r.status, 1);

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// The demo's page in a real browser, for the test networks: a local choice opens no wallet; a test network shows the
-// wallets' addresses and balances; nothing is confirmed without a click on yes. The wallets are made up and the runner
+// The demo's page in a real browser, for the live networks: a local choice opens no wallet; a live network shows the
+// wallets' addresses and balances; nothing is confirmed without a click on yes; Arweave's main network locks what it
+// leaves no choice about and warns before the start, at the question and at an early stop. The wallets are made up and the runner
 // is a few lines of bash with the real questions of scripts/lib/confirm.sh: no network and no .env is touched.
 // BROWSER=firefox picks another browser; SCREENSHOTS=<folder> keeps pictures.
 
@@ -50,13 +51,18 @@ before(async () => {
     demo,
     wallets: async (choice) => {
       asked.push(choice);
-      return { ...(choice.ethereum === 'sepolia' && { sepolia: wallets.sepolia }), ...(choice.arweave === 'turbo-dev' && { solana: wallets.solana }) };
+      return {
+        ...(choice.ethereum === 'sepolia' && { sepolia: wallets.sepolia }),
+        ...(choice.arweave === 'turbo-dev' && { solana: wallets.solana }),
+        ...(choice.arweave === 'arweave-mainnet' && { permanent: wallets.permanent }),
+      };
     },
   });
   browser = await playwright[process.env.BROWSER ?? 'chromium'].launch();
   const context = await browser.newContext({ locale: 'tr-TR', viewport: { width: 1000, height: 900 } });
   page = await context.newPage();
-  page.on('console', (e) => e.type() === 'error' && problems.push(e.text()));
+  // Firefox reports the icon it asks for by itself, which the page does not have and its policy refuses.
+  page.on('console', (e) => e.type() === 'error' && !e.text().includes('/favicon.ico') && problems.push(e.text()));
   page.on('pageerror', (e) => problems.push(String(e)));
   await page.goto(server.origin);
 });
@@ -113,6 +119,7 @@ test('only a yes confirms, each question for itself, and a no ends the run', asy
   await page.locator('#steps .running', { hasText: m.step_build }).waitFor();
   await page.getByText('Compiling zk-pqc-voting-chain v0.1.0').waitFor();
   assert.equal(await page.locator('#steps li').count(), 5);
+  assert.equal(await page.locator('#permanent').isVisible(), false);
   await picture('progress');
   await form.getByText(m.question_sepolia, { exact: true }).waitFor();
   await form.getByText('<0,000001 SepoliaETH').waitFor();
@@ -150,6 +157,86 @@ test('when turbo-dev does not work the page says so in a sentence, without progr
     await picture('outage');
   } finally {
     demo.view = view;
+  }
+  await button(m.start).waitFor();
+  assert.deepEqual(problems, []);
+});
+
+test('Arweave\'s main network: what it fixes is locked, the account decides how many voters, and the warnings are shown', async () => {
+  const account = { address: SOLANA.address, freeBytes: 3_100_000, voters: 11, noCredits: true };
+  wallets = { sepolia: SEPOLIA, solana: SOLANA, permanent: { ...account, freeBytes: 900_000, voters: 0 } };
+  await page.reload();
+  await button(m.start).waitFor();
+  // Whatever was chosen before gives way, and comes back afterwards.
+  await page.getByLabel(m.signing_panel).check();
+  await page.getByLabel(m.network_permanent).check();
+  await page.getByText(m.banner_live_permanent, { exact: true }).waitFor();
+  await page.getByText(m.permanent, { exact: true }).waitFor();
+  assert.deepEqual(asked.splice(0).at(-1), { ethereum: 'sepolia', arweave: 'arweave-mainnet' });
+  const box = (label) => page.getByLabel(label, { exact: true });
+  assert.deepEqual([await box(m.signing_automatic).isChecked(), await box(m.signing_panel).isDisabled(), await box(m.profile_babybear8).isDisabled()], [true, true, true]);
+  assert.deepEqual([await box(m.network_ethereum).isChecked(), await box(m.network_ethereum).isDisabled()], [true, true]);
+
+  // An account without room, or with credits that could be spent, does not start.
+  await page.getByText(m.no_room).waitFor();
+  assert.equal(await button(m.start).isDisabled(), true);
+  wallets.permanent = { ...account, noCredits: false };
+  await button(m.wallets_again).click();
+  await page.getByText(m.has_credits).waitFor();
+  assert.equal(await button(m.start).isDisabled(), true);
+  wallets.permanent = account;
+  await button(m.wallets_again).click();
+  await page.getByText(m.room.replace('{most}', 11)).waitFor();
+  assert.equal(await button(m.start).isEnabled(), true);
+  await picture('permanent');
+  // One more than fits: the browser itself refuses the form.
+  await page.locator('#voters').fill('12');
+  await button(m.start).click();
+  assert.equal(demo.busy, false);
+  assert.equal(await page.locator('#voters').evaluate((field) => field.validity.rangeOverflow), true);
+
+  await page.getByLabel(m.network_local).check();
+  assert.deepEqual([await box(m.network_ethereum).isChecked(), await box(m.network_ethereum).isDisabled(), await box(m.signing_panel).isDisabled()], [false, false, false]);
+  await page.getByText(m.banner, { exact: true }).waitFor();
+
+  // The question has its own words and button; an early stop asks once more.
+  const view = demo.view;
+  const stop = demo.stop;
+  const answers = [];
+  const now = {
+    state: 'starting', signing: 'automatic', panel: false, voter: null, checks: [], lines: [], refused: null, networks: { ethereum: 'sepolia', arweave: 'arweave-mainnet' },
+    progress: null, declined: null, outage: false, partial: false, kept: null, atLimit: false, uploads: null, joined: null, elections: [], signature: null,
+    question: { id: 2, kind: 'arweave-mainnet', word: 'arweave-mainnet', until: Date.now() + 600_000, shown: { bytes: 2_725_000, freeBytes: 10_485_760 } },
+  };
+  let stopped = 0;
+  const answer = demo.answer;
+  Object.assign(demo, { view: async () => now, stop: async () => { stopped += 1; }, answer: (a) => { answers.push(a); now.question = null; } });
+  try {
+    const form = page.locator('#question');
+    await form.getByText(m['question_arweave-mainnet'], { exact: true }).waitFor();
+    await form.getByText(/yaklaşık 2,7 MB yüklenir; kalan ücretsiz hakkınız 10,5 MB/).waitFor();
+    await picture('permanent-question');
+    await button(m.question_allow_permanent).click();
+    await form.waitFor({ state: 'hidden' });
+    assert.deepEqual(answers, [{ id: 2, word: 'arweave-mainnet' }]);
+
+    now.state = 'running';
+    await page.getByText(m.state_preparing_voters).waitFor();
+    const said = [];
+    page.once('dialog', async (dialog) => { said.push(dialog.message()); await dialog.dismiss(); });
+    await button(m.stop).click();
+    assert.deepEqual([said, stopped], [[m.stop_permanent], 0]);
+
+    Object.assign(now, { state: 'failed', partial: true, lines: ['e2e: arweave-writer exited'] });
+    await page.getByText(m.partial, { exact: true }).waitFor();
+    const id = '0c'.repeat(28);
+    Object.assign(now, { state: 'finished', partial: false, kept: { id, folder: 'reports/2026-12-24-arweave-mainnet-0c0c0c0c' } });
+    await page.getByText(id).waitFor();
+    await page.getByText(m.verifier_text_live_permanent, { exact: true }).waitFor();
+    assert.equal(await page.getByText(m.partial, { exact: true }).isVisible(), false);
+    await picture('permanent-finished');
+  } finally {
+    Object.assign(demo, { view, stop, answer });
   }
   await button(m.start).waitFor();
   assert.deepEqual(problems, []);

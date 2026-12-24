@@ -36,12 +36,48 @@ function status({ state, voter, elections, signing, networks, question, declined
   return t(voter && signing === 'panel' ? 'state_waiting' : 'state_preparing_voters');
 }
 
-/** The form's choice of networks, or that of the running election. */
+/** The form's choice of networks. */
 const chosen = () => {
   const form = new FormData($('setup'));
-  return { ethereum: form.get('ethereum') ?? 'local', arweave: form.get('arweave') ?? 'local' };
+  const arweave = form.get('arweave') ?? 'local';
+  // The tick for Sepolia is locked then, and a locked field is not part of the form's data.
+  return { ethereum: arweave === 'arweave-mainnet' ? 'sepolia' : form.get('ethereum') ?? 'local', arweave };
 };
 const live = ({ ethereum, arweave }) => ethereum !== 'local' || arweave !== 'local';
+/** On Arweave's main network the records stay for good. */
+const permanent = ({ arweave }) => arweave === 'arweave-mainnet';
+/** `key`, or its wording for a permanent election. */
+const wording = (key, networks) => (permanent(networks) ? `${key}_permanent` : key);
+
+/** What a permanent election leaves no choice about (scripts/demo/run.mjs, `options`), and the tick to give back. */
+const FIXED = { signing: 'automatic', profile: 'babybear4' };
+let ticked = null;
+function lock() {
+  const { elements } = $('setup');
+  const on = permanent(chosen());
+  if (on !== (ticked !== null)) {
+    const sepolia = elements.ethereum.checked;
+    elements.ethereum.checked = on || ticked;
+    ticked = on ? sepolia : null;
+  }
+  elements.ethereum.disabled = on;
+  for (const [name, value] of Object.entries(FIXED)) {
+    for (const radio of elements[name]) {
+      if (on && radio.value === value) radio.checked = true;
+      radio.disabled = on && radio.value !== value;
+    }
+  }
+  // The person votes as well: one place of the 64 is theirs, and the free allowance may leave fewer.
+  elements.voters.max = on ? Math.max(2, wallets?.permanent?.voters ?? 63) : 64;
+}
+
+/** Whether the chosen wallets do not allow a start; without an answer the script still checks before it sends anything. */
+function blocked() {
+  if (!wallets) return false;
+  if (Object.values(wallets).includes(null)) return true;
+  const { permanent: account } = wallets;
+  return Boolean(account) && (account.noCredits === false || (account.voters !== null && account.voters < 2));
+}
 
 /**
  * A decimal text with at most `places` places, cut and not rounded: a balance never looks larger than it is. An amount
@@ -79,16 +115,19 @@ function walletRows() {
       entry.append(row('dd', t('wallet_missing'), 'missing'));
       return entry;
     }
-    const amounts = name === 'sepolia'
-      ? [balance(w.eth && short(w.eth, 6), 'SepoliaETH')]
-      : [
-          balance(w.sol && short(w.sol, 4), 'devnet SOL'),
-          balance(w.turboWinc && units(w.turboWinc, 12, 4), t('credits')),
-          w.freeBytes === null ? `${t('free')}: ${t('unread')}` : `${t('free')}: ${megabytes(w.freeBytes)} MB`,
-        ];
+    const free = w.freeBytes === null ? `${t('free')}: ${t('unread')}` : `${t('free')}: ${megabytes(w.freeBytes)} MB`;
+    const amounts = {
+      sepolia: () => [balance(w.eth && short(w.eth, 6), 'SepoliaETH')],
+      solana: () => [balance(w.sol && short(w.sol, 4), 'devnet SOL'), balance(w.turboWinc && units(w.turboWinc, 12, 4), t('credits')), free],
+      permanent: () => [free],
+    }[name]();
     const address = document.createElement('dd');
     address.append(row('code', w.address));
     entry.append(address, ...amounts.map((a) => row('dd', a, 'amount')));
+    if (name === 'permanent') {
+      if (w.noCredits === false) entry.append(row('dd', t('has_credits'), 'missing'));
+      if (w.voters !== null) entry.append(row('dd', w.voters < 2 ? t('no_room') : t('room').replace('{most}', w.voters), w.voters < 2 ? 'missing' : ''));
+    }
     return entry;
   });
 }
@@ -148,11 +187,13 @@ function renderQuestion(question) {
     // The balances as they are at the question, not as they were at the start.
     readWallets(last.networks, true);
   }
-  const values = kind === 'sepolia'
-    ? { cost: units(s.costWei, 18, 6), step: units(s.stepWei, 18, 6) }
-    : { size: megabytes(s.bytes), credits: short(s.credits, 4), limit: short(s.limitCredits, 4), sol: short(s.sol, 4),
-        // For the command: rounded up, and always with a dot.
-        topup: String(Math.ceil(Number(s.sol) * 1000) / 1000) };
+  const values = {
+    sepolia: () => ({ cost: units(s.costWei, 18, 6), step: units(s.stepWei, 18, 6) }),
+    'arweave-mainnet': () => ({ size: megabytes(s.bytes), free: megabytes(s.freeBytes) }),
+  }[kind]?.() ?? { size: megabytes(s.bytes), credits: short(s.credits, 4), limit: short(s.limitCredits, 4), sol: short(s.sol, 4),
+    // For the command: rounded up, and always with a dot.
+    topup: String(Math.ceil(Number(s.sol) * 1000) / 1000) };
+  $('allow').textContent = t(kind === 'arweave-mainnet' ? 'question_allow_permanent' : 'question_allow');
   $('question-title').textContent = t(`question_${kind}`);
   $('question-text').textContent = t(`question_${kind}_text`).replace(/\{(\w+)\}/g, (_, name) => values[name]);
   fill($('question-wallets'), walletRows());
@@ -188,22 +229,25 @@ const row = (tag, text, name = '') => Object.assign(document.createElement(tag),
 function render() {
   document.documentElement.lang = language;
   document.title = t('title');
+  lock();
   for (const e of document.querySelectorAll('[data-text]')) e.textContent = t(e.dataset.text);
   for (const b of document.querySelectorAll('[data-language]')) b.setAttribute('aria-pressed', b.dataset.language === language);
   const byHand = new FormData($('setup')).get('signing') === 'panel';
   // Of the running election once there is one: the form is hidden then.
   const networks = last && last.state !== 'idle' ? last.networks : chosen();
-  $('banner').textContent = t(live(networks) ? 'banner_live' : 'banner');
+  $('banner').textContent = t(live(networks) ? wording('banner_live', networks) : 'banner');
+  $('voters-hint').textContent = t(wording('voters_hint', chosen()));
+  $('permanent').hidden = !permanent(chosen());
   // A BabyBear⁸ election has no aggregate proof: only the signed result goes to Ethereum.
   $('network-ethereum').textContent = t(new FormData($('setup')).get('profile') === 'babybear8' ? 'network_ethereum_wide' : 'network_ethereum');
   $('wallets').hidden = !live(networks);
-  $('wallets-state').textContent = wallets === null ? t('wallets_reading') : wallets === false ? t('wallets_failed') : t('wallets_test');
+  $('wallets-state').textContent = wallets === null ? t('wallets_reading') : wallets === false ? t('wallets_failed') : t(wording('wallets_test', networks));
   fill($('wallet-list'), walletRows());
-  $('start').disabled = live(networks) && Boolean(wallets) && Object.values(wallets).includes(null);
+  $('start').disabled = live(networks) && blocked();
   $('length-part').hidden = byHand;
   $('profile-panel').hidden = !byHand;
   if (!last) return;
-  const { state, voter, elections, checks, lines, panel, signing, refused, question, declined, outage, atLimit, progress } = last;
+  const { state, voter, elections, checks, lines, panel, signing, refused, question, declined, outage, partial, kept, atLimit, progress } = last;
   const up = state === 'running' || state === 'finished';
   $('setup').hidden = state !== 'idle';
   $('running').hidden = state === 'idle';
@@ -217,6 +261,9 @@ function render() {
   // devtool's own reason is in Turkish, as all its lines are.
   $('refused').hidden = !refused;
   $('refused').textContent = refused ? `${t('refused')} ${refused}` : '';
+  $('partial').hidden = !partial;
+  $('kept').hidden = !kept;
+  $('kept').textContent = kept ? t('kept').replace('{id}', kept.id).replace('{folder}', kept.folder) : '';
   $('elections').replaceChildren(...elections.flatMap((e) => [row('strong', e.name), row('p', phase(e))]));
   $('doors').hidden = !up;
   const finished = state === 'finished';
@@ -225,7 +272,7 @@ function render() {
   $('voter-text').textContent = t(finished ? 'voter_done' : open ? 'voter_text' : 'voter_later');
   $('open-admin').hidden = !panel;
   document.querySelector('[href="/open/voter"]').hidden = !voter;
-  $('verifier-text').textContent = t(!finished ? 'verifier_later' : live(networks) ? 'verifier_text_live' : 'verifier_text');
+  $('verifier-text').textContent = t(!finished ? 'verifier_later' : live(networks) ? wording('verifier_text_live', networks) : 'verifier_text');
   document.querySelector('[href="/open/verifier"]').hidden = !finished;
   $('account').hidden = !voter;
   $('identity').textContent = voter?.identity ?? '';
@@ -290,6 +337,8 @@ $('question').addEventListener('submit', (event) => {
 });
 $('decline').addEventListener('click', () => answer('no'));
 $('stop').addEventListener('click', () => {
+  // What was uploaded stays on Arweave for good and its share of the free allowance does not come back.
+  if (last.state === 'running' && permanent(last.networks) && !window.confirm(t('stop_permanent'))) return;
   last = { ...last, state: 'stopping' };
   render();
   ask('/stop', {});

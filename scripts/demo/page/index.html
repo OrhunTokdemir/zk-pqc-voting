@@ -17,7 +17,7 @@
         <p data-text="intro"></p>
         <label for="voters" data-text="voters"></label>
         <input id="voters" type="number" min="2" max="64" value="8" required>
-        <small data-text="voters_hint"></small>
+        <small id="voters-hint"></small>
         <fieldset>
           <legend data-text="signing"></legend>
           <label class="choice"><input type="radio" name="signing" value="automatic" checked> <span data-text="signing_automatic"></span></label>
@@ -31,7 +31,12 @@
         </fieldset>
         <fieldset>
           <legend data-text="networks"></legend>
-          <label class="choice"><input type="checkbox" name="arweave" value="turbo-dev"> <span data-text="network_arweave"></span></label>
+          <p class="part" data-text="part_arweave"></p>
+          <label class="choice"><input type="radio" name="arweave" value="local" checked> <span data-text="network_local"></span></label>
+          <label class="choice"><input type="radio" name="arweave" value="turbo-dev"> <span data-text="network_arweave"></span></label>
+          <label class="choice"><input type="radio" name="arweave" value="arweave-mainnet"> <span data-text="network_permanent"></span></label>
+          <p id="permanent" class="status asking" data-text="permanent" hidden></p>
+          <p class="part" data-text="part_ethereum"></p>
           <label class="choice"><input type="checkbox" name="ethereum" value="sepolia"> <span id="network-ethereum"></span></label>
           <small data-text="networks_hint"></small>
           <div id="wallets" class="wallets" hidden aria-live="polite">
@@ -61,6 +66,8 @@
           <p><code id="last-line"></code></p>
         </div>
         <p id="refused" class="status failed" hidden></p>
+        <p id="partial" class="status asking" data-text="partial" hidden></p>
+        <p id="kept" hidden></p>
         <p id="at-limit" class="status asking" data-text="at_limit" hidden></p>
         <form id="question" class="question" hidden>
           <h2 id="question-title"></h2>
@@ -69,7 +76,7 @@
           <p class="accept" data-text="question_accept"></p>
           <p id="time-left" role="timer"></p>
           <div class="answers">
-            <button id="allow" type="submit" class="primary" data-text="question_allow"></button>
+            <button id="allow" type="submit" class="primary"></button>
             <button id="decline" type="button" data-text="question_decline"></button>
           </div>
         </form>
