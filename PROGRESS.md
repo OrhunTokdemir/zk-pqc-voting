@@ -795,6 +795,7 @@ Kararlar karar kaydında ("Faz 15").
 
 - [x] Oylamanın sayfası kayıttan ilana kadar her adımın durumunu, ilerlemesini, geçen ve tahmini kalan süresini gösteriyor; altında saatli olay akışı.
 - [x] Birleştirici ve Arweave yazıcısı nerede olduklarını not ediyor (`progress` tablosu, göç 0011): yalnızca sabit sözcükler ve toplamlar.
+- [x] İmza penceresi, arkasındaki sayfa yenilenince kendiliğinden kapanmıyor (PR #69 ile).
 
 **Seçmen sayfasında adımlar** (bitti; PR #69)
 

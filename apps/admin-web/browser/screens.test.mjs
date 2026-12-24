@@ -58,6 +58,19 @@ async function openElection(name) {
   await card(name).click();
 }
 const dialog = () => page.locator('dialog.sign');
+/**
+ * The page behind the signing window refreshes until it shows `behind`: the signature has arrived there, so it has no
+ * button for it any more. The window must still say how it went, until the person closes it.
+ */
+async function staysOpen(outcome, behind) {
+  await dialog().getByText(outcome).waitFor();
+  await context.clock.runFor(5_000);
+  await behind.waitFor();
+  // One look, no waiting: the refresh that brought `behind` is the one that used to take the window away.
+  assert.equal(await dialog().getByText(outcome).isVisible(), true);
+  await button(tr.sign.close).click();
+  await dialog().waitFor({ state: 'detached' });
+}
 let count = 0;
 async function picture(name) {
   if (!PICTURES) return;
@@ -488,13 +501,11 @@ test('a signature: checked content first, then one button; the browser sends onl
   // The key is locked: the same content stays, and the same button works after the password.
   await text(tr.sign.locked);
   await button(tr.sign.confirm_result).click();
-  await text(tr.sign.signed_result);
+  await staysOpen(tr.sign.signed_result, page.locator('.gate').nth(2).getByText(tr.gates.signed));
   const confirmed = sent('/v1/local/sign/confirm');
   assert.equal(confirmed.length, 2);
   for (const { body } of confirmed) assert.deepEqual(Object.keys(body).sort(), ['confirmation', 'v']);
   assert.equal(confirmed[0].body.confirmation, confirmed[1].body.confirmation);
-  await button(tr.sign.close).click();
-  await page.locator('.gate').nth(2).getByText(tr.gates.signed).waitFor();
   assert.equal(await button(tr.sign.open_result).count(), 0);
   clean();
 });
@@ -540,11 +551,9 @@ test('an early end asks for a notice time; a half-sent one is signed again with 
   await text(tr.sign.half);
   await button(tr.sign.again).click();
   await button(tr['sign']['confirm_preparation-end']).click();
-  await text(tr['sign']['signed_preparation-end']);
+  await staysOpen(tr['sign']['signed_preparation-end'], page.getByText(tr.election.ended_early));
   const asked = sent(`/v1/local/sign/preparation-end/${IDS.preparation}/prepare`).map((r) => [r.body.lang, r.body.ends_at]);
   assert.deepEqual(asked, [['tr', NOW + 600], ['tr', NOW + 600]]);
-  await button(tr.sign.close).click();
-  await text(tr.election.ended_early);
   // It can be decided once.
   assert.equal(await page.getByText(tr.early_end.title).count(), 0);
   clean();

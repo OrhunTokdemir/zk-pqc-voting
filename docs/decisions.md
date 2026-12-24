@@ -3312,6 +3312,9 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   2 saniyelik soru yetiyor) · Prometheus metrikleri (oylamayı ayırmaz, geçmişi yalnızca Prometheus açıksa vardır).
 - **Sınırlar:** 2026-12-24'ten önceki oylamaların notu yoktur, adımları yine doğru görünür. Notlar silinmez; panel son 200'ünü gösterir.
 - **Sonraki PR:** seçmen sayfasına da adımlar ve sayım sırasında ilerleme (kullanıcının isteği, 2026-12-24).
+- **Düzeltme (PR #69): imza penceresi düğmeden ayrıldı.** Pencere, onu açan düğmenin parçasıydı. İmza ulaşınca yenilenen sayfada düğmeye gerek
+  kalmıyor, pencere de onunla birlikte, "İmzalandı" yazısı okunmadan kapanıyordu. Kusur eskiydi; 2 saniyelik yenileme onu sıklaştırdı ve #68
+  birleşince `main`'in tarayıcı testi düştü. Pencere artık ekrana bağlıdır ve kişi kapatana kadar durur.
 
 ### Seçmen sayfasında adımlar ve kendini yenileme — karar ve teknik (kullanıcı, 2026-12-24)
 - **İstek:** seçmen sayfasında da daha çok ilerleme göstergesi. Sayfa sayım boyunca yalnızca "oylar sayılıyor" diyordu ve ancak **Yenile**'ye basınca

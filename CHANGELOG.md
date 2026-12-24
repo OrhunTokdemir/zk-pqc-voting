@@ -14,6 +14,7 @@ Sürüm numaraları [Semantic Versioning](https://semver.org/lang/tr/) düzenind
 - **Seçmen sayfasında adımlar:** kayıttan sonuca kadar nerede olduğunuz, gönderilen oyun hangi bölümde olduğu ve sayımın ilerlemesi görünür. Sayfa
   sayım sırasında ve takvimin saatleri gelince kendini yeniler; oylama sürerken gizlilik için hiçbir şey sormaz.
 - **Panel:** imzadan önce resimlerin yanında aday adları yazar. Deneme anahtarıyla parola sorulmaz ve yeni oylama "Hızlı deneme" takvimiyle başlar.
+  İmza penceresi siz kapatana kadar açık kalır; önceden "İmzalandı" yazısı okunmadan kapanabiliyordu.
 - **Doğrulayıcı sayfası** fişin cevabını dosya alanının hemen altında gösterir; komut satırı sayfanın adresleriyle hazır yazılır.
 
 ## 0.1.0 — 2026-12-23 (ön sürüm)
