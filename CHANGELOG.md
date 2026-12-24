@@ -9,6 +9,8 @@ Sürüm numaraları [Semantic Versioning](https://semver.org/lang/tr/) düzenind
 - **Sahte oylama sayfası** imza zamanı gelince uyarır (oylama kökü imzalanmadan oylama başlamaz) ve Arweave'e yüklenen oy ispatlarını sayar.
 - **turbo-dev bir yüklemeye cevap vermezse** aynı içerik 8 saniye sonra yeni bir kimlikle yeniden gönderilir. Bir parça ancak Turbo onu gerçekten
   gösterince yüklenmiş sayılır; önceden makbuzu gelen bazı parçalar kaybolabiliyordu. Ana ağda davranış değişmedi.
+- **turbo-dev kapalıyken** `make demo` bunu en başta, derlemeden ve onay istemeden önce söyler. Kısa süre cevapsız kalan fiyat ve bakiye soruları
+  yeniden sorulur; önceden ilk cevapsız fiyat sorusu oylamayı durduruyordu.
 - **Panelde canlı izleme:** oylamanın sayfası her adımın nerede olduğunu gösterir: yüklenen oy ispatları, ispatlanan oy grupları, Ethereum işlemleri,
   bekleyen imza; geçen ve tahmini kalan süreyle. Altında saatli bir olay akışı durur.
 - **Seçmen sayfasında adımlar:** kayıttan sonuca kadar nerede olduğunuz, gönderilen oyun hangi bölümde olduğu ve sayımın ilerlemesi görünür. Sayfa

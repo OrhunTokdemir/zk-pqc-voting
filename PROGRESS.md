@@ -791,6 +791,11 @@ Kararlar karar kaydında ("Faz 15").
 - [x] Neden ölçüldü: Turbo sessiz bir aradan sonraki ilk yüklemelere çoğu zaman cevap vermiyor; aynı kimlik yeniden gönderilince makbuz verip saklamayabiliyor.
 - [x] Yazıcı aynı içeriği 8 s sonra yeni bir kimlikle gönderiyor ve bir parçayı ancak Turbo gösterince yüklenmiş sayıyor. Ana ağda davranış değişmedi.
 
+**turbo-dev'in kesintisi** (bitti; PR #70)
+
+- [x] turbo-dev'li koşu derlemeden önce yükleme servisini, bayt fiyatını ve geçidi yokluyor; çalışmıyorsa sayfa bunu tek cümleyle yazıyor.
+- [x] Fiyat, bakiye ve durum soruları 8 s'de kesilip yeniden soruluyor.
+
 **Panelde canlı izleme** (bitti; PR #68)
 
 - [x] Oylamanın sayfası kayıttan ilana kadar her adımın durumunu, ilerlemesini, geçen ve tahmini kalan süresini gösteriyor; altında saatli olay akışı.

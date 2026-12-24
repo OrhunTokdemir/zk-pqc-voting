@@ -768,7 +768,7 @@ reddedilir). arweave-mainnet anahtarı (`ARWEAVE_MAINNET_MAX_AR`), bayt sınır�
 açmaz: geçici kopyalar ya da `ZKV_CONFIG=e2e` kullanılır. *İş:* Node. *Karar:* Faz 8, "e2e ayarları"; CLAUDE.md §2.
 
 ### `services/arweave-writer/test/funding.test.mjs`
-**Özet:** turbo-dev ücretleri: tahmin (bayt, kredi, SOL, 1,5 kat sınır), harcama sınırında durma, SOL miktarının denetimi, işlem imzası ve `topup`'ın reddettiği durumlar; Arweave ana ağı koşusunun boyut denetimi ve bayt sınırı; sahte servislerle.
+**Özet:** turbo-dev ücretleri: tahmin (bayt, kredi, SOL, 1,5 kat sınır), cevapsız ya da 504 dönen fiyat ve bakiye sorusunun yeniden sorulması, turbo-dev'in çalışmayan parçalarının adlandırılması, harcama sınırında durma, SOL miktarının denetimi, işlem imzası ve `topup`'ın reddettiği durumlar; Arweave ana ağı koşusunun boyut denetimi ve bayt sınırı; sahte servislerle.
 
 Sahte Turbo fiyat servisi ve sahte Solana RPC döngü adresinde çalışır; anahtar test için üretilir, ağa hiçbir
 şey gönderilmez. `topup` turbo-dev dışında, terminalsiz, devnet olmayan ağda, yetersiz bakiyede ve yazılı onay
@@ -1374,7 +1374,7 @@ bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *�
 *Karar:* Faz 10, "Sahte oylama sayfası".
 
 ### `scripts/demo/browser/networks.test.mjs`
-**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor; imza zamanı gelince sayfa uyarıyor, yüklenen oy ispatları sayılıyor.
+**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor; imza zamanı gelince sayfa uyarıyor, yüklenen oy ispatları sayılıyor; turbo-dev çalışmıyorsa nedeni program çıktısı olmadan tek cümleyle yazılıyor.
 
 Cüzdanlar uydurmadır. Betiğin yerinde `confirm.sh`'in gerçek sorularını soran birkaç satır bash çalışır; ağa çıkılmaz, `.env` açılmaz.
 *İş:* Tarayıcı (`make browser-test`). *Karar:* "Sahte oylama sayfasında deneme ağları".
@@ -1464,7 +1464,7 @@ Cüzdan anahtarlarını kendi dosyalarından okur, biçimini denetler ve adresle
 anahtarlarının yeri".
 
 ### `scripts/test/e2e-demo.test.mjs`
-**Özet:** Gerçek `scripts/e2e`, demonun deneme ağı koşusunda: onaylardan önce hiçbir servis başlamıyor; yazıcı ücretsiz sınırda durup sayfaya soruyor, izinsiz ücretli yükleme yok; Sepolia sınırında birleştirici onaysız yeniden başlıyor ve paneli bekliyor; "hayır" ve cevapsızlık koşuyu durduruyor.
+**Özet:** Gerçek `scripts/e2e`, demonun deneme ağı koşusunda: onaylardan önce hiçbir servis başlamıyor; yazıcı ücretsiz sınırda durup sayfaya soruyor, izinsiz ücretli yükleme yok; Sepolia sınırında birleştirici onaysız yeniden başlıyor ve paneli bekliyor; "hayır" ve cevapsızlık koşuyu durduruyor; turbo-dev çalışmıyorsa koşu derlemeden ve soru sormadan bitiyor.
 
 Deponun geçici bir kopyasında bütün programların yerine nasıl çağrıldıklarını yazan sahteler durur; hiçbir şey gönderilmez, gerçek
 `.env` açılmaz. Gerçek ağdaki davranışı göstermez; onu proje sahibinin koşusu gösterir. *İş:* Node. *Karar:* "Sahte oylama sayfasında
