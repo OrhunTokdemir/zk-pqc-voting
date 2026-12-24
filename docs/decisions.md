@@ -3230,7 +3230,7 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
 - **Değişen kural:** "Sahte oylama sayfası — teknik (2026-12-17)" yalnızca `.env.e2e`, Anvil ve ArLocal diyordu. Bu artık varsayılandır; kişi sayfada
   deneme ağı seçerse geçerli değildir.
 - **Ağ seçimi:** iki ayar yükleyicisine de üç katman eklendi (`ZKV_CONFIG=demo-sepolia`, `demo-turbo-dev`, `demo-sepolia-turbo-dev`). `.env` okunur, ama
-  ağ satırlarının yerine katmanınki geçer: `.env`'de ana ağ yazsa bile koşu ana ağa çıkamaz. Liste kapalıdır, CI'da reddedilir, bu
+  ağ satırlarının yerine katmanınki geçer: `.env`'de ana ağ yazsa bile koşu ana ağa çıkamaz (Arweave için değişti: "Arweave ana ağı `make demo`'da"). Liste kapalıdır, CI'da reddedilir, bu
   katmandayken `.env` yazılmaz. Veritabanı şeması `demo`'dur; `make e2e-sepolia`'nın verisi silinmez.
 - **Onay:** soruyu yine `scripts/e2e` sorar, sayfa terminalin yerini tutar (`confirm_page`). Soru numaralıdır; sunucu yalnızca açık sorunun
   kelimesini ya da "hayır"ı iletir. Bakiye ve cevap istekleri, başlatma gibi, yalnızca sayfanın kendisinden kabul edilir (`Host`, `Origin`).
@@ -3248,7 +3248,7 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
 - **İlk canlı denemede bulunan hata (2026-12-24):** devtool misafirli koşuyu yalnızca ArLocal ile kabul ediyordu; demo her koşuda misafir açtığı için
   turbo-dev seçilince oylama kurulmadan duruyordu (hiçbir şey gönderilmedi). Sahte devtool kullanan test bunu göremedi. Artık misafirin oyu, yazıcının
   yüklediği kaydın veritabanındaki kopyasından bulunur; ağ geçidi yeni öğeleri geç gösterdiği için oradan beklenmez. ArLocal'da bütün öğeler yine
-  geri okunup karşılaştırılır. Arweave ana ağında misafir reddedilir.
+  geri okunup karşılaştırılır. Arweave ana ağında misafir reddedilir (aynı gün değişti: "Arweave ana ağı `make demo`'da").
 - **Hata nedeni sayfada:** servis günlükleri basılmadan önceki son satırlar da gösterilir; önce günlükler asıl hatayı listeden itiyordu.
 - **Sınama:** betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`); canlı koşuları proje sahibi yapar.
 
@@ -3307,6 +3307,35 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   nedenini tek cümleyle yazar. Geçit de sayılır, çünkü doğrulayıcı kayıtları oradan okur.
 - **Çıkış kodu 6** (yazıcı): turbo-dev şu an çalışmıyor. `scripts/e2e` yalnızca bunu görünce böyle der; başka bir hata eskisi gibi satırlarıyla gösterilir.
 - **Sınır:** yoklama o anı gösterir; koşu sürerken başlayan bir kesintide yazıcı eskisi gibi yeniden dener. Ana ağın davranışı değişmedi: istekleri kesilmez.
+
+### Arweave ana ağı `make demo`'da — karar ve teknik (kullanıcı, 2026-12-24)
+- **İstek:** Arweave ana ağında koşu yapmak arayüze eklensin. **Değişen karar:** "Sahte oylama sayfasında deneme ağları" (2026-12-23) sayfadan hiçbir ana ağın
+  kullanılamayacağını söylüyordu. Bu artık yalnızca Ethereum ana ağı için geçerlidir.
+
+| Soru | Seçenekler | Karar |
+|---|---|---|
+| Oylamayı kim kursun | kendiliğinden (önerilen) · panelde kişi de kurabilsin | **Kendiliğinden:** adlar hazırdır; yanlışlıkla kalıcı bir ad ya da resim yazılamaz. Kişi seçmen olarak oy verebilir |
+| Sonuç nereye | hep Sepolia'ya (önerilen) · bu bilgisayarda da olabilsin | **Hep Sepolia'ya:** yerel zincir silinince kalıcı kayıtları kimse doğrulayamazdı |
+| `.env`'deki `ARWEAVE_MAINNET_MAX_AR` da gereksin mi | sayfadaki onay yetsin (önerilen) · ayar da gereksin | **Sayfadaki onay yeter.** Terminaldeki `make e2e-arweave-mainnet` için ayar gerekmeyi sürdürür |
+| Anket oylamanın sayfasında da olsun mu | olsun (önerilen) · yalnızca düğme · olduğu gibi | **Olsun:** kişi "Sonucu gör" ekranındaki anketi bulamamıştı; oradaki yeri de kalır |
+
+- **Katman:** iki ayar yükleyicisine `demo-sepolia-arweave-mainnet` eklendi. Ana ağın anahtarını yalnızca bu katman açar; öteki katmanlar `.env`'de açık olsa
+  bile kapatır. Liste kapalıdır, CI'da reddedilir.
+- **Kurallar aynı kaldı** ("Arweave ana ağı koşusu — teknik"): Sepolia, BabyBear⁴, en çok 64 seçmen (kişi de sayılır, yani en çok 63 sahte seçmen), yalnızca ücretsiz
+  sınır, kredili cüzdan reddi, yazıcıda bayt sınırı. Sınır dolunca ücretli yükleme sorulmaz, koşu biter. devtool artık misafiri kabul eder, paneli reddeder.
+- **Boyut denetimi grup boyuna bağlıdır (bulgu):** demo 8'lik gruplar kullanır. 2026-12-24 koşusu 40 oyla 8.522.807 bayt yükledi; denetim bu koşuya 7,35 MB
+  derdi, çünkü ölçülen koşular 32'lik gruplarlaydı. Fark ara ispatlardadır (8 öğe, 3,1 MB; 32'lik grupla 2 öğe, 0,9 MB). Ana ağda sayfa grup boyu vermez,
+  devtool'un varsayılanı (32) kullanılır; devtool başkasını zaten reddeder.
+- **Sıra:** ücretsiz hak ve boyut (derlemeden önce) → derleme → Sepolia tahmini ve sorusu → boyut denetimi yeniden → ana ağ sorusu ("Evet, kalıcı olarak yaz")
+  → servisler. İki evetten önce hiçbir şey gönderilmez; 10 dakika cevapsızlık hayırdır.
+- **Sayfa:** kalan ücretsiz hakkı ve ona sığan seçmen sayısını gösterir; yer yoksa ya da cüzdanda kredi varsa başlatmaz. Oylama sürerken "Durdur" bir kez daha
+  sorar: yüklenen kısım kalır, kullanılan hak geri gelmez.
+- **Rapor:** oylama bitince `reports/<gün>-arweave-mainnet-<numaranın ilk 8 karakteri>/` klasörüne yazılır; yanında doğrulamak için gereken açık anahtar (`admin.pub`) durur.
+- **Doğrulayıcı sayfası** `arweave.net`'ten okur. Sunucunun tarayıcılara izin verdiği (CORS) ve öğeyi kendi alt alan adına yönlendirdiği salt okunur isteklerle görüldü.
+- **Denenmeyen:** ana ağda hiçbir koşu yapılmadı. Akış sahte programlarla, sayfa uydurma cüzdanlarla sınandı. İlk koşuyu proje sahibi başlatır; yapay zekâ araçları
+  bu seçeneği başlatmaz (`CLAUDE.md`, bölüm 2).
+- **Kalan riskler:** IP aralığının ücretsiz sınırı sorulamaz. Sepolia'daki harcama sınırına gelinirse yazım panelde izin bekler; izin verilmezse Arweave'deki
+  kayıtlar sonuçsuz kalır. Cüzdanın bakiyesi ilk sorudan önce tahminle karşılaştırılır; yetmezse koşu bir şey göndermeden biter.
 
 ### Panelde canlı izleme — karar ve teknik (kullanıcı, 2026-12-24)
 - **Soru:** oylama kapandıktan sonra (yükleme, birleştirme, Ethereum yazımı) panel dakikalarca hiçbir şey göstermiyordu. Seçenekler: adımlar ve olay

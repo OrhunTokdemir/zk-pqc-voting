@@ -18,14 +18,16 @@
 #                                                  started by scripts/demo (make demo): the voter application
 #                                                  and admin-api together, no terminal; a line on standard
 #                                                  input ends it after the election
-#   ZKV_CONFIG=demo-… scripts/e2e --demo [--sepolia] [--turbo-dev] <devtool options>
-#                                                  the same on the test networks chosen on the demo's page: .env with
+#   ZKV_CONFIG=demo-… scripts/e2e --demo [--sepolia] [--turbo-dev | --arweave-mainnet] <devtool options>
+#                                                  the same on the live networks chosen on the demo's page: .env with
 #                                                  the owner's wallets, the networks fixed by ZKV_CONFIG
-#                                                  (scripts/lib/envfile.mjs, DEMO_LAYERS), never a main network. The
-#                                                  questions below are asked on the page instead of a terminal; no
-#                                                  answer in ten minutes is a no. Uploads are free of charge until
-#                                                  the person allows paid ones on the page; at the Sepolia limit the
-#                                                  write waits for the panel ("Sepolia harcaması")
+#                                                  (scripts/lib/envfile.mjs, DEMO_LAYERS), never Ethereum's main
+#                                                  network. The questions below are asked on the page instead of a
+#                                                  terminal; no answer in ten minutes is a no. Uploads are free of
+#                                                  charge until the person allows paid ones on the page (turbo-dev
+#                                                  only); at the Sepolia limit the write waits for the panel ("Sepolia
+#                                                  harcaması"). --arweave-mainnet is PERMANENT and keeps the rules
+#                                                  below: with --sepolia, inside the free tier, nothing paid
 #   ZKV_CONFIG=e2e scripts/e2e --bench N [devtool options]
 #                                                  make bench (N=64) and make bench-heavy (N=1024): a
 #                                                  measurement with N fake voters on this machine, never
@@ -144,9 +146,11 @@ elif [[ "${1:-}" == "--demo" ]]; then
     case "${1:-}" in
       --sepolia) sepolia=1; shift ;;
       --turbo-dev) turbo=1; shift ;;
+      --arweave-mainnet) mainnet=1; shift ;;
       *) break ;;
     esac
   done
+  (( ! mainnet || (sepolia && ! turbo) )) || die "--arweave-mainnet goes with --sepolia, without --turbo-dev"
   (( $# )) || die "--demo needs devtool's options: start it with 'make demo'"
 elif [[ "${1:-}" == "--bench" ]]; then
   bench="${2:-}"
@@ -167,10 +171,11 @@ elif [[ "${1:-}" == "--web" ]]; then
   fi
 fi
 if (( demo && (turbo || sepolia) )); then
-  [[ "${CI:-}" != "true" && "${GITHUB_ACTIONS:-}" != "true" ]] || die "the demo's test networks are never used in CI"
+  [[ "${CI:-}" != "true" && "${GITHUB_ACTIONS:-}" != "true" ]] || die "the demo's live networks are never used in CI"
   layer=demo
   if (( sepolia )); then layer+=-sepolia; fi
   if (( turbo )); then layer+=-turbo-dev; fi
+  if (( mainnet )); then layer+=-arweave-mainnet; fi
   [[ "${ZKV_CONFIG:-}" == "$layer" ]] || die "the demo's page starts this run (make demo)"
 elif (( turbo || sepolia )); then
   [[ -z "${ZKV_CONFIG:-}" ]] || die "--turbo-dev and --sepolia use .env; unset ZKV_CONFIG"
@@ -463,6 +468,18 @@ if (( turbo )); then
   ask_turbo "looking at turbo-dev" reachable
 fi
 
+# Arweave's main network, read only: refused here when the election is larger than the free allowance left, or when the
+# wallet has Turbo credits that an upload could spend. The demo's person votes too, as one more voter.
+check_room() {
+  plan="$(node services/arweave-writer/src/main.mjs estimate --voters "$(( $(voters_of_run "$@") + demo ))" \
+    --profile "$(profile_of_run "$@")")" || die "the Arweave check did not pass; nothing was sent"
+}
+# Before the build as well: a run that cannot be finished must not ask anything first.
+if (( mainnet )); then
+  step room
+  check_room "$@"
+fi
+
 # The election's result on Sepolia: the estimate on a local copy of the network (nothing is sent), the wallet, and
 # only then the question. The estimate needs the programs, so this run builds them first.
 aggregator_args=(run)
@@ -527,23 +544,26 @@ if (( turbo )); then
     confirm_word turbo-dev "Type 'turbo-dev' to run the election and upload its items: " || die "cancelled; nothing was sent"
   fi
 elif (( mainnet )); then
-  # Read only. Refused here (nothing sent) when the election is larger than the free allowance left, or when the
-  # wallet has Turbo credits that an upload could spend.
-  plan="$(node services/arweave-writer/src/main.mjs estimate --voters "$bench" --profile babybear4)" \
-    || die "the Arweave check did not pass; nothing was sent"
-  node -e '
-    const p = JSON.parse(process.argv[1]);
-    const mb = (n) => (n / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    console.log(`e2e: ARWEAVE MAINNET: what this run uploads is PUBLIC AND PERMANENT. Nobody can delete or change it later.`);
-    console.log(`     It is the mock election only: its manifest ("devtool sahte seçmen senaryosu", "Aday 1", ...), the fake`);
-    console.log(`     voters\x27 proofs, the lists and the result. The manifest also names your two wallets\x27 public addresses:`);
-    console.log(`     this Solana address and the Sepolia one above.`);
-    console.log(`     Publisher:  ${p.publisher}, no Turbo credits: nothing can be charged`);
-    console.log(`     Size:       at most about ${mb(p.bytes)} MB for ${p.voters} voters; this wallet may still upload ${mb(p.freeBytes)} MB for free`);
-    console.log(`     The free tier lasts for one such election. Your network (IP range) has a free limit of its own, which cannot`);
-    console.log(`     be looked up: if others used it up, the writer stops, and what was sent by then stays on Arweave.`);
-  ' "$plan"
-  confirm_word arweave-mainnet "Type 'arweave-mainnet' to run the election and publish it for good: " || die "cancelled; nothing was sent"
+  step uploads
+  # Again: the build and the question about Sepolia took a while.
+  check_room "$@"
+  if (( demo )); then
+    confirm_page arweave-mainnet arweave-mainnet "$plan" || die "not confirmed; nothing was sent"
+  else
+    node -e '
+      const p = JSON.parse(process.argv[1]);
+      const mb = (n) => (n / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      console.log(`e2e: ARWEAVE MAINNET: what this run uploads is PUBLIC AND PERMANENT. Nobody can delete or change it later.`);
+      console.log(`     It is the mock election only: its manifest ("devtool sahte seçmen senaryosu", "Aday 1", ...), the fake`);
+      console.log(`     voters\x27 proofs, the lists and the result. The manifest also names your two wallets\x27 public addresses:`);
+      console.log(`     this Solana address and the Sepolia one above.`);
+      console.log(`     Publisher:  ${p.publisher}, no Turbo credits: nothing can be charged`);
+      console.log(`     Size:       at most about ${mb(p.bytes)} MB for ${p.voters} voters; this wallet may still upload ${mb(p.freeBytes)} MB for free`);
+      console.log(`     The free tier lasts for one such election. Your network (IP range) has a free limit of its own, which cannot`);
+      console.log(`     be looked up: if others used it up, the writer stops, and what was sent by then stays on Arweave.`);
+    ' "$plan"
+    confirm_word arweave-mainnet "Type 'arweave-mainnet' to run the election and publish it for good: " || die "cancelled; nothing was sent"
+  fi
   # The writer runs in the background without a terminal: it is told that the question was answered, and its limit.
   writer_args+=(--owner-confirmed --max-bytes "$(node -p 'JSON.parse(process.argv[1]).freeBytes' "$plan")")
 fi
@@ -760,6 +780,17 @@ if [[ -n "$browser" ]] && (( status == 0 )); then
   wait "$browser" || status=$?
   browser=""
   (( status == 0 )) || echo "e2e: the voter in the browser did not see the result" >&2
+fi
+if (( demo && mainnet )) && [[ -f "$run/summary.json" ]]; then
+  # The election stays on Arweave: what a verifier needs besides its number is kept too, before the person looks around.
+  # Its own folder for every election: devtool never replaces the report of another one.
+  id="$(election_id)"
+  kept="reports/$(date +%F)-arweave-mainnet-${id:0:8}"
+  if "$bin/devtool" report "$run" --out "$kept" >/dev/null && cp "$run/admin.pub" "$kept/admin.pub"; then
+    echo "e2e: kept $id $kept"
+  else
+    echo "e2e: the report of the permanent election could not be written" >&2
+  fi
 fi
 if (( demo && status == 0 )); then
   echo "e2e: the mock election is finished"

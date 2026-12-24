@@ -10,9 +10,9 @@
 //! - Which file overlays the defaults (the *layer*):
 //!   - `ZKV_CONFIG=e2e`: `.env.e2e`, the committed, public settings of the end-to-end test (`make e2e`),
 //!     locally and in CI alike;
-//!   - `ZKV_CONFIG=demo-sepolia`, `demo-turbo-dev` or `demo-sepolia-turbo-dev`: `.env` with the test networks
-//!     the person chose on the page of `make demo` ([`DemoNetworks`]); the file's own network lines do not
-//!     count, and no name leads to a main network. Never in CI;
+//!   - `ZKV_CONFIG=demo-sepolia`, `demo-turbo-dev`, `demo-sepolia-turbo-dev` or `demo-sepolia-arweave-mainnet`:
+//!     `.env` with the networks the person chose on the page of `make demo` ([`DemoNetworks`]); the file's own
+//!     network lines do not count, and no name leads to Ethereum's main network. Never in CI;
 //!   - otherwise in CI (`CI=true` or `GITHUB_ACTIONS=true`): `.env.ci`;
 //!   - otherwise `.env`, when it exists.
 //!
@@ -62,12 +62,13 @@ pub enum Layer {
     Ci,
     /// `.env.e2e`: the end-to-end test's public settings (`ZKV_CONFIG=e2e`).
     E2e,
-    /// `.env` with the test networks chosen on the page of `make demo`.
+    /// `.env` with the live networks chosen on the page of `make demo`.
     Demo(DemoNetworks),
 }
 
-/// The live test networks of a mock election (`make demo`). The list is closed: a main network cannot be
-/// named, whatever `.env` says. `scripts/lib/envfile.mjs` has the same list (shared test cases).
+/// The live networks of a mock election (`make demo`). The list is closed: Ethereum's main network cannot be
+/// named, and Arweave's only by [`Self::Permanent`], whatever `.env` says. `scripts/lib/envfile.mjs` has the
+/// same list (shared test cases).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DemoNetworks {
     /// The result goes to Sepolia, the items to ArLocal.
@@ -76,6 +77,9 @@ pub enum DemoNetworks {
     TurboDev,
     /// The result goes to Sepolia, the items to turbo-dev.
     Both,
+    /// The result goes to Sepolia, the items to Arweave's main network, for good (the owner's decision of
+    /// 2026-12-24). The page asks before anything is sent.
+    Permanent,
 }
 
 impl DemoNetworks {
@@ -85,20 +89,28 @@ impl DemoNetworks {
             "demo-sepolia" => Some(Self::Sepolia),
             "demo-turbo-dev" => Some(Self::TurboDev),
             "demo-sepolia-turbo-dev" => Some(Self::Both),
+            "demo-sepolia-arweave-mainnet" => Some(Self::Permanent),
             _ => None,
         }
     }
 
     /// The settings that replace those of `.env`. The database schema is the demo's own, so a run never
     /// resets the data of `make e2e-sepolia`; the empty gateway means the profile's default.
-    const fn settings(self) -> [(&'static str, &'static str); 5] {
+    /// `ARWEAVE_MAINNET_MAX_AR` is the switch of Arweave's main network, not an amount: the page's own question
+    /// takes its place there, and every other choice keeps it off.
+    const fn settings(self) -> [(&'static str, &'static str); 6] {
         let eth = match self {
-            Self::Sepolia | Self::Both => "sepolia",
+            Self::Sepolia | Self::Both | Self::Permanent => "sepolia",
             Self::TurboDev => "anvil",
         };
         let arweave = match self {
             Self::TurboDev | Self::Both => "turbo-dev",
             Self::Sepolia => "arlocal",
+            Self::Permanent => "arweave-mainnet",
+        };
+        let permanent = match self {
+            Self::Permanent => "0.01",
+            Self::Sepolia | Self::TurboDev | Self::Both => "0",
         };
         [
             ("ETH_PROFILE", eth),
@@ -106,6 +118,7 @@ impl DemoNetworks {
             ("ARWEAVE_GATEWAY_URL", ""),
             ("VOTING_DB_SCHEMA", "demo"),
             ("EDEVLET_DB_SCHEMA", "demo"),
+            ("ARWEAVE_MAINNET_MAX_AR", permanent),
         ]
     }
 }
@@ -148,7 +161,7 @@ pub fn layer_with(get: impl Fn(&str) -> Option<String>) -> Result<Layer> {
         Some("e2e") => Ok(Layer::E2e),
         Some(v) if !v.is_empty() => match DemoNetworks::named(v) {
             Some(_) if is_ci_with(&get) => Err(ConfigError::new(
-                "ZKV_CONFIG: the demo's test networks are never used in CI",
+                "ZKV_CONFIG: the demo's live networks are never used in CI",
             )),
             Some(networks) => Ok(Layer::Demo(networks)),
             // The value is not echoed: an error message never carries a value.

@@ -208,12 +208,12 @@ yakalanır. Veritabanındaki durum ve neden adları serde adlarıyla aynı. *İ�
 "Oylama ağacı yayını".
 
 ### `crates/config/src/lib.rs`
-**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da ve e2e katmanında `.env` hiç açılmıyor; demonun ağ katmanları ana ağa çıkamıyor.
+**Özet:** Rust ayar yükleyicisi Node'unkiyle aynı ortak fikstürleri geçiyor; CI'da ve e2e katmanında `.env` hiç açılmıyor; demonun ağ katmanları Ethereum ana ağına çıkamıyor, Arweave ana ağını yalnızca onun için adlandırılmış katman açıyor.
 
 Rust ve Node aynı `.env` kurallarını uygulamalı (`scripts/test/fixtures/envfile/cases.json`); sır alanları
 yalnızca dosya yolu olarak okunur. `ZKV_CONFIG=e2e` repodaki açık `.env.e2e`'yi seçer, yalnızca anvil ve
-arlocal'ı kabul eder; `demo-sepolia`, `demo-turbo-dev` ve `demo-sepolia-turbo-dev`, `.env`'in ağ satırlarının yerine deneme
-ağlarını koyar ve CI'da reddedilir; bilinmeyen katman adı hatadır. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar";
+arlocal'ı kabul eder; `demo-sepolia`, `demo-turbo-dev`, `demo-sepolia-turbo-dev` ve `demo-sepolia-arweave-mainnet`, `.env`'in ağ satırlarının yerine
+seçilen ağları koyar ve CI'da reddedilir; bilinmeyen katman adı hatadır. *İş:* Rust. *Karar:* Faz 1, "Teknik kararlar";
 Faz 8, "e2e ayarları".
 
 ---
@@ -1374,13 +1374,13 @@ bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *�
 *Karar:* Faz 10, "Sahte oylama sayfası".
 
 ### `scripts/demo/browser/networks.test.mjs`
-**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor; imza zamanı gelince sayfa uyarıyor, yüklenen oy ispatları sayılıyor; turbo-dev çalışmıyorsa nedeni program çıktısı olmadan tek cümleyle yazılıyor.
+**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor; imza zamanı gelince sayfa uyarıyor, yüklenen oy ispatları sayılıyor; turbo-dev çalışmıyorsa nedeni program çıktısı olmadan tek cümleyle yazılıyor; Arweave ana ağı seçilince uymayan seçenekler kilitleniyor, yer ya da kredisiz cüzdan yoksa oylama başlamıyor, soru ve erken durdurma ayrıca uyarıyor.
 
 Cüzdanlar uydurmadır. Betiğin yerinde `confirm.sh`'in gerçek sorularını soran birkaç satır bash çalışır; ağa çıkılmaz, `.env` açılmaz.
 *İş:* Tarayıcı (`make browser-test`). *Karar:* "Sahte oylama sayfasında deneme ağları".
 
 ### `scripts/test/demo.test.mjs`
-**Özet:** Sayfa yalnızca bilinen seçeneklerle, yerelde ya da seçilen deneme ağında oylama başlatıyor (ana ağ seçilemiyor); `.env` ve cüzdanlar yalnızca deneme ağı seçilince açılıyor, sayfaya yalnızca adres ve bakiye gidiyor; cevap yalnızca açık soruya iletiliyor; durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor; imza uyarısı ve yükleme sayacı servislerin kendi kayıtlarından geliyor.
+**Özet:** Sayfa yalnızca bilinen seçeneklerle, yerelde ya da seçilen canlı ağda oylama başlatıyor (Ethereum ana ağı seçilemiyor; Arweave ana ağında yalnızca ölçülmüş oylama, en çok 63 sahte seçmen, panelsiz); `.env` ve cüzdanlar yalnızca canlı ağ seçilince açılıyor, sayfaya yalnızca adres ve bakiye gidiyor; cevap yalnızca açık soruya iletiliyor; durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor; imza uyarısı ve yükleme sayacı servislerin kendi kayıtlarından geliyor.
 
 Sahte seçmenler seçilen ispat profilinde ispatlar (BabyBear⁸'de grup boyu verilmez). devtool panelden gelen bir oylamayı
 reddettiğinde nedeni, sonraki oylamayı kabul edene kadar sayfada görünür.
@@ -1464,7 +1464,7 @@ Cüzdan anahtarlarını kendi dosyalarından okur, biçimini denetler ve adresle
 anahtarlarının yeri".
 
 ### `scripts/test/e2e-demo.test.mjs`
-**Özet:** Gerçek `scripts/e2e`, demonun deneme ağı koşusunda: onaylardan önce hiçbir servis başlamıyor; yazıcı ücretsiz sınırda durup sayfaya soruyor, izinsiz ücretli yükleme yok; Sepolia sınırında birleştirici onaysız yeniden başlıyor ve paneli bekliyor; "hayır" ve cevapsızlık koşuyu durduruyor; turbo-dev çalışmıyorsa koşu derlemeden ve soru sormadan bitiyor.
+**Özet:** Gerçek `scripts/e2e`, demonun deneme ağı koşusunda: onaylardan önce hiçbir servis başlamıyor; yazıcı ücretsiz sınırda durup sayfaya soruyor, izinsiz ücretli yükleme yok; Sepolia sınırında birleştirici onaysız yeniden başlıyor ve paneli bekliyor; "hayır" ve cevapsızlık koşuyu durduruyor; turbo-dev çalışmıyorsa koşu derlemeden ve soru sormadan bitiyor; Arweave ana ağında boyut iki kez denetleniyor, iki evetten önce bir şey gönderilmiyor, sınır dolunca ücretli yükleme sorulmuyor, bitince rapor saklanıyor.
 
 Deponun geçici bir kopyasında bütün programların yerine nasıl çağrıldıklarını yazan sahteler durur; hiçbir şey gönderilmez, gerçek
 `.env` açılmaz. Gerçek ağdaki davranışı göstermez; onu proje sahibinin koşusu gösterir. *İş:* Node. *Karar:* "Sahte oylama sayfasında

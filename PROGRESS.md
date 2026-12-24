@@ -775,7 +775,7 @@ Kararlar karar kaydında ("Faz 15").
 
 **Sahte oylama sayfasında deneme ağları** (bitti; PR #65)
 
-- [x] `make demo`'da kayıtlar istenirse turbo-dev'e ve Sepolia'ya yazılıyor; iki ispat profili de seçilebiliyor. Ana ağ seçilemiyor.
+- [x] `make demo`'da kayıtlar istenirse turbo-dev'e ve Sepolia'ya yazılıyor; iki ispat profili de seçilebiliyor. Ana ağ seçilemiyor (Arweave için PR #71 ile değişti).
 - [x] Sayfa cüzdanların adresini, bakiyesini ve kalan ücretsiz yüklemeyi gösteriyor; göndermeden önce maliyeti yazıp onay istiyor.
 - [x] Ücretsiz yükleme bitince sayfa soruyor; 10 dakika cevap gelmezse oylama duruyor.
 
@@ -784,7 +784,8 @@ Kararlar karar kaydında ("Faz 15").
 - [x] İlk Sepolia koşusu (2026-12-24): BabyBear⁸, 44 oy, kayıtlar ArLocal'da; `verifier-cli --recount` `VALID` verdi.
 - [x] Canlı koşularda bulunanlar düzeltildi: cevapsız yükleme, yükleme sayacı, imza uyarısı, deneme anahtarının kilidi, aday adları, "Hızlı deneme"
       takvimi, doğrulayıcıda fişin cevabı.
-- [ ] turbo-dev'de tamamlanmış bir koşu ve BabyBear⁴'ün Sepolia koşusu `make demo` ile: proje sahibi yapacak.
+- [x] BabyBear⁴'ün Sepolia koşusu `make demo` ile (2026-12-24): 40 oy, kayıtlar ArLocal'da, 14 son denetimin hepsi geçti; 19 işlem, 0,596 SepoliaETH.
+- [ ] turbo-dev'de tamamlanmış bir koşu: proje sahibi yapacak.
 
 **turbo-dev'in cevapsız yüklemeleri** (bitti; PR #67)
 
@@ -795,6 +796,13 @@ Kararlar karar kaydında ("Faz 15").
 
 - [x] turbo-dev'li koşu derlemeden önce yükleme servisini, bayt fiyatını ve geçidi yokluyor; çalışmıyorsa sayfa bunu tek cümleyle yazıyor.
 - [x] Fiyat, bakiye ve durum soruları 8 s'de kesilip yeniden soruluyor.
+
+**Arweave ana ağı sahte oylama sayfasında, anket oylama sayfasında** (bitti; PR #71)
+
+- [x] `make demo`'da kayıtlar istenirse Arweave ana ağına kalıcı olarak yazılıyor: yalnızca ücretsiz hakla, sonuç Sepolia'da, ayrı bir onayla.
+- [x] Sayfa kalan hakkı ve sığan seçmen sayısını gösteriyor; yer yoksa ya da cüzdanda Turbo kredisi varsa başlatmıyor.
+- [x] Anket, sonuç ekranının yanında oylamanın kendi sayfasında da.
+- [ ] İlk ana ağ koşusu: proje sahibi yapacak.
 
 **Panelde canlı izleme** (bitti; PR #68)
 

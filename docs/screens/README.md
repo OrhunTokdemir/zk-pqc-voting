@@ -50,6 +50,7 @@ gerçek değildir. Kullanımları [`USER_GUIDE.md`](../USER_GUIDE.md)'de adım a
 | [`verifier-dispute.png`](verifier-dispute.png) | Doğrulayıcı: imzalı fişteki oy listede yok (itiraz kanıtı) |
 | [`demo.png`](demo.png) | `make demo`: sahte oylamanın başlangıcı |
 | [`demo-networks.png`](demo-networks.png) | `make demo`: deneme ağları seçili, cüzdan bakiyeleri (uydurma) |
+| [`demo-permanent.png`](demo-permanent.png) | `make demo`: Arweave ana ağı seçili, kalıcılık uyarısı ve kalan ücretsiz hak (uydurma) |
 | [`demo-question.png`](demo-question.png) | `make demo`: Sepolia'ya yazmadan önceki onay |
 | [`demo-sign.png`](demo-sign.png) | `make demo`: oylama kökünün imza zamanı uyarısı |
 | [`setup.png`](setup.png) | `make setup-ui`: henüz hiçbir şey girilmemiş kurulum sayfası |

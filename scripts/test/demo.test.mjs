@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
-// The page of `make demo` (scripts/demo): which programs it starts and stops, with what, and who may ask. No test
+// The page of `make demo` (scripts/demo): which programs it starts and stops, with what, and who may ask. No live
 // network is ever reached: the script, the wallets and the network are stand-ins, and .env is a temporary file.
 
 import assert from 'node:assert/strict';
@@ -12,9 +12,13 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { base58 } from '@scure/base';
 import { TEXTS } from '../demo/page/texts.mjs';
-import { layerOf, originsOf, walletsOf } from '../demo/networks.mjs';
-import { Demo, LENGTHS, options, uploadsOf } from '../demo/run.mjs';
+import { MAINNET_BYTES_PER_VOTER, MAINNET_FIXED_BYTES, MAINNET_MAX_VOTERS, mainnetBytes } from '../../services/arweave-writer/src/funding.mjs';
+import { endpoints } from '../../services/arweave-writer/src/config.mjs';
+import { layerOf, originsOf, PERMANENT, walletsOf } from '../demo/networks.mjs';
+import { Demo, LENGTHS, options, stepsOf, uploadsOf } from '../demo/run.mjs';
 import { serve } from '../demo/server.mjs';
 import { DEMO_LAYERS } from '../lib/envfile.mjs';
 
@@ -48,7 +52,7 @@ const until = async (check) => {
   assert.ok(check());
 };
 
-test('only known choices become options, and never a main network', () => {
+test('only known choices become options, and never Ethereum\'s main network', () => {
   const args = options(ASK);
   assert.deepEqual(args.slice(0, 3), ['--demo', '--voters', '8']);
   assert.equal(args[args.indexOf('--register') + 1], String(LENGTHS.short.register));
@@ -80,11 +84,32 @@ test('only known choices become options, and never a main network', () => {
     assert.ok(Object.hasOwn(DEMO_LAYERS, layer));
     assert.deepEqual(options({ ...ASK, ...choice }).slice(0, flags.length + 2), ['--demo', ...flags, '--voters']);
   }
-  for (const bad of [{ ethereum: 'mainnet' }, { arweave: 'arweave-mainnet' }, { ethereum: '' }, { ethereum: null }, { arweave: 'toString' }, { ethereum: ['sepolia'] }]) {
+  for (const bad of [{ ethereum: 'mainnet' }, { ethereum: 'mainnet', arweave: 'arweave-mainnet' }, { arweave: 'mainnet' }, { ethereum: '' }, { ethereum: null }, { arweave: 'toString' }, { ethereum: ['sepolia'] }]) {
     assert.throws(() => options({ ...ASK, ...bad }), Error, JSON.stringify(bad));
     assert.throws(() => layerOf(bad), Error, JSON.stringify(bad));
   }
-  for (const settings of Object.values(DEMO_LAYERS)) assert.ok(!/mainnet/.test(JSON.stringify(settings)));
+  for (const [name, settings] of Object.entries(DEMO_LAYERS)) {
+    assert.ok(settings.ETH_PROFILE !== 'mainnet', name);
+    // Only the one that is named for it, and only there is the network's switch on.
+    const permanent = name === 'demo-sepolia-arweave-mainnet';
+    assert.deepEqual([settings.ARWEAVE_PROFILE === 'arweave-mainnet', Number(settings.ARWEAVE_MAINNET_MAX_AR) > 0], [permanent, permanent], name);
+  }
+});
+
+test('an election on Arweave\'s main network is the measured one, with room for the person, and never the panel\'s', () => {
+  const LIVE = { ...ASK, ethereum: 'sepolia', arweave: 'arweave-mainnet' };
+  assert.equal(layerOf(LIVE), 'demo-sepolia-arweave-mainnet');
+  const args = options({ ...LIVE, voters: 63 });
+  assert.deepEqual(args.slice(0, 5), ['--demo', '--sepolia', '--arweave-mainnet', '--voters', '63']);
+  // devtool's own group size: smaller groups upload more than was measured.
+  assert.ok(args.includes('--guest') && args.includes('--register') && !args.includes('--group-size') && !args.includes('--panel'));
+  assert.ok(options({ ...LIVE, cheating: true }).includes('--invalid'));
+  for (const [bad, why] of [[{ ethereum: 'local' }, 'ethereum'], [{ ethereum: undefined }, 'ethereum'], [{ voters: 64 }, 'voters'], [{ signing: 'panel' }, 'signing'], [{ profile: 'babybear8' }, 'profile']]) {
+    assert.throws(() => options({ ...LIVE, ...bad }), { message: why }, why);
+  }
+  assert.deepEqual(stepsOf(LIVE), ['room', 'build', 'estimate', 'uploads', 'services']);
+  // The page's copy of the writer's numbers.
+  assert.deepEqual(PERMANENT, { payment: endpoints('arweave-mainnet').payment, voters: MAINNET_MAX_VOTERS, fixedBytes: MAINNET_FIXED_BYTES, bytesPerVoter: MAINNET_BYTES_PER_VOTER });
 });
 
 test('a run starts the services, then the panel, and gives a new login link each time', async () => {
@@ -287,6 +312,77 @@ test('.env and the wallets are opened only for a chosen test network, and only a
   assert.ok(!/ACCESS-KEY|ac0974be/.test(JSON.stringify(both)));
 });
 
+test('the publisher\'s account on Arweave\'s main network says how many fake voters fit, and names credits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zkv-demo-permanent-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  // A key made up for this test, as a wallet exports it: base58 of 64 bytes.
+  const seed = new Uint8Array(32).fill(7);
+  const address = ed25519.getPublicKey(seed);
+  writeFileSync(join(dir, 'sol-key'), `${base58.encode(new Uint8Array([...seed, ...address]))}\n`, { mode: 0o600 });
+  writeFileSync(join(dir, '.env.example'), 'ETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nARWEAVE_MAINNET_MAX_AR=0\nSEPOLIA_RPC_URL=\nSOLANA_RPC_URL=\nSEPOLIA_PRIVATE_KEY_FILE=\nSOLANA_PRIVATE_KEY_FILE=\nARWEAVE_JWK_FILE=\n');
+  writeFileSync(join(dir, '.env'), 'SOLANA_PRIVATE_KEY_FILE=sol-key\n', { mode: 0o600 });
+  const env = { ...process.env, CI: '', GITHUB_ACTIONS: '' };
+  const choice = { ethereum: 'sepolia', arweave: 'arweave-mainnet' };
+  const asked = [];
+  const read = async (free, credit) => (await walletsOf(dir, choice, {
+    env,
+    fetchImpl: async (url) => {
+      asked.push(String(url));
+      return url.includes('/free') ? free() : credit();
+    },
+  })).permanent;
+  const bytesLeft = (n) => () => new Response(JSON.stringify({ bytesRemaining: n }));
+  const unknown = () => new Response('User Not Found', { status: 404 });
+  const full = await read(bytesLeft(10_485_760), unknown);
+  assert.equal(full.address, base58.encode(address));
+  assert.deepEqual([full.freeBytes, full.voters, full.noCredits], [10_485_760, 63, true]);
+  // Only the main network's service is asked: neither devnet's balance nor turbo-dev's credits matter here.
+  assert.ok(asked.length === 2 && asked.every((url) => url.startsWith(`${PERMANENT.payment}/`)));
+  // As many as the writer's own check allows with the person as one more voter, and not one more.
+  const part = (await read(bytesLeft(3_000_000), unknown)).voters;
+  assert.ok(mainnetBytes(part + 1, 'babybear4') <= 3_000_000 && mainnetBytes(part + 2, 'babybear4') > 3_000_000);
+  assert.equal((await read(bytesLeft(1_000_000), unknown)).voters, 0);
+  const credits = (winc) => () => new Response(JSON.stringify({ winc }));
+  assert.equal((await read(bytesLeft(10_485_760), credits('7'))).noCredits, false);
+  assert.equal((await read(bytesLeft(10_485_760), credits('0'))).noCredits, true);
+  // What cannot be read is not guessed.
+  const unread = await read(() => new Response('', { status: 503 }), () => { throw new Error('offline'); });
+  assert.deepEqual([unread.freeBytes, unread.voters, unread.noCredits], [null, null, null]);
+  // Under CI nothing is asked: the layer itself is refused there.
+  await assert.rejects(walletsOf(dir, choice, { env: { ...env, CI: 'true' } }), /never used in CI/);
+});
+
+test('a permanent election: its own question, what stays after an early end, and the kept report', async () => {
+  const { demo, programs, layers } = standIn();
+  const start = () => {
+    demo.begin({ ...ASK, ethereum: 'sepolia', arweave: 'arweave-mainnet' });
+    return programs.at(-1);
+  };
+  let script = start();
+  assert.deepEqual(layers, ['demo-sepolia-arweave-mainnet']);
+  script.stdout.write('e2e: question 1 arweave-mainnet arweave-mainnet 600 {"bytes":2725000,"freeBytes":10485760}\n');
+  await until(() => demo.question !== null);
+  assert.throws(() => demo.answer({ id: 1, word: 'sepolia' }), /word/, 'a yes to another network');
+  assert.deepEqual((await demo.view()).question.shown, { bytes: 2725000, freeBytes: 10485760 });
+  // Nothing was sent before the election ran.
+  script.emit('close', 1);
+  await demo.ended;
+  assert.equal((await demo.view()).partial, false);
+
+  script = start();
+  script.stdout.write('e2e: the mock election runs\n');
+  await until(() => demo.state === 'running');
+  script.emit('close', 1);
+  await demo.ended;
+  assert.deepEqual([demo.state, (await demo.view()).partial], ['failed', true]);
+
+  script = start();
+  const id = '0c'.repeat(28);
+  script.stdout.write(`e2e: the mock election runs\ne2e: kept ${id} reports/2026-12-24-arweave-mainnet-0c0c0c0c\ne2e: the mock election is finished\n`);
+  await until(() => demo.state === 'finished');
+  assert.deepEqual((await demo.view()).kept, { id, folder: 'reports/2026-12-24-arweave-mainnet-0c0c0c0c' });
+});
+
 test('stopping ends the panel and the services', async () => {
   const { demo, programs } = standIn();
   demo.begin(ASK);
@@ -366,7 +462,9 @@ test('both languages have every text of the page', () => {
   assert.ok(used.length > 20);
   for (const key of used) assert.ok(Object.hasOwn(TEXTS.tr, key), key);
   for (const state of ['starting', 'starting_live', 'running', 'finished', 'stopping', 'failed', 'question', 'declined', 'no_answer']) assert.ok(TEXTS.tr[`state_${state}`]);
-  for (const kind of ['sepolia', 'turbo-dev', 'paid', 'limit']) assert.ok(TEXTS.tr[`question_${kind}`] && TEXTS.tr[`question_${kind}_text`]);
-  for (const step of ['network', 'build', 'estimate', 'uploads', 'services']) assert.ok(TEXTS.tr[`step_${step}`]);
+  for (const kind of ['sepolia', 'turbo-dev', 'arweave-mainnet', 'paid', 'limit']) assert.ok(TEXTS.tr[`question_${kind}`] && TEXTS.tr[`question_${kind}_text`]);
+  for (const step of ['network', 'room', 'build', 'estimate', 'uploads', 'services']) assert.ok(TEXTS.tr[`step_${step}`]);
+  // A permanent election has its own wording where the network matters.
+  for (const key of ['voters_hint', 'banner_live', 'wallets_test', 'verifier_text_live', 'question_allow']) assert.ok(TEXTS.tr[key] && TEXTS.tr[`${key}_permanent`], key);
   for (const phase of ['registration', 'preparation', 'voting', 'counting', 'final']) assert.ok(TEXTS.tr[`phase_${phase}`]);
 });

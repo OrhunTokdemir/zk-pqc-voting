@@ -6,6 +6,9 @@ Sürüm numaraları [Semantic Versioning](https://semver.org/lang/tr/) düzenind
 
 - **`make demo` deneme ağlarında:** kayıtlar istenirse gerçekten Arweave'in deneme servisine (turbo-dev) ve Sepolia'ya yazılır. Sayfa cüzdanların
   adresini ve bakiyesini gösterir, göndermeden önce maliyeti yazar ve onay ister. Seçilmezse her şey eskisi gibi bu bilgisayarda kalır.
+- **`make demo` Arweave ana ağında:** oy ispatları, listeler ve sonuç istenirse Arweave'e **kalıcı** olarak yazılır. Yalnızca cüzdanın ücretsiz hakkı kullanılır,
+  para harcanmaz. Sayfa kaç seçmenin sığdığını gösterir ve yazmadan önce ayrıca onay ister. Henüz gerçek bir koşu yapılmadı.
+- **Anket** artık oylamanın kendi sayfasında da görünür; önceden yalnızca "Sonucu gör" ekranındaydı.
 - **Sahte oylama sayfası** imza zamanı gelince uyarır (oylama kökü imzalanmadan oylama başlamaz) ve Arweave'e yüklenen oy ispatlarını sayar.
 - **turbo-dev bir yüklemeye cevap vermezse** aynı içerik 8 saniye sonra yeni bir kimlikle yeniden gönderilir. Bir parça ancak Turbo onu gerçekten
   gösterince yüklenmiş sayılır; önceden makbuzu gelen bazı parçalar kaybolabiliyordu. Ana ağda davranış değişmedi.

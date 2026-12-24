@@ -2,14 +2,14 @@
 //
 // One mock election at a time: starts scripts/e2e with the chosen options and the panel next to it, follows
 // what they print, and stops them. By default only the public settings of .env.e2e, development keys, Anvil and
-// ArLocal. When the person chose a test network (networks.mjs), the script asks before anything is sent; this file
+// ArLocal. When the person chose a live network (networks.mjs), the script asks before anything is sent; this file
 // shows its questions to the page and hands the page's answers back.
 
 import { spawn } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { layerOf, originsOf } from './networks.mjs';
+import { layerOf, originsOf, PERMANENT } from './networks.mjs';
 
 /** Seconds the registration stays open, and what is added to the preparation and to the voting for people. */
 export const LENGTHS = {
@@ -27,14 +27,16 @@ export const PROFILES = ['babybear4', 'babybear8'];
 const REFUSED = 'devtool: sahte seçmenler bu oylamaya katılamaz: ';
 const ACCEPTED = 'devtool: sahte seçmenler bu oylamaya katılıyor: ';
 /** A question of the script (scripts/lib/confirm.sh, `confirm_page`): number, kind, word, seconds, what to show. */
-const QUESTION = /^e2e: question (\d+) (sepolia|turbo-dev|paid|limit) (sepolia|turbo-dev) (\d+) (\{.*\})$/;
+const QUESTION = /^e2e: question (\d+) (sepolia|turbo-dev|arweave-mainnet|paid|limit) (sepolia|turbo-dev|arweave-mainnet) (\d+) (\{.*\})$/;
 const ANSWERED = /^e2e: answer (\d+) (yes|no|timeout|closed)$/;
 /** The script's line when it begins with something that takes a while. */
-const STEP = /^e2e: step (network|build|estimate|uploads|services)$/;
+const STEP = /^e2e: step (network|room|build|estimate|uploads|services)$/;
 /** The script's line when the write waits at its Sepolia limit. */
 const AT_LIMIT = 'e2e: the Sepolia limit is reached; the write waits for the panel';
 /** The script's line when turbo-dev does not work now: the run ends before anything is sent. */
 const OUTAGE = 'e2e: turbo-dev is out of order; nothing was sent';
+/** The script's line about the report it keeps of a permanent election: the election's id and the folder. */
+const REPORT = /^e2e: kept ([0-9a-f]{56}) (reports\/[\w-]+)$/;
 /** Longest wait for a new login link of the panel. */
 const LINK_WAIT = 10_000;
 /** Lines of output kept for the page when something fails, and how many of those before the services' logs. */
@@ -55,15 +57,22 @@ export function options({ voters, length, signing, cheating, profile, ethereum, 
   if (typeof cheating !== 'boolean' || (cheating && voters < 8)) throw new Error('cheating');
   if (!PROFILES.includes(profile)) throw new Error('profile');
   const wide = profile === 'babybear8';
-  const live = [...(ethereum === 'sepolia' ? ['--sepolia'] : []), ...(arweave === 'turbo-dev' ? ['--turbo-dev'] : [])];
+  // Permanent: only the election whose size was measured, with room for the person's own ballot, and nothing in it that a
+  // person wrote (devtool, `check_permanent`, refuses the rest as well).
+  const permanent = arweave === 'arweave-mainnet';
+  if (permanent && voters >= PERMANENT.voters) throw new Error('voters');
+  if (permanent && signing !== 'automatic') throw new Error('signing');
+  if (permanent && wide) throw new Error('profile');
+  const live = [...(ethereum === 'sepolia' ? ['--sepolia'] : []), ...(arweave === undefined || arweave === 'local' ? [] : [`--${arweave}`])];
   const out = ['--demo', ...live, '--voters', String(voters), ...(cheating ? CHEATING : []), '--profile', profile];
   // In the panel the person decides what the election is like, its schedule included. The fake voters
   // prove in `profile`: they take part in an election of that profile only.
   if (signing === 'panel') return [...out, '--guest', '10', '--panel'];
   if (!Object.hasOwn(LENGTHS, length)) throw new Error('length');
   const { register, extra } = LENGTHS[length];
-  // A BabyBear⁸ election aggregates nothing, so it has no group size.
-  return [...out, '--guest', String(extra), '--register', String(register), '--candidates', '3', ...(wide ? [] : ['--group-size', '8'])];
+  // A BabyBear⁸ election aggregates nothing, so it has no group size. A permanent one keeps devtool's own: every smaller
+  // group adds files that its measured size does not count.
+  return [...out, '--guest', String(extra), '--register', String(register), '--candidates', '3', ...(wide || permanent ? [] : ['--group-size', '8'])];
 }
 
 /**
@@ -90,8 +99,8 @@ export function uploadsOf(server, writer) {
 
 /** What the script does before the election starts, in its order. */
 export function stepsOf({ ethereum, arweave }) {
-  const [network, uploads] = arweave === 'turbo-dev' ? [['network'], ['uploads']] : [[], []];
-  return [...network, ...(ethereum === 'sepolia' ? ['build', 'estimate', ...uploads] : [...uploads, 'build']), 'services'];
+  const [first, uploads] = { 'turbo-dev': [['network'], ['uploads']], 'arweave-mainnet': [['room'], ['uploads']] }[arweave] ?? [[], []];
+  return [...first, ...(ethereum === 'sepolia' ? ['build', 'estimate', ...uploads] : [...uploads, 'build']), 'services'];
 }
 
 /** The JSON of `file` if it was written after `since` (milliseconds); an earlier run left the other ones. */
@@ -138,6 +147,10 @@ export class Demo {
     this.outage = false;
     /** The write waits at its Sepolia limit for the person at the panel. */
     this.atLimit = false;
+    /** The election ran: what it uploaded by then stays, on a network where things stay. */
+    this.ran = false;
+    /** The report of a permanent election: `{ id, folder }`. */
+    this.kept = null;
     this.services = null;
     this.panel = null;
     /** The functions waiting for the panel's next link. */
@@ -209,6 +222,8 @@ export class Demo {
     }
     if (line === AT_LIMIT) this.atLimit = true;
     if (line === OUTAGE) this.outage = true;
+    const [, id, folder] = REPORT.exec(line) ?? [];
+    if (id) this.kept = { id, folder };
     if (line.startsWith(LOG) && this.cause.length === 0) {
       this.cause = this.lines.filter((l) => l.trim() !== '').slice(-CAUSE);
       this.lines = [];
@@ -221,6 +236,7 @@ export class Demo {
     }
     if (this.state === 'starting' && line === 'e2e: the mock election runs') {
       this.state = 'running';
+      this.ran = true;
       this.openPanel();
     }
     if (this.state === 'running' && line === 'e2e: the mock election is finished') this.state = 'finished';
@@ -398,6 +414,9 @@ export class Demo {
       question: this.question && { ...this.question },
       declined: this.state === 'failed' ? this.declined : null,
       outage: this.state === 'failed' && this.outage,
+      // Ended early on Arweave's main network: what was uploaded stays there.
+      partial: this.state === 'failed' && this.ran && this.networks.arweave === 'arweave-mainnet',
+      kept: this.state === 'finished' ? this.kept : null,
       atLimit: this.state === 'running' && this.atLimit,
     };
   }

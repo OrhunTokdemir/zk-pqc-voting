@@ -7,8 +7,9 @@
 //   the line number and the key, never a value.
 // - Which file overlays the `.env.example` defaults (the "layer"):
 //     ZKV_CONFIG=e2e → `.env.e2e`, the end-to-end test's public settings (`make e2e`), locally and in CI;
-//     ZKV_CONFIG=demo-sepolia, demo-turbo-dev or demo-sepolia-turbo-dev → `.env` with the test networks the person
-//       chose on the page of `make demo` (DEMO_LAYERS): the file's own network lines do not count. Never in CI;
+//     ZKV_CONFIG=demo-sepolia, demo-turbo-dev, demo-sepolia-turbo-dev or demo-sepolia-arweave-mainnet → `.env` with
+//       the networks the person chose on the page of `make demo` (DEMO_LAYERS): the file's own network lines do not
+//       count. Never in CI;
 //     otherwise in CI (CI=true or GITHUB_ACTIONS=true) → `.env.ci`;
 //     otherwise → `.env` when it exists.
 //   Any other ZKV_CONFIG value is an error. With `.env.ci` and `.env.e2e`, `.env` is never opened and only the
@@ -40,17 +41,21 @@ export function isCI(env = process.env) {
 }
 
 /**
- * The layers of a mock election on test networks (`make demo`): `.env` (the owner's wallets) with these settings
- * instead of its own. The list is closed: no name leads to a main network, whatever `.env` says. The database
- * schema is the demo's own, so a run never resets the data of `make e2e-sepolia`; the empty gateway means the
- * profile's default. crates/config has the same list (shared test cases).
+ * The layers of a mock election on live networks (`make demo`): `.env` (the owner's wallets) with these settings
+ * instead of its own. The list is closed: no name leads to Ethereum's main network, and only the last one to Arweave's
+ * (permanent; the owner's decision of 2026-12-24), whatever `.env` says. ARWEAVE_MAINNET_MAX_AR is the switch of
+ * Arweave's main network, not an amount: the page's own question takes its place there, and every other layer keeps it
+ * off. The database schema is the demo's own, so a run never resets the data of `make e2e-sepolia`; the empty gateway
+ * means the profile's default. crates/config has the same list (shared test cases).
  */
 export const DEMO_LAYERS = Object.freeze(Object.fromEntries([
   ['demo-sepolia', 'sepolia', 'arlocal'],
   ['demo-turbo-dev', 'anvil', 'turbo-dev'],
   ['demo-sepolia-turbo-dev', 'sepolia', 'turbo-dev'],
+  ['demo-sepolia-arweave-mainnet', 'sepolia', 'arweave-mainnet'],
 ].map(([name, eth, arweave]) => [name, Object.freeze({
   ETH_PROFILE: eth, ARWEAVE_PROFILE: arweave, ARWEAVE_GATEWAY_URL: '', VOTING_DB_SCHEMA: 'demo', EDEVLET_DB_SCHEMA: 'demo',
+  ARWEAVE_MAINNET_MAX_AR: arweave === 'arweave-mainnet' ? '0.01' : '0',
 })])));
 
 /**
@@ -62,7 +67,7 @@ export function layer(env = process.env) {
   const name = env.ZKV_CONFIG ?? '';
   if (name === 'e2e') return { file: '.env.e2e', locked: true, label: 'e2e', fixed: null, writable: false };
   if (Object.hasOwn(DEMO_LAYERS, name)) {
-    if (isCI(env)) throw new EnvFileError("ZKV_CONFIG: the demo's test networks are never used in CI");
+    if (isCI(env)) throw new EnvFileError("ZKV_CONFIG: the demo's live networks are never used in CI");
     return { file: '.env', locked: false, label: 'demo', fixed: DEMO_LAYERS[name], writable: false };
   }
   // The value is not echoed: an error message never carries a value.

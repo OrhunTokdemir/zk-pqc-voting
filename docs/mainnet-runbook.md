@@ -83,6 +83,9 @@ Turbo 1 GiB = 36,12 USD (`payment.ardrive.io`).
 Tek bir sahte seçim: 64 sahte seçmen, BabyBear⁴, sonuç Sepolia'da. **Yüklenen kayıtlar kalıcı ve herkese açıktır, silinemez.** Ücretsiz sınır
 cüzdan başına bir seçime yeter; yarıda kalan koşu tekrarlanamaz. Önce aynı seçimi `make e2e-sepolia VOTERS=64 TURBO=1` ile deneyin.
 
+**Tarayıcıdan:** aynı koşu `make demo`'da **Arweave ana ağına yaz** seçilerek de yapılır; en çok 63 sahte seçmenle, siz de oy verebilirsiniz. Orada 2. adım (`.env`)
+gerekmez, sözcük yazılmaz ve sorular sayfada gelir ([`USER_GUIDE.md`, 6.4](USER_GUIDE.md#64-gerçek-ağlar)). Terminalden:
+
 1. **Cüzdan:** Turbo kredisi olmayan bir Solana hesabı (`SOLANA_PRIVATE_KEY_FILE`). turbo-dev'de kullanılan hesap olur: orada alınan kredi test
    ağındadır, ana ağda sayılmaz. Hesapta gerçek SOL bulunmasın.
 2. **Ayar (`.env`):** `ETH_PROFILE=sepolia`, `ARWEAVE_PROFILE=arweave-mainnet`, `ARWEAVE_GATEWAY_URL` boş, `ARWEAVE_MAINNET_MAX_AR=0.01`.

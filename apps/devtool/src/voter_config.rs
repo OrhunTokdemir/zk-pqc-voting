@@ -3,7 +3,7 @@
 //! `devtool voter-config` and `devtool verifier-config`: the settings built into a **development** build of
 //! the voter application (`apps/voter-web`: the administration's and e-Devlet's public keys, the addresses of
 //! this machine's services) and of the verifier page (`apps/verifier-web`: the administration's public key,
-//! and where the records are read: ArLocal or turbo-dev's gateway, Anvil or a public Sepolia node). Public values only; the files are still not committed, because every `make keys-dev`
+//! and where the records are read: ArLocal, turbo-dev's gateway or Arweave's, Anvil or a public Sepolia node). Public values only; the files are still not committed, because every `make keys-dev`
 //! makes other keys.
 //!
 //! Outside development the owner writes this file from the published keys and addresses; a key that comes
@@ -54,17 +54,20 @@ pub fn content(
 
 /// turbo-dev's read gateway (services/arweave-writer/src/config.mjs, `PROFILES`).
 const TURBO_DEV_GATEWAY: &str = "https://ar-io.dev";
+/// The gateway of Arweave's main network, the one `scripts/e2e` gives the verifier.
+const ARWEAVE_GATEWAY: &str = "https://arweave.net";
 /// A public Sepolia node without an access key, the one `scripts/e2e` gives the verifier. Never
 /// `SEPOLIA_RPC_URL`: that address may hold the owner's key, and this file goes to every visitor.
 const PUBLIC_SEPOLIA_NODE: &str = "https://ethereum-sepolia-rpc.publicnode.com";
 
-/// The verifier page's file. Field names: `apps/verifier-web/src/core/config.mjs`. For the local profiles and
-/// the test networks, whose public addresses are fixed here; the main networks are the owner's choice.
+/// The verifier page's file. Field names: `apps/verifier-web/src/core/config.mjs`. For the networks a mock
+/// election can use, whose public addresses are fixed here; Ethereum's main network is the owner's choice.
 pub fn verifier_content(config: &Config, keys: &Keys) -> Result<Value, String> {
     let gateway = match config.get("ARWEAVE_PROFILE") {
         Some("arlocal") => origin(config, "ARLOCAL_PORT")?,
         Some("turbo-dev") => TURBO_DEV_GATEWAY.into(),
-        _ => return Err("verifier-config: only with ArLocal or turbo-dev".into()),
+        Some("arweave-mainnet") => ARWEAVE_GATEWAY.into(),
+        _ => return Err("verifier-config: unknown ARWEAVE_PROFILE".into()),
     };
     let node = match config.get("ETH_PROFILE") {
         Some("anvil") => origin(config, "ANVIL_PORT")?,
@@ -167,15 +170,20 @@ mod tests {
                 (live.0, local.1),
             ),
             ("both", Layer::Demo(DemoNetworks::Both), live),
+            (
+                "permanent",
+                Layer::Demo(DemoNetworks::Permanent),
+                (ARWEAVE_GATEWAY, live.1),
+            ),
         ] {
             let got = sources(name, layer, env).unwrap();
             assert_eq!((got.0.as_str(), got.1.as_str()), want, "{name}");
         }
-        for (name, main) in [
+        for (name, other) in [
             ("eth-main", "ETH_PROFILE=mainnet\n"),
-            ("ar-main", "ARWEAVE_PROFILE=arweave-mainnet\n"),
+            ("ar-unknown", "ARWEAVE_PROFILE=arweave\n"),
         ] {
-            assert!(sources(name, Layer::Local, main).is_err(), "{name}");
+            assert!(sources(name, Layer::Local, other).is_err(), "{name}");
         }
     }
 }
