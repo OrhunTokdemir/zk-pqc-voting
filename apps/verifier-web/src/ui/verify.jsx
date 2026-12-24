@@ -111,12 +111,13 @@ export function Verify() {
     input.value = '';
     if (!file || !run?.report) return;
     const gen = generation.current;
+    // The field is empty again, so that the same file can be chosen twice; the answer names the file instead.
+    const show = (answer) => current(gen) && setRun((r) => ({ ...r, receipt: { ...answer, file: file.name } }));
     try {
       if (file.size > MAX_RECEIPT_BYTES) throw new Error('receipt_malformed');
-      const own = await client.current.call('receipt', { file: await file.arrayBuffer() });
-      if (current(gen)) setRun((r) => ({ ...r, receipt: own }));
+      show(await client.current.call('receipt', { file: await file.arrayBuffer() }));
     } catch (e) {
-      if (current(gen)) setRun((r) => ({ ...r, receipt: { error: e.message } }));
+      show({ error: e.message });
     }
   }
 
@@ -141,7 +142,7 @@ export function Verify() {
       </form>
       <ErrorNotice code={settingsError} />
       {settings && <Settings settings={settings} />}
-      {run && <Run run={run} onRecount={() => recount(client.current, generation.current)} onReceipt={readReceipt} />}
+      {run && <Run run={run} settings={settings} onRecount={() => recount(client.current, generation.current)} onReceipt={readReceipt} />}
     </Screen>
   );
 }
@@ -170,7 +171,7 @@ function Settings({ settings }) {
   );
 }
 
-function Run({ run, onRecount, onReceipt }) {
+function Run({ run, settings, onRecount, onReceipt }) {
   const t = useTranslations('verify');
   const said = useTranslations('summary');
   const state = summary(run);
@@ -199,7 +200,6 @@ function Run({ run, onRecount, onReceipt }) {
         </div>
       )}
       {run.own && <OwnNotice own={run.own} name={name} from="link" />}
-      {run.receipt && <OwnNotice own={run.receipt} name={name} from="receipt" />}
       {run.report?.result && election && <Tally result={run.report.result} name={name} />}
 
       <h3>{t('checks')}</h3>
@@ -214,6 +214,13 @@ function Run({ run, onRecount, onReceipt }) {
       {run.report?.election && (
         <div className="file">
           <Field label={t('receipt')} hint={t('receipt_hint')} type="file" accept=".json,application/json" onChange={onReceipt} />
+          {/* Next to the field: the top of the page is out of sight from here. */}
+          {run.receipt && (
+            <div className="receipt">
+              <p>{t('receipt_file', { file: run.receipt.file })}</p>
+              <OwnNotice own={run.receipt} name={name} from="receipt" />
+            </div>
+          )}
         </div>
       )}
 
@@ -230,12 +237,17 @@ function Run({ run, onRecount, onReceipt }) {
               <p>{t('final_proof_text')}</p>
             </>
           )}
-          <pre className="command">{`verifier-cli election ${run.target.election} --admin-key <${t('admin_key_file')}>`}</pre>
+          <pre className="command">{command(run.target.election, settings, t)}</pre>
         </>
       )}
     </section>
   );
 }
+
+/** The same check at a terminal, reading from the same addresses as this page. */
+const command = (election, settings, t) =>
+  `ETH_RPC_URL=${settings?.rpc ?? `<${t('node')}>`} verifier-cli election ${election} --admin-key <${t('admin_key_file')}>` +
+  `${settings ? ` --gateway ${settings.gateway}` : ''} --recount`;
 
 /** What the list says about the voter's ballot. From a link it is the list's word; from a signed receipt that the
  * list contradicts, it is evidence. */

@@ -154,7 +154,7 @@ test('both languages have the same texts with the same values in them, and none 
     assert.deepEqual(values(tr[section][name]), values(en[section][name]), key);
   }
   // Every text is valid ICU: a broken one would show its key to the reader.
-  const given = { choice: 'A', receipt: 'A', listed: 'B', ballots: 3, megabytes: 1, done: 1, total: 2, code: 'x' };
+  const given = { choice: 'A', receipt: 'A', listed: 'B', ballots: 3, megabytes: 1, done: 1, total: 2, code: 'x', file: 'receipt.json' };
   for (const [locale, messages] of [['tr', tr], ['en', en]]) {
     const t = createTranslator({ locale, messages, onError: (e) => assert.fail(`${locale}: ${e.message}`) });
     for (const key of keys(messages)) t(key, given);
