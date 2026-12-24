@@ -15,6 +15,7 @@ göçlerle karşılaştırılır (`scripts/test/api-docs.test.mjs`); açıklamal
 | 0008 | BabyBear⁸ | |
 | 0009 | harcamalar | |
 | 0010 | Sepolia harcama sınırı | |
+| 0011 | canlı izlemenin notları | |
 
 ## Genel yapı
 
@@ -26,7 +27,7 @@ göçlerle karşılaştırılır (`scripts/test/api-docs.test.mjs`); açıklamal
 - Tek PostgreSQL sunucusu, yalnızca `127.0.0.1`. `voting` rolü `edevlet` veritabanına bağlanamaz
   (`crates/db/tests/access.rs`).
 - **Gizlilik:** zaman damgası yalnızca yönetim tablolarında (`audit_log`, `admin_login_links`, `admin_sessions`,
-  `election_drafts`, `wallets`; seçmenle ilgisiz).
+  `election_drafts`, `wallets`) ve canlı izlemenin notlarında (`progress`: sabit sözcükler ve toplamlar); hiçbiri bir seçmenin yaptığını söylemez.
   `voting`'in hiçbir tablosunda IP, user-agent ya da kimlik sütunu yok. Oylar zamana göre değil sıra
   numarasına (`seq`) göre sıralanır.
 - **Kodlamalar:** oylama_id 28 bayt; imzalı nesneler kanonik postcard `bytea`. C_e, N_e, ağaç yaprakları ve fiş taahhüdü
@@ -52,6 +53,7 @@ erDiagram
     elections ||--o{ poll_responses : "anket"
     elections ||--o{ chain_transactions : "Ethereum işlemleri"
     elections ||--o| spending_limits : "Sepolia sınırı"
+    elections ||--o{ progress : "canlı izleme notları"
     election_drafts ||--o{ election_draft_images : "taslağın resimleri"
 
     elections {
@@ -98,6 +100,12 @@ erDiagram
     }
     spending_limits {
         bytea election_id PK, FK
+    }
+    progress {
+        bigint id PK
+        bytea election_id FK
+        text step
+        text event
     }
     election_drafts {
         bytea election_id PK
@@ -274,6 +282,20 @@ Oylamanın Sepolia'da harcayabileceği toplam (göç 0010). Satır, yazım Sepol
 | `election_id` | bytea | birincil anahtar |
 | `limit_wei` | numeric | izin verilen toplam |
 | `needed_wei` | numeric? | yalnızca yazım sınırda beklerken: kalan yazımların tahmini |
+
+### progress
+Panelin canlı izlemesi için servislerin notları (göç 0011). Kapanıştan sonraki işlerin ve Arweave yüklemelerinin nerede olduğunu söyler. Hiçbir servis
+bu tabloyu okuyup karar vermez; yazılamayan not bir şeyi değiştirmez. Zaman tutar, bu yüzden yalnızca sabit sözcük ve toplam içerir.
+
+| Alan | Tür | Not |
+|---|---|---|
+| `id` | bigint | birincil anahtar; sıra |
+| `election_id` | bytea | |
+| `at` | timestamptz | |
+| `step` | text | `arweave`, `count` (sayım) ya da `ethereum` |
+| `event` | text | ne olduğu: 15 sabit sözcükten biri ([`crates/db/src/progress.rs`](../crates/db/src/progress.rs)) |
+| `item` | text? | yalnızca yüklemelerde: öğenin türü |
+| `done`, `total` | int? | "n / toplam"; ikisi birlikte dolu ya da boş |
 
 ### Yönetim tabloları
 

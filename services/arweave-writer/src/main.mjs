@@ -45,6 +45,7 @@ import { ConfigError, writerConfig } from './config.mjs';
 import { MAX_CHUNK_BYTES } from './format.mjs';
 import { ByteLimit, SpendLimit, creditsText, estimate, freeTier, planMainnet, refuseCredits, topup } from './funding.mjs';
 import { profileLabel, serveMetrics, writerMetrics } from './metrics.mjs';
+import { Notes } from './progress.mjs';
 import { Waiter, connectionConfig } from './queue.mjs';
 import { loadPublisher } from './signer.mjs';
 import { transportFor } from './transport.mjs';
@@ -254,7 +255,8 @@ async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, o
   let done = 0;
   const limit = new SpendLimit(maxWinc);
   if (maxWinc !== null) log(`spending limit for this run: ${maxWinc} winc (${creditsText(maxWinc)} credits)`);
-  const ctx = { profile: config.profile, publisher, transport, metrics, byteLimit, onTrouble: (what) => log(troubleText(what)) };
+  const notes = new Notes(pool);
+  const ctx = { profile: config.profile, publisher, transport, metrics, notes, byteLimit, onTrouble: (what) => log(troubleText(what)) };
   try {
     while (!stopping) {
       const r = await processOne(pool, ctx);
@@ -266,6 +268,8 @@ async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, o
       if (!r.ok) {
         const stopCode = afterFailure(r);
         if (stopCode === null) continue;
+        // Turbo asked for a payment: it waits for the owner like an item over the limit.
+        if (!r.overLimit) notes.atLimit(r.item);
         code = stopCode;
         break;
       }
@@ -275,12 +279,14 @@ async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, o
       log(`item ${r.item} (${r.kind}): ${r.already ? 'already recorded' : `${r.sent}/${r.items} data items sent`}${where}`);
       const stopCode = afterCharge(r.winc, { allowPaid, limit });
       if (stopCode !== null) {
+        notes.atLimit(r.item);
         code = stopCode;
         break;
       }
     }
   } finally {
     await waiter.close();
+    await notes.settled();
     await pool.end();
     metricsServer?.close();
   }

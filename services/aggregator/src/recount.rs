@@ -37,6 +37,7 @@ use zkv_core::manifest::Manifest;
 use zkv_core::statement::Signed;
 use zkv_core::statement::wide::{EligibilityRoot, VotingRoot};
 use zkv_core::{ElectionId, Vote};
+use zkv_db::progress::{Notes, Step, event};
 
 use crate::chain_cmd::NULLIFIERS;
 use crate::worker::{
@@ -108,11 +109,25 @@ pub(crate) async fn recount(
             proof: proof.clone(),
         })
         .collect();
+    // For the panel, in portions of a few ballots per core: each is one step of the bar.
+    let all = u32::try_from(turnout).map_err(|_| Failure("bad_count"))?;
+    let notes = Notes::new(&worker.pool, *e.id, Step::Count);
+    notes.add(event::STARTED, Some((0, all)));
+    let noter = notes.noter();
+    let portion = 4 * std::thread::available_parallelism().map_or(1, usize::from);
     let all_valid = tokio::task::spawn_blocking(move || {
         crate::metrics::COUNT_VERIFY.time(&["babybear8"], || {
-            stark_bb8::verify_ballots(&checked, &shape)
-                .iter()
-                .all(Result::is_ok)
+            let mut done = 0;
+            checked.chunks(portion).all(|ballots| {
+                let valid = stark_bb8::verify_ballots(ballots, &shape)
+                    .iter()
+                    .all(Result::is_ok);
+                if valid {
+                    done += ballots.len() as u32;
+                    noter.add(event::VERIFIED, Some((done, all)));
+                }
+                valid
+            })
         })
     })
     .await
@@ -192,6 +207,8 @@ pub(crate) async fn recount(
         .bind(&key)
         .execute(&mut *conn)
         .await?;
+    notes.add(event::FINISHED, Some((all, all)));
+    notes.finish().await;
     (worker.log)(&format!(
         "count {}: {turnout} ballots verified one by one in {:.1} s (BabyBear⁸, no aggregation)",
         e.id.to_hex(),

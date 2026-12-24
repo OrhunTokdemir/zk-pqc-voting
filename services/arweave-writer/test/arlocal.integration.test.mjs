@@ -13,6 +13,7 @@
 //   - a bit flipped in a stored payload is refused before anything is sent, and a chunk changed on the way
 //     back is refused by the reader;
 //   - an election whose manifest names another publisher or profile is refused;
+//   - what it does is noted for the panel while it happens, and of ballot proofs only how many are through;
 //   - the look before a run (preflight) also works before the first run, when the schema has no tables.
 
 import assert from 'node:assert/strict';
@@ -29,6 +30,7 @@ import { ROOT, writerConfig } from '../src/config.mjs';
 import { checkIndex, reassemble, sha256Hex } from '../src/format.mjs';
 import { signItem } from '../src/items.mjs';
 import { ownerAddress, pendingUploads } from '../src/main.mjs';
+import { Notes } from '../src/progress.mjs';
 import { connectionConfig } from '../src/queue.mjs';
 import { publisherFromSeed } from '../src/signer.mjs';
 import { indexFilter } from '../src/tags.mjs';
@@ -259,4 +261,58 @@ test('a flipped bit in the stored payload, another publisher or profile: refused
   const failed = await pool.query("SELECT attempts, failed FROM jobs WHERE kind = 'arweave_upload'");
   assert.deepEqual(failed.rows, [{ attempts: 5, failed: true }]);
   assert.equal(await processOne(pool, ctx()), null);
+});
+
+test('the panel can see what is uploaded, a silence while it lasts, and a failure; no row names a ballot', { skip: !ENABLED }, async () => {
+  const election = randomBytes(28).toString('hex');
+  await pool.query(
+    `INSERT INTO elections (election_id, manifest, registration_cutoff, preparation_start, preparation_end,
+                            voting_start, voting_end, arweave_profile, arweave_publisher)
+     VALUES (decode($1, 'hex'), '\\x00', 1, 2, 3, 4, 5, 'arlocal', $2)`,
+    [election, publisher.address],
+  );
+  const notes = new Notes(pool);
+  /** The notes written since the last look. */
+  let seen = 0;
+  const noted = async () => {
+    await notes.settled();
+    const { rows } = await pool.query(
+      "SELECT step, event, item, done, total FROM progress WHERE election_id = decode($1, 'hex') ORDER BY id OFFSET $2",
+      [election, seen],
+    );
+    seen += rows.length;
+    return rows.map((r) => [r.step, r.event, r.item, ...(r.total === null ? [] : [r.done, r.total])]);
+  };
+  const run = async (via = transport) => {
+    let r;
+    while ((r = await processOne(pool, { ...ctx(), notes, transport: via }))) if (!r.ok) return r.errorKind;
+    return null;
+  };
+
+  await queueItem('manifest', randomBytes(100), null, election);
+  for (let n = 0; n < 11; n++) await queueItem('ballot-proof', randomBytes(100), randomBytes(32).toString('hex'), election);
+  assert.equal(await run(), null);
+  assert.deepEqual(await noted(), [['arweave', 'uploaded', 'manifest'], ...[2, 4, 6, 8, 10, 11].map((n) => ['arweave', 'uploaded', 'ballot-proof', n, 11])]);
+
+  // An upload that is lost twice: seen by others while the job's transaction is still open.
+  await queueItem('voting-tree', randomBytes(100), null, election);
+  let during = null;
+  const deaf = {
+    ...transport,
+    async send(item, on) {
+      if (during === null) {
+        for (let tries = 0; tries < 2; tries++) on.trouble({ kind: 'no_answer', waitMs: 1, again: true });
+        during = await noted();
+      }
+      return transport.send(item, on);
+    },
+  };
+  assert.equal(await run(deaf), null);
+  assert.deepEqual(during, [['arweave', 'silent', 'voting-tree']]);
+  assert.deepEqual(await noted(), [['arweave', 'uploaded', 'voting-tree']]);
+
+  const bad = await queueItem('ballot-list', randomBytes(100), null, election);
+  await pool.query('UPDATE arweave_items SET payload = set_byte(payload, 0, get_byte(payload, 0) # 1) WHERE id = $1', [bad]);
+  for (let attempts = 0; attempts < 5; attempts++) assert.equal(await run(), 'payload_digest');
+  assert.deepEqual(await noted(), ['retry', 'retry', 'retry', 'retry', 'failed'].map((event) => ['arweave', event, 'ballot-list']));
 });

@@ -170,14 +170,28 @@ impl ElectionAggregate {
     }
 }
 
+/// The parts of an aggregation, in their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// Checking every ballot proof natively and sorting the ballots (only sorting with
+    /// [`Options::skip_prechecks`]).
+    Checking,
+    /// Building the circuit that proves one group.
+    Preparing,
+    /// Proving the groups.
+    Proving,
+    /// Merging the group proofs into one.
+    Merging,
+}
+
 /// Progress reported while aggregating.
-pub enum Event<'a> {
-    Stage(&'a str),
-    GroupDone {
-        index: usize,
-        of: usize,
-        ms: f64,
-    },
+#[derive(Clone, Copy, Debug)]
+pub enum Event {
+    /// A part begins.
+    Stage(Stage),
+    /// One more group is proven. Groups may finish in another order than their `index`.
+    GroupDone { index: usize, of: usize, ms: f64 },
+    /// A merge begins: number `index` of the `of` merges on its level.
     Merge {
         level: usize,
         index: usize,
@@ -211,17 +225,13 @@ pub fn aggregate_election(
     ballots: &[Ballot],
     shape: &ElectionShape,
     opts: &Options,
-    on: &(dyn Fn(Event<'_>) + Sync),
+    on: &(dyn Fn(Event) + Sync),
 ) -> Result<ElectionAggregate, AggregateError> {
     if ballots.len() > 1usize << shape.tree_depth.min(31) {
         return Err(AggregateError::WrongCount(ballots.len()));
     }
     let plan = Plan::new(ballots.len(), opts.max_group_depth)?;
-    on(Event::Stage(if opts.skip_prechecks {
-        "sorting ballots (native checks skipped)"
-    } else {
-        "checking and sorting ballots"
-    }));
+    on(Event::Stage(Stage::Checking));
     let children: Vec<Child> = if opts.skip_prechecks {
         unchecked_sorted_children(ballots, shape)?
     } else {
@@ -230,13 +240,13 @@ pub fn aggregate_election(
     let entries = entries_of(&children)?;
     let statements = plan_statements(&plan, &entries, shape)?;
 
-    on(Event::Stage("building the group circuit"));
+    on(Event::Stage(Stage::Preparing));
     let t = Instant::now();
     let prover = GroupProver::new(&children[0].0, shape, plan.group_depth)?;
     let key = prover.verifier();
     let build_ms = ms(t);
 
-    on(Event::Stage("proving groups"));
+    on(Event::Stage(Stage::Proving));
     let results: Vec<Mutex<Option<(AggProof, f64)>>> =
         (0..plan.groups).map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
@@ -335,12 +345,12 @@ pub fn aggregate_election(
 /// Fold the group proofs of `agg` into one merged proof (no-op for a single group).
 pub fn merge_groups(
     agg: &mut ElectionAggregate,
-    on: &(dyn Fn(Event<'_>) + Sync),
+    on: &(dyn Fn(Event) + Sync),
 ) -> Result<(), AggregateError> {
     if agg.groups.len() < 2 {
         return Ok(());
     }
-    on(Event::Stage("merging group proofs"));
+    on(Event::Stage(Stage::Merging));
     let t = Instant::now();
     // Merging consumes proofs; the groups keep their own copies.
     let copies = agg

@@ -85,6 +85,7 @@ async fn the_expected_tables_exist() {
             "elections",
             "jobs",
             "poll_responses",
+            "progress",
             "results",
             "spending_limits",
             "voting_trees",
@@ -135,7 +136,8 @@ async fn elections_of_an_older_manifest_format_stop_the_migration() {
 }
 
 /// Privacy rule: nothing in the voting database records when a voter did something. Only the
-/// administration's login, draft, audit and wallet tables (no voter data) may have time columns.
+/// administration's login, draft, audit and wallet tables, and the services' own progress after closing (no voter
+/// data in any of them) may have time columns.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: make test-db"]
 async fn voting_times_only_in_admin_tables() {
@@ -157,6 +159,7 @@ async fn voting_times_only_in_admin_tables() {
             "admin_sessions.last_used_at",
             "audit_log.at",
             "election_drafts.created_at",
+            "progress.at",
             "wallets.updated_at",
         ])
     );

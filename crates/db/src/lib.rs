@@ -22,6 +22,7 @@ pub mod audit;
 pub mod connect;
 pub mod locks;
 pub mod migrate;
+pub mod progress;
 pub mod queue;
 pub mod spending;
 #[doc(hidden)]
