@@ -40,8 +40,13 @@ Sistemin nasıl çalıştığı: [`architecture.md`](architecture.md). Neyi koru
 
 <img src="screens/demo.png" alt="Sahte oylama sayfası: seçmen sayısı, imzaları kimin atacağı, ispat profili ve süre" width="600">
 
-"Ben yapacağım"ı seçtiyseniz: **Yönetici olarak aç** ile panele geçin, yeni oylamayı takvimde **Hızlı deneme** ile kurun ve sayfada seçtiğiniz
-ispat profilinin aynısını seçin. Sahte seçmenler yalnızca o profildeki oylamaya katılır.
+"Ben yapacağım"ı seçtiyseniz: **Yönetici olarak aç** ile panele geçin, yeni oylamayı kurun (takvim **Hızlı deneme** olarak hazır gelir)
+ve sayfada seçtiğiniz ispat profilinin aynısını seçin. Sahte seçmenler yalnızca o profildeki ilk oylamaya katılır.
+
+Üç imza sizindir: oylamanın yayını, **oylama kökü** ve sonuç. Son ikisinin zamanı gelince sahte oylama sayfası sarı bir kutuyla uyarır; oylama
+kökünü imzalamadan oylama başlamaz.
+
+<img src="screens/demo-sign.png" alt="Sahte oylama sayfası: oylama kökünü şimdi imzalayın uyarısı" width="600">
 
 ## 3. Seçmen
 
@@ -124,6 +129,7 @@ Terminal parolanızı sorar, sonra iki dakika geçerli, bir kez kullanılan bir 
 yazın;** panel hiçbir zaman parola sormaz.
 
 İmza anahtarı 15 dakika imza atılmazsa bellekten silinir. Panelden bakmaya devam edebilirsiniz; yeniden imzalamak için terminalde Enter'a basın.
+`make demo`'nun deneme anahtarı parolasızdır; o silinmez ve parola sorulmaz.
 
 <img src="screens/panel-home.png" alt="Panelin ana sayfası: uyarılar, imza bekleyenler ve sıradaki tarihler" width="640">
 
@@ -201,7 +207,8 @@ anahtarın parmak izini, yönetimin başka bir yoldan duyurduğuyla karşılaşt
 
 1. Oylama kimliğini ya da seçmen uygulamasındaki bağlantıyı yapıştırıp **Denetle**'ye basın.
 2. **Tam yeniden sayım** her oyun ispatını tek tek doğrular. 10 MB'a kadar kendiliğinden başlar; daha büyükse düğmesine basın.
-3. Kendi oyunuz için bağlantıyla gelin ya da `receipt.json` dosyanızı seçin. Dosya sayfada okunur, gönderilmez.
+3. Kendi oyunuz için bağlantıyla gelin ya da `receipt.json` dosyanızı seçin. Dosya sayfada okunur, gönderilmez; cevap alanın
+   hemen altında çıkar. "Başka bir oylamanın" derse fişi o oylamanın sayfasından yeniden indirin.
 
 <img src="screens/verifier-valid.png" alt="Doğrulayıcı: sonuç doğrulandı, denetimlerin listesi" width="560">
 
@@ -291,6 +298,8 @@ gerçek para olan bir hesabı kullanmayın** ve kurtarma kelimelerini hiçbir al
 4. Ücretsiz yükleme hakkı (cüzdan başına 100 MiB) biterse sayfa ücretli yükleme için yeniden sorar. Kredi terminalde `make turbo-dev-topup` ile
    alınır.
 5. Sepolia harcama sınırına gelinirse yazım durur; panelde oylamanın **Sepolia harcaması** bölümünden izin verin.
+6. Oylama kapanınca sayfa yüklenen oy ispatlarını sayar (ör. 37/44); sayım hepsi yüklenince başlar. turbo-dev bazen cevap vermez: istek 30 saniyede
+   kesilir ve yeniden denenir, bir şey yapmanız gerekmez.
 
 <img src="screens/demo-networks.png" alt="Sahte oylama sayfası: deneme ağları işaretli, cüzdanların adresi ve bakiyesi" width="600">
 <img src="screens/demo-question.png" alt="Sepolia'ya yazmadan önceki onay: tahmini maliyet, cüzdan ve Evet düğmesi" width="600">

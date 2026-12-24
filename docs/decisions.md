@@ -3250,4 +3250,21 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   yüklediği kaydın veritabanındaki kopyasından bulunur; ağ geçidi yeni öğeleri geç gösterdiği için oradan beklenmez. ArLocal'da bütün öğeler yine
   geri okunup karşılaştırılır. Arweave ana ağında misafir reddedilir.
 - **Hata nedeni sayfada:** servis günlükleri basılmadan önceki son satırlar da gösterilir; önce günlükler asıl hatayı listeden itiyordu.
-- **Denenmedi:** gerçek ağda tamamlanmış bir koşu (proje sahibi çalıştırır). Betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`).
+- **Sınama:** betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`); canlı koşuları proje sahibi yapar.
+
+### İlk canlı koşulardan sonra — karar ve teknik (kullanıcı, 2026-12-24)
+- **Koşular:** BabyBear⁸, Sepolia ve ArLocal ile bir oylama tamamlandı (`a3928317…`, 44 oy); `verifier-cli --recount` sonucu `VALID` verdi. **turbo-dev'de
+  tamamlanmış bir koşu henüz yok:** servis bazı yüklemelerin bütün baytlarını alıp cevap vermedi. Her biri kuyruğu yaklaşık 300 s bekletti (Node'un kendi
+  sınırı olduğu sanılıyor); 37/44'te vazgeçildi, kredi harcanmadı.
+- **Karar:** proje sahibi bulunan altı sorunun hepsinin düzeltilmesini seçti; doğrulayıcı sayfasındaki fiş sorunu sonradan eklendi.
+- **Cevapsız istek:** turbo-dev'de 30 s sonra kesilir, yeni bağlantıyla yeniden denenir; göndermeden önce Turbo'ya öğeyi alıp almadığı sorulur. Olağan yükleme
+  1 s'den kısadır. **Ana ağda sınır yoktur:** yeniden gönderilen öğe gerçek para harcayabilir. Bilinen sınır: ücretli bir turbo-dev yüklemesi ulaşıp cevabı
+  gelmezse ücreti harcama sınırına yazılmaz (test kredisi).
+- **Deneme anahtarı düşürülmez:** 15 dakika kuralı parolayla açılan anahtar içindir. `keys-dev` anahtarı diskte şifresiz durur ve yalnızca `APP_ENV=dev` ile
+  kullanılır; bellekten silmek bir şey korumuyor, olmayan bir parola istiyordu. Gerçek anahtar dosyasında kural aynıdır.
+- **İmza uyarısı ve sayaç:** uyarı herkese açık uçlardan (imzasız taslak var, imzalısı yok), sayaç servislerin günlük satırlarından gelir; yeni uç ya da
+  metrik eklenmedi. Yüklemeleri aynı anda göndermek ücretsiz ve ücretli sınırları karmaşıklaştıracağı için eklenmedi.
+- **Doğrulayıcı sayfası:** fişin cevabı sayfanın başında, görünmeyen yerdeydi; artık dosya alanının altındadır. Dosya adı (`receipt.json`) hangi oylamanın
+  olduğunu bilerek söylemez.
+- **Sonraki PR (kullanıcı, 2026-12-24):** panele canlı bir bölüm (yükleme, birleştirme, Ethereum yazımı ve imzalar için ilerleme, altında saatli olaylar;
+  servislerin ham günlükleri değil) ve seçmen sayfasına daha çok ilerleme göstergesi. Bu düzeltmelerin PR'ına (#66) girmez.

@@ -26,6 +26,7 @@
     "recount": "Tam yeniden sayımı başlat ({ballots, plural, other {# oy ispatı}}, yaklaşık {megabytes} MB indirilir)",
     "receipt": "Fiş dosyanız (isteğe bağlı)",
     "receipt_hint": "Seçmen uygulamasından indirdiğiniz receipt.json. Dosya bu sayfada okunur, gönderilmez.",
+    "receipt_file": "Okunan dosya: {file}",
     "final_proof": "Birleşik ispat",
     "final_proof_text": "Ethereum'daki birleşik ispatın matematiğini bu sayfa denetlemez: bunun için birkaç GB bellek gerekir. Onu komut satırı doğrulayıcısı denetler. Tam yeniden sayım aynı sonucu her oyun kendi ispatından yeniden kurar.",
     "command_line": "Komut satırı doğrulayıcısı",
@@ -97,7 +98,7 @@
     "bad_link": "Bu bir oylama kimliği ya da doğrulama bağlantısı değil.",
     "no_election": "Önce bir oylama denetlenmeli.",
     "receipt_signature": "Bu fiş bu oylamanın sunucusunca imzalanmamış.",
-    "receipt_election": "Bu fiş başka bir oylamanın.",
+    "receipt_election": "Bu fiş başka bir oylamanın. Seçmen uygulamasında bu oylamayı açıp fişini yeniden indirin; indirilenler klasöründe önceki bir oylamanın receipt.json dosyası kalmış olabilir.",
     "receipt_malformed": "Bu dosya bir fiş değil.",
     "worker_failed": "Doğrulayıcı başlatılamadı. Sayfayı yeniden yükleyin.",
     "worker_ended": "Denetim yarıda kaldı."

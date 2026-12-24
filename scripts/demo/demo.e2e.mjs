@@ -116,11 +116,18 @@ test('one person sets up, signs and votes in a mock election, with buttons only'
   await steps.prepare(voter, 2 * MINUTE);
   left('preparation done', preparationEnd);
   await picture(panel, 'preparation');
+  // The demo's page calls for the signature without which the voting does not start, and stops when it is there.
+  await page.getByText(m.sign_voting_root, { exact: true }).waitFor({ timeout: 10 * MINUTE });
+  await picture(page, 'sign');
   await sign('voting-root');
+  await page.getByText(m.sign_voting_root, { exact: true }).waitFor({ state: 'hidden' });
   await steps.showElection(voter, 'voting', { within: 5 * MINUTE });
   await steps.castChoice(voter, 1);
   await app.getByText(voter.receipt.counted_title).waitFor({ timeout: 2 * MINUTE });
   left('ballot counted', votingEnd);
+  await page.getByText(m.sign_result, { exact: true }).waitFor({ timeout: 30 * MINUTE });
+  const [, uploaded, all] = /(\d+)\/(\d+)/.exec(await page.locator('#uploads-text').textContent());
+  assert.ok(Number(all) > 0 && uploaded === all, `${uploaded} of ${all} ballots uploaded`);
   await sign('result');
   await steps.showElection(voter, 'final', { within: 10 * MINUTE });
   await steps.button(voter.election.result).click();

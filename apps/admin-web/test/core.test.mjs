@@ -102,6 +102,9 @@ test('the five dates follow from a start and three lengths', () => {
   const minutes = (p, now = NOW) => TIMES.map((k) => (parseLocal(timesOf(p, now)[k]) - now) / 60);
   // As soon as possible: five minutes to read and sign, at a whole minute.
   assert.deepEqual(minutes(plan(PRESETS.quick)), [5, 5, 13, 15, 20]);
+  // The panel with the development key starts with that plan; the real one with a day's.
+  assert.deepEqual(emptyForm(NOW, 'quick').plan, plan(PRESETS.quick));
+  assert.equal(emptyForm(NOW).plan.start, PRESETS.day.start);
   assert.equal(parseLocal(timesOf(plan(PRESETS.quick), NOW + 1).registration_cutoff), NOW + 6 * 60);
   const chosen = plan({ start: 'at', at: toLocal(NOW + 3_600), preparation: { amount: '2', unit: 'hours' }, pause: { amount: '0', unit: 'days' }, voting: { amount: '1', unit: 'days' } });
   assert.deepEqual(minutes(chosen), [60, 60, 180, 180, 180 + 1_440]);

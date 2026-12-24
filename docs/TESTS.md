@@ -775,11 +775,11 @@ türü 4, çapasız), owner'ı yayıncının anahtarıdır; index'teki kimlikler
 *İş:* Node. *Karar:* Faz 8, "Etiketler ve Kind değerleri" (yayıncı).
 
 ### `services/arweave-writer/test/turbo.test.mjs`
-**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor; bayt sınırına sığmayan öğenin hiçbir parçası gönderilmiyor, istenen ödeme (HTTP 402) işi durduruyor.
+**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor; turbo-dev'de cevapsız kalan istek kesilip yeni bağlantıyla deneniyor; bayt sınırına sığmayan öğenin hiçbir parçası gönderilmiyor, istenen ödeme (HTTP 402) işi durduruyor.
 
 Gerçek ağa ve krediye dokunmaz. Yeniden denemeden önce Turbo'nun öğeyi almış olup olmadığına bakılır (iki kez
-ücret alınmasın). Yalnızca 429, 5xx ve ağ hataları yeniden denenir; URL ya da kimlik içindeki rakamlar
-durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1; Faz 15, "Arweave ana ağı koşusu".
+ücret alınmasın). Yalnızca 429, 5xx, ağ hataları ve turbo-dev'in cevapsızlığı yeniden denenir; ana ağda istek kesilmez; URL ya da kimlik içindeki rakamlar
+durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1; Faz 15, "Arweave ana ağı koşusu"; "İlk canlı koşulardan sonra".
 
 ### `services/arweave-writer/test/arlocal.integration.test.mjs`
 **Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bayt sınırına sığmayan iş kuyruğa değişmeden dönüyor; bozuk yük ve yanlış yayıncı reddediliyor.
@@ -1023,7 +1023,7 @@ tamamlar. BabyBear⁸ oylamasında taslak profili ister, seçmenler geniş taahh
 
 Gerçek yerel sunucu gerçek servislerle çalışır; tarayıcının yerine testin istekleri geçer. Sınananlar: uydurma, kullanılmış,
 süresi dolmuş ya da yenisiyle değiştirilmiş onay numarası imza attırmıyor; aynı anda iki onaydan biri geçiyor; anahtar 15 dakika
-kullanılmayınca, oturum 30 dakika boş kalınca kapanıyor ve kendini yenileyen istekler bunu uzatmıyor; giriş bağlantısı bir kez
+kullanılmayınca (parolasız geliştirme anahtarı hariç), oturum 30 dakika boş kalınca kapanıyor ve kendini yenileyen istekler bunu uzatmıyor; giriş bağlantısı bir kez
 çalışıyor; başka siteden, başka porttan, başka `Host` adıyla gelen ve listede olmayan istekler reddediliyor.
 *İş:* PostgreSQL. *Karar:* Faz 10, "İmzalar panelden", "Panelin yerel sunucusu".
 
@@ -1283,7 +1283,7 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 *İş:* Node.
 
 ### `apps/admin-web/browser/screens.test.mjs`
-**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor; oylama raporu raporlar listesinden açılıyor.
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor; oylama raporu raporlar listesinden açılıyor; imzadan önce her resmin yanında adayın adı var; geliştirme anahtarıyla yeni oylama "Hızlı deneme" takvimiyle başlıyor.
 
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim
@@ -1312,7 +1312,8 @@ kalırsa test düşer. Hiçbir hata mesajında adres yoktur (düğümün adresin
 
 Kayıtlar `crates/verify/examples/records_fixture.rs`'tir: bellekte bir Arweave ağ geçidi ve Ethereum düğümü; arkada hiçbir
 servis yoktur. Sayfa kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Büyük
-oylamada yeniden sayımın düğmeyle başladığı ve yapıştırılan bağlantının alandan silindiği de denetlenir. BabyBear⁸ oylamasında
+oylamada yeniden sayımın düğmeyle başladığı, yapıştırılan bağlantının alandan silindiği, fişin cevabının alanın hemen altında çıktığı ve
+komut satırının sayfanın adreslerini taşıdığı da denetlenir. BabyBear⁸ oylamasında
 profil adı ve açıklaması görünür, birleşik ispat bölümü yoktur; geniş N_e'li bağlantı ve geniş fiş oyu bulur; bozuk bir oy ispatı
 yeniden sayımı düşürür. Chromium ve Firefox'ta geçer (`BROWSER=firefox`). *İş:* Tarayıcı. *Karar:* Faz 11, "Web doğrulayıcısı";
 Faz 11b, "Doğrulayıcıda BabyBear⁸".
@@ -1332,7 +1333,8 @@ seçmenin indirdiği dosyadır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e
 
 Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonra panelde zaman çizelgesi, indirilen
 sonuç dosyaları ve kopyalama gerçek verilerle denetlenir. Sonda devtool'un bütün denetimleri (hile
-denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. En sonda sayfanın "Doğrulayıcı" düğmesi oylamayı,
+denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. İmza uyarılarının çıkıp kaybolduğu ve bütün oy
+ispatlarının yüklendiği de sayfadan okunur. En sonda sayfanın "Doğrulayıcı" düğmesi oylamayı,
 seçmen uygulamasındaki doğrulama bağlantısı da seçmenin kendi oyunu doğrulayıcı sayfasında gösterir. Takvim bir test
 koşusu için kısaltılmıştır (kayıt 2–3 dk sonra kapanır; hazırlık 3, ara 1, oylama 2 dk); test, seçmenin hazırlığı ve oyu
 bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *İş:* Uçtan uca (`make e2e-admin`, e2e.yml
@@ -1340,13 +1342,13 @@ bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *�
 *Karar:* Faz 10, "Sahte oylama sayfası".
 
 ### `scripts/demo/browser/networks.test.mjs`
-**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor.
+**Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor; imza zamanı gelince sayfa uyarıyor, yüklenen oy ispatları sayılıyor.
 
 Cüzdanlar uydurmadır. Betiğin yerinde `confirm.sh`'in gerçek sorularını soran birkaç satır bash çalışır; ağa çıkılmaz, `.env` açılmaz.
 *İş:* Tarayıcı (`make browser-test`). *Karar:* "Sahte oylama sayfasında deneme ağları".
 
 ### `scripts/test/demo.test.mjs`
-**Özet:** Sayfa yalnızca bilinen seçeneklerle, yerelde ya da seçilen deneme ağında oylama başlatıyor (ana ağ seçilemiyor); `.env` ve cüzdanlar yalnızca deneme ağı seçilince açılıyor, sayfaya yalnızca adres ve bakiye gidiyor; cevap yalnızca açık soruya iletiliyor; durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor.
+**Özet:** Sayfa yalnızca bilinen seçeneklerle, yerelde ya da seçilen deneme ağında oylama başlatıyor (ana ağ seçilemiyor); `.env` ve cüzdanlar yalnızca deneme ağı seçilince açılıyor, sayfaya yalnızca adres ve bakiye gidiyor; cevap yalnızca açık soruya iletiliyor; durdurunca her şeyi kapatıyor; başka bir site ya da ad oylama başlatamıyor, panelin giriş bağlantısını alamıyor; doğrulayıcı düğmesi sonuç ilan edilince o oylamayı açıyor; imza uyarısı ve yükleme sayacı servislerin kendi kayıtlarından geliyor.
 
 Sahte seçmenler seçilen ispat profilinde ispatlar (BabyBear⁸'de grup boyu verilmez). devtool panelden gelen bir oylamayı
 reddettiğinde nedeni, sonraki oylamayı kabul edene kadar sayfada görünür.

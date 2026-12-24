@@ -29,7 +29,7 @@ const OPS = {
   /** What the page shows before any election: whose key it trusts and where it reads. */
   async settings() {
     const { adminKey, gateway, node, recountBytes } = await started;
-    return { fingerprint: fingerprint(adminKey), gateway, node: node && new URL(node).origin, recountBytes };
+    return { fingerprint: fingerprint(adminKey), gateway, node: node && new URL(node).origin, rpc: node, recountBytes };
   },
   async open({ election }) {
     const config = await started;

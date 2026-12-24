@@ -26,6 +26,7 @@
     "recount": "Start the full recount ({ballots, plural, one {# ballot proof} other {# ballot proofs}}, about {megabytes} MB to download)",
     "receipt": "Your receipt file (optional)",
     "receipt_hint": "The receipt.json you downloaded from the voter application. The file is read on this page and not sent.",
+    "receipt_file": "File read: {file}",
     "final_proof": "Aggregate proof",
     "final_proof_text": "This page does not check the mathematics of the aggregate proof on Ethereum: that takes a few GB of memory. The command line verifier checks it. The full recount builds the same result again from every ballot's own proof.",
     "command_line": "Command-line verifier",
@@ -97,7 +98,7 @@
     "bad_link": "This is not an election id or a verification link.",
     "no_election": "Check an election first.",
     "receipt_signature": "This election's server did not sign this receipt.",
-    "receipt_election": "This receipt is of another election.",
+    "receipt_election": "This receipt is of another election. Open this election in the voter application and download its receipt again; your downloads folder may still hold the receipt.json of an earlier election.",
     "receipt_malformed": "This file is not a receipt.",
     "worker_failed": "The verifier could not start. Reload the page.",
     "worker_ended": "The check was cut short."

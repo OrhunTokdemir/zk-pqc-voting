@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -14,7 +14,7 @@ import { after, test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { TEXTS } from '../demo/page/texts.mjs';
 import { layerOf, originsOf, walletsOf } from '../demo/networks.mjs';
-import { Demo, LENGTHS, options } from '../demo/run.mjs';
+import { Demo, LENGTHS, options, uploadsOf } from '../demo/run.mjs';
 import { serve } from '../demo/server.mjs';
 import { DEMO_LAYERS } from '../lib/envfile.mjs';
 
@@ -125,6 +125,54 @@ test('a run starts the services, then the panel, and gives a new login link each
   await until(() => demo.state === 'finished');
   writeFileSync(join(run, 'summary.json'), JSON.stringify({ checks: [{ name: 'a', ok: true, detail: 'b' }] }));
   assert.deepEqual((await demo.view()).checks, [{ name: 'a', ok: true, detail: 'b' }]);
+});
+
+test('the counter and the call for a signature come from the services themselves', async () => {
+  // Word for word what the two services print; a ballot counts once, and the other items do not.
+  const closed = 'voting-server: election a392: closed; 3 counted ballots queued for Arweave';
+  const item = (n, kind = 'ballot-proof') => `arweave-writer: item ${n} (${kind}): 6/6 data items sent`;
+  const silence = 'arweave-writer: no answer from Turbo within 30 s; asking again on a new connection';
+  assert.equal(uploadsOf('', `${item(1, 'manifest')} index x\n`), null);
+  assert.deepEqual(uploadsOf('', silence), { done: 0, total: 0, silent: true });
+  assert.deepEqual(uploadsOf(`x\n${closed}\n`, [item(1, 'voting-tree'), item(4), item(4), silence, item(5), ''].join('\n')), { done: 2, total: 3, silent: false });
+  assert.deepEqual(uploadsOf(closed, [item(4), silence, ''].join('\n')), { done: 1, total: 3, silent: true });
+  const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  assert.ok(source('../../services/voting-server/src/scheduler.rs').includes('election {}: closed; {count} counted ballots queued for Arweave'));
+  const writer = source('../../services/arweave-writer/src/main.mjs');
+  for (const text of ['item ${r.item} (${r.kind}): ', 'no answer from Turbo within ']) assert.ok(writer.includes(text), text);
+
+  // A voting server with one election, whose unsigned and signed records appear one after the other.
+  const now = Math.floor(Date.now() / 1000);
+  const election = { phase: 'preparation', preparation_end: null, manifest: { manifest: { election_id: 'ab', name: 'Deneme', proof_profile: 'babybear4', schedule: { preparation_end: now + 60, voting_start: now + 120 } } } };
+  const there = new Set();
+  const server = createServer((request, response) => {
+    if (request.url === '/v1/elections') return response.end(JSON.stringify({ elections: [election] }));
+    response.statusCode = there.has(request.url.replace('/v1/elections/ab/', '')) ? 200 : 409;
+    return response.end('{}');
+  });
+  await new Promise((up) => server.listen(0, '127.0.0.1', up));
+  try {
+    const { demo } = standIn();
+    Object.assign(demo, { state: 'running', signing: 'panel', at: { voting: `http://127.0.0.1:${server.address().port}` } });
+    const due = async () => (await demo.view()).signature?.kind ?? null;
+    there.add('voting-tree/draft');
+    assert.equal(await due(), null, 'the preparation still runs');
+    election.manifest.manifest.schedule.preparation_end = now - 1;
+    assert.deepEqual((await demo.view()).signature, { kind: 'voting_root', name: 'Deneme', start: now + 120 });
+    there.delete('voting-tree/draft');
+    assert.equal(await due(), null, 'nothing to sign yet');
+    there.add('voting-tree/draft').add('voting-tree');
+    assert.equal(await due(), null, 'signed');
+    election.phase = 'counting';
+    assert.equal(await due(), null, 'the count still runs');
+    there.add('result/draft');
+    assert.equal(await due(), 'result');
+    demo.signing = 'automatic';
+    assert.equal(await due(), null, 'nobody has to sign');
+  } finally {
+    server.closeAllConnections();
+    await new Promise((down) => server.close(down));
+  }
 });
 
 test('a run that ends by itself before the election does has failed, and says why', async () => {

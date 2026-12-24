@@ -41,6 +41,8 @@ struct HeldKey {
     key: Arc<SigningKey>,
     /// The last signature, or the unlocking.
     used_at: u64,
+    /// The development key: it has no password to ask for again, so it is not dropped when it is idle.
+    stays: bool,
 }
 
 /// A link that was printed and not used yet. Only the token's digest is kept.
@@ -88,7 +90,7 @@ impl Inner {
 
     /// Forgets the key if its time is over; true if it did.
     fn drop_idle_key(&mut self, now: u64) -> bool {
-        let idle = |k: &HeldKey| now >= k.used_at.saturating_add(KEY_IDLE_SECS);
+        let idle = |k: &HeldKey| !k.stays && now >= k.used_at.saturating_add(KEY_IDLE_SECS);
         self.key.take_if(|k| idle(k)).is_some()
     }
 
@@ -108,8 +110,11 @@ struct Info {
     expires_at: u64,
     /// Seconds without use after which it ends earlier.
     idle_seconds: u64,
-    /// When the key is dropped from memory unless something is signed; absent while it is locked.
+    /// When the key is dropped from memory unless something is signed; absent while it is locked. The development
+    /// key stays as long as the session.
     key_until: Option<u64>,
+    /// The panel signs with the development key: its elections are trials.
+    trial: bool,
 }
 
 /// What a handler behind [`require`] may use.
@@ -154,10 +159,14 @@ fn with_cookie(mut response: Response, token: &str) -> AppResult<Response> {
 
 impl Panel {
     /// Takes the unlocked key. [`crate::commands::KeySource::unlock`] checked that it is the
-    /// administration's.
-    pub fn unlock(&self, key: Arc<SigningKey>) {
+    /// administration's. `stays`: the development key, which is not dropped after [`KEY_IDLE_SECS`].
+    pub fn unlock(&self, key: Arc<SigningKey>, stays: bool) {
         let used_at = self.flow.now();
-        self.lock().key = Some(HeldKey { key, used_at });
+        self.lock().key = Some(HeldKey {
+            key,
+            used_at,
+            stays,
+        });
     }
 
     /// Whether a signature needs no password now.
@@ -233,7 +242,11 @@ impl Panel {
             admin_key: limits.admin_key.clone(),
             expires_at: limits.expires_at,
             idle_seconds: limits.idle_seconds,
-            key_until: key.map(|k| k.used_at + KEY_IDLE_SECS),
+            key_until: key.map(|k| match k.stays {
+                true => limits.expires_at,
+                false => k.used_at + KEY_IDLE_SECS,
+            }),
+            trial: key.is_some_and(|k| k.stays),
         }
     }
 }

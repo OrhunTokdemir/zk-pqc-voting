@@ -135,3 +135,39 @@ test('only a yes confirms, each question for itself, and a no ends the run', asy
   await button(m.start).waitFor();
   assert.deepEqual(problems, []);
 });
+
+test('the page calls for the signature an election waits for, and counts the uploads', async () => {
+  const view = demo.view;
+  const at = Math.floor(Date.now() / 1000);
+  const schedule = { registration_cutoff: at - 600, preparation_end: at - 5, voting_start: at + 120, voting_end: at + 420 };
+  const now = {
+    state: 'running', signing: 'panel', panel: true, voter: null, checks: [], lines: [], refused: null, networks: { ethereum: 'sepolia', arweave: 'turbo-dev' },
+    progress: null, question: null, declined: null, atLimit: false, uploads: null, joined: null,
+    elections: [{ id: 'ab', name: 'Kulüp başkanı', wide: false, phase: 'preparation', schedule }],
+    signature: { kind: 'voting_root', name: 'Kulüp başkanı', start: schedule.voting_start },
+  };
+  demo.view = async () => now;
+  try {
+    const call = page.getByRole('alert').filter({ hasText: m.sign_voting_root });
+    await call.getByRole('link', { name: m.sign_open, exact: true }).waitFor();
+    await call.getByText(/Siz imzalamadan oylama başlamaz/).waitFor();
+    await picture('sign-root');
+    // Late: the page says that the voting gets shorter.
+    now.signature.start = at - 1;
+    await call.getByText(/imzanızı bekliyor/).waitFor();
+
+    Object.assign(now, { signature: null, uploads: { done: 37, total: 44, silent: true }, joined: 'Kulüp başkanı' });
+    now.elections[0].phase = 'counting';
+    await page.getByText(m.uploads.replace('{done}', 37).replace('{total}', 44)).waitFor();
+    await page.getByText(m.uploads_silent).waitFor();
+    await page.getByText(m.joined.replace('{name}', 'Kulüp başkanı')).waitFor();
+    assert.equal(await page.locator('#uploads-bar').evaluate((bar) => bar.position), 37 / 44);
+    assert.equal(await call.isVisible(), false);
+    await picture('uploads');
+    now.uploads.silent = false;
+    await page.getByText(m.uploads_silent).waitFor({ state: 'hidden' });
+    assert.deepEqual(problems, []);
+  } finally {
+    demo.view = view;
+  }
+});

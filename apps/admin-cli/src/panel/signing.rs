@@ -19,7 +19,7 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 use zkv_api::API_VERSION;
-use zkv_api::images::CandidateImage;
+use zkv_api::ImageBytes;
 use zkv_core::ElectionId;
 use zkv_net::http::error::{AppError, AppResult};
 use zkv_net::http::parse_body;
@@ -114,7 +114,7 @@ pub(super) enum Review {
         name: String,
         lines: Vec<Line>,
         /// The candidates' pictures, from the content itself.
-        images: Vec<CandidateImage>,
+        images: Vec<Picture>,
         confirmation: String,
         /// When the confirmation runs out (Unix seconds).
         until: u64,
@@ -125,6 +125,26 @@ pub(super) enum Review {
     Refused {
         message: String,
     },
+}
+
+/// A candidate's picture with the name it belongs to, both from the content that is signed.
+#[derive(Serialize)]
+pub(super) struct Picture {
+    number: u32,
+    name: String,
+    data: ImageBytes,
+}
+
+fn pictures(prepared: &Prepared) -> Vec<Picture> {
+    prepared
+        .images()
+        .iter()
+        .map(|i| Picture {
+            number: i.number,
+            name: prepared.candidate(i.number),
+            data: i.data.clone(),
+        })
+        .collect()
 }
 
 /// Answer of `confirm`.
@@ -306,7 +326,7 @@ pub(super) async fn review(
             election_id: p.id,
             name: prepared.name(),
             lines: prepared.lines().to_vec(),
-            images: prepared.images().to_vec(),
+            images: pictures(prepared),
             confirmation: confirmation.clone(),
             until: *until,
             command: flow::command(p.kind, &p.id, p.ends_at),

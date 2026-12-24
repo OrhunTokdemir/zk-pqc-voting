@@ -39,9 +39,9 @@ export function profileOf(profile) {
   return { key: 'babybear4', group: profile?.babybear4?.group_size ?? null };
 }
 
-/** A new form at `now` (Unix seconds), with a schedule that can be used as it is. */
-export function emptyForm(now) {
-  const plan = emptyPlan(now);
+/** A new form at `now` (Unix seconds), with a schedule that can be used as it is: that of `preset` (plan.mjs). */
+export function emptyForm(now, preset) {
+  const plan = emptyPlan(now, preset);
   return {
     name: '',
     candidates: [emptyCandidate(), emptyCandidate()],

@@ -63,6 +63,8 @@ export function world(now) {
     over: false,
     linkUsed: false,
     keyUntil: now + 900,
+    /** The panel signs with the development key. */
+    trial: false,
     /** Published elections whose draft, with its pictures, is still there: what a copy is made from. */
     published: [],
     /** The audit log, newest first. */
@@ -111,7 +113,7 @@ function answer(w, method, path, body, query) {
   const ok = (value = {}) => [200, { v: 1, ...value }];
   const missing = refusal(404, 'not_found');
   const [, , , area, , ...rest] = path.split('/');
-  if (path === '/v1/local/session') return ok({ admin_key: hex(3), expires_at: w.now + 43_200, idle_seconds: 1_800, key_until: w.keyUntil });
+  if (path === '/v1/local/session') return ok({ admin_key: hex(3), expires_at: w.now + 43_200, idle_seconds: 1_800, key_until: w.keyUntil, trial: w.trial });
   if (path === '/v1/local/logout') {
     w.over = true;
     return ok();

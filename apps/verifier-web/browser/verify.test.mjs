@@ -95,8 +95,15 @@ test('an honest election is verified from its records alone, and the voter finds
   assert.deepEqual(votes.map(Number), records.tally);
   await picture('valid');
 
-  // The receipt: read on the page, its signature checked, and found in the list.
+  // The command says the same at a terminal, from the same addresses.
+  const command = await page.locator('pre.command').textContent();
+  assert.ok(command.startsWith(`ETH_RPC_URL=${new URL(records.addresses.node).href} verifier-cli election `), command);
+  assert.ok(command.endsWith(` --gateway ${new URL(records.addresses.gateway).origin} --recount`), command);
+
+  // The receipt: read on the page, its signature checked, and found in the list. The answer stands beside the field.
   await upload(records.receipt);
+  await page.locator('.file').getByText(tr.verify.receipt_file.replace('{file}', 'receipt.json')).waitFor();
+  await page.locator('.file').getByText(text(tr.own.counted_receipt, { choice: choice(tr, records.vote) })).waitFor();
   await page.getByText(text(tr.own.counted_receipt, { choice: choice(tr, records.vote) })).waitFor();
   // A receipt the server signed for another vote: evidence for a complaint.
   await upload(records.otherReceipt);
@@ -106,7 +113,8 @@ test('an honest election is verified from its records alone, and the voter finds
   await upload({ ...records.receipt, statement: { ...records.receipt.statement, vote: records.otherVote } });
   await page.getByText(tr.errors.receipt_signature).waitFor();
   await upload({ not: 'a receipt' });
-  await page.getByText(tr.errors.receipt_malformed).waitFor();
+  await page.locator('.file').getByText(tr.errors.receipt_malformed).waitFor();
+  await picture('receipt');
 
   nothingLeft();
   assert.deepEqual(problems, []);

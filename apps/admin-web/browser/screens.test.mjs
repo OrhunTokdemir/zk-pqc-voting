@@ -12,6 +12,7 @@ import playwright from 'playwright';
 import { IDS, serveFake, TOKEN } from './fake.mjs';
 import en from '../messages/en.json' with { type: 'json' };
 import tr from '../messages/tr.json' with { type: 'json' };
+import { PRESETS } from '../src/core/plan.mjs';
 
 const PICTURES = process.env.SCREENSHOTS;
 const NOW = 1_800_000_000;
@@ -327,6 +328,32 @@ test('the wizard names mistakes, makes a picture small, and creates a draft that
   assert.deepEqual(body.voter_criteria, { min_age: 18, max_age: null, provinces: [6] });
   assert.equal(body.tree_depth, 7);
   assert.equal(body.schedule.voting_start, Date.UTC(2027, 0, 15, 10, 30) / 1000);
+  clean();
+});
+
+test('with the development key a new election starts as a quick trial', async () => {
+  const start = async (length) => {
+    await button(tr.elections.new).click();
+    await page.getByLabel(tr.wizard.name, { exact: true }).fill('Deneme');
+    const names = page.getByLabel(tr.wizard.candidate_name, { exact: true });
+    await names.nth(0).fill('Bir');
+    await names.nth(1).fill('İki');
+    await button(tr.wizard.next).click();
+    await button(tr.wizard.next).click();
+    assert.equal(await page.getByLabel(tr.wizard.length_voting, { exact: true }).inputValue(), length.amount);
+    assert.equal(await page.getByLabel(tr.wizard.length_voting_unit).inputValue(), length.unit);
+  };
+  await start(PRESETS.day.voting);
+  await open({ change: { trial: true } });
+  await start(PRESETS.quick.voting);
+  clean();
+});
+
+test('before an election is signed, every picture stands with its candidate\'s name', async () => {
+  fake.world.prepare.images = [{ number: 1, name: 'Ayşe <b>Yılmaz</b>', data: readFileSync(CAT).toString('base64') }];
+  await card('Taslak oylama').click();
+  await button(tr.sign.open_election).click();
+  await dialog().locator('.pictures li', { hasText: '1. Ayşe <b>Yılmaz</b>' }).locator('img').waitFor();
   clean();
 });
 

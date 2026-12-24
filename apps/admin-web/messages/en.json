@@ -239,7 +239,7 @@
     "verifying": "Verifying every proof on this computer. This can take some minutes.",
     "sending": "Signing and sending…",
     "read": "This is what will be signed; it passed this computer’s checks. Read it carefully.",
-    "picture": "Picture of candidate {number}",
+    "picture": "{number}. {name}",
     "locked": "The signing key is locked. Press Enter in the panel’s terminal, type your password there, then press the button here again.",
     "left": "This confirmation is valid for {minutes, plural, one {# more minute} other {# more minutes}}.",
     "run_out": "The confirmation has run out. Close this window and open it again.",
