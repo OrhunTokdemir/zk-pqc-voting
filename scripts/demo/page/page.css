@@ -45,7 +45,7 @@ legend { padding: 0; margin-bottom: 0.5rem; }
 .choice:has(:checked) { background: var(--tint); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 input[type='radio'], input[type='checkbox'] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; }
 #length-part + .choice { margin: 1.25rem 0; }
-input[type='number'], select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; min-height: 2.75rem; padding: 0.55rem 0.75rem; width: 100%; max-width: 20rem; }
+input[type='number'], input[type='text'], select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; min-height: 2.75rem; padding: 0.55rem 0.75rem; width: 100%; max-width: 20rem; }
 button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--edge); border-radius: 0.625rem; padding: 0.5rem 1.15rem; cursor: pointer; text-decoration: none; }
 button:hover:not(:disabled), .button:hover { background: var(--tint); }
 button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -63,6 +63,32 @@ footer button[aria-pressed='true'] { font-weight: 700; text-decoration: none; ba
 .status.failed::before { content: '✕'; content: '✕' / ''; background: var(--danger); color: var(--danger-bg); }
 .status.finished { background: var(--success-bg); border-color: var(--success); }
 .status.finished::before { content: '✓'; content: '✓' / ''; background: var(--success); color: var(--success-bg); }
+/* What happens before the election. The mark tells the state without the colour; the running one turns. */
+.progress { margin: 1rem 0; }
+.progress ol { list-style: none; margin: 0 0 0.75rem; padding: 0; }
+.progress li { display: flex; align-items: center; gap: 0.7rem; padding: 0.3rem 0; color: var(--muted); }
+.progress li::before { content: ''; flex: none; width: 1.1rem; height: 1.1rem; border: 2px solid var(--edge); border-radius: 50%; }
+.progress li.done, .progress li.running, .progress li.waiting { color: var(--text); }
+.progress li.done::before { content: '✓'; content: '✓' / ''; border: 0; color: var(--success); font: 700 1.1rem/1.1rem system-ui, sans-serif; text-align: center; }
+.progress li.running { font-weight: 600; }
+.progress li.running::before { border-color: var(--accent); border-right-color: transparent; animation: turn 1s linear infinite; }
+.progress .time { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.progress p { margin: 0 0 0.35rem; color: var(--muted); font-size: 0.9rem; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .progress li.running::before { animation: none; } }
+/* Waiting for the person: the question, and the Sepolia limit. */
+.status.asking { background: var(--warning-bg); border-color: var(--warning); }
+.status.asking::before { content: '!'; content: '!' / ''; background: var(--warning); color: var(--on-warning); }
+.question, .wallets { background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.1rem 1.25rem; margin: 1rem 0; }
+.question { border-color: var(--warning); border-width: 2px; }
+.question h2, .wallets h2 { margin: 0 0 0.5rem; }
+.question .accept { font-weight: 600; }
+.question p, .wallets p { margin: 0 0 0.75rem; }
+.wallets dd.amount, .question dd.amount { margin: 0; font-variant-numeric: tabular-nums; }
+.wallets dl > div, .question dl > div { margin-bottom: 0.9rem; }
+.missing { color: var(--danger); }
+#time-left { color: var(--muted); margin: 0.5rem 0 1rem; font-variant-numeric: tabular-nums; }
+.answers { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 #elections p { margin: 0 0 0.75rem; }
 .doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: 1rem 0; }
 .door { display: flex; flex-direction: column; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.1rem 1.25rem; }

@@ -46,6 +46,8 @@ gerçek değildir. Kullanımları [`USER_GUIDE.md`](../USER_GUIDE.md)'de adım a
 | [`verifier-valid.png`](verifier-valid.png) | Doğrulayıcı: sonuç geçerli, kendi oyunuz listede |
 | [`verifier-dispute.png`](verifier-dispute.png) | Doğrulayıcı: imzalı fişteki oy listede yok (itiraz kanıtı) |
 | [`demo.png`](demo.png) | `make demo`: sahte oylamanın başlangıcı |
+| [`demo-networks.png`](demo-networks.png) | `make demo`: deneme ağları seçili, cüzdan bakiyeleri (uydurma) |
+| [`demo-question.png`](demo-question.png) | `make demo`: Sepolia'ya yazmadan önceki onay |
 | [`setup.png`](setup.png) | `make setup-ui`: henüz hiçbir şey girilmemiş kurulum sayfası |
 
 ## Yeniden çekmek

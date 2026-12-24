@@ -10,6 +10,9 @@
 //! - Which file overlays the defaults (the *layer*):
 //!   - `ZKV_CONFIG=e2e`: `.env.e2e`, the committed, public settings of the end-to-end test (`make e2e`),
 //!     locally and in CI alike;
+//!   - `ZKV_CONFIG=demo-sepolia`, `demo-turbo-dev` or `demo-sepolia-turbo-dev`: `.env` with the test networks
+//!     the person chose on the page of `make demo` ([`DemoNetworks`]); the file's own network lines do not
+//!     count, and no name leads to a main network. Never in CI;
 //!   - otherwise in CI (`CI=true` or `GITHUB_ACTIONS=true`): `.env.ci`;
 //!   - otherwise `.env`, when it exists.
 //!
@@ -59,13 +62,59 @@ pub enum Layer {
     Ci,
     /// `.env.e2e`: the end-to-end test's public settings (`ZKV_CONFIG=e2e`).
     E2e,
+    /// `.env` with the test networks chosen on the page of `make demo`.
+    Demo(DemoNetworks),
+}
+
+/// The live test networks of a mock election (`make demo`). The list is closed: a main network cannot be
+/// named, whatever `.env` says. `scripts/lib/envfile.mjs` has the same list (shared test cases).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DemoNetworks {
+    /// The result goes to Sepolia, the items to ArLocal.
+    Sepolia,
+    /// The result goes to Anvil, the items to turbo-dev.
+    TurboDev,
+    /// The result goes to Sepolia, the items to turbo-dev.
+    Both,
+}
+
+impl DemoNetworks {
+    /// The networks of a `ZKV_CONFIG` value.
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "demo-sepolia" => Some(Self::Sepolia),
+            "demo-turbo-dev" => Some(Self::TurboDev),
+            "demo-sepolia-turbo-dev" => Some(Self::Both),
+            _ => None,
+        }
+    }
+
+    /// The settings that replace those of `.env`. The database schema is the demo's own, so a run never
+    /// resets the data of `make e2e-sepolia`; the empty gateway means the profile's default.
+    const fn settings(self) -> [(&'static str, &'static str); 5] {
+        let eth = match self {
+            Self::Sepolia | Self::Both => "sepolia",
+            Self::TurboDev => "anvil",
+        };
+        let arweave = match self {
+            Self::TurboDev | Self::Both => "turbo-dev",
+            Self::Sepolia => "arlocal",
+        };
+        [
+            ("ETH_PROFILE", eth),
+            ("ARWEAVE_PROFILE", arweave),
+            ("ARWEAVE_GATEWAY_URL", ""),
+            ("VOTING_DB_SCHEMA", "demo"),
+            ("EDEVLET_DB_SCHEMA", "demo"),
+        ]
+    }
 }
 
 impl Layer {
     /// The overlay file.
     pub const fn source(self) -> Source {
         match self {
-            Self::Local => Source::Env,
+            Self::Local | Self::Demo(_) => Source::Env,
             Self::Ci => Source::EnvCi,
             Self::E2e => Source::EnvE2e,
         }
@@ -74,7 +123,7 @@ impl Layer {
     /// True for the committed, public layers: `.env` is never opened and only the local profiles
     /// (`anvil`, `arlocal`) are accepted.
     pub const fn locked(self) -> bool {
-        !matches!(self, Self::Local)
+        matches!(self, Self::Ci | Self::E2e)
     }
 
     /// Prefix of this layer's error messages.
@@ -83,6 +132,7 @@ impl Layer {
             Self::Local => "",
             Self::Ci => "CI",
             Self::E2e => "e2e",
+            Self::Demo(_) => "demo",
         }
     }
 }
@@ -96,10 +146,16 @@ pub fn layer() -> Result<Layer> {
 pub fn layer_with(get: impl Fn(&str) -> Option<String>) -> Result<Layer> {
     match get("ZKV_CONFIG").as_deref() {
         Some("e2e") => Ok(Layer::E2e),
-        // The value is not echoed: an error message never carries a value.
-        Some(v) if !v.is_empty() => Err(ConfigError::new(
-            "ZKV_CONFIG: unknown layer (only 'e2e' is defined)",
-        )),
+        Some(v) if !v.is_empty() => match DemoNetworks::named(v) {
+            Some(_) if is_ci_with(&get) => Err(ConfigError::new(
+                "ZKV_CONFIG: the demo's test networks are never used in CI",
+            )),
+            Some(networks) => Ok(Layer::Demo(networks)),
+            // The value is not echoed: an error message never carries a value.
+            None => Err(ConfigError::new(
+                "ZKV_CONFIG: unknown layer ('e2e' or one of the demo's)",
+            )),
+        },
         _ if is_ci_with(&get) => Ok(Layer::Ci),
         _ => Ok(Layer::Local),
     }
@@ -349,6 +405,12 @@ pub fn load_layer(root: impl AsRef<Path>, layer: Layer) -> Result<Config> {
                     layer.label()
                 )));
             }
+        }
+    }
+    // After the file: what the person chose on the page wins.
+    if let Layer::Demo(networks) = layer {
+        for (key, value) in networks.settings() {
+            values.insert(key.to_owned(), Value::new(value));
         }
     }
     Ok(Config {

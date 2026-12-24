@@ -124,6 +124,8 @@ test('updateEnvFile: a linked .env, the CI layer and the end-to-end layer are re
   t.after(r2.cleanup);
   assert.throws(() => updateEnvFile(r2.dir, { set: { A: '2' } }, WITH_CI), /never written/);
   assert.throws(() => updateEnvFile(r2.dir, { set: { A: '2' } }, { ...NO_CI, ZKV_CONFIG: 'e2e' }), /never written/);
+  // The demo replaces some lines of .env for one run only: nothing of that may end up in the file.
+  assert.throws(() => updateEnvFile(r2.dir, { set: { A: '2' } }, { ...NO_CI, ZKV_CONFIG: 'demo-sepolia' }), /never written/);
   assert.equal(existsSync(join(r2.dir, '.env')), false);
 });
 

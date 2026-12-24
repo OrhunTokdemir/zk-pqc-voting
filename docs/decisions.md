@@ -1678,7 +1678,7 @@ ve sonucu görür. İki PR: güvenlik çekirdeği (`faz-9-secmen-cekirdek`) ve e
   deneme seçmeni. (Planda adı `--guests 1` idi; S, pencerelerin kaç saniye uzayacağıdır.) devtool misafirin s'sini bilmez: yalnızca
   `TEST-` hesabını açar, kaydını bekler ve oyunu yayımlanan listede bulur (hiçbir sahte seçmene ait olmayan tek kayıt). Tarayıcı
   testinin indirdiği fiş bu kayıtla karşılaştırılır; `--manual` koşusunda fiş dosyası verilmezse yalnızca liste denetlenir.
-  Yalnızca geliştirmede (`APP_ENV=dev`) ve ArLocal ile çalışır; servislerde ve oy kurallarında değişiklik yoktur.
+  Yalnızca geliştirmede (`APP_ENV=dev`) ve ArLocal ile çalışır (2026-12-24'ten beri turbo-dev ile de); servislerde ve oy kurallarında değişiklik yoktur.
 - **Doğrulama bağlantısı:** `<doğrulayıcı>/verify#e=<oylama>&n=<N_e>`. Doğrulayıcının adresi ayar dosyasında isteğe bağlı
   `verifier` alanıdır; sayfası Faz 11'de yapılır. Tanımlı değilse bağlantının yalnızca `#` sonrası gösterilir.
 - **Bilinen sınır:** parmak izi onayında seçmen, cihazdaki K parmak izini e-Devlet hesabında görünenle karşılaştırır; e-Devlet
@@ -3215,3 +3215,39 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   eğriye güvenmeden". `SECURITY.md` L30 1.024'ü sistemin üst sınırı gibi yazıyordu; bu, denenen en büyük sayıdır.
 - **Bulunan boşluk:** düşük güçlü cihazda ispat süresi Faz 9'da Faz 12'ye bırakılmış, ama ölçülmemişti. `METRICS.md` artık bunu söylüyor.
 - **Açık işler** artık yalnızca `PROGRESS.md`'nin başındaki listededir.
+
+### Sahte oylama sayfasında deneme ağları — karar (kullanıcı, 2026-12-23)
+- **İstek:** `make demo`'da, ispat profilini seçerek, Arweave'e ve Ethereum'a gerçekten yazabilmek; yalnızca deneme ağlarında (turbo-dev, Sepolia).
+  Sayfa cüzdanların bakiyesini de göstersin.
+
+| Soru | Seçenekler | Karar |
+|---|---|---|
+| `.env` ve cüzdanlar ne zaman açılsın | deneme ağı seçilince (önerilen) · sayfa açılınca | **Seçilince.** Yerel oylama eskisi gibi hiçbirini açmaz |
+| Göndermeden önceki onay nerede | demo sayfasında (önerilen) · terminalde | **Sayfada:** maliyet, adres ve bakiye görünür, ağın adı yazılır |
+| turbo-dev'in ücretsiz sınırı dolunca | dursun ve söylesin (önerilen) · ücretli yüklemeye baştan izin | **Dursun, ama ücretli yükleme için sorsun; 10 dakika cevap gelmezse oylama kendiliğinden dursun** |
+
+### Sahte oylama sayfasında deneme ağları — teknik (2026-12-23)
+- **Değişen kural:** "Sahte oylama sayfası — teknik (2026-12-17)" yalnızca `.env.e2e`, Anvil ve ArLocal diyordu. Bu artık varsayılandır; kişi sayfada
+  deneme ağı seçerse geçerli değildir.
+- **Ağ seçimi:** iki ayar yükleyicisine de üç katman eklendi (`ZKV_CONFIG=demo-sepolia`, `demo-turbo-dev`, `demo-sepolia-turbo-dev`). `.env` okunur, ama
+  ağ satırlarının yerine katmanınki geçer: `.env`'de ana ağ yazsa bile koşu ana ağa çıkamaz. Liste kapalıdır, CI'da reddedilir, bu
+  katmandayken `.env` yazılmaz. Veritabanı şeması `demo`'dur; `make e2e-sepolia`'nın verisi silinmez.
+- **Onay:** soruyu yine `scripts/e2e` sorar, sayfa terminalin yerini tutar (`confirm_page`). Soru numaralıdır; sunucu yalnızca açık sorunun
+  kelimesini ya da "hayır"ı iletir. Bakiye ve cevap istekleri, başlatma gibi, yalnızca sayfanın kendisinden kabul edilir (`Host`, `Origin`).
+- **Ücretsiz sınır:** yazıcının yeni `--free-only` seçeneği cüzdanın kalan ücretsiz hakkını Turbo'ya sorar ve aşacak öğeyi **göndermeden** durur (çıkış
+  kodu 5); önceki davranış ilk ücretli yüklemeden sonra durmaktı. İzin verilirse yeni yazıcı tahminin 1,5 katına kadar harcar.
+  Ağın (IP aralığının) ücretsiz hakkı sorulamaz: o önce biterse tek bir öğenin ücreti sorudan önce kesilebilir.
+- **Sepolia sınırı:** ilk adım sayfadaki onayla verilir. Sınırda birleştirici onay bayrağı olmadan yeniden başlar ve bekler; devamına paneldeki var
+  olan "Sepolia harcaması" bölümünden izin verilir. Bu bekleyişte süre sınırı yoktur, çünkü beklerken para harcanmaz.
+- **Doğrulayıcı sayfası** herkese açık ağ geçidini (`ar-io.dev`) ve Sepolia düğümünü (publicnode) okur. Proje sahibinin sağlayıcı URL'si anahtar
+  içerebileceği için bu dosyaya hiç yazılmaz.
+- **Bekleme göstergesi (kullanıcı isteği, 2026-12-24):** başlangıçta sayfa adımları (derleme, maliyet, servisler), geçen süreyi ve programların son
+  satırını gösterir. Bir milyonda birden küçük tutar 0 değil `<0,000001` yazılır.
+- **Değişen karar (kullanıcı, 2026-12-24):** onay için ağın adı yazılmaz; sayfa "Kabul ediyor musunuz?" diye sorar, **Evet, kabul ediyorum** ya da
+  **Hayır, durdur** düğmesine basılır. Her soru ayrıca onaylanır, süre yine 10 dakikadır. Terminaldeki komutlarda kelime yazmak sürer.
+- **İlk canlı denemede bulunan hata (2026-12-24):** devtool misafirli koşuyu yalnızca ArLocal ile kabul ediyordu; demo her koşuda misafir açtığı için
+  turbo-dev seçilince oylama kurulmadan duruyordu (hiçbir şey gönderilmedi). Sahte devtool kullanan test bunu göremedi. Artık misafirin oyu, yazıcının
+  yüklediği kaydın veritabanındaki kopyasından bulunur; ağ geçidi yeni öğeleri geç gösterdiği için oradan beklenmez. ArLocal'da bütün öğeler yine
+  geri okunup karşılaştırılır. Arweave ana ağında misafir reddedilir.
+- **Hata nedeni sayfada:** servis günlükleri basılmadan önceki son satırlar da gösterilir; önce günlükler asıl hatayı listeden itiyordu.
+- **Denenmedi:** gerçek ağda tamamlanmış bir koşu (proje sahibi çalıştırır). Betiğin bütün akışı sahte programlarla sınandı (`scripts/test/e2e-demo.test.mjs`).

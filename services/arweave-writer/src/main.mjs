@@ -5,9 +5,10 @@
 // (ballot proofs in N_e order).
 //
 // Usage (from the repository root; settings from the env layers, see config.mjs):
-//   node services/arweave-writer/src/main.mjs run [--once] [--allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]]
+//   node services/arweave-writer/src/main.mjs run [--once] [--free-only | --allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]]
 //       Take `arweave_upload` jobs until stopped (Ctrl+C finishes the current job first). --once stops when
-//       the queue is empty. A Turbo upload that was charged credits stops the writer (exit code 3) unless
+//       the queue is empty. --free-only (turbo-dev): the writer stops (exit code 5) BEFORE it would send more than
+//       the wallet may still upload for free, so that nothing is charged without a question. A Turbo upload that was charged credits stops the writer (exit code 3) unless
 //       --allow-paid is given, which only turbo-dev accepts (devnet credits, no real money). With --max-winc
 //       the writer stops (exit code 4) once this run's charges reach N winc; the job stays queued. --max-bytes
 //       (arweave-mainnet only, required there): the writer stops (exit code 5) before it would send more than N
@@ -30,7 +31,7 @@
 // (CLAUDE.md §2).
 //
 // Exit codes: 0 done, 1 runtime error, 2 configuration or usage error, 3 stopped after a paid upload, 4 stopped
-// at the spending limit (--max-winc), 5 stopped at the end of the free tier (--max-bytes, or Turbo asked for a
+// at the spending limit (--max-winc), 5 stopped at the end of the free tier (--free-only, --max-bytes, or Turbo asked for a
 // payment).
 // Output never contains a key, a password, an N_e or a ballot's data item id.
 
@@ -59,11 +60,11 @@ class UsageError extends Error {}
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const usage = 'usage: main.mjs run [--once] [--allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]] | address | preflight | estimate --voters N --profile P | topup --sol X';
+  const usage = 'usage: main.mjs run [--once] [--free-only | --allow-paid [--max-winc N]] [--max-bytes N [--owner-confirmed]] | address | preflight | estimate --voters N --profile P | topup --sol X';
   if (!['run', 'address', 'preflight', 'estimate', 'topup'].includes(command)) throw new UsageError(usage);
   // Options: flags, and options with one value.
   const takesValue = { run: ['--max-winc', '--max-bytes'], estimate: ['--voters', '--profile'], topup: ['--sol'], address: [], preflight: [] }[command];
-  const flagsOf = { run: ['--once', '--allow-paid', '--owner-confirmed'], estimate: [], topup: [], address: [], preflight: [] }[command];
+  const flagsOf = { run: ['--once', '--allow-paid', '--free-only', '--owner-confirmed'], estimate: [], topup: [], address: [], preflight: [] }[command];
   const flags = new Set();
   const values = {};
   for (let i = 0; i < rest.length; i += 1) {
@@ -78,7 +79,8 @@ function parseArgs(argv) {
       throw new UsageError(`${command}: unknown option ${a}`);
     }
   }
-  const out = { command, once: flags.has('--once'), allowPaid: flags.has('--allow-paid'), maxWinc: null, maxBytes: null, ownerConfirmed: flags.has('--owner-confirmed') };
+  const out = { command, once: flags.has('--once'), allowPaid: flags.has('--allow-paid'), maxWinc: null, maxBytes: null, ownerConfirmed: flags.has('--owner-confirmed'), freeOnly: flags.has('--free-only') };
+  if (out.freeOnly && out.allowPaid) throw new UsageError('--free-only and --allow-paid exclude each other');
   if (values['--max-winc'] !== undefined) {
     if (!/^[1-9]\d*$/.test(values['--max-winc'])) throw new UsageError('--max-winc: a whole number of winc above zero');
     if (!out.allowPaid) throw new UsageError('--max-winc goes with --allow-paid');
@@ -86,7 +88,7 @@ function parseArgs(argv) {
   }
   if (values['--max-bytes'] !== undefined) {
     if (!/^[1-9]\d{0,14}$/.test(values['--max-bytes'])) throw new UsageError('--max-bytes: a whole number of bytes above zero');
-    if (out.allowPaid) throw new UsageError('--max-bytes is for arweave-mainnet, --allow-paid for turbo-dev');
+    if (out.allowPaid || out.freeOnly) throw new UsageError('--max-bytes is for arweave-mainnet, --allow-paid and --free-only for turbo-dev');
     out.maxBytes = Number(values['--max-bytes']);
   }
   if (out.ownerConfirmed && out.maxBytes === null) throw new UsageError('--owner-confirmed goes with --max-bytes');
@@ -203,8 +205,9 @@ export function afterFailure(r) {
   return 5;
 }
 
-async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, ownerConfirmed = false }) {
+async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, ownerConfirmed = false, freeOnly = false }) {
   if (allowPaid && config.profile !== 'turbo-dev') throw new ConfigError('--allow-paid is for turbo-dev only');
+  if (freeOnly && config.profile !== 'turbo-dev') throw new ConfigError('--free-only is for turbo-dev only');
   await confirmMainnet(config, { maxBytes, ownerConfirmed });
   const publisher = loadPublisher(config);
   const stats = {};
@@ -216,6 +219,11 @@ async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, o
     const free = await freeTier(config.endpoints, publisher.address);
     byteLimit = new ByteLimit(Math.min(maxBytes, free.freeBytes), free.maxItemBytes);
     log(`arweave-mainnet: at most ${byteLimit.max} bytes in this run, all inside the free tier`);
+  } else if (freeOnly) {
+    // An allowance that cannot be read is an error: without it the next upload could spend credits.
+    const free = await freeTier(config.endpoints, publisher.address);
+    byteLimit = new ByteLimit(free.freeBytes, free.maxItemBytes);
+    log(`free uploads only: at most ${byteLimit.max} bytes in this run`);
   }
   const pool = await openPool(config);
   const metrics = writerMetrics();

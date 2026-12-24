@@ -7,6 +7,11 @@ import { TEXTS } from './texts.mjs';
 const $ = (id) => document.getElementById(id);
 let language = navigator.language.startsWith('tr') ? 'tr' : 'en';
 let last = null;
+/** The balances of the chosen networks' wallets: `null` while they are read, `false` when that failed. */
+let wallets = null;
+/** The choice `wallets` belongs to, and the question the form shows. */
+let walletsOf = '';
+let shown = null;
 const t = (key) => TEXTS[language][key];
 
 /** Hours and minutes in Türkiye, like every other screen. */
@@ -22,9 +27,136 @@ function phase({ phase: name, schedule, wide }) {
   return t(`phase_${key}`).replace('{time}', end ? clock(schedule[end]) : '');
 }
 
-function status({ state, voter, elections, signing }) {
+function status({ state, voter, elections, signing, networks, question, declined }) {
+  if (question) return t('state_question');
+  if (declined) return t(declined === 'timeout' ? 'state_no_answer' : 'state_declined');
+  if (state === 'starting' && live(networks)) return t('state_starting_live');
   if (state !== 'running' || elections.length > 0) return t(`state_${state}`);
   return t(voter && signing === 'panel' ? 'state_waiting' : 'state_preparing_voters');
+}
+
+/** The form's choice of networks, or that of the running election. */
+const chosen = () => {
+  const form = new FormData($('setup'));
+  return { ethereum: form.get('ethereum') ?? 'local', arweave: form.get('arweave') ?? 'local' };
+};
+const live = ({ ethereum, arweave }) => ethereum !== 'local' || arweave !== 'local';
+
+/**
+ * A decimal text with at most `places` places, cut and not rounded: a balance never looks larger than it is. An amount
+ * too small for them is `<0.000001`, never 0.
+ */
+const short = (text, places) => {
+  const [whole, part = ''] = text.split('.');
+  const kept = part.slice(0, places).replace(/0+$/, '');
+  const tiny = !kept && /^0*$/.test(whole) && /[1-9]/.test(part);
+  const number = tiny ? `<0.${'1'.padStart(places, '0')}` : kept ? `${whole}.${kept}` : whole;
+  return language === 'tr' ? number.replace('.', ',') : number;
+};
+/** `amount`, a whole number of the smallest unit as text, in units of 10^`decimals`. */
+const units = (amount, decimals, places) => {
+  const digits = amount.padStart(decimals + 1, '0');
+  return short(`${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`, places);
+};
+const megabytes = (bytes) => new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(bytes / 1e6);
+
+/** Replaces the entries of `list` only when they differ, so that a marked address stays marked between two polls. */
+function fill(list, entries) {
+  const next = document.createElement('dl');
+  next.append(...entries);
+  if (next.innerHTML !== list.innerHTML) list.replaceChildren(...next.childNodes);
+}
+
+/** The wallets as the entries of a list: name and address, then each balance. */
+function walletRows() {
+  if (!wallets) return [];
+  const balance = (value, unit) => (value === null ? `${unit}: ${t('unread')}` : `${value} ${unit}`);
+  return Object.entries(wallets).map(([name, w]) => {
+    const entry = document.createElement('div');
+    entry.append(row('dt', t(`wallet_${name}`)));
+    if (!w) {
+      entry.append(row('dd', t('wallet_missing'), 'missing'));
+      return entry;
+    }
+    const amounts = name === 'sepolia'
+      ? [balance(w.eth && short(w.eth, 6), 'SepoliaETH')]
+      : [
+          balance(w.sol && short(w.sol, 4), 'devnet SOL'),
+          balance(w.turboWinc && units(w.turboWinc, 12, 4), t('credits')),
+          w.freeBytes === null ? `${t('free')}: ${t('unread')}` : `${t('free')}: ${megabytes(w.freeBytes)} MB`,
+        ];
+    const address = document.createElement('dd');
+    address.append(row('code', w.address));
+    entry.append(address, ...amounts.map((a) => row('dd', a, 'amount')));
+    return entry;
+  });
+}
+
+/** Reads the balances again when the choice changed, or when `again`. Nothing is asked for a local election. */
+async function readWallets(choice, again = false) {
+  const key = JSON.stringify(choice);
+  if (key === walletsOf && !again) return;
+  walletsOf = key;
+  wallets = null;
+  render();
+  if (!live(choice)) return;
+  let read = false;
+  try {
+    const answer = await fetch('/wallets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: key });
+    if (answer.ok) read = await answer.json();
+  } catch {
+    // Shown as "could not be read".
+  }
+  // Another choice was made meanwhile: its own answer is on the way.
+  if (walletsOf !== key) return;
+  wallets = read;
+  render();
+}
+
+/** Minutes and seconds, `2:05`. */
+const minutes = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+/** The steps before the election: done, running (with its time) or still to come, and the programs' last line. */
+function renderProgress(progress, waiting) {
+  $('progress').hidden = !progress;
+  if (!progress) return;
+  const { steps, at, seconds, stepSeconds, line } = progress;
+  const now = steps.indexOf(at);
+  $('steps').replaceChildren(...steps.map((name, i) => {
+    const running = i === now && !waiting;
+    const entry = row('li', t(`step_${name}`), i < now ? 'done' : i > now ? '' : waiting ? 'waiting' : 'running');
+    if (running) entry.append(row('span', ` ${minutes(stepSeconds)}`, 'time'));
+    if (i === now) entry.setAttribute('aria-current', 'step');
+    return entry;
+  }));
+  $('elapsed').textContent = t('elapsed').replace('{time}', minutes(seconds));
+  // While the person is asked nothing runs, and the last line would say otherwise.
+  $('last-line').textContent = waiting ? '' : line;
+}
+
+/** The open question: what it costs, the wallets and the time left. */
+function renderQuestion(question) {
+  $('question').hidden = !question;
+  if (!question) {
+    shown = null;
+    return;
+  }
+  const { id, kind, until, shown: s } = question;
+  if (shown !== id) {
+    shown = id;
+    // The balances as they are at the question, not as they were at the start.
+    readWallets(last.networks, true);
+  }
+  const values = kind === 'sepolia'
+    ? { cost: units(s.costWei, 18, 6), step: units(s.stepWei, 18, 6) }
+    : { size: megabytes(s.bytes), credits: short(s.credits, 4), limit: short(s.limitCredits, 4), sol: short(s.sol, 4),
+        // For the command: rounded up, and always with a dot.
+        topup: String(Math.ceil(Number(s.sol) * 1000) / 1000) };
+  $('question-title').textContent = t(`question_${kind}`);
+  $('question-text').textContent = t(`question_${kind}_text`).replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  fill($('question-wallets'), walletRows());
+  const left = Math.max(0, Math.round((until - Date.now()) / 1000));
+  $('time-left').textContent = t('question_left').replace('{time}', minutes(left));
 }
 
 const row = (tag, text, name = '') => Object.assign(document.createElement(tag), { textContent: text, className: name });
@@ -35,16 +167,28 @@ function render() {
   for (const e of document.querySelectorAll('[data-text]')) e.textContent = t(e.dataset.text);
   for (const b of document.querySelectorAll('[data-language]')) b.setAttribute('aria-pressed', b.dataset.language === language);
   const byHand = new FormData($('setup')).get('signing') === 'panel';
+  // Of the running election once there is one: the form is hidden then.
+  const networks = last && last.state !== 'idle' ? last.networks : chosen();
+  $('banner').textContent = t(live(networks) ? 'banner_live' : 'banner');
+  // A BabyBear⁸ election has no aggregate proof: only the signed result goes to Ethereum.
+  $('network-ethereum').textContent = t(new FormData($('setup')).get('profile') === 'babybear8' ? 'network_ethereum_wide' : 'network_ethereum');
+  $('wallets').hidden = !live(networks);
+  $('wallets-state').textContent = wallets === null ? t('wallets_reading') : wallets === false ? t('wallets_failed') : t('wallets_test');
+  fill($('wallet-list'), walletRows());
+  $('start').disabled = live(networks) && Boolean(wallets) && Object.values(wallets).includes(null);
   $('length-part').hidden = byHand;
   $('profile-panel').hidden = !byHand;
   if (!last) return;
-  const { state, voter, elections, checks, lines, panel, signing, refused } = last;
+  const { state, voter, elections, checks, lines, panel, signing, refused, question, declined, atLimit, progress } = last;
   const up = state === 'running' || state === 'finished';
   $('setup').hidden = state !== 'idle';
   $('running').hidden = state === 'idle';
   if (state === 'idle') return;
   $('status').textContent = status(last);
-  $('status').className = `status ${state}`;
+  $('status').className = `status ${question ? 'asking' : state}`;
+  $('at-limit').hidden = !atLimit;
+  renderProgress(progress, Boolean(question));
+  renderQuestion(question);
   // devtool's own reason is in Turkish, as all its lines are.
   $('refused').hidden = !refused;
   $('refused').textContent = refused ? `${t('refused')} ${refused}` : '';
@@ -56,14 +200,15 @@ function render() {
   $('voter-text').textContent = t(finished ? 'voter_done' : open ? 'voter_text' : 'voter_later');
   document.querySelector('[href="/open/admin"]').hidden = !panel;
   document.querySelector('[href="/open/voter"]').hidden = !voter;
-  $('verifier-text').textContent = t(finished ? 'verifier_text' : 'verifier_later');
+  $('verifier-text').textContent = t(!finished ? 'verifier_later' : live(networks) ? 'verifier_text_live' : 'verifier_text');
   document.querySelector('[href="/open/verifier"]').hidden = !finished;
   $('account').hidden = !voter;
   $('identity').textContent = voter?.identity ?? '';
   $('password').textContent = voter?.password ?? '';
   $('checks').replaceChildren(...checks.map((c) => row('li', `${c.name} (${c.detail})`, c.ok ? 'ok' : 'wrong')));
   $('lines').textContent = lines.join('\n');
-  $('lines').hidden = lines.length === 0;
+  // A person who said no needs no program output to know why it ended.
+  $('lines').hidden = lines.length === 0 || Boolean(declined);
   $('stop').disabled = state === 'stopping';
 }
 
@@ -89,7 +234,11 @@ async function ask(path, body) {
   render();
 }
 
-$('setup').addEventListener('change', render);
+$('setup').addEventListener('change', () => {
+  render();
+  readWallets(chosen());
+});
+$('wallets-again').addEventListener('click', () => readWallets(chosen(), true));
 $('setup').addEventListener('submit', (event) => {
   event.preventDefault();
   ask('/start', {
@@ -98,9 +247,23 @@ $('setup').addEventListener('submit', (event) => {
     length: $('length').value,
     cheating: $('cheating').checked,
     profile: new FormData($('setup')).get('profile'),
+    ...chosen(),
     lang: language,
   });
 });
+const answer = (word) => {
+  const id = last.question?.id;
+  if (id === undefined) return;
+  last = { ...last, question: null };
+  render();
+  ask('/answer', { id, word });
+};
+$('question').addEventListener('submit', (event) => {
+  event.preventDefault();
+  // The server and the script take the network's name for a yes: a yes to one network never fits another's question.
+  if (last.question) answer(last.question.word);
+});
+$('decline').addEventListener('click', () => answer('no'));
 $('stop').addEventListener('click', () => {
   last = { ...last, state: 'stopping' };
   render();
@@ -119,6 +282,8 @@ for (const b of document.querySelectorAll('[data-language]')) {
   });
 }
 render();
+// A browser may keep the ticks of an earlier visit.
+readWallets(chosen());
 await ask('/state');
 // One question at a time: a slow answer must not be overtaken.
 for (;;) {

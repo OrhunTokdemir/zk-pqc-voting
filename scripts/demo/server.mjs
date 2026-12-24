@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // `make demo`: one page on this computer that runs mock elections (made-up voters, development keys, local
-// chains) and opens the panel, the voter application and the verifier page of the running one.
+// chains, or the live test networks when the person chooses them) and opens the panel, the voter application and the
+// verifier page of the running one.
 //
 // Usage: node scripts/demo/server.mjs [--port 3004] [--no-open]     (127.0.0.1 only)
 //
 // The page can start and stop programs, so only the page itself may ask: the `Host` must be this address
-// (a name pointed at 127.0.0.1 is refused), changes need this `Origin`, and links need a click on the page.
+// (a name pointed at 127.0.0.1 is refused), changes need this `Origin`, and links need a click on the page. The same
+// holds for the wallets' balances, which open .env, and for the answers that let a run spend test money.
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -15,7 +17,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig } from '../lib/envfile.mjs';
+import { walletsOf } from './networks.mjs';
 import { Demo } from './run.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -29,6 +31,8 @@ const HEADERS = {
   'Cache-Control': 'no-store',
 };
 const MAX_BODY = 1_000;
+/** What only the page itself may ask for, with a POST. */
+const CHANGES = ['/start', '/stop', '/answer', '/wallets'];
 
 /** The request's JSON body, at most [`MAX_BODY`] bytes. */
 async function body(request) {
@@ -40,11 +44,8 @@ async function body(request) {
   return JSON.parse(text);
 }
 
-/**
- * Starts the page for `demo`; port 0 takes a free one. `voterApp` and `verifierApp` are the origins of the
- * voter application and the verifier page.
- */
-export async function serve({ demo, voterApp, verifierApp, port = 0 }) {
+/** Starts the page for `demo`; port 0 takes a free one. `wallets` (a choice of networks → balances) is for the tests. */
+export async function serve({ demo, port = 0, wallets = (choice) => walletsOf(ROOT, choice) }) {
   const files = new Map(readdirSync(PAGE).map((name) => [`/${name}`, readFileSync(join(PAGE, name))]));
   files.set('/', files.get('/index.html'));
   let origin;
@@ -63,10 +64,12 @@ export async function serve({ demo, voterApp, verifierApp, port = 0 }) {
         const to = path === '/open/admin' ? await demo.link() : demo.busy ? await door(path) : null;
         return to ? response.writeHead(302, { ...HEADERS, Location: to }).end() : send(404, { error: 'not_running' });
       }
-      if (method === 'POST' && (path === '/start' || path === '/stop')) {
+      if (method === 'POST' && CHANGES.includes(path)) {
         if (headers.origin !== origin || headers['content-type'] !== 'application/json') return send(403, { error: 'origin' });
         const asked = await body(request);
+        if (path === '/wallets') return send(200, await wallets(asked));
         if (path === '/start') demo.begin(asked);
+        else if (path === '/answer') demo.answer(asked);
         else await demo.stop();
         return send(200, await demo.view());
       }
@@ -77,10 +80,10 @@ export async function serve({ demo, voterApp, verifierApp, port = 0 }) {
   });
   /** Where the voter's and the verifier's buttons lead; the verifier opens on the announced result. */
   async function door(path) {
-    if (path === '/open/voter') return `${voterApp}/new`;
+    if (path === '/open/voter') return `${demo.at.voter}/new`;
     if (path !== '/open/verifier') return null;
     const id = await demo.finished();
-    return id ? `${verifierApp}/verify#e=${encodeURIComponent(id)}` : `${verifierApp}/`;
+    return id ? `${demo.at.verifier}/verify#e=${encodeURIComponent(id)}` : `${demo.at.verifier}/`;
   }
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
@@ -103,10 +106,8 @@ function show(url) {
 if (import.meta.filename === resolve(process.argv[1] ?? '')) {
   // 3002 is the verifier page's (VERIFIER_WEB_PORT).
   const { values } = parseArgs({ options: { port: { type: 'string', default: '3004' }, 'no-open': { type: 'boolean', default: false } } });
-  const config = loadConfig({ root: ROOT, env: { ...process.env, ZKV_CONFIG: 'e2e' } }).values;
-  const at = (key) => `http://127.0.0.1:${config.get(key)}`;
-  const demo = new Demo({ root: ROOT, votingServer: at('VOTING_SERVER_PORT') });
-  const page = await serve({ demo, voterApp: at('VOTER_WEB_PORT'), verifierApp: at('VERIFIER_WEB_PORT'), port: Number(values.port) }).catch((e) => {
+  const demo = new Demo({ root: ROOT });
+  const page = await serve({ demo, port: Number(values.port) }).catch((e) => {
     console.error(e.code === 'EADDRINUSE' ? `demo: port ${values.port} is in use; is the demo running already?` : `demo: ${e.message}`);
     process.exit(1);
   });

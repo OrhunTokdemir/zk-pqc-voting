@@ -76,7 +76,7 @@ async function askYes(question) {
 }
 
 export async function run({ root, env = process.env, yes = false, log = console.log, confirm = askYes } = {}) {
-  if (layer(env).locked) throw new EnvFileError('the CI and end-to-end layers are never written');
+  if (!layer(env).writable) throw new EnvFileError('the CI, end-to-end and demo layers are never written');
   if (!existsSync(join(root, '.env'))) {
     log('No .env: nothing to move.');
     return { moved: [], skipped: [] };

@@ -12,7 +12,7 @@
 //   3. Check the payload against its stored SHA-256.
 //   4. Sign the chunks and the index (items.mjs). The ids are deterministic, so for each data item the writer
 //      first asks whether it is already there (an earlier attempt may have crashed after sending it) and
-//      sends only the missing ones: chunks first, the index last. With a byte limit (Arweave mainnet), all of them
+//      sends only the missing ones: chunks first, the index last. With a byte limit (free uploads only), all of them
 //      must fit it before the first one is sent.
 //   5. Record `index_id` and `chunk_ids`, and the bytes and credits sent; for a ballot proof, the ballot
 //      becomes `stored`. COMMIT.

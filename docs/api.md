@@ -315,6 +315,8 @@ Hepsi yalnızca geri döngü adresinde dinler.
 | `GET /state` | Koşunun durumu |
 | `POST /start` | Sahte oylamayı başlatır |
 | `POST /stop` | Durdurur |
+| `POST /wallets` | Seçilen deneme ağlarının cüzdanları: adres ve bakiye; `.env`'i yalnızca bu uç ve deneme ağında başlatma açar |
+| `POST /answer` | Koşunun açık sorusuna cevap: ağın adı ya da `no` |
 | `GET /open/admin` | Panele yönlendirir (tek kullanımlık giriş bağlantısı) |
 | `GET /open/voter` | Seçmen uygulamasına yönlendirir |
 | `GET /open/verifier` | Doğrulayıcı sayfasına yönlendirir |

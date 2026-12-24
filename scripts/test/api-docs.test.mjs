@@ -175,13 +175,13 @@ const COVERED = [
   'crates/net/src/metrics.rs',
 ];
 
-/** `make demo`'s page: every path it compares with; `/start` and `/stop` are its only POSTs. */
+/** `make demo`'s page: every path it compares with, and its list of POSTs (`CHANGES`), which are answered only there. */
 function demoRoutes(source) {
   const paths = new Set([...source.matchAll(/path === '(\/[^']+)'/g), ...source.matchAll(/path !== '(\/[^']+)'/g)].map((m) => m[1]));
-  const posts = /method === 'POST' && \(([^)]+)\)/.exec(source);
-  assert.ok(posts, 'the POST paths of the demo page were not found');
+  const posts = /const CHANGES = \[([^\]]+)\]/.exec(source);
+  assert.ok(posts && source.includes("method === 'POST' && CHANGES.includes(path)"), 'the POST paths of the demo page were not found');
   const isPost = new Set([...posts[1].matchAll(/'(\/[^']+)'/g)].map((m) => m[1]));
-  return [...paths].map((p) => `${isPost.has(p) ? 'POST' : 'GET'} ${p}`);
+  return [...new Set([...paths, ...isPost])].map((p) => `${isPost.has(p) ? 'POST' : 'GET'} ${p}`);
 }
 
 /** The setup page: `/api/login` stands before the session check, every other path names its method. */

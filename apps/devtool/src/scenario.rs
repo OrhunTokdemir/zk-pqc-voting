@@ -684,9 +684,7 @@ async fn full_as<P: Run>(
     store::private_dir(&dir)?;
     let depth = tree_depth(s.voters + usize::from(s.guest_secs.is_some()));
     if s.guest_secs.is_some() {
-        if arweave != ArweaveProfile::Arlocal {
-            return Err("--guest: the guest's ballot is found on ArLocal only".into());
-        }
+        guest::allowed(arweave)?;
         guest::clear(&dir)?;
     }
 
@@ -1370,10 +1368,15 @@ async fn full_as<P: Run>(
     let mut guest_nullifier = None;
     let mut guest_sent_bytes: Option<u64> = None;
     if guest.is_some() {
-        let items = items.as_ref().and_then(|i| i.as_ref().ok());
-        let published = items
-            .and_then(|i| i.get(&(Kind::BallotList, Part::Only)))
-            .and_then(|b| P::read_ballot_list(b, &id).ok())
+        // Looked up in the copies the writer uploaded from: turbo-dev's gateway shows new items only after a
+        // while. On ArLocal the comparison below still reads every item back, the guest's included.
+        let pool = zkv_db::connect(config, Database::Voting, 1)
+            .await
+            .map_err(|e| e.to_string())?;
+        let published = zkv_db::arweave::uploaded(&pool, &id, Kind::BallotList, Part::Only)
+            .await
+            .map_err(|e| e.to_string())?
+            .and_then(|b| P::read_ballot_list(&b, &id).ok())
             .ok_or("the published ballot list could not be read")?;
         let found = guest::find_ballot(&published, &counted)?;
         let (ok, detail) = guest::compare::<P>(found.as_ref(), &dir, &keys.server, &id)?;
@@ -1383,15 +1386,16 @@ async fn full_as<P: Run>(
             detail,
         );
         if let Some((nullifier, vote)) = found {
-            let key = (Kind::BallotProof, P::ballot_part(&nullifier));
-            let item = items
-                .and_then(|i| i.get(&key))
-                .ok_or("the guest's ballot proof is not on ArLocal")?;
+            let part = P::ballot_part(&nullifier);
+            let item = zkv_db::arweave::uploaded(&pool, &id, Kind::BallotProof, part)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("the guest's ballot proof was not uploaded")?;
             *expected
                 .get_mut(vote.0 as usize)
                 .ok_or("the guest's vote is not a choice")? += 1;
             guest_nullifier = Some(P::nullifier_hex(&nullifier));
-            counted.push((nullifier, vote, digest(item)));
+            counted.push((nullifier, vote, digest(&item)));
             // The guest's ballot was sent and counted: its item's bytes go into both totals.
             counted_bytes += item.len() as u64;
             guest_sent_bytes = Some(item.len() as u64);
@@ -1399,6 +1403,7 @@ async fn full_as<P: Run>(
             summary.ballots_counted = counted.len();
             summary.expected_tally = expected.clone();
         }
+        pool.close().await;
     }
     summary.check(
         "ispatlanan sayım beklenen sayıma eşit",

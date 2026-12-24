@@ -3,7 +3,7 @@
 //! `devtool voter-config` and `devtool verifier-config`: the settings built into a **development** build of
 //! the voter application (`apps/voter-web`: the administration's and e-Devlet's public keys, the addresses of
 //! this machine's services) and of the verifier page (`apps/verifier-web`: the administration's public key,
-//! ArLocal and Anvil). Public values only; the files are still not committed, because every `make keys-dev`
+//! and where the records are read: ArLocal or turbo-dev's gateway, Anvil or a public Sepolia node). Public values only; the files are still not committed, because every `make keys-dev`
 //! makes other keys.
 //!
 //! Outside development the owner writes this file from the published keys and addresses; a key that comes
@@ -52,19 +52,30 @@ pub fn content(
     Ok(content)
 }
 
-/// The verifier page's file. Field names: `apps/verifier-web/src/core/config.mjs`. Only for the local
-/// profiles: a real gateway and node are the owner's choice, and a node's address may hold an access key.
+/// turbo-dev's read gateway (services/arweave-writer/src/config.mjs, `PROFILES`).
+const TURBO_DEV_GATEWAY: &str = "https://ar-io.dev";
+/// A public Sepolia node without an access key, the one `scripts/e2e` gives the verifier. Never
+/// `SEPOLIA_RPC_URL`: that address may hold the owner's key, and this file goes to every visitor.
+const PUBLIC_SEPOLIA_NODE: &str = "https://ethereum-sepolia-rpc.publicnode.com";
+
+/// The verifier page's file. Field names: `apps/verifier-web/src/core/config.mjs`. For the local profiles and
+/// the test networks, whose public addresses are fixed here; the main networks are the owner's choice.
 pub fn verifier_content(config: &Config, keys: &Keys) -> Result<Value, String> {
-    if config.get("ARWEAVE_PROFILE") != Some("arlocal")
-        || config.get("ETH_PROFILE") != Some("anvil")
-    {
-        return Err("verifier-config: only with ArLocal and Anvil".into());
-    }
+    let gateway = match config.get("ARWEAVE_PROFILE") {
+        Some("arlocal") => origin(config, "ARLOCAL_PORT")?,
+        Some("turbo-dev") => TURBO_DEV_GATEWAY.into(),
+        _ => return Err("verifier-config: only with ArLocal or turbo-dev".into()),
+    };
+    let node = match config.get("ETH_PROFILE") {
+        Some("anvil") => origin(config, "ANVIL_PORT")?,
+        Some("sepolia") => PUBLIC_SEPOLIA_NODE.into(),
+        _ => return Err("verifier-config: only with Anvil or Sepolia".into()),
+    };
     Ok(json!({
         "v": 1,
         "adminKey": keys.admin.public_key().to_base64(),
-        "gateway": origin(config, "ARLOCAL_PORT")?,
-        "node": origin(config, "ANVIL_PORT")?,
+        "gateway": gateway,
+        "node": node,
     }))
 }
 
@@ -102,4 +113,69 @@ fn save(out: &Path, content: &Value) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use zkv_config::{DemoNetworks, Layer, load_layer};
+    use zkv_pq_crypto::mldsa::{Seed, SigningKey};
+
+    use super::*;
+
+    fn keys() -> Keys {
+        let key = |n: u8| SigningKey::from_seed(&Seed::from_bytes([n; 32])).unwrap();
+        Keys {
+            admin: key(1),
+            edevlet: key(2).public_key().clone(),
+            server: key(3).public_key().clone(),
+        }
+    }
+
+    /// The addresses in the verifier's file for `layer`, with a `.env` that holds a provider's address with a key.
+    fn sources(name: &str, layer: Layer, env: &str) -> Result<(String, String), String> {
+        let root = std::env::temp_dir().join(format!("zkv-verifier-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(".env.example"),
+            "ETH_PROFILE=anvil\nARWEAVE_PROFILE=arlocal\nANVIL_PORT=8545\nARLOCAL_PORT=1984\n",
+        )
+        .unwrap();
+        std::fs::write(root.join(".env"), env).unwrap();
+        let config = load_layer(&root, layer).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let content = verifier_content(&config, &keys())?;
+        assert!(!content.to_string().contains("ACCESS-KEY"));
+        let text = |k: &str| content[k].as_str().unwrap().to_owned();
+        Ok((text("gateway"), text("node")))
+    }
+
+    #[test]
+    fn the_verifier_reads_public_addresses_only() {
+        let env = "SEPOLIA_RPC_URL=https://node.example/ACCESS-KEY\n";
+        let local = ("http://127.0.0.1:1984", "http://127.0.0.1:8545");
+        let live = (TURBO_DEV_GATEWAY, PUBLIC_SEPOLIA_NODE);
+        for (name, layer, want) in [
+            ("local", Layer::Local, local),
+            (
+                "sepolia",
+                Layer::Demo(DemoNetworks::Sepolia),
+                (local.0, live.1),
+            ),
+            (
+                "turbo",
+                Layer::Demo(DemoNetworks::TurboDev),
+                (live.0, local.1),
+            ),
+            ("both", Layer::Demo(DemoNetworks::Both), live),
+        ] {
+            let got = sources(name, layer, env).unwrap();
+            assert_eq!((got.0.as_str(), got.1.as_str()), want, "{name}");
+        }
+        for (name, main) in [
+            ("eth-main", "ETH_PROFILE=mainnet\n"),
+            ("ar-main", "ARWEAVE_PROFILE=arweave-mainnet\n"),
+        ] {
+            assert!(sources(name, Layer::Local, main).is_err(), "{name}");
+        }
+    }
 }

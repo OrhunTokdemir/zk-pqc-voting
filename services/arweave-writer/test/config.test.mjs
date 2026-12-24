@@ -114,9 +114,12 @@ test('mainnet guard: off without the switch or a byte limit, and never without t
 });
 
 test('command line: known commands and options only; --allow-paid is refused outside turbo-dev', () => {
-  const none = { once: false, allowPaid: false, maxWinc: null, maxBytes: null, ownerConfirmed: false };
+  const none = { once: false, allowPaid: false, maxWinc: null, maxBytes: null, ownerConfirmed: false, freeOnly: false };
   assert.deepEqual(parseArgs(['run', '--once']), { ...none, command: 'run', once: true });
   assert.deepEqual(parseArgs(['run', '--owner-confirmed', '--max-bytes', '9600000']), { ...none, command: 'run', maxBytes: 9_600_000, ownerConfirmed: true });
+  assert.deepEqual(parseArgs(['run', '--free-only']), { ...none, command: 'run', freeOnly: true });
+  assert.throws(() => parseArgs(['run', '--free-only', '--allow-paid']), /exclude each other/);
+  assert.throws(() => parseArgs(['run', '--free-only', '--max-bytes', '1']), /arweave-mainnet/);
   assert.throws(() => parseArgs(['run', '--owner-confirmed']), /goes with --max-bytes/);
   assert.throws(() => parseArgs(['run', '--max-bytes', '0']), /above zero/);
   assert.throws(() => parseArgs(['run', '--max-bytes', '1', '--allow-paid']), /arweave-mainnet/);
@@ -140,6 +143,8 @@ test('command line: known commands and options only; --allow-paid is refused out
   const r = spawnSync(process.execPath, [MAIN, 'run', '--allow-paid'], { cwd: ROOT, env: { ...NO_CI, ZKV_CONFIG: 'e2e' }, encoding: 'utf8' });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /--allow-paid is for turbo-dev only/);
+  const f = spawnSync(process.execPath, [MAIN, 'run', '--free-only'], { cwd: ROOT, env: { ...NO_CI, ZKV_CONFIG: 'e2e' }, encoding: 'utf8' });
+  assert.deepEqual([f.status, /--free-only is for turbo-dev only/.test(f.stderr)], [2, true], f.stderr);
   const u = spawnSync(process.execPath, [MAIN, 'nonsense'], { cwd: ROOT, env: { ...NO_CI, ZKV_CONFIG: 'e2e' }, encoding: 'utf8' });
   assert.equal(u.status, 2);
 });

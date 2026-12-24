@@ -7,6 +7,8 @@
 //   the line number and the key, never a value.
 // - Which file overlays the `.env.example` defaults (the "layer"):
 //     ZKV_CONFIG=e2e → `.env.e2e`, the end-to-end test's public settings (`make e2e`), locally and in CI;
+//     ZKV_CONFIG=demo-sepolia, demo-turbo-dev or demo-sepolia-turbo-dev → `.env` with the test networks the person
+//       chose on the page of `make demo` (DEMO_LAYERS): the file's own network lines do not count. Never in CI;
 //     otherwise in CI (CI=true or GITHUB_ACTIONS=true) → `.env.ci`;
 //     otherwise → `.env` when it exists.
 //   Any other ZKV_CONFIG value is an error. With `.env.ci` and `.env.e2e`, `.env` is never opened and only the
@@ -38,16 +40,35 @@ export function isCI(env = process.env) {
 }
 
 /**
- * The overlay layer the environment selects.
- * @returns {{file:'.env'|'.env.ci'|'.env.e2e', locked:boolean, label:string}}
+ * The layers of a mock election on test networks (`make demo`): `.env` (the owner's wallets) with these settings
+ * instead of its own. The list is closed: no name leads to a main network, whatever `.env` says. The database
+ * schema is the demo's own, so a run never resets the data of `make e2e-sepolia`; the empty gateway means the
+ * profile's default. crates/config has the same list (shared test cases).
+ */
+export const DEMO_LAYERS = Object.freeze(Object.fromEntries([
+  ['demo-sepolia', 'sepolia', 'arlocal'],
+  ['demo-turbo-dev', 'anvil', 'turbo-dev'],
+  ['demo-sepolia-turbo-dev', 'sepolia', 'turbo-dev'],
+].map(([name, eth, arweave]) => [name, Object.freeze({
+  ETH_PROFILE: eth, ARWEAVE_PROFILE: arweave, ARWEAVE_GATEWAY_URL: '', VOTING_DB_SCHEMA: 'demo', EDEVLET_DB_SCHEMA: 'demo',
+})])));
+
+/**
+ * The overlay layer the environment selects. `locked`: a committed, public layer, for which `.env` is never opened.
+ * `fixed`: settings that replace the file's (DEMO_LAYERS), or null. Only the plain `.env` layer may be written.
+ * @returns {{file:'.env'|'.env.ci'|'.env.e2e', locked:boolean, label:string, fixed:Record<string,string>|null, writable:boolean}}
  */
 export function layer(env = process.env) {
   const name = env.ZKV_CONFIG ?? '';
-  if (name === 'e2e') return { file: '.env.e2e', locked: true, label: 'e2e' };
+  if (name === 'e2e') return { file: '.env.e2e', locked: true, label: 'e2e', fixed: null, writable: false };
+  if (Object.hasOwn(DEMO_LAYERS, name)) {
+    if (isCI(env)) throw new EnvFileError("ZKV_CONFIG: the demo's test networks are never used in CI");
+    return { file: '.env', locked: false, label: 'demo', fixed: DEMO_LAYERS[name], writable: false };
+  }
   // The value is not echoed: an error message never carries a value.
-  if (name !== '') throw new EnvFileError("ZKV_CONFIG: unknown layer (only 'e2e' is defined)");
-  if (isCI(env)) return { file: '.env.ci', locked: true, label: 'CI' };
-  return { file: '.env', locked: false, label: '' };
+  if (name !== '') throw new EnvFileError("ZKV_CONFIG: unknown layer ('e2e' or one of the demo's)");
+  if (isCI(env)) return { file: '.env.ci', locked: true, label: 'CI', fixed: null, writable: false };
+  return { file: '.env', locked: false, label: '', fixed: null, writable: true };
 }
 
 /**
@@ -132,7 +153,7 @@ export function loadConfig({ root, env = process.env } = {}) {
   const schema = parseSchema(readFileSync(examplePath, 'utf8'));
   const values = new Map([...schema.values()].map((s) => [s.key, s.example]));
   let source = '.env.example';
-  const { file: overlayName, locked, label } = layer(env);
+  const { file: overlayName, locked, label, fixed } = layer(env);
   const overlayPath = join(root, overlayName);
   if (existsSync(overlayPath)) {
     for (const [k, v] of parseEnv(readFileSync(overlayPath, 'utf8'), overlayName)) values.set(k, v);
@@ -145,6 +166,8 @@ export function loadConfig({ root, env = process.env } = {}) {
       if (values.get(key) !== allowed) throw new EnvFileError(`${label}: ${key} may only be '${allowed}'`);
     }
   }
+  // After the file: what the person chose on the page wins.
+  for (const [k, v] of Object.entries(fixed ?? {})) values.set(k, v);
   return { source, values, schema };
 }
 
@@ -256,11 +279,11 @@ export function applyChanges(text, changes, fileName = '.env') {
 
 /**
  * Applies `changes` (see `applyChanges`) to `<root>/.env`, starting from `.env.example` when .env does not exist.
- * Never writes .env.ci or .env.e2e: refuses when the environment selects one of those layers.
+ * Never writes .env.ci or .env.e2e, nor .env while a demo's layer replaces some of its lines: refuses there.
  * @returns {{created:boolean, changed:string[]}} key names only
  */
 export function updateEnvFile(root, changes, env = process.env) {
-  if (layer(env).locked) throw new EnvFileError('the CI and end-to-end layers (.env.ci, .env.e2e) are never written');
+  if (!layer(env).writable) throw new EnvFileError('only the plain .env layer is written: the CI, end-to-end and demo layers are never written');
   const path = join(root, '.env');
   let text;
   let created = false;
