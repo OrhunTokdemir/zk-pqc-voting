@@ -684,7 +684,6 @@ async fn full_as<P: Run>(
     store::private_dir(&dir)?;
     let depth = tree_depth(s.voters + usize::from(s.guest_secs.is_some()));
     if s.guest_secs.is_some() {
-        guest::allowed(arweave)?;
         guest::clear(&dir)?;
     }
 
@@ -1368,7 +1367,7 @@ async fn full_as<P: Run>(
     let mut guest_nullifier = None;
     let mut guest_sent_bytes: Option<u64> = None;
     if guest.is_some() {
-        // Looked up in the copies the writer uploaded from: turbo-dev's gateway shows new items only after a
+        // Looked up in the copies the writer uploaded from: a live gateway shows new items only after a
         // while. On ArLocal the comparison below still reads every item back, the guest's included.
         let pool = zkv_db::connect(config, Database::Voting, 1)
             .await

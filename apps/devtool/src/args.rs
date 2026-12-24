@@ -28,7 +28,8 @@ pub const USAGE: &str = "usage:
                                only, started by scripts/e2e --sepolia)
       --arweave arlocal|turbo-dev|arweave-mainnet
                                Arweave profile of the election (the last two: the owner's own runs only;
-                               arweave-mainnet is PERMANENT: with --eth sepolia, babybear4, at most 64 voters)
+                               arweave-mainnet is PERMANENT: with --eth sepolia, babybear4, at most 64 voters
+                               including the guest, not with --panel)
       --distribution W,W,..    vote shares per choice, candidates then the blank vote (default even)
       --candidates C           number of candidates, 1-8 (default 2; a blank vote is always offered)
       --profile babybear4|babybear8
@@ -505,25 +506,27 @@ pub fn arweave_profile(value: &str) -> Result<ArweaveProfile, String> {
         .map_err(|_| format!("unknown Arweave profile {value:?}"))
 }
 
-/// The most fake voters of an election on Arweave mainnet: what Turbo's free tier (10 MiB per wallet, for
+/// The most voters of an election on Arweave mainnet, the guest included: what Turbo's free tier (10 MiB per wallet, for
 /// good) has room for. The writer has the same number (services/arweave-writer/src/funding.mjs).
 pub const PERMANENT_MAX_VOTERS: usize = 64;
 
 /// The only election devtool puts on Arweave mainnet (docs/decisions.md, "Arweave ana ağı koşusu"): BabyBear⁴
-/// with at most [`PERMANENT_MAX_VOTERS`] voters, whose size was measured, with its result on Sepolia. No
-/// person takes part in it (`--panel`, `--guest`): it holds fake voters' records only.
+/// with at most [`PERMANENT_MAX_VOTERS`] voters, whose size was measured, with its result on Sepolia. Nothing in
+/// it is written by a person: not with `--panel`, where the election's name, the candidates and their pictures
+/// would stay public for good. The guest may vote (the owner's decision of 2026-12-24): a ballot is one of the
+/// given choices, and its N_e belongs to a made-up account.
 pub fn check_permanent(s: &Scenario) -> Result<(), String> {
     let problem = if s.eth != EthProfile::Sepolia {
         "it goes with --eth sepolia"
     } else if s.profile != Profile::BabyBear4 {
         "babybear4 only"
-    } else if s.voters > PERMANENT_MAX_VOTERS {
-        "at most 64 voters"
+    } else if s.voters + usize::from(s.guest_secs.is_some()) > PERMANENT_MAX_VOTERS {
+        "at most 64 voters, the guest included"
     } else if s.group_size != DEFAULT_GROUP_SIZE {
         // Smaller groups mean more layer proofs, so more bytes than were measured.
         "the default --group-size only"
-    } else if s.panel || s.guest_secs.is_some() {
-        "fake voters only (not with --panel or --guest)"
+    } else if s.panel {
+        "not with --panel: what a person writes there would stay public"
     } else {
         return Ok(());
     };
@@ -596,12 +599,17 @@ mod tests {
             ),
             (&format!("{ok} --profile babybear8"), "babybear4 only"),
             (&format!("{ok} --group-size 2"), "--group-size"),
-            (&format!("{ok} --panel"), "fake voters only"),
-            (&format!("{ok} --guest 60"), "fake voters only"),
+            (&format!("{ok} --panel"), "not with --panel"),
+            (&format!("{ok} --guest 60"), "the guest included"),
         ] {
             let e = scenario(options).unwrap_err();
             assert!(e.contains("permanent") && e.contains(why), "{options}: {e}");
         }
+        // The demo's run: the person votes as the guest, the 64th voter.
+        let demo = scenario(
+            "--voters 63 --guest 60 --register 180 --candidates 3 --eth sepolia --arweave arweave-mainnet",
+        );
+        assert_eq!(demo.unwrap().guest_secs, Some(60));
     }
 
     #[test]

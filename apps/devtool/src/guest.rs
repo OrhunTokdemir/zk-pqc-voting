@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use zk_pqc_voting_edevlet_mock::accounts::TestAccount;
 use zkv_api::API_VERSION;
 use zkv_api::edevlet::{Password, StatusRequest, StatusResponse};
-use zkv_core::profile::ArweaveProfile;
 use zkv_core::statement::Signed;
 use zkv_core::{ElectionId, Vote};
 use zkv_pq_crypto::mldsa::PublicKey;
@@ -116,14 +115,6 @@ impl Guest {
     }
 }
 
-/// Whether a guest may take part in an election whose items go to `arweave`: only where nothing is permanent.
-pub fn allowed(arweave: ArweaveProfile) -> Result<(), String> {
-    match arweave {
-        ArweaveProfile::Arlocal | ArweaveProfile::TurboDev => Ok(()),
-        ArweaveProfile::ArweaveMainnet => Err("--guest: not with arweave-mainnet".into()),
-    }
-}
-
 /// The published (N_e, vote) that no fake voter cast: the guest's ballot, if there is one. More than one
 /// means that somebody else's ballot was counted. `N` is the profile's N_e.
 pub fn find_ballot<N: Copy + Eq>(
@@ -195,14 +186,6 @@ mod tests {
             zkv_core::Secret::from_bytes([n; 32]).nullifier(&election()),
             Vote(vote),
         )
-    }
-
-    /// `make demo` always has a guest, on turbo-dev as well.
-    #[test]
-    fn a_guest_takes_part_only_where_nothing_is_permanent() {
-        assert_eq!(allowed(ArweaveProfile::Arlocal), Ok(()));
-        assert_eq!(allowed(ArweaveProfile::TurboDev), Ok(()));
-        assert!(allowed(ArweaveProfile::ArweaveMainnet).is_err());
     }
 
     #[test]
