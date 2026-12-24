@@ -79,3 +79,18 @@ test('locking ends the worker and starts a new one; idle time locks, a running o
   session.lock();
   assert.deepEqual([locked, workers.length, workers[2].ended], [2, 4, true]);
 });
+
+test('what the page asks by itself does not keep the device unlocked, and the lock does not wait for it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const connect = () => createClient(fakeWorker(({ id, op }) => (op === 'slow' ? null : { id, ok: true, result: op })));
+  let locked = 0;
+  const session = createSession({ connect, onLock: () => locked++, idleMs: 1_000 });
+  await session.call('status');
+  t.mock.timers.tick(900);
+  assert.equal(await session.ask('elections'), 'elections');
+  // Still open when the time is over: the question ends with the worker.
+  const open = assert.rejects(session.ask('slow'), { message: 'worker_ended' });
+  t.mock.timers.tick(100);
+  assert.equal(locked, 1);
+  await open;
+});

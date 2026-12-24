@@ -8,14 +8,12 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { useDevice } from './device.jsx';
 import { CandidateImage, ImageProblem, useCandidateImages } from './images.jsx';
+import { Journey, Running, useFollowed, useFreshList } from './journey.jsx';
 import { ActionForm, Code, ErrorNotice, Notice, saveFile, Screen, Time, useNow } from './parts.jsx';
 import { grouped, nextDate, preparation } from '../core/groups.mjs';
 
 /** The proof profiles' names (docs/proof-profiles.md), by the device's `proof_profile`. */
 export const PROFILE_NAMES = { babybear4: 'BabyBear⁴', babybear8: 'BabyBear⁸' };
-
-/** The steps that make or send a proof: in a BabyBear⁸ election they take longer (larger proofs, two buckets). */
-const PROOF_STEPS = new Set(['permit_proof', 'permit', 'ballot_proof', 'ballot']);
 
 /** The name of choice `vote`: a candidate, or the blank vote after the last one. */
 export function useChoiceName() {
@@ -32,8 +30,9 @@ export function Elections({ open, go }) {
   const [error, setError] = useState(null);
   useEffect(() => {
     loadElections().catch((e) => setError(e.message));
-    // Once when the screen opens; the button asks again.
+    // Once when the screen opens; the button asks again, and so does the page once an election may have moved on.
   }, []);
+  useFreshList(elections);
   return (
     <Screen title={t('title')}>
       {!status.registered && (
@@ -109,44 +108,46 @@ export function Election({ id, onBack, openResult }) {
   const { elections, operations } = useDevice();
   const election = elections?.find((e) => e.id === id);
   useCandidateImages(election);
+  const seen = useFollowed(election);
   if (!election) return null;
-  const { phase, schedule, ballot } = election;
-  const { step: running, error } = operations[id] ?? {};
+  const { phase, ballot } = election;
+  const operation = operations[id];
+  // While the votes are counted, how far that is comes first. At any other time the voter's own receipt does, and
+  // always the warning that another ballot was counted. An election whose manifest changed has no steps: this device
+  // does nothing in it.
+  const way = <Journey election={election} seen={seen} />;
+  const wayFirst = phase === 'counting' && ballot.step !== 'other';
 
   return (
     <Screen title={election.name} back={t('back')} onBack={onBack}>
-      <p>
+      {/* The phase can change while the voter looks: a screen reader says so. */}
+      <p role="status">
         <span className={`phase ${phase}`}>{phaseName(phase)}</span>
       </p>
       {election.changed_manifest ? (
         <Notice kind="danger" title={t('changed_title')}>{t('changed')}</Notice>
       ) : (
         <>
-          {running ? <Progress step={running} wide={election.proof_profile === 'babybear8'} /> : <ErrorNotice code={error} />}
-          {!running && <Step election={election} />}
+          {operation?.step ? (
+            <Running operation={operation} wide={election.proof_profile === 'babybear8'} />
+          ) : (
+            <>
+              <ErrorNotice code={operation?.error} />
+              <Step election={election} />
+            </>
+          )}
+          {wayFirst && way}
           {(ballot.step === 'counted' || ballot.step === 'other') && <Receipt election={election} />}
           {phase === 'final' && (
             <button type="button" className="primary" onClick={openResult}>
               {t('result')}
             </button>
           )}
+          {!wayFirst && way}
         </>
       )}
-      <h2>{t('schedule')}</h2>
+      <h2>{t('about')}</h2>
       <dl>
-        {['registration_cutoff', 'preparation_start', 'preparation_end', 'voting_start', 'voting_end'].map((k) => (
-          <div key={k}>
-            <dt>{t(k)}</dt>
-            <dd>
-              <Time seconds={schedule[k]} />
-              {k === 'preparation_end' && election.announced_preparation_end && (
-                <small>
-                  {t('ended_early')} <Time seconds={election.announced_preparation_end} />
-                </small>
-              )}
-            </dd>
-          </div>
-        ))}
         <div>
           <dt>{t('proof_profile')}</dt>
           <dd data-profile={election.proof_profile}>
@@ -162,19 +163,6 @@ export function Election({ id, onBack, openResult }) {
         </div>
       </dl>
     </Screen>
-  );
-}
-
-/** A running step. `wide`: the election is of the BabyBear⁸ profile, whose proofs are larger. */
-function Progress({ step, wide }) {
-  const t = useTranslations('progress');
-  return (
-    <div className="progress" role="status">
-      <progress aria-label={t('running')} />
-      <p>{t(step)}</p>
-      {wide && PROOF_STEPS.has(step) && <small>{t('wide')}</small>}
-      <small>{t('keep_open')}</small>
-    </div>
   );
 }
 
