@@ -10,6 +10,7 @@ import { useDevice } from './device.jsx';
 import { CandidateImage, ImageProblem, useCandidateImages } from './images.jsx';
 import { Journey, Running, useFollowed, useFreshList } from './journey.jsx';
 import { ActionForm, Code, ErrorNotice, Notice, saveFile, Screen, Time, useNow } from './parts.jsx';
+import { Survey } from './survey.jsx';
 import { grouped, nextDate, preparation } from '../core/groups.mjs';
 
 /** The proof profiles' names (docs/proof-profiles.md), by the device's `proof_profile`. */
@@ -143,6 +144,7 @@ export function Election({ id, onBack, openResult }) {
               {t('result')}
             </button>
           )}
+          <Survey election={election} />
           {!wayFirst && way}
         </>
       )}

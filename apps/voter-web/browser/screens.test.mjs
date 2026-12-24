@@ -91,6 +91,10 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     await text(m.receipt.check_now);
     const link = page.getByRole('link', { name: m.receipt.verify });
     assert.equal(await link.getAttribute('href'), `${VERIFIER}/verify#e=${services.election}&n=${nullifier}`);
+    // The survey is on this screen and on the result's: the first answer stands, and asked again it says which one.
+    await button(m.survey.dispute).click();
+    await text(m.survey.answered_dispute);
+    await picture('survey');
     await button(m.election.result).click();
     await heading(m.result.title);
     await text(m.result.signed);
@@ -98,12 +102,6 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     await page.getByText(m.result.contracts).click();
     await picture('result');
 
-    // The survey: the first answer stands; asked again, the screen says which one.
-    await button(m.survey.dispute).click();
-    await text(m.survey.answered_dispute);
-    await picture('survey');
-    await page.goBack();
-    await button(m.election.result).click();
     await button(m.survey.confirm).click();
     await text(m.survey.already.replace('{answer}', m.survey.name_dispute));
     // The answer and its proof went through the relay; the N_e is in no address.

@@ -7,52 +7,7 @@ import { useDevice } from './device.jsx';
 import { useChoiceName, VerifyLink } from './elections.jsx';
 import { CandidateImage, ImageProblem, useCandidateImages } from './images.jsx';
 import { Code, ErrorNotice, Notice, Screen } from './parts.jsx';
-
-/**
- * The survey after the result, for the owner of a counted ballot: was it counted as cast? The answer goes
- * through the relay with a proof that only this device can make; the first answer stands, and the server
- * publishes only the totals. Nothing of it is stored on the device.
- */
-function Survey({ id }) {
-  const t = useTranslations('survey');
-  const { call } = useDevice();
-  const [state, setState] = useState({ running: false, outcome: null, error: null });
-  async function send(answer) {
-    setState({ running: true, outcome: null, error: null });
-    try {
-      setState({ running: false, outcome: await call('survey', id, answer), error: null });
-    } catch (e) {
-      setState({ running: false, outcome: null, error: e.message });
-    }
-  }
-  const { running, outcome, error } = state;
-  return (
-    <section className="survey">
-      <h2>{t('title')}</h2>
-      <p>{t('question')}</p>
-      <p>
-        <small>{t('private')}</small>
-      </p>
-      {outcome ? (
-        <Notice kind={outcome.answer === 'dispute' ? 'warning' : 'success'}>
-          {outcome.first ? t(`answered_${outcome.answer}`) : t('already', { answer: t(`name_${outcome.answer}`) })}
-        </Notice>
-      ) : (
-        // Both answers look the same: the page must not lean towards one of them.
-        <p className="actions">
-          <button type="button" disabled={running} onClick={() => send('confirm')}>
-            {t('confirm')}
-          </button>
-          <button type="button" disabled={running} onClick={() => send('dispute')}>
-            {t('dispute')}
-          </button>
-        </p>
-      )}
-      {running && <p aria-live="polite">{t('sending')}</p>}
-      <ErrorNotice code={error} />
-    </section>
-  );
-}
+import { Survey } from './survey.jsx';
 
 /** The signed result (checked by the core before it comes here) and where the election is published. */
 export function Result({ id, onBack }) {
@@ -138,7 +93,7 @@ export function Result({ id, onBack }) {
           <VerifyLink id={id} />
         </Notice>
       )}
-      {result && election.phase === 'final' && (ballot.step === 'counted' || ballot.step === 'other') && <Survey id={id} />}
+      {result && <Survey election={election} />}
 
       <h2>{t('publication')}</h2>
       <ErrorNotice code={errors.publication} />
