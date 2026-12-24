@@ -245,6 +245,7 @@ sayılmaz, yani oturumu uzatmaz.
 | `POST /v1/admin/drafts/{election_id}/discard` | | `{"v": 1}` | 409 yayımlanmış |
 | `GET /v1/admin/elections` | | En çok 200 oylama: evre, takvim, imza kapıları | |
 | `GET /v1/admin/elections/{election_id}` | | Bildirge, evre, taahhüt ve oy sayıları, yayın, Sepolia harcaması | |
+| `GET /v1/admin/elections/{election_id}/progress` | | Canlı izleme: `now` ve servislerin son 200 ilerleme notu, yeniden eskiye (`at`, `step`, `event`, `item`, `done`, `total`) | |
 | `GET /v1/admin/elections/{election_id}/report` | | Açık rapor: sayılar, Ethereum işlemleri, Arweave yüklemeleri, toplamlar, USD kurları; her evrede | |
 | `POST /v1/admin/elections/{election_id}/allow-spending` | `limit_wei` (ekranda görünen sınır) | `{"v": 1}`; sınır bir adım artar | 409 sınır değişmiş ya da bekleyen yazım yok |
 | `GET /v1/admin/elections/{election_id}/tally` | | `unofficial` (aday başına), `signed`, `survey` | 403 oylama kapanmadı |
@@ -287,6 +288,7 @@ ulaşılamazsa 503):
 | `POST /v1/admin/drafts/{election_id}/discard` |
 | `GET /v1/admin/elections` |
 | `GET /v1/admin/elections/{election_id}` |
+| `GET /v1/admin/elections/{election_id}/progress` |
 | `GET /v1/admin/elections/{election_id}/report` |
 | `GET /v1/admin/elections/{election_id}/tally` |
 | `POST /v1/admin/elections/{election_id}/allow-spending` |

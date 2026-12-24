@@ -579,6 +579,70 @@ async fn the_report_sums_what_the_election_spent() {
     assert_eq!((r.rates.eth_usd, r.rates.read_at), (1_560.0, None));
 }
 
+/// What the panel's live view asks for (docs/decisions.md, "Panelde canlı izleme"): the newest notes of this
+/// election's services, newest first, with the server's own time; only with a session.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: make test-db"]
+async fn the_progress_of_an_election_is_read_newest_first() {
+    use zkv_api::admin::ElectionProgress;
+    use zkv_db::progress::{Notes, Step, event};
+
+    let h = Harness::new().await;
+    let s = h.session().await;
+    let (m, other) = (manifest(5), manifest(6));
+    for m in [&m, &other] {
+        h.insert_election(m, "counting").await;
+    }
+    let path = |id: &str| format!("{ELECTIONS}/{id}/progress");
+    let own = path(&m.election_id.to_hex());
+
+    // Nothing noted yet: an empty list. An election that does not exist is an error.
+    let empty: ElectionProgress = h.get(&own, Some(&s)).await.json();
+    assert!(empty.entries.is_empty() && empty.now > 0);
+    let unknown = path(&manifest(7).election_id.to_hex());
+    let a = h.get(&unknown, Some(&s)).await;
+    assert_eq!(a.status, StatusCode::NOT_FOUND);
+    assert_eq!(h.get(&own, None).await.status, StatusCode::UNAUTHORIZED);
+
+    let notes = Notes::new(&h.db.pool, other.election_id, Step::Ethereum);
+    notes.add(event::STARTED, None);
+    notes.finish().await;
+    let notes = Notes::new(&h.db.pool, m.election_id, Step::Count);
+    notes.add(event::STARTED, Some((0, 210)));
+    for done in 1..=210 {
+        notes.add(event::VERIFIED, Some((done, 210)));
+    }
+    notes.finish().await;
+    // The kind of item, as arweave-writer adds it.
+    sqlx::query("INSERT INTO progress (election_id, step, event, item) VALUES ($1, 'arweave', 'silent', 'ballot-proof')")
+        .bind(m.election_id.to_bytes().as_slice())
+        .execute(&h.db.pool)
+        .await
+        .unwrap();
+
+    let p: ElectionProgress = h.get(&own, Some(&s)).await.json();
+    assert_eq!(p.entries.len(), 200, "the newest ones only");
+    let newest = &p.entries[0];
+    assert_eq!(
+        (
+            newest.step.as_str(),
+            newest.event.as_str(),
+            newest.item.as_deref(),
+            newest.done
+        ),
+        ("arweave", "silent", Some("ballot-proof"), None)
+    );
+    let done: Vec<_> = p.entries[1..].iter().map(|e| e.done.unwrap()).collect();
+    assert_eq!(done, (12..=210).rev().collect::<Vec<u32>>());
+    assert!(
+        p.entries[1..]
+            .iter()
+            .all(|e| e.step == "count" && e.total == Some(210))
+    );
+    assert!(p.entries.iter().all(|e| e.at <= p.now && e.at + 60 > p.now));
+    h.cleanup().await;
+}
+
 /// An election's Sepolia limit (docs/decisions.md, "Sepolia harcama sınırı"): shown with what was spent, and
 /// raised by one step by an approval of exactly the limit that was shown; the waiting write goes on, and the
 /// approval is in the audit log.

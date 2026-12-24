@@ -277,6 +277,34 @@ pub struct SpendingLimit {
     pub step_wei: String,
 }
 
+/// `GET /v1/admin/elections/{election_id}/progress`: what the services do with the election, for the panel's live
+/// view (docs/decisions.md, "Panelde canlı izleme"). Times, fixed words and totals, all of them from the work that
+/// follows the closing or of the administration's own items; nothing about a voter.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElectionProgress {
+    pub v: u16,
+    /// The database's time now (Unix seconds), so that "since when" does not depend on the reader's clock.
+    pub now: u64,
+    /// The newest notes, newest first.
+    pub entries: Vec<ProgressEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressEntry {
+    pub id: i64,
+    /// Unix seconds.
+    pub at: u64,
+    /// Which work: `arweave`, `count` or `ethereum` (`zkv_db::progress::Step`).
+    pub step: String,
+    /// What happened: a fixed word (`zkv_db::progress::event`).
+    pub event: String,
+    /// For the uploads: the kind of Arweave item.
+    pub item: Option<String>,
+    /// "`done` of `total`", where the step can be counted; both or neither.
+    pub done: Option<u32>,
+    pub total: Option<u32>,
+}
+
 /// `POST /v1/admin/elections/{election_id}/allow-spending`: raises the limit by one step, and the waiting
 /// write goes on. **409** when the limit is no longer the one the person saw, or no write waits: one approval
 /// counts once.

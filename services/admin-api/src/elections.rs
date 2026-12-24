@@ -11,9 +11,9 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use sqlx::PgPool;
 use zkv_api::admin::{
-    AllowSpendingRequest, ElectionDetail, ElectionReport, ElectionSummaries, ElectionSummary,
-    Gates, ReportTotals, ReportTransaction, ReportUploads, SignatureGate, SignedResult,
-    SpendingLimit, SubmissionCounts, SurveyCounts, TallyResponse,
+    AllowSpendingRequest, ElectionDetail, ElectionProgress, ElectionReport, ElectionSummaries,
+    ElectionSummary, Gates, ProgressEntry, ReportTotals, ReportTransaction, ReportUploads,
+    SignatureGate, SignedResult, SpendingLimit, SubmissionCounts, SurveyCounts, TallyResponse,
 };
 use zkv_api::voting::ElectionPhase;
 use zkv_api::{API_VERSION, Ack, ErrorCode};
@@ -22,6 +22,7 @@ use zkv_core::codec::from_canonical_bytes;
 use zkv_core::manifest::{Manifest, ProofProfile, SignedManifest};
 use zkv_core::statement::{EligibilityRoot, PreparationEnd, Signed};
 use zkv_db::audit::{self, Action};
+use zkv_db::progress;
 use zkv_db::spending;
 use zkv_db::voting::{self, Counts};
 use zkv_net::http::error::{AppError, AppResult};
@@ -32,6 +33,8 @@ use crate::drafts::parse_election_id;
 
 /// Elections listed at most (newest first).
 const MAX_LISTED: i64 = 200;
+/// Notes of one election's progress in one answer (newest first).
+const MAX_NOTES: i64 = 200;
 
 /// One election's row with what its gates wait for.
 #[derive(sqlx::FromRow)]
@@ -208,6 +211,37 @@ pub async fn detail(
             needed_wei: l.needed_wei.map(|n| n.to_string()),
             step_wei: state.sepolia_step_wei.to_string(),
         }),
+    }))
+}
+
+/// `GET /v1/admin/elections/{election_id}/progress`: the newest notes of the aggregator and of arweave-writer.
+pub async fn progress(
+    State(state): State<Arc<AppState>>,
+    Path(election_id): Path<String>,
+) -> AppResult<Json<ElectionProgress>> {
+    let id = parse_election_id(&election_id)?;
+    // An unknown election is a 404, not an empty list.
+    load(&state.pool, &id).await?;
+    let (now, notes) = progress::page(&state.pool, &id, MAX_NOTES)
+        .await
+        .map_err(|_| AppError::internal())?;
+    let seconds = |at: i64| u64::try_from(at).unwrap_or(0);
+    let count = |n: Option<i32>| n.and_then(|n| u32::try_from(n).ok());
+    Ok(Json(ElectionProgress {
+        v: API_VERSION,
+        now: seconds(now),
+        entries: notes
+            .into_iter()
+            .map(|n| ProgressEntry {
+                id: n.id,
+                at: seconds(n.at),
+                step: n.step,
+                event: n.event,
+                item: n.item,
+                done: count(n.done),
+                total: count(n.total),
+            })
+            .collect(),
     }))
 }
 
