@@ -239,7 +239,7 @@
     "verifying": "Bütün ispatlar bu bilgisayarda doğrulanıyor. Bu birkaç dakika sürebilir.",
     "sending": "İmzalanıyor ve gönderiliyor…",
     "read": "İmzalanacak içerik budur; bu bilgisayardaki denetimlerden geçti. Dikkatle okuyun.",
-    "picture": "{number}. adayın resmi",
+    "picture": "{number}. {name}",
     "locked": "İmza anahtarı kilitli. Panelin terminalinde Enter’a basıp parolanızı yazın, sonra buradaki düğmeye yeniden basın.",
     "left": "Bu onay {minutes, plural, one {# dakika} other {# dakika}} daha geçerli.",
     "run_out": "Onay süresi doldu. Pencereyi kapatıp yeniden açın.",

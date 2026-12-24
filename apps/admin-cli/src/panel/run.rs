@@ -28,7 +28,8 @@ fn welcome(
     browser: Option<&Browser>,
 ) -> Result<(), String> {
     if !panel.is_unlocked() {
-        panel.unlock(key.unlock(lang, &panel.flow.trust.admin, terminal)?);
+        let stays = matches!(key, KeySource::Dev(_));
+        panel.unlock(key.unlock(lang, &panel.flow.trust.admin, terminal)?, stays);
     }
     let link = panel.new_link()?;
     let minutes = LINK_SECS / 60;

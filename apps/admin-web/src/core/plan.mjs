@@ -23,10 +23,10 @@ export const PRESETS = {
 };
 
 /** The plan of a new form at `now` (Unix seconds): registration closes in a day, at a whole hour. */
-export const emptyPlan = (now) => ({
+export const emptyPlan = (now, preset = 'day') => ({
   by: 'lengths',
   at: toLocal(Math.ceil(now / UNITS.hours) * UNITS.hours + UNITS.days),
-  ...PRESETS.day,
+  ...PRESETS[preset],
 });
 
 /** A plan in which nothing is chosen yet: a copied election gets no date and no length from the old one. */

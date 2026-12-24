@@ -191,7 +191,7 @@ function Review({ view, locked, confirm }) {
           {view.images.map((image) => (
             <li key={image.number}>
               <Portrait data={image.data} />
-              {t('picture', { number: image.number })}
+              {t('picture', { number: image.number, name: image.name })}
             </li>
           ))}
         </ul>

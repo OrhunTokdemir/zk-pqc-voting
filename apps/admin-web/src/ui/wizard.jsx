@@ -34,7 +34,7 @@ async function source(ask, id) {
 export function Wizard({ copy, ...rest }) {
   const t = useTranslations('wizard');
   const app = useTranslations('app');
-  const { ask } = usePanel();
+  const { ask, session } = usePanel();
   const [from, setFrom] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -44,7 +44,7 @@ export function Wizard({ copy, ...rest }) {
       gone = true;
     };
   }, [ask, copy]);
-  if (!copy) return <Steps {...rest} start={() => emptyForm(now())} />;
+  if (!copy) return <Steps {...rest} start={() => emptyForm(now(), session?.trial ? 'quick' : 'day')} />;
   if (!from) {
     return (
       <Screen title={t('title')} back={rest.back} onBack={rest.onBack}>

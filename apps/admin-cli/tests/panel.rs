@@ -243,7 +243,7 @@ impl Running {
                 .key
                 .unlock(Lang::Tr, &app.flow.trust.admin, app.terminal)
                 .unwrap();
-            self.panel.unlock(key);
+            self.panel.unlock(key, false);
         }
         self.panel.new_link().unwrap()
     }
@@ -286,6 +286,7 @@ async fn an_election_signed_with_buttons_and_no_secret_in_the_browser() {
     let b = r.logged_in(&w).await;
     let info = b.get("/v1/local/session").await.ok();
     assert!(info["key_until"].is_u64());
+    assert_eq!(info["trial"], false);
 
     // The wizard's draft goes through the panel.
     let draft = serde_json::to_value(draft_request()).unwrap();
@@ -299,6 +300,7 @@ async fn an_election_signed_with_buttons_and_no_secret_in_the_browser() {
         assert!(shown(&review).contains(part), "{part}");
     }
     assert_eq!(review["images"][0]["number"], 1);
+    assert_eq!(review["images"][0]["name"], "Aday A");
     assert_eq!(
         review["command"],
         format!("admin-cli sign election {}", id.to_hex())
@@ -475,6 +477,27 @@ async fn only_what_was_shown_is_signed_and_only_once() {
     assert_eq!(b.confirm(&c2).await["state"], "locked");
     assert!(w.sent().len() > before, "the checks ran");
     assert_eq!(published(&w).await, 0);
+
+    // The development key has no password to ask for again: it stays, and says that this is a trial.
+    let mut t = Scripted::new();
+    let app = w.app(&mut t);
+    let key = app
+        .key
+        .unlock(Lang::Tr, &app.flow.trust.admin, app.terminal)
+        .unwrap();
+    r.panel.unlock(key.clone(), true);
+    w.set_time(START + 2 * KEY_IDLE_SECS);
+    r.panel.tick().await;
+    assert!(r.panel.is_unlocked());
+    let info = b.get("/v1/local/session").await.ok();
+    assert_eq!(info["trial"], true);
+    assert_eq!(info["key_until"], info["expires_at"]);
+    w.set_time(START + KEY_IDLE_SECS);
+    // The key of a key file is dropped at that moment.
+    r.panel.unlock(key, false);
+    w.set_time(START + 2 * KEY_IDLE_SECS);
+    assert!(!r.panel.is_unlocked());
+    w.set_time(START + KEY_IDLE_SECS);
 
     // The server changes the draft after it was shown: the shown one is signed.
     let mut changed = manifest();

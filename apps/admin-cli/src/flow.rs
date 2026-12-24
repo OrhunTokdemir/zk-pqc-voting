@@ -147,6 +147,18 @@ impl Prepared {
         }
     }
 
+    /// The name of candidate `number` of a manifest, cleaned for showing; empty for the other kinds.
+    pub fn candidate(&self, number: u32) -> String {
+        match &self.content {
+            Content::Election(draft) => {
+                let mut all = draft.manifest.candidates.iter();
+                all.find(|c| c.number == number)
+                    .map_or_else(String::new, |c| clean(&c.name))
+            }
+            _ => String::new(),
+        }
+    }
+
     /// The last second at which signing still makes sense; `None` if time does not matter. A manifest must
     /// be out before its registration cutoff, an early end must lie in the future.
     pub fn deadline(&self) -> Option<u64> {
