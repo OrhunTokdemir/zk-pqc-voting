@@ -3257,8 +3257,9 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   tamamlanmış bir koşu henüz yok:** servis bazı yüklemelerin bütün baytlarını alıp cevap vermedi. Her biri kuyruğu yaklaşık 300 s bekletti (Node'un kendi
   sınırı olduğu sanılıyor); 37/44'te vazgeçildi, kredi harcanmadı.
 - **Karar:** proje sahibi bulunan altı sorunun hepsinin düzeltilmesini seçti; doğrulayıcı sayfasındaki fiş sorunu sonradan eklendi.
-- **Cevapsız istek:** turbo-dev'de 30 s sonra kesilir, yeni bağlantıyla yeniden denenir; göndermeden önce Turbo'ya öğeyi alıp almadığı sorulur. Olağan yükleme
-  1 s'den kısadır. **Ana ağda sınır yoktur:** yeniden gönderilen öğe gerçek para harcayabilir. Bilinen sınır: ücretli bir turbo-dev yüklemesi ulaşıp cevabı
+- **Cevapsız istek (aynı gün değişti, bkz. "turbo-dev'in cevapsız yüklemeleri"):** turbo-dev'de 30 s sonra kesilir, yeni bağlantıyla yeniden denenir;
+  göndermeden önce Turbo'ya öğeyi alıp almadığı sorulur. Olağan yükleme 1 s'den kısadır. **Ana ağda sınır yoktur:** yeniden gönderilen öğe gerçek para
+  harcayabilir. Bilinen sınır: ücretli bir turbo-dev yüklemesi ulaşıp cevabı
   gelmezse ücreti harcama sınırına yazılmaz (test kredisi).
 - **Deneme anahtarı düşürülmez:** 15 dakika kuralı parolayla açılan anahtar içindir. `keys-dev` anahtarı diskte şifresiz durur ve yalnızca `APP_ENV=dev` ile
   kullanılır; bellekten silmek bir şey korumuyor, olmayan bir parola istiyordu. Gerçek anahtar dosyasında kural aynıdır.
@@ -3268,3 +3269,29 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   olduğunu bilerek söylemez.
 - **Sonraki PR (kullanıcı, 2026-12-24):** panele canlı bir bölüm (yükleme, birleştirme, Ethereum yazımı ve imzalar için ilerleme, altında saatli olaylar;
   servislerin ham günlükleri değil) ve seçmen sayfasına daha çok ilerleme göstergesi. Bu düzeltmelerin PR'ına (#66) girmez.
+
+### turbo-dev'in cevapsız yüklemeleri — bulgu ve karar (kullanıcı, 2026-12-24)
+- **Olay:** BabyBear⁴, Sepolia ve turbo-dev ile bir oylama (`e8ef7906…`, 40 oy) iptal edildi. Yüklemeler dört kez 5–8 dakika durdu, **makbuzu gelen iki
+  parça da Turbo'da yoktu** (durum sorusu 404, ağ geçidi bulamıyor); oylama `VALID` sonucuna ulaşamazdı. Kredi harcanmadı.
+- **Ölçüm** (atılabilir anahtarlarla, 100 kB'lık yeni parçalar, 6 s bekleme): Turbo bazı yüklemelerin bütün baytlarını alıp hiç cevap vermiyor. Bunlar çoğunlukla
+  sessiz bir aradan sonraki ilk bir iki yükleme; ardından gelen geçiyor:
+
+| Önceki sessizlik | 1 s | 5 s | 10 s | 30 s | 60 s |
+|---|---|---|---|---|---|
+| Takılan / denenen | 1 / 8 | 1 / 6 | 3 / 6 | 5 / 6 | 4 / 4 |
+
+- **Bizden değil:** aynı şey `curl` ile de oldu, yani SDK, Node ya da paketlerimiz değil. `bs58` ve `arweave` güncellemesi (2026-12-22, 04:35) turbo-dev'de
+  tamamlanan iki koşudan (2026-12-23, 00:08 ve 01:01) öncedir. Cüzdan ve istek sınırı da değil: yeni anahtarda da oluyor, sık gönderince azalıyor. Turbo'nun içindeki
+  neden bilinmiyor.
+- **Bizim payımız:** yazıcı 30 s bekleyip **aynı kimliği** yeniden gönderiyordu. (1) Her deneme yine sessiz bir aradan sonra geliyor, yine takılıyordu. (2) Turbo cevapsız
+  kopyayı elinde tutarken aynı kimlikli ikinci kopyaya imzalı makbuz verip **ikisini de saklamıyor** (birkaç kez yinelendi; işaret kesildikten 46 ile 67 s arasında
+  kalktı). Kayıplar buradan.
+- **Karar:** turbo-dev'de cevap en çok 8 s beklenir (sonraki denemeler 8, 16, 30, 30, 30 s; yavaş hatlar için), aynı içerik **hemen ve yeni bir kimlikle** gönderilir
+  (ANS-104 `anchor` alanı). Bir parça ancak Turbo'nun durum cevabı onu gösterince yüklenmiş sayılır. Index en son gider ve gerçekten saklanan kimlikleri yazar.
+  Veri biçimi ve doğrulayıcılar değişmedi: kimlikler zaten index'ten okunur, aynı baytların ikinci kopyası tek kayıt sayılır.
+- **Seçilmeyenler:** işaret kalkana dek (90 s) bekleyip aynı kimliği göndermek (yine sessiz aradan sonra gelir, yine takılır) · 100 kB'lık parçalar yerine öğeyi bütün
+  göndermek (kullanıcının sorusu: yükleme sayısı azalır ama ilk yükleme yine takılabilir; ana ağın ücretsiz sınırı öğe başına 107.520 B'tır ve veri biçimi değişirdi).
+- **Ana ağda davranış değişmedi:** istek kesilmez, ikinci kimlik kullanılmaz, imzalı makbuz yeterlidir. Oradaki durum cevabının yeni öğeleri ne zaman gösterdiği
+  bilinmiyor; koşunun sonundaki denetim her şeyi geri okur.
+- **Bilinen sınırlar:** cevapsız bir kopya sonradan saklanırsa turbo-dev'de aynı içerik iki kez durur (yaklaşık üç gün) ve yüklenen baytlara ikisi de yazılır. Ücretli
+  yüklemenin cevabı gelmezse ücreti harcama sınırına yazılmaz (test kredisi).

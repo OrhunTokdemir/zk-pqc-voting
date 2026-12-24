@@ -7,7 +7,8 @@ Sürüm numaraları [Semantic Versioning](https://semver.org/lang/tr/) düzenind
 - **`make demo` deneme ağlarında:** kayıtlar istenirse gerçekten Arweave'in deneme servisine (turbo-dev) ve Sepolia'ya yazılır. Sayfa cüzdanların
   adresini ve bakiyesini gösterir, göndermeden önce maliyeti yazar ve onay ister. Seçilmezse her şey eskisi gibi bu bilgisayarda kalır.
 - **Sahte oylama sayfası** imza zamanı gelince uyarır (oylama kökü imzalanmadan oylama başlamaz) ve Arweave'e yüklenen oy ispatlarını sayar.
-- **turbo-dev cevap vermezse** istek 30 saniyede kesilir ve yeni bir bağlantıyla yeniden denenir. Ana ağda davranış değişmedi.
+- **turbo-dev bir yüklemeye cevap vermezse** aynı içerik 8 saniye sonra yeni bir kimlikle yeniden gönderilir. Bir parça ancak Turbo onu gerçekten
+  gösterince yüklenmiş sayılır; önceden makbuzu gelen bazı parçalar kaybolabiliyordu. Ana ağda davranış değişmedi.
 - **Panel:** imzadan önce resimlerin yanında aday adları yazar. Deneme anahtarıyla parola sorulmaz ve yeni oylama "Hızlı deneme" takvimiyle başlar.
 - **Doğrulayıcı sayfası** fişin cevabını dosya alanının hemen altında gösterir; komut satırı sayfanın adresleriyle hazır yazılır.
 

@@ -771,15 +771,17 @@ harcama sınırı"; Faz 15, "Arweave ana ağı koşusu".
 **Özet:** Yayıncı anahtarı RFC 8032 vektörüyle doğru; bozuk cüzdan anahtarı yankılanmadan reddediliyor; turbo-dev anahtarı kendi 0600 dosyasından okunuyor, eski `.env` satırı reddediliyor; aynı öğe hep aynı veri öğesi kimliklerini veriyor.
 
 Belirlenimci kimlikler tekrar yüklemeyi zararsız kılar. Her veri öğesi geçerli bir ANS-104 öğesidir (imza
-türü 4, çapasız), owner'ı yayıncının anahtarıdır; index'teki kimliklerle parçalar öğeyi yeniden kurar.
+türü 4, çapasız), owner'ı yayıncının anahtarıdır; index'teki kimliklerle parçalar öğeyi yeniden kurar. Aynı
+içerik bir çapayla (anchor) yeni kimlik alır; içerik ve etiketler değişmez.
 *İş:* Node. *Karar:* Faz 8, "Etiketler ve Kind değerleri" (yayıncı).
 
 ### `services/arweave-writer/test/turbo.test.mjs`
-**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor; turbo-dev'de cevapsız kalan istek kesilip yeni bağlantıyla deneniyor; bayt sınırına sığmayan öğenin hiçbir parçası gönderilmiyor, istenen ödeme (HTTP 402) işi durduruyor.
+**Özet:** Sahte Turbo sunucusuyla: imzalı öğe beklenen uca gidiyor, bilinen kimlik yeniden gönderilmiyor, ücret bildiriliyor, başka kimlikli makbuz reddediliyor, meşgul servis yeniden deneniyor; turbo-dev'de cevapsız kalan yüklemenin içeriği hemen yeni bir kimlikle gönderiliyor, makbuzu gelip saklanmayan parça sayılmıyor ve index gerçekten saklanan kimlikleri yazıyor; bayt sınırına sığmayan öğenin hiçbir parçası gönderilmiyor, istenen ödeme (HTTP 402) işi durduruyor.
 
 Gerçek ağa ve krediye dokunmaz. Yeniden denemeden önce Turbo'nun öğeyi almış olup olmadığına bakılır (iki kez
-ücret alınmasın). Yalnızca 429, 5xx, ağ hataları ve turbo-dev'in cevapsızlığı yeniden denenir; ana ağda istek kesilmez; URL ya da kimlik içindeki rakamlar
-durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1; Faz 15, "Arweave ana ağı koşusu"; "İlk canlı koşulardan sonra".
+ücret alınmasın). Yalnızca 429, 5xx, ağ hataları ve turbo-dev'in cevapsızlığı yeniden denenir; ana ağda istek kesilmez ve hiçbir şey ikinci bir
+kimlikle gönderilmez; URL ya da kimlik içindeki rakamlar durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1; Faz 15, "Arweave ana ağı koşusu";
+"turbo-dev'in cevapsız yüklemeleri".
 
 ### `services/arweave-writer/test/arlocal.integration.test.mjs`
 **Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bayt sınırına sığmayan iş kuyruğa değişmeden dönüyor; bozuk yük ve yanlış yayıncı reddediliyor.

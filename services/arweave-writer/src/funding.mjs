@@ -192,7 +192,7 @@ export function refuseCredits(credit) {
   if (credit !== 0n) throw new ConfigError('arweave-mainnet: this wallet has Turbo credits, which an upload could spend; use a wallet without credits');
 }
 
-/** Thrown before an upload that does not fit the free tier; nothing of that item was sent. */
+/** Thrown before an upload that does not fit the free tier. */
 export class ByteLimitError extends Error {
   name = 'ByteLimitError';
 }
@@ -212,8 +212,9 @@ export class ByteLimit {
     if (this.max !== null && this.sent + total > this.max) throw new ByteLimitError(`${this.sent} bytes sent, the next item needs ${total}, the limit is ${this.max}`);
   }
 
-  /** Counted before the item is sent: an upload whose answer is lost has still used the allowance. */
-  add(bytes) {
+  /** Counts one upload before it is sent: one whose answer is lost may have used the allowance too. It must still fit. */
+  take(bytes) {
+    this.admit([bytes]);
     this.sent += bytes;
   }
 }

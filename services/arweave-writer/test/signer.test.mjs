@@ -86,4 +86,16 @@ test('signed items: deterministic ids, valid ANS-104 Solana items, chunks before
   const changed = await signItem({ ...item, bytes: Buffer.concat([item.bytes.subarray(0, -1), Buffer.from([item.bytes.at(-1) ^ 1])]) }, publisher);
   assert.notEqual(changed.index.id, a.index.id);
   assert.equal(changed.chunks[0].id, a.chunks[0].id, 'an unchanged chunk keeps its id');
+
+  // The same content under a new id, for an id that turbo-dev may still hold: only the anchor differs.
+  const first = new DataItem(a.chunks[0].raw);
+  const again = await a.chunks[0].again();
+  const twice = await again.again();
+  assert.equal(new Set([a.chunks[0].id, again.id, twice.id]).size, 3);
+  const second = new DataItem(again.raw);
+  assert.ok(await DataItem.verify(again.raw), 'signature verifies');
+  assert.deepEqual([second.id, second.rawData.equals(first.rawData), second.tags, second.owner], [again.id, true, first.tags, first.owner]);
+  const moved = await a.indexOf([again.id, ...a.chunks.slice(1).map((c) => c.id)]);
+  const named = JSON.parse(Buffer.from(new DataItem(moved.raw).rawData).toString('utf8'));
+  assert.deepEqual(named, { ...index, chunks: index.chunks.map((c, i) => (i === 0 ? { ...c, id: again.id } : c)) });
 });

@@ -274,10 +274,14 @@ test('the end of the free tier stops the writer with exit code 5; a passing fail
 test('byte limit: an item is refused before any of it is sent; without a limit everything passes', () => {
   const limit = new ByteLimit(1_000, 600);
   limit.admit([600, 400]);
-  limit.add(600);
+  limit.take(600);
   assert.throws(() => limit.admit([300, 101]), ByteLimitError);
   assert.throws(() => limit.admit([601]), /larger than the free 600/);
   limit.admit([300, 100]);
   assert.equal(limit.sent, 600, 'asking counts nothing');
+  // A piece that is sent again after a lost answer was not asked for before: it must fit too.
+  limit.take(300);
+  assert.throws(() => limit.take(101), ByteLimitError);
+  assert.equal(limit.sent, 900);
   new ByteLimit().admit([1e12]);
 });

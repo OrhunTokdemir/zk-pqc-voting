@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // Retrying network calls that failed for a passing reason: throttling (HTTP 429), a server error (5xx), a
-// reset or refused connection, no answer in time. Anything else (a 4xx, a digest mismatch, a bug) fails at once. Adapted from
+// reset or refused connection, a question without an answer in time. Anything else (a 4xx, a digest mismatch, a bug) fails at
+// once. An UPLOAD without an answer is another matter: transport.mjs does not repeat it, it sends the content under a new id. Adapted from
 // the measurement repo's bench helpers (arweave-test, src/bench/metrics.mjs).
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

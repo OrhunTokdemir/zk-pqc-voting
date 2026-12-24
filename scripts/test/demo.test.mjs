@@ -131,7 +131,7 @@ test('the counter and the call for a signature come from the services themselves
   // Word for word what the two services print; a ballot counts once, and the other items do not.
   const closed = 'voting-server: election a392: closed; 3 counted ballots queued for Arweave';
   const item = (n, kind = 'ballot-proof') => `arweave-writer: item ${n} (${kind}): 6/6 data items sent`;
-  const silence = 'arweave-writer: no answer from Turbo within 30 s; asking again on a new connection';
+  const silence = 'arweave-writer: no answer from Turbo within 8 s; sending the same content at once under a new id';
   assert.equal(uploadsOf('', `${item(1, 'manifest')} index x\n`), null);
   assert.deepEqual(uploadsOf('', silence), { done: 0, total: 0, silent: true });
   assert.deepEqual(uploadsOf(`x\n${closed}\n`, [item(1, 'voting-tree'), item(4), item(4), silence, item(5), ''].join('\n')), { done: 2, total: 3, silent: false });
