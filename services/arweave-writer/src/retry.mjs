@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //
 // Retrying network calls that failed for a passing reason: throttling (HTTP 429), a server error (5xx), a
-// reset or refused connection. Anything else (a 4xx, a digest mismatch, a bug) fails at once. Adapted from
+// reset or refused connection, no answer in time. Anything else (a 4xx, a digest mismatch, a bug) fails at once. Adapted from
 // the measurement repo's bench helpers (arweave-test, src/bench/metrics.mjs).
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -12,8 +12,12 @@ const THROTTLED_MSG = CODE('429');
 const SERVER_MSG = CODE('5\\d\\d');
 const NETWORK_MSG = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|fetch failed|socket hang up|other side closed/i;
 
+/** Whether `e` is a request that was cut off because no answer came (`AbortSignal.timeout`; the Turbo SDK renames it). */
+export const timedOut = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
+
 /** `{ throttled, transient }` for an error: by its HTTP `status` when it has one, else by its message. */
 export function classifyError(e) {
+  if (timedOut(e)) return { throttled: false, transient: true };
   const status = Number(e?.status ?? e?.statusCode ?? e?.response?.status);
   if (Number.isInteger(status) && status >= 100) return { throttled: status === 429, transient: status === 429 || status >= 500 };
   const msg = String(e?.message ?? e);

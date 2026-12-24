@@ -19,10 +19,12 @@ import { turboTransport } from '../src/transport.mjs';
 import { errorKindOf, uploadJob } from '../src/upload.mjs';
 
 /** A minimal Turbo: POST /v1/tx/solana, GET /tx/:id/status, GET /v1/account/balance/solana, GET /:id. */
-async function fakeTurbo({ charge = '0', lieAboutId = false, failFirst = 0, freeItems = Infinity } = {}) {
+async function fakeTurbo({ charge = '0', lieAboutId = false, failFirst = 0, freeItems = Infinity, silentFirst = 0, keepsSilent = true } = {}) {
   const store = new Map();
   const calls = [];
   let failures = failFirst;
+  let silent = silentFirst;
+  const sockets = new Set();
   const server = createServer(async (req, res) => {
     const body = [];
     for await (const c of req) body.push(c);
@@ -36,6 +38,13 @@ async function fakeTurbo({ charge = '0', lieAboutId = false, failFirst = 0, free
       if (failures > 0) {
         failures -= 1;
         return json(503, { error: 'busy' });
+      }
+      sockets.add(req.socket);
+      if (silent > 0) {
+        // Takes the whole item and never answers; `keepsSilent`: it has stored it nevertheless.
+        silent -= 1;
+        if (keepsSilent) store.set(new DataItem(raw).id, raw);
+        return;
       }
       if (store.size >= freeItems) return json(402, { error: 'Insufficient balance' });
       const item = new DataItem(raw);
@@ -55,7 +64,7 @@ async function fakeTurbo({ charge = '0', lieAboutId = false, failFirst = 0, free
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
-  return { endpoints: { upload: url, payment: url, gateway: url }, store, calls, close: () => new Promise((r) => server.close(r)) };
+  return { endpoints: { upload: url, payment: url, gateway: url }, store, calls, sockets, close: () => new Promise((r) => { server.close(r); server.closeAllConnections(); }) };
 }
 
 const item = { kind: 'manifest', electionId: '03'.repeat(28), proofId: null, bytes: randomBytes(150_000) };
@@ -99,6 +108,39 @@ test('turbo: a busy service is retried with a fresh stream, and an item Turbo al
     assert.equal(busy.calls.filter((c) => c === 'POST /v1/tx/solana').length, 3);
   } finally {
     await busy.close();
+  }
+});
+
+test('turbo-dev: a request without an answer is cut off and tried again on a new connection', async () => {
+  for (const keepsSilent of [false, true]) {
+    const turbo = await fakeTurbo({ silentFirst: 1, keepsSilent });
+    try {
+      const signed = await signItem(item, publisherFromSeed(randomBytes(32)));
+      const silences = [];
+      const stats = {};
+      const t = turboTransport(turbo.endpoints, stats, { waitMs: 300, onSilence: (ms) => silences.push(ms) });
+      assert.equal(await t.send(signed.index), 0n);
+      assert.deepEqual([silences, stats.retries], [[300], 1]);
+      const sent = turbo.calls.filter((c) => c === 'POST /v1/tx/solana').length;
+      // An item that arrived although no answer came is not sent twice.
+      assert.equal(sent, keepsSilent ? 1 : 2);
+      assert.equal(turbo.sockets.size, sent, 'every attempt has its own connection');
+      assert.equal(await t.has(signed.index.id), true);
+    } finally {
+      await turbo.close();
+    }
+  }
+});
+
+test('arweave-mainnet: a slow request is not cut off, so that nothing paid is sent twice', async () => {
+  const turbo = await fakeTurbo({ silentFirst: 1 });
+  try {
+    const signed = await signItem(item, publisherFromSeed(randomBytes(32)));
+    const t = turboTransport({ ...turbo.endpoints, permanent: true }, {}, { waitMs: 100, onSilence: () => assert.fail('cut off') });
+    const sending = t.send(signed.index).then(() => 'answered', () => 'failed');
+    assert.equal(await Promise.race([sending, new Promise((r) => setTimeout(r, 1_000, 'still waiting'))]), 'still waiting');
+  } finally {
+    await turbo.close();
   }
 });
 

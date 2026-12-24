@@ -21,7 +21,13 @@ import { Readable } from 'node:stream';
 import Arweave from 'arweave';
 import { Bundle, DataItem, longTo32ByteArray } from '@dha-team/arbundles';
 import { TurboFactory } from '@ardrive/turbo-sdk';
-import { httpError, retry } from './retry.mjs';
+import { httpError, retry, timedOut } from './retry.mjs';
+
+/**
+ * Longest wait for turbo-dev's answer, ms. An upload takes about a second; now and then the service takes an item and
+ * never answers, and without this limit the request would block the queue for five minutes (Node's own limit).
+ */
+const TURBO_WAIT = 30_000;
 
 const ITEM_ID = /^[A-Za-z0-9_-]{43}$/;
 const checkId = (id) => {
@@ -112,9 +118,20 @@ export async function arlocalTransport(endpoints, stats = {}) {
 
 /**
  * The Turbo transport (turbo-dev or arweave-mainnet).
- * @param {{upload:string, payment:string, gateway:string}} endpoints fixed per profile (config.mjs)
+ *
+ * On turbo-dev a request without an answer is cut off after `waitMs` and `onSilence` is told; the next attempt opens a new
+ * connection. Never on arweave-mainnet: an item that is sent again there may cost real money.
+ * @param {{upload:string, payment:string, gateway:string, permanent?:boolean}} endpoints fixed per profile (config.mjs)
  */
-export function turboTransport(endpoints, stats = {}) {
+export function turboTransport(endpoints, stats = {}, { waitMs = TURBO_WAIT, onSilence = () => {} } = {}) {
+  const answered = async (request) => {
+    try {
+      return await request(endpoints.permanent ? undefined : AbortSignal.timeout(waitMs));
+    } catch (e) {
+      if (timedOut(e)) onSilence(waitMs);
+      throw e;
+    }
+  };
   const turbo = TurboFactory.unauthenticated({
     token: 'solana',
     uploadServiceConfig: { url: endpoints.upload },
@@ -125,26 +142,27 @@ export function turboTransport(endpoints, stats = {}) {
     async has(id) {
       // Turbo's receipt status: 200 for an item it has received (pending, confirmed or finalized), 404 when
       // it does not know the id.
-      return retry(async () => {
-        const res = await fetch(`${endpoints.upload}/tx/${checkId(id)}/status`);
+      return retry(() => answered(async (signal) => {
+        const res = await fetch(`${endpoints.upload}/tx/${checkId(id)}/status`, { signal });
         if (res.status === 404) return false;
         if (!res.ok) throw httpError('turbo status', res);
         await res.arrayBuffer();
         return true;
-      }, stats);
+      }), stats);
     },
     async send({ id, raw }) {
       // The SDK sends the item as a stream and does not retry a streamed request, so failures that pass
-      // (busy, throttled, reset) are retried here with a fresh stream. Before a retry the writer asks
+      // (busy, throttled, reset, no answer) are retried here with a fresh stream. Before a retry the writer asks
       // whether Turbo got the item after all (the answer may have been lost): then it is not sent twice.
       let attempt = 0;
       return retry(async () => {
         attempt += 1;
         if (attempt > 1 && (await this.has(id))) return 0n;
-        const res = await turbo.uploadSignedDataItem({
+        const res = await answered((signal) => turbo.uploadSignedDataItem({
           dataItemStreamFactory: () => Readable.from([raw]),
           dataItemSizeFactory: () => raw.length,
-        });
+          signal,
+        }));
         if (res?.id !== id) throw new Error('data item id mismatch');
         const winc = String(res.winc ?? '0');
         if (!/^\d+$/.test(winc)) throw new Error('turbo: unreadable charge');
@@ -160,6 +178,6 @@ export function turboTransport(endpoints, stats = {}) {
 }
 
 /** The transport for a resolved endpoint set (config.mjs `endpoints`). */
-export async function transportFor(endpoints, stats = {}) {
-  return endpoints.local ? arlocalTransport(endpoints, stats) : turboTransport(endpoints, stats);
+export async function transportFor(endpoints, stats = {}, options = {}) {
+  return endpoints.local ? arlocalTransport(endpoints, stats) : turboTransport(endpoints, stats, options);
 }

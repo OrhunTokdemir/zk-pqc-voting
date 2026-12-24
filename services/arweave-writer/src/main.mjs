@@ -211,7 +211,8 @@ async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, o
   await confirmMainnet(config, { maxBytes, ownerConfirmed });
   const publisher = loadPublisher(config);
   const stats = {};
-  const transport = await transportFor(config.endpoints, stats);
+  const onSilence = (ms) => log(`no answer from Turbo within ${ms / 1000} s; asking again on a new connection`);
+  const transport = await transportFor(config.endpoints, stats, { onSilence });
   // Asked again here, not only by `estimate`: a wallet with credits or a used-up allowance stops before any upload.
   let byteLimit = null;
   if (config.profile === 'arweave-mainnet') {
