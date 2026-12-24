@@ -104,7 +104,7 @@ sayfayı kapatırsanız sayım yine sürer.
 
 <img src="screens/19-count.png" alt="Sayım sürerken: biten adımlar, yüklenen oy ispatlarının çubuğu" width="480">
 
-Sonuç açıklanınca oylamanın sayfasında **Sonucu gör**'e basın.
+Sonuç açıklanınca oylamanın sayfasında **Sonucu gör**'e basın. Bağlantı ve anket oylamanın kendi sayfasında da vardır.
 
 1. **Oyumu doğrulayıcıda denetle** bağlantısı [doğrulayıcıyı](#5-doğrulayan) kendi oy numaranızla açar. Numara sunuculara gönderilmez, ama
    tarayıcı geçmişinde kalabilir.
@@ -311,11 +311,11 @@ gerçek para olan bir hesabı kullanmayın** ve kurtarma kelimelerini hiçbir al
 
 ### 6.4 Gerçek ağlar
 
-**Tarayıcıdan (Sepolia ve turbo-dev):** önce `make setup-ui` ile deneme cüzdanlarını girin. Sözleşmeler Sepolia'da kurulu değilse bir kez
+**Tarayıcıdan (Sepolia, turbo-dev, Arweave ana ağı):** önce `make setup-ui` ile deneme cüzdanlarını girin. Sözleşmeler Sepolia'da kurulu değilse bir kez
 `make deploy-contracts ARGS="--network sepolia"` çalıştırın. Sonra `make demo`'da:
 
-1. **Kayıtlar gerçekten yazılsın mı?** altında Arweave'i (turbo-dev), Ethereum'u (Sepolia) ya da ikisini işaretleyin. Cüzdanlarınızın adresi ve
-   bakiyesi görünür. Hiçbirini işaretlemezseniz her şey bu bilgisayarda kalır ve cüzdanlar açılmaz.
+1. **Kayıtlar gerçekten yazılsın mı?** altında Arweave için deneme servisini (turbo-dev) ya da ana ağı seçin, Ethereum'un deneme ağını (Sepolia) işaretleyin.
+   Cüzdanlarınızın adresi ve bakiyesi görünür. Canlı bir ağ seçmezseniz her şey bu bilgisayarda kalır ve cüzdanlar açılmaz.
    turbo-dev seçiliyse sayfa önce onun çalışıp çalışmadığına bakar; çalışmıyorsa oylama başlamaz ve sayfa bunu söyler.
 2. İspat profilini seçip başlatın. BabyBear⁴'te birleşik ispat Sepolia'ya yazılır; BabyBear⁸'de birleşik ispat yoktur, imzalı sonuç ve N_e'lerin
    özetleri yazılır.
@@ -331,8 +331,18 @@ gerçek para olan bir hesabı kullanmayın** ve kurtarma kelimelerini hiçbir al
 
 Sepolia'ya yazılan silinemez; turbo-dev verileri yaklaşık üç gün durur. Doğrulayıcı yeni kayıtları birkaç dakika sonra görebilir.
 
+**Arweave ana ağı kalıcıdır:** yazılan hiçbir şey silinemez ve herkes okuyabilir. Seçince:
+
+- Oylama hazır adlarla kendiliğinden kurulur, sonuç Sepolia'ya yazılır, profil BabyBear⁴ olur. Siz seçmen olarak oy verebilirsiniz.
+- Yalnızca ücretsiz hak kullanılır: cüzdan başına ömür boyu 10 MiB. Sayfa kalanını ve kaç sahte seçmenin sığdığını yazar. 8 seçmen en çok yaklaşık
+  2,7 MB tutar. Turbo kredisi olan cüzdan kabul edilmez.
+- Yazmadan önce sayfa ayrıca sorar: **Evet, kalıcı olarak yaz**. Yarıda durdurursanız yüklenen kısım kalır, kullanılan hak geri gelmez.
+- Bitince rapor ve doğrulamak için gereken açık anahtar `reports/` altındaki yeni bir klasöre konur; sayfa yerini yazar.
+
+<img src="screens/demo-permanent.png" alt="Sahte oylama sayfası: Arweave ana ağı seçili, kalıcılık uyarısı, kilitli seçenekler ve kalan ücretsiz hak" width="600">
+
 - **Terminalden:** `make e2e-sepolia` ya da `make e2e-turbo-dev`. Komut maliyeti gösterir ve sorar; ölçüm raporu üretir.
-- **Ana ağ:** uçtan uca bir ana ağ seçimi bugün mümkün değildir. Yapılabilenler, maliyetleri ve durma noktaları:
+- **Ethereum ana ağı:** orada uçtan uca bir seçim bugün mümkün değildir. Yapılabilenler, maliyetleri ve durma noktaları:
   [`mainnet-runbook.md`](mainnet-runbook.md).
 - **Ayrı makinelere kurulum:** TLS, aktarıcı ile ağ geçidinin ayrı işletmecilerde olması ve öteki koşullar:
   [`SECURITY.md`, "Kurulum koşulları"](SECURITY.md#6-kurulum-koşulları). Hazır bir dağıtım paketi yoktur.
