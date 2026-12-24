@@ -3,7 +3,10 @@
 // Where signed data items go. Two transports with the same small interface:
 //
 //   has(id)        → is a data item with this id already there?
-//   send({id,raw}) → upload one signed data item; returns the credits charged (winc, a BigInt; 0n = free)
+//   send(item, on) → upload one signed data item (items.mjs) and make sure that it is there. Returns `{ id, bytes, winc }`:
+//                    the id it is stored under, the bytes sent for it, and the credits charged (a BigInt; 0n = free).
+//                    `on.before(size)` is called before every upload, `on.trouble({ kind, waitMs, again })` after one that
+//                    was not answered (`no_answer`) or was confirmed but not stored (`not_stored`)
 //   fetch(id)      → the item's data, for reading back
 //   balance(addr)  → Turbo credits of the publisher (winc), or null where there are none (ArLocal)
 //
@@ -16,18 +19,39 @@
 // Turbo (turbo-dev, arweave-mainnet): the pre-signed item is posted as is (`uploadSignedDataItem`); Turbo
 // bundles it onto Arweave (mainnet) or keeps it about three days (dev). The writer never holds a funded
 // Arweave key and never buys credits.
+//
+// What turbo-dev does now and then (measured on 2026-12-24 with curl too: docs/decisions.md, "turbo-dev'in cevapsız
+// yüklemeleri"), and what follows from it:
+// - It takes an upload and never answers, mostly the first one or two after a quiet moment; the next one goes through. So
+//   an upload is given up soon and its content sent again AT ONCE: whoever waits first is quiet again.
+// - While it still holds an unanswered copy, it signs a receipt for a second copy with the same id and stores neither. So
+//   the content goes out under a new id, and only an item that Turbo then shows counts as uploaded.
 
 import { Readable } from 'node:stream';
 import Arweave from 'arweave';
 import { Bundle, DataItem, longTo32ByteArray } from '@dha-team/arbundles';
 import { TurboFactory } from '@ardrive/turbo-sdk';
-import { httpError, retry, timedOut } from './retry.mjs';
+import { httpError, retry, sleep, timedOut } from './retry.mjs';
 
 /**
- * Longest wait for turbo-dev's answer, ms. An upload takes about a second; now and then the service takes an item and
- * never answers, and without this limit the request would block the queue for five minutes (Node's own limit).
+ * Longest wait for turbo-dev's answer to an upload, ms, one entry per try. An answer normally takes less than a second; the
+ * later tries leave time for a slow line.
  */
-const TURBO_WAIT = 30_000;
+const UPLOAD_WAITS = [8_000, 8_000, 16_000, 30_000, 30_000, 30_000];
+/** The same for a question (a small GET). It changes nothing at Turbo, so it is simply asked again. */
+const QUESTION_WAIT = 8_000;
+/** The pauses before each look whether turbo-dev has an item that it confirmed, ms. It normally shows it at once. */
+const LOOKS = [0, 1_000, 3_000];
+
+/** turbo-dev did not take an item, whatever its id: `no_answer` or `not_stored`, the fixed word for `jobs.last_error`. */
+export class UndeliveredError extends Error {
+  name = 'UndeliveredError';
+
+  constructor(kind) {
+    super(`turbo: ${kind}`);
+    this.kind = kind;
+  }
+}
 
 const ITEM_ID = /^[A-Za-z0-9_-]{43}$/;
 const checkId = (id) => {
@@ -93,7 +117,8 @@ export async function arlocalTransport(endpoints, stats = {}) {
       const data = await retry(() => graphql(endpoints.gateway, 'query($ids:[ID!]){transactions(ids:$ids){edges{node{id}}}}', { ids: [checkId(id)] }), stats);
       return data.transactions.edges.length > 0;
     },
-    async send({ id, raw }) {
+    async send({ id, raw }, { before = () => {} } = {}) {
+      before(raw.length);
       const bundle = await bundleOf([{ id, raw }]);
       await retry(async () => {
         const tx = await bundle.toTransaction({}, arweave, jwk);
@@ -107,7 +132,7 @@ export async function arlocalTransport(endpoints, stats = {}) {
         const mined = await fetch(`${endpoints.upload}/mine`);
         if (!mined.ok) throw httpError('arlocal mine', mined);
       }, stats);
-      return 0n;
+      return { id, bytes: raw.length, winc: 0n };
     },
     fetch: (id) => fetchData(endpoints.gateway, id, stats),
     async balance() {
@@ -119,55 +144,86 @@ export async function arlocalTransport(endpoints, stats = {}) {
 /**
  * The Turbo transport (turbo-dev or arweave-mainnet).
  *
- * On turbo-dev a request without an answer is cut off after `waitMs` and `onSilence` is told; the next attempt opens a new
- * connection. Never on arweave-mainnet: an item that is sent again there may cost real money.
+ * On arweave-mainnet (`permanent`) none of the above happens: no upload is cut off, nothing goes out under a second id (what
+ * is stored there stays, and uses up the free allowance), and Turbo's signed receipt counts, as it is not known how soon its
+ * status answer there shows a new item. The check at the end of a run reads everything back.
  * @param {{upload:string, payment:string, gateway:string, permanent?:boolean}} endpoints fixed per profile (config.mjs)
  */
-export function turboTransport(endpoints, stats = {}, { waitMs = TURBO_WAIT, onSilence = () => {} } = {}) {
-  const answered = async (request) => {
-    try {
-      return await request(endpoints.permanent ? undefined : AbortSignal.timeout(waitMs));
-    } catch (e) {
-      if (timedOut(e)) onSilence(waitMs);
-      throw e;
-    }
-  };
+export function turboTransport(endpoints, stats = {}, { waits = UPLOAD_WAITS, looks = LOOKS } = {}) {
   const turbo = TurboFactory.unauthenticated({
     token: 'solana',
     uploadServiceConfig: { url: endpoints.upload },
     paymentServiceConfig: { url: endpoints.payment },
   });
+
+  // Turbo's receipt status: 200 for an item it has received (pending, confirmed or finalized), 404 when it does not know
+  // the id.
+  const has = (id) => retry(async () => {
+    const signal = endpoints.permanent ? undefined : AbortSignal.timeout(QUESTION_WAIT);
+    const res = await fetch(`${endpoints.upload}/tx/${checkId(id)}/status`, { signal });
+    if (res.status === 404) return false;
+    if (!res.ok) throw httpError('turbo status', res);
+    await res.arrayBuffer();
+    return true;
+  }, stats);
+
+  /** One upload; returns the credits charged. Throws `no_answer` when none came within `waitMs`. */
+  const upload = ({ id, raw }, waitMs) => {
+    // The SDK sends the item as a stream and does not retry a streamed request, so failures that pass (busy, throttled,
+    // reset) are retried here with a fresh stream. Before a retry the writer asks whether Turbo got the item after all
+    // (the answer may have been lost): then it is not sent twice.
+    let attempt = 0;
+    return retry(async () => {
+      attempt += 1;
+      if (attempt > 1 && (await has(id))) return 0n;
+      const res = await turbo.uploadSignedDataItem({
+        dataItemStreamFactory: () => Readable.from([raw]),
+        dataItemSizeFactory: () => raw.length,
+        signal: waitMs === undefined ? undefined : AbortSignal.timeout(waitMs),
+      }).catch((e) => {
+        throw timedOut(e) ? new UndeliveredError('no_answer') : e;
+      });
+      if (res?.id !== id) throw new Error('data item id mismatch');
+      const winc = String(res.winc ?? '0');
+      if (!/^\d+$/.test(winc)) throw new Error('turbo: unreadable charge');
+      return BigInt(winc);
+    }, stats);
+  };
+
+  /** Whether an item that Turbo just confirmed is really there. */
+  const arrived = async (id) => {
+    if (endpoints.permanent) return true;
+    for (const pause of looks) {
+      if (pause) await sleep(pause);
+      if (await has(id)) return true;
+    }
+    return false;
+  };
+
   return {
     name: 'turbo',
-    async has(id) {
-      // Turbo's receipt status: 200 for an item it has received (pending, confirmed or finalized), 404 when
-      // it does not know the id.
-      return retry(() => answered(async (signal) => {
-        const res = await fetch(`${endpoints.upload}/tx/${checkId(id)}/status`, { signal });
-        if (res.status === 404) return false;
-        if (!res.ok) throw httpError('turbo status', res);
-        await res.arrayBuffer();
-        return true;
-      }), stats);
-    },
-    async send({ id, raw }) {
-      // The SDK sends the item as a stream and does not retry a streamed request, so failures that pass
-      // (busy, throttled, reset, no answer) are retried here with a fresh stream. Before a retry the writer asks
-      // whether Turbo got the item after all (the answer may have been lost): then it is not sent twice.
-      let attempt = 0;
-      return retry(async () => {
-        attempt += 1;
-        if (attempt > 1 && (await this.has(id))) return 0n;
-        const res = await answered((signal) => turbo.uploadSignedDataItem({
-          dataItemStreamFactory: () => Readable.from([raw]),
-          dataItemSizeFactory: () => raw.length,
-          signal,
-        }));
-        if (res?.id !== id) throw new Error('data item id mismatch');
-        const winc = String(res.winc ?? '0');
-        if (!/^\d+$/.test(winc)) throw new Error('turbo: unreadable charge');
-        return BigInt(winc);
-      }, stats);
+    has,
+    async send(item, { before = () => {}, trouble = () => {} } = {}) {
+      let d = item;
+      let bytes = 0;
+      let winc = 0n;
+      for (let n = 0; ; n += 1) {
+        before(d.raw.length);
+        bytes += d.raw.length;
+        const waitMs = endpoints.permanent ? undefined : waits[n];
+        let kind = 'not_stored';
+        try {
+          winc += await upload(d, waitMs);
+          if (await arrived(d.id)) return { id: d.id, bytes, winc };
+        } catch (e) {
+          if (!(e instanceof UndeliveredError)) throw e;
+          kind = e.kind;
+        }
+        const again = n + 1 < waits.length;
+        trouble({ kind, waitMs, again });
+        if (!again) throw new UndeliveredError(kind);
+        d = await item.again();
+      }
     },
     fetch: (id) => fetchData(endpoints.gateway, id, stats),
     async balance(address) {
@@ -178,6 +234,6 @@ export function turboTransport(endpoints, stats = {}, { waitMs = TURBO_WAIT, onS
 }
 
 /** The transport for a resolved endpoint set (config.mjs `endpoints`). */
-export async function transportFor(endpoints, stats = {}, options = {}) {
-  return endpoints.local ? arlocalTransport(endpoints, stats) : turboTransport(endpoints, stats, options);
+export async function transportFor(endpoints, stats = {}) {
+  return endpoints.local ? arlocalTransport(endpoints, stats) : turboTransport(endpoints, stats);
 }

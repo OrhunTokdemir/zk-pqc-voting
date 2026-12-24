@@ -298,8 +298,8 @@ gerçek para olan bir hesabı kullanmayın** ve kurtarma kelimelerini hiçbir al
 4. Ücretsiz yükleme hakkı (cüzdan başına 100 MiB) biterse sayfa ücretli yükleme için yeniden sorar. Kredi terminalde `make turbo-dev-topup` ile
    alınır.
 5. Sepolia harcama sınırına gelinirse yazım durur; panelde oylamanın **Sepolia harcaması** bölümünden izin verin.
-6. Oylama kapanınca sayfa yüklenen oy ispatlarını sayar (ör. 37/44); sayım hepsi yüklenince başlar. turbo-dev bazen cevap vermez: istek 30 saniyede
-   kesilir ve yeniden denenir, bir şey yapmanız gerekmez.
+6. Oylama kapanınca sayfa yüklenen oy ispatlarını sayar (ör. 37/44); sayım hepsi yüklenince başlar. turbo-dev bazen bir yüklemeye
+   cevap vermez: aynı içerik birkaç saniye sonra yeniden gönderilir, bir şey yapmanız gerekmez.
 
 <img src="screens/demo-networks.png" alt="Sahte oylama sayfası: deneme ağları işaretli, cüzdanların adresi ve bakiyesi" width="600">
 <img src="screens/demo-question.png" alt="Sepolia'ya yazmadan önceki onay: tahmini maliyet, cüzdan ve Evet düğmesi" width="600">

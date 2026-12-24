@@ -205,14 +205,19 @@ export function afterFailure(r) {
   return 5;
 }
 
+/** An upload that got lost at turbo-dev, as a log line (scripts/demo/run.mjs reads its first words). */
+export function troubleText({ kind, waitMs, again }) {
+  const what = kind === 'no_answer' ? `no answer from Turbo within ${waitMs / 1000} s` : 'Turbo confirmed a data item that it did not store';
+  return `${what}; ${again ? 'sending the same content at once under a new id' : 'the job is tried again'}`;
+}
+
 async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, ownerConfirmed = false, freeOnly = false }) {
   if (allowPaid && config.profile !== 'turbo-dev') throw new ConfigError('--allow-paid is for turbo-dev only');
   if (freeOnly && config.profile !== 'turbo-dev') throw new ConfigError('--free-only is for turbo-dev only');
   await confirmMainnet(config, { maxBytes, ownerConfirmed });
   const publisher = loadPublisher(config);
   const stats = {};
-  const onSilence = (ms) => log(`no answer from Turbo within ${ms / 1000} s; asking again on a new connection`);
-  const transport = await transportFor(config.endpoints, stats, { onSilence });
+  const transport = await transportFor(config.endpoints, stats);
   // Asked again here, not only by `estimate`: a wallet with credits or a used-up allowance stops before any upload.
   let byteLimit = null;
   if (config.profile === 'arweave-mainnet') {
@@ -249,7 +254,7 @@ async function run(config, { once, allowPaid, maxWinc = null, maxBytes = null, o
   let done = 0;
   const limit = new SpendLimit(maxWinc);
   if (maxWinc !== null) log(`spending limit for this run: ${maxWinc} winc (${creditsText(maxWinc)} credits)`);
-  const ctx = { profile: config.profile, publisher, transport, metrics, byteLimit };
+  const ctx = { profile: config.profile, publisher, transport, metrics, byteLimit, onTrouble: (what) => log(troubleText(what)) };
   try {
     while (!stopping) {
       const r = await processOne(pool, ctx);
