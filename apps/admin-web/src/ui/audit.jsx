@@ -12,7 +12,7 @@ import { useLive, usePanel } from './panel.jsx';
 import { Loading } from './pieces.jsx';
 
 /** One entry in words, with the few public facts it carries. */
-function What({ entry }) {
+export function What({ entry }) {
   const t = useTranslations('audit');
   const phase = useTranslations('phase');
   const jobs = useTranslations('jobs');
@@ -161,11 +161,13 @@ function Which({ id, name, go }) {
   );
 }
 
-/** One election from its draft to its last day: what happened, then what is still to come. */
-export function Timeline({ election, id, now, openAudit }) {
+/**
+ * One election from its draft to its last day: what happened, then what is still to come. `live` is its audit log as
+ * `useLive` gives it.
+ */
+export function Timeline({ election, live, now, openAudit }) {
   const t = useTranslations('audit');
   const schedule = useTranslations('schedule');
-  const live = useLive(auditPath({ election: id }));
   return (
     <>
       <h2>{t('timeline')}</h2>

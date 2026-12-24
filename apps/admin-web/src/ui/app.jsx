@@ -131,6 +131,7 @@ function Screens() {
             id={view.id}
             copy={() => go({ at: 'wizard', copy: view.id })}
             openResult={() => go({ at: 'result', id: view.id })}
+            openJobs={() => go({ at: 'jobs' })}
             openAudit={() => {
               setFilter({ election: view.id, action: '' });
               go({ at: 'audit' });

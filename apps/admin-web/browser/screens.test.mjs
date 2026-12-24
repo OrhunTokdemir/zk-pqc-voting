@@ -41,7 +41,10 @@ async function open({ locale = 'tr-TR', link = true, change } = {}) {
   // A 401, 403 or 409 answer is written to the console by the browser itself; the tests that cause one expect it.
   page.on('console', (m) => m.type() === 'error' && !/status of 40[139]|status: 40[139]/.test(m.text()) && problems.push(m.text()));
   page.on('pageerror', (e) => problems.push(String(e)));
+  // Not before the panel knows its session: a page that is closed earlier could use up the next one's link.
+  const session = page.waitForResponse((r) => r.url().endsWith('/v1/local/session'));
   await page.goto(`${fake.origin}/${link ? `#login=${TOKEN}` : ''}`);
+  await session;
 }
 beforeEach(() => open());
 
@@ -172,6 +175,90 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
   });
 }
 
+for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
+  test(`the live view follows an election from the uploads to the announcement (${locale})`, async () => {
+    await open({ locale });
+    const w = fake.world;
+    const election = w.elections.find((e) => e.manifest.election_id === IDS.counting);
+    const { publication, gates } = election;
+    const set = (notes, change = () => {}) => {
+      w.progress[IDS.counting] = notes;
+      change();
+    };
+    const row = (key) => page.locator(`.live > [data-step=${key}]`);
+    /** Waits until a row's words contain `parts`; the page asks by itself. */
+    const shows = async (key, state, ...parts) => {
+      await page.locator(`.live > .${state}[data-step=${key}]`).waitFor();
+      for (const part of parts) await row(key).getByText(part).first().waitFor();
+    };
+    const fill = (text, values) => Object.entries(values).reduce((s, [k, v]) => s.replace(new RegExp(`\\{${k}(, number)?\\}`), v), text);
+    const of = (done, total) => fill(m.live.numbers, { done, total });
+    const ago = (text) => fill(m.live.since, { duration: text });
+    const seconds = (n) => fill(m.live.seconds, { seconds: n });
+    const minutes = (min, n) => fill(m.live.minutes, { minutes: min, seconds: n });
+
+    // The voting closed a minute ago: 12 of 40 ballot proofs are uploaded, and Turbo has just fallen silent.
+    gates.result = 'not_ready';
+    publication.ballot_proofs = { total: 40, uploaded: 12 };
+    const uploads = [[3_500, 'arweave', 'uploaded', null, null, 'manifest'], [40, 'arweave', 'uploaded', 8, 40, 'ballot-proof'], [36, 'arweave', 'uploaded', 12, 40, 'ballot-proof']];
+    set([...uploads, [9, 'arweave', 'silent', null, null, 'ballot-proof']]);
+    w.jobs = [];
+    await page.getByRole('button', { name: m.app.elections, exact: true }).click();
+    await card('Sayılan oylama').click();
+    await text(fill(m.next.uploading, { done: 12, total: 40 }));
+    await shows('voting', 'done', of(7, 8));
+    await shows('proofs', 'stuck', of(12, 40), m.doing.arweave_silent, ago(seconds(9)));
+    await shows('groups', 'waiting', m.live.waiting);
+    // The newest line first, and among them, by its time, what the audit log has of this election.
+    const lines = await page.getByRole('log', { name: m.live.events }).locator('li > span').allTextContents();
+    const ballots = (done) => fill(m.happened.arweave_uploaded_of, { what: m.kind['ballot-proof'], done, total: 40 });
+    assert.deepEqual(lines.toSpliced(3, 1), [
+      fill(m.happened.arweave_silent, { what: m.kind['ballot-proof'] }), ballots(12), ballots(8), fill(m.happened.arweave_uploaded, { what: m.kind.manifest }),
+    ]);
+    assert.ok(lines[3].startsWith(m.audit.action_requeue_job), lines[3]);
+    await picture(`live-uploads-${locale}`);
+
+    // The count: three of five groups are proven after four minutes, 80 seconds each.
+    const started = [[290, 'count', 'started', 0, 9], [289, 'count', 'checking', 0, 9], [280, 'count', 'preparing', 0, 9], [240, 'count', 'proving', 0, 9]];
+    const groups = [1, 2, 3].map((n) => [240 - n * 80, 'count', 'group', n, 9]);
+    set([...uploads, ...started, ...groups], () => (publication.ballot_proofs = { total: 40, uploaded: 40 }));
+    await shows('proofs', 'done', of(40, 40));
+    await shows('groups', 'running', of(3, 5), m.doing.count_group, ago(minutes(4, 50)), fill(m.live.about, { duration: minutes(2, 40) }));
+    await shows('merge', 'waiting');
+    await picture(`live-count-${locale}`);
+
+    set([...started, ...groups, [5, 'count', 'group', 5, 9], [4, 'count', 'merging', 5, 9]]);
+    await shows('groups', 'done', of(5, 5));
+    await shows('merge', 'running', of(0, 4), m.doing.count_merging, ago(seconds(4)));
+
+    // Signed, and on its way to Ethereum; then it stops for good and leads to the failed jobs.
+    const sending = [[30, 'ethereum', 'started', 0, 19], [18, 'ethereum', 'transaction', 1, 19], [6, 'ethereum', 'transaction', 2, 19]];
+    set(sending, () => (gates.result = 'signed'));
+    await shows('result', 'done');
+    await shows('ethereum', 'running', of(2, 19), m.doing.ethereum_transaction, ago(seconds(30)), fill(m.live.about, { duration: minutes(3, 18) }));
+    await shows('files', 'waiting');
+    await picture(`live-ethereum-${locale}`);
+    set([...sending, [2, 'ethereum', 'failed']], () => (w.jobs = [{ id: 43, kind: 'chain_write', election_id: IDS.counting, attempts: 5, last_error: 'chain_write' }]));
+    await shows('ethereum', 'failed', m.doing.ethereum_failed);
+    assert.ok(!(await row('ethereum').innerText()).includes(fill(m.live.about, { duration: '' }).trim().split(' ')[0]), 'nothing is estimated for what stands still');
+    await picture(`live-failed-${locale}`);
+    await row('ethereum').getByRole('button', { name: m.live.open_jobs }).click();
+    await heading(m.jobs.title);
+    await page.goBack();
+
+    // Everything is published and the result announced: every step is done, and nobody has to ask every second.
+    w.jobs = [];
+    set([...sending, [1, 'ethereum', 'finished']], () => {
+      election.phase = 'final';
+      publication.on_ethereum = true;
+      publication.layer_proofs = { total: 9, uploaded: 9 };
+    });
+    await shows('final', 'done');
+    assert.deepEqual(await page.locator('.live > li').evaluateAll((all) => [...new Set(all.map((li) => li.className))]), ['done']);
+    clean();
+  });
+}
+
 test('a name from outside is text, never markup', async () => {
   await card('Taslak oylama').click();
   await text('Ayşe <b>Deneme</b>');
@@ -216,27 +303,43 @@ test('the panel refreshes by itself in the background, and not in a hidden tab',
   await openElection('Süren oylama');
   const voted = page.getByRole('row', { name: tr.turnout.voted }).locator('td').first();
   await voted.getByText('6', { exact: true }).waitFor();
-  const path = `/v1/admin/elections/${IDS.voting}`;
-  assert.deepEqual(sent(path).map((r) => r.background), [false]);
+  /** The questions about an election and about what the services do with it: whether each came by itself. */
+  const asked = (id, tail) => sent(`/v1/admin/elections/${id}`).filter((r) => r.path === `/v1/admin/elections/${id}${tail}`).map((r) => r.background);
+  const both = (id) => [asked(id, ''), asked(id, '/progress')];
+  /** Waits until both were asked `times` times; the page's own clock stands still meanwhile. */
+  const until = async (id, times) => {
+    for (const end = Date.now() + 5_000; both(id).some((all) => all.length < times) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(both(id).map((all) => all.length), [times, times]);
+  };
+  await until(IDS.voting, 1);
+  assert.deepEqual(both(IDS.voting), [[false], [false]]);
   fake.world.elections[1].ballots.accepted = 7;
   fake.world.keyUntil = null;
   await context.clock.runFor(5_500);
   await voted.getByText('7', { exact: true }).waitFor();
   await text(tr.app.key_locked);
-  assert.deepEqual(sent(path).map((r) => r.background), [false, true]);
+  await until(IDS.voting, 2);
+  assert.deepEqual(both(IDS.voting), [[false, true], [false, true]]);
 
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-  });
-  await context.clock.runFor(30_000);
-  assert.equal(sent(path).length, 2);
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  const visibility = (value) => page.evaluate((v) => {
+    Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await page.waitForFunction(() => true);
-  for (const end = Date.now() + 5_000; sent(path).length < 3 && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
-  assert.equal(sent(path).length, 3);
+  }, value);
+  await visibility('hidden');
+  await context.clock.runFor(30_000);
+  await until(IDS.voting, 2);
+  await visibility('visible');
+  await until(IDS.voting, 3);
+
+  // While its votes are counted, an election is asked about every two seconds.
+  await page.goBack();
+  await card('Sayılan oylama').click();
+  await page.locator('.live').waitFor();
+  await until(IDS.counting, 1);
+  for (const times of [2, 3, 4]) {
+    await context.clock.runFor(2_000);
+    await until(IDS.counting, times);
+  }
 });
 
 test('the wizard names mistakes, makes a picture small, and creates a draft that can be signed', async () => {

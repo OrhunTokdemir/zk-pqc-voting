@@ -33,7 +33,7 @@ export const rejected = (counts) => Object.values(counts.rejected).reduce((sum, 
 
 /**
  * What happens next with an election, as the first line of its screen: `key` names the sentence, `at` is when
- * it ends (Unix seconds) and `sign` the signature that is needed now.
+ * it ends (Unix seconds), `sign` the signature that is needed now and `numbers` are the values in the sentence.
  */
 export function nextStep(election, now) {
   const { phase, gates } = election;
@@ -49,6 +49,9 @@ export function nextStep(election, now) {
     return part === 'running' ? { key: 'preparation', at: schedule.preparation_end } : { key: 'tree' };
   }
   if (phase === 'voting') return { key: 'voting', at: schedule.voting_end };
+  // The count starts when every ballot proof is on Arweave (services/aggregator).
+  const { uploaded: done, total } = election.publication.ballot_proofs;
+  if (phase === 'counting' && done < total) return { key: 'uploading', numbers: { done, total } };
   // Signed, and not final until it is on Ethereum and Arweave.
   return { key: phase === 'counting' && gates.result === 'signed' ? 'publishing' : phase };
 }

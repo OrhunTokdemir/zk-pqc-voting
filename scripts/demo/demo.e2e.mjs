@@ -146,6 +146,16 @@ test('one person sets up, signs and votes in a mock election, with buttons only'
   const expected = ['create_draft', 'publish_election', 'voting_tree_frozen', 'sign_voting_root', 'sign_result'].map((a) => admin.audit[`action_${a}`]);
   assert.deepEqual(done.filter((s) => expected.includes(s)), expected);
   assert.equal(await panel.locator('.timeline .planned').count(), 0);
+  // The live view: every step is done, and the notes that the services really wrote tell how it got there.
+  await panel.locator('.events').getByText(admin.happened.ethereum_finished, { exact: true }).waitFor({ timeout: MINUTE });
+  const shown = await panel.locator('.live > li').evaluateAll((list) => list.map((li) => [li.dataset.step, li.className]));
+  assert.deepEqual(shown.filter(([, state]) => state !== 'done'), []);
+  assert.ok(shown.some(([step]) => step === 'groups'), 'the count is shown by its groups');
+  const events = await panel.locator('.events li > span').allTextContents();
+  const uploads = admin.happened.arweave_uploaded_of.replace('{what}', admin.kind['ballot-proof']).replace('{done, number}', all).replace('{total, number}', all);
+  for (const text of [uploads, ...['count_started', 'count_finished', 'ethereum_started'].map((note) => admin.happened[note])]) {
+    assert.ok(events.includes(text), `the events lack "${text}"`);
+  }
   await picture(panel, 'timeline');
   // The signed result as two files.
   await button(admin.election.open_result).click();

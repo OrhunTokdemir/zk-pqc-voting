@@ -135,7 +135,8 @@ test('the five dates follow from a start and three lengths', () => {
 
 test('the next step says who has to act, and until when', () => {
   const schedule = { registration_cutoff: 1_000, preparation_start: 1_500, preparation_end: 2_000, voting_start: 3_000, voting_end: 4_000 };
-  const step = (phase, now, gates = {}, early = null) => nextStep({ phase, schedule, preparation_end: early, gates: { voting_root: 'not_ready', result: 'not_ready', ...gates } }, now);
+  const step = (phase, now, gates = {}, early = null, uploaded = 40) =>
+    nextStep({ phase, schedule, preparation_end: early, gates: { voting_root: 'not_ready', result: 'not_ready', ...gates }, publication: { ballot_proofs: { uploaded, total: 40 } } }, now);
   assert.deepEqual(step('registration', 0), { key: 'registration', at: 1_000 });
   assert.deepEqual(step('preparation', 1_200), { key: 'before_preparation', at: 1_500 });
   assert.deepEqual(step('preparation', 1_600), { key: 'preparation', at: 2_000 });
@@ -144,6 +145,8 @@ test('the next step says who has to act, and until when', () => {
   assert.deepEqual(step('preparation', 2_100, { voting_root: 'waiting' }), { key: 'sign_voting-root', sign: 'voting-root', at: 3_000 });
   assert.deepEqual(step('preparation', 2_200, { voting_root: 'signed' }), { key: 'before_voting', at: 3_000 });
   assert.deepEqual(step('voting', 3_100, { voting_root: 'signed' }), { key: 'voting', at: 4_000 });
+  // Until the last ballot proof is on Arweave nothing is counted.
+  assert.deepEqual(step('counting', 4_010, { voting_root: 'signed' }, null, 39), { key: 'uploading', numbers: { done: 39, total: 40 } });
   assert.deepEqual(step('counting', 4_100, { voting_root: 'signed' }), { key: 'counting' });
   assert.deepEqual(step('counting', 4_200, { voting_root: 'signed', result: 'waiting' }), { key: 'sign_result', sign: 'result' });
   assert.deepEqual(step('counting', 4_300, { voting_root: 'signed', result: 'signed' }), { key: 'publishing' });
