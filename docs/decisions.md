@@ -3295,3 +3295,20 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   bilinmiyor; koşunun sonundaki denetim her şeyi geri okur.
 - **Bilinen sınırlar:** cevapsız bir kopya sonradan saklanırsa turbo-dev'de aynı içerik iki kez durur (yaklaşık üç gün) ve yüklenen baytlara ikisi de yazılır. Ücretli
   yüklemenin cevabı gelmezse ücreti harcama sınırına yazılmaz (test kredisi).
+
+### Panelde canlı izleme — karar ve teknik (kullanıcı, 2026-12-24)
+- **Soru:** oylama kapandıktan sonra (yükleme, birleştirme, Ethereum yazımı) panel dakikalarca hiçbir şey göstermiyordu. Seçenekler: adımlar ve olay
+  akışı · servislerin ham günlükleri · yalnızca ilerleme çubukları. **Karar:** adımlar ve olay akışı.
+- **Oylamanın sayfasında iki bölüm:** kayıttan ilana kadar bütün adımlar (durumu, "n / toplam" çubuğu, geçen süre, varsa kalan süre tahmini) ve altında
+  saatli olaylar (servislerin notları ile denetim kaydı birlikte). Kapanıştan ilana kadar 2 saniyede bir yenilenir, öteki zamanlarda 5 saniyede bir.
+- **Durum notlardan gelmez:** bir adımın bitip bitmediği oylamanın kendi kaydından ve başarısız işler listesinden okunur; notlar yalnızca süren adımın nerede
+  olduğunu ekler. Yazılamayan bir not kaybolur, ne işi durdurur ne yanlış durum gösterir.
+- **Notlar yeni bir tabloda** (`progress`, göç 0011): sabit sözcükler ve toplamlar. Birleştirici ve yazıcı işin açık veritabanı işleminden değil, ayrı bir
+  bağlantıdan yazar; yoksa not ancak iş bitince görünürdü. Hiçbir servis bu tabloyu okuyup karar vermez.
+- **Gizlilik:** yönetim tabloları dışında zaman tutan ilk tablodur. İçinde seçmenin yaptığı hiçbir şey yoktur: notlar bütün oylamanın işidir, oy ispatları
+  kapanıştan sonra ve N_e sırasıyla yüklenir ve yalnızca "n / toplam" yazılır. Yükleme zamanları Arweave'de zaten açıktır.
+- **Kalan süre** o ana kadar biten parçaların ortalamasından bulunur. İlk parça bitmeden, sıradaki parça ortalamayı aşınca ve bir deneme yarıda kalınca gösterilmez.
+- **Seçilmeyenler:** ham günlükler (içlerinde ne olacağı sınırlanamaz) · sürekli açık bağlantı (SSE, WebSocket; panelin yerel sunucusuna yeni bir yol gerekir,
+  2 saniyelik soru yetiyor) · Prometheus metrikleri (oylamayı ayırmaz, geçmişi yalnızca Prometheus açıksa vardır).
+- **Sınırlar:** 2026-12-24'ten önceki oylamaların notu yoktur, adımları yine doğru görünür. Notlar silinmez; panel son 200'ünü gösterir.
+- **Sonraki PR:** seçmen sayfasına da adımlar ve sayım sırasında ilerleme (kullanıcının isteği, 2026-12-24).

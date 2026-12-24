@@ -375,6 +375,11 @@ Uçtan uca test kendi `e2e` şemasını sıfırlar; geliştirme verisi (`public`
 kapalıdır. Şema adı SQL'e yapıştırıldığı için tırnak, büyük harf ve ayırıcı reddedilir. *İş:* Rust.
 *Karar:* Faz 8, "e2e ayarları".
 
+### `crates/db/src/progress.rs`
+**Özet:** Canlı izlemenin notları: çok parçalı bir adım en çok 40 not üretiyor ve sonuncusu hep var; sözcükler birbirinden farklı ve veritabanı kuralına uygun.
+
+*İş:* Rust. *Karar:* "Panelde canlı izleme".
+
 ### `crates/db/src/queue.rs`
 **Özet:** İş kuyruğu hata türleri düz sözcük; tür adları gidip dönüyor.
 
@@ -393,10 +398,15 @@ Oylama servisleri e-Devlet'in kimlik ↔ K tablosunu hiçbir koşulda okuyamamal
 *Karar:* Faz 3, "Teknik kararlar".
 
 ### `crates/db/tests/migrations.rs`
-**Özet:** Göçler uygulanıyor ve ikinci kez çalışınca bir şey değişmiyor; IP sütunu yok; zaman damgası yalnızca yönetim tablolarında; eski biçimli bildirge varsa göç duruyor.
+**Özet:** Göçler uygulanıyor ve ikinci kez çalışınca bir şey değişmiyor; IP sütunu yok; zaman damgası yalnızca yönetim tablolarında ve canlı izlemenin notlarında; eski biçimli bildirge varsa göç duruyor.
 
 Oy işlemede zaman damgası yoktur (gizlilik); bunu şema düzeyinde testle sabitler. *İş:* PostgreSQL.
 *Karar:* "Önceden alınmış kararlar" (oy işleme).
+
+### `crates/db/tests/progress.rs`
+**Özet:** Canlı izlemenin notları verildikleri sırayla yazılıyor ve yeniden eskiye, yalnızca kendi oylaması için okunuyor; yazılamayan not işi durdurmuyor; tablo sabit sözcük ve toplamdan başkasını kabul etmiyor.
+
+Tablo zaman tuttuğu için bir oyu ya da seçmeni anlatabilecek bir değer giremez. *İş:* PostgreSQL. *Karar:* "Panelde canlı izleme".
 
 ### `crates/db/tests/queue.rs`
 **Özet:** İş kuyruğu: eşzamanlı işçiler her işi tam bir kez alıyor, çöken işçi iş kaybettirmiyor, NOTIFY ile uyanma, başarısızlık sayacı; yönetimin geri koyduğu iş sıfırdan sayılıyor ve bekleyen işçiyi uyandırıyor.
@@ -709,7 +719,7 @@ panel grup boyutu seçemez. Sözleşme ya da hesap bilinmiyorsa neyin eksik oldu
 yayımlamaz. *İş:* PostgreSQL. *Karar:* Faz 10, "Yönetim API'si"; Faz 11b, "Cihaz, panel cevapları, devtool ve uçtan uca".
 
 ### `services/admin-api/tests/elections.rs`
-**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor; oylama raporu kaydedilen işlemleri, yüklemeleri ve toplamlarını veriyor, içinde N_e yok; Sepolia harcama onayı yalnızca ekranda görülen sınır için ve bir kez geçerli, denetim kaydına yazılıyor.
+**Özet:** Geçitler yönetimin imzasını bekliyor; aday başına sayım ve sonuç klasörü kapanıştan önce 403; BabyBear⁸ oylamasının uygunluk kökü ve imzalı sonucu geniş haliyle okunuyor; başarısız iş bir kez kuyruğa dönüyor; denetim kaydı sayfa sayfa, oylamaya ve eyleme göre okunuyor; oylama raporu kaydedilen işlemleri, yüklemeleri ve toplamlarını veriyor, içinde N_e yok; Sepolia harcama onayı yalnızca ekranda görülen sınır için ve bir kez geçerli, denetim kaydına yazılıyor; canlı izlemenin notları yeniden eskiye okunuyor, bilinmeyen oylama 404.
 
 Canlı durum yalnızca toplamları söyler: N_e, oy satırının numarası ve oy hiçbir yanıtta yoktur. Sonuç
 dosyaları listeyle eşleştirilir; `..` ve kodlanmış yol ayırıcıları klasörün dışına çıkmaz. *İş:* PostgreSQL.
@@ -783,8 +793,13 @@ Gerçek ağa ve krediye dokunmaz. Yeniden denemeden önce Turbo'nun öğeyi alm�
 kimlikle gönderilmez; URL ya da kimlik içindeki rakamlar durum kodu sayılmaz. *İş:* Node. *Karar:* Faz 8, S8.1; Faz 15, "Arweave ana ağı koşusu";
 "turbo-dev'in cevapsız yüklemeleri".
 
+### `services/arweave-writer/test/progress.test.mjs`
+**Özet:** Yazıcının canlı izleme notları: çok sayıdaki oy ispatından ilki, yaklaşık her onuncusu ve sonuncusu yazılıyor; art arda cevapsız kalan yüklemeler tek not; aksaklıktan sonraki ilk yükleme hep yazılıyor; yazılamayan not kayboluyor ve hiçbir şeyi durdurmuyor.
+
+Sözcükler Rust'taki listeyle (`crates/db/src/progress.rs`) karşılaştırılır. *İş:* Node. *Karar:* "Panelde canlı izleme".
+
 ### `services/arweave-writer/test/arlocal.integration.test.mjs`
-**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bayt sınırına sığmayan iş kuyruğa değişmeden dönüyor; bozuk yük ve yanlış yayıncı reddediliyor.
+**Özet:** PostgreSQL ve ArLocal ile: öğe parçalanıp yükleniyor ve bayt bayt aynı geri okunuyor; aynı iş iki kez ya da çökmeden sonra çalışınca tek yükleme; ara katman ispatları yerleriyle bulunuyor; bayt sınırına sığmayan iş kuyruğa değişmeden dönüyor; bozuk yük ve yanlış yayıncı reddediliyor; panel yüklemeleri, süren bir sessizliği ve başarısızlığı görüyor, notlarda hiçbir oy yok.
 
 Öğe owner ve etiketlerle GraphQL'den bulunur; yüklenen oy ispatının oyu `stored` olur. Saklanan yükte çevrilen
 bit hiçbir şey gönderilmeden `payload_digest` ile reddedilir; beş denemeden sonra iş `failed` olur. Koşudan önceki bakış
@@ -878,7 +893,7 @@ Yarıda kalan bir yazım eski klasörü bozmamalı; zincire tek bir son ispat gi
 "Birleştirici döngüsü".
 
 ### `services/aggregator/tests/worker.rs`
-**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor, paket ve iki grubun ispatı Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve ana ağ reddediliyor; Sepolia (yerel zincir) yazımı sınırda durup sahibinin onayını bekliyor, onaydan sonra sürüyor; yanıt vermeyen düğüm sınırı değiştirmeden yeniden deneniyor; bir BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor, ispatı tutmayan oy sayımı durduruyor, listeyle uyuşmayan imzalı sonuç zincire gitmiyor, ispatsız paket ve SHA-256(N_e) kaydı Anvil'e yazılıp geri okunuyor.
+**Özet:** 8 sahte seçmenin gerçek oy ispatları iki grup ve bir birleştirmeyle ispatlanıyor, klasör verifier-cli ile doğrulanıyor, imzalı sonuç Anvil'e yazılıp bayt bayt geri okunuyor, paket ve iki grubun ispatı Arweave kuyruğuna giriyor; her iş tekrarlanınca bir şey değişmiyor; hiç oy kullanılmamış oylamanın ispatsız sıfır sonucu da imzalanıp zincire yazılıyor; yanlış aşama, Arweave'e yüklenmemiş oy, boş listeyle uyuşmayan sıfır oy, imzasız sonuç ve ana ağ reddediliyor; Sepolia (yerel zincir) yazımı sınırda durup sahibinin onayını bekliyor, onaydan sonra sürüyor; yanıt vermeyen düğüm sınırı değiştirmeden yeniden deneniyor; bir BabyBear⁸ oylaması her oy ispatı tek tek doğrulanarak sayılıyor, ispatı tutmayan oy sayımı durduruyor, listeyle uyuşmayan imzalı sonuç zincire gitmiyor, ispatsız paket ve SHA-256(N_e) kaydı Anvil'e yazılıp geri okunuyor; sayımın ve Ethereum yazımının notları iş sürerken dışarıdan görülüyor.
 
 Testler ve ölçümler sahte seçmenlerle yapılır; yalnızca Anvil'in açık test anahtarları ve sabit test
 tohumları (seed) kullanılır. Birleştirici yazdığı hesabın adresini yönetim API'si için bildirir. Loglarda hiçbir N_e görünmez. Sıfır oyda N_e kaydı zincire yazılmaz
@@ -1269,6 +1284,12 @@ Sınırlar Rust kaynağından okunur: orada değişen bir sınır testi düşür
 
 Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *İş:* Node. *Karar:* Faz 10, "Panelin ek özellikleri".
 
+### `apps/admin-web/test/live.test.mjs`
+**Özet:** Canlı izlemenin adımları: kapanıştan önce takvimden, sonra yüklemelerden, gruplardan ve işlemlerden okunuyor; kalan süre tahmini beklerken büyümüyor; cevapsız servis, harcama sınırı ve başarısız iş kendi adımında görünüyor; olaylar denetim kaydıyla saat sırasında birleşiyor.
+
+Servislerin yazabileceği her notun iki dilde metni vardır; sözcükler Rust ve yazıcı kaynağından okunur. *İş:* Node.
+*Karar:* "Panelde canlı izleme".
+
 ### `apps/admin-web/test/files.test.mjs`
 **Özet:** İndirilen tabloda hiçbir aday adı formül olarak çalışmıyor; imzalı sonuç servislerin kullandığı biçimde; kopyalanan oylama tarihler dışında her şeyi, ispat profili dahil, getiriyor.
 
@@ -1285,7 +1306,7 @@ Listenin sınırı ve denetim eylemlerinin adları Rust kaynağından okunur. *�
 *İş:* Node.
 
 ### `apps/admin-web/browser/screens.test.mjs`
-**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor; oylama raporu raporlar listesinden açılıyor; imzadan önce her resmin yanında adayın adı var; geliştirme anahtarıyla yeni oylama "Hızlı deneme" takvimiyle başlıyor.
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor; oylama raporu raporlar listesinden açılıyor; imzadan önce her resmin yanında adayın adı var; geliştirme anahtarıyla yeni oylama "Hızlı deneme" takvimiyle başlıyor; canlı izleme bir oylamayı yüklemelerden ilana kadar iki dilde izliyor ve kapanıştan sonra 2 saniyede bir yenileniyor.
 
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim
@@ -1333,8 +1354,8 @@ seçmenin indirdiği dosyadır. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e
 ### `scripts/demo/demo.e2e.mjs`
 **Özet:** `make e2e-admin`: bir kişi, gerçek servislerdeki bütün bir oylamayı yalnızca butonlarla kuruyor, imzalıyor ve aynı oylamada oy veriyor.
 
-Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonra panelde zaman çizelgesi, indirilen
-sonuç dosyaları ve kopyalama gerçek verilerle denetlenir. Sonda devtool'un bütün denetimleri (hile
+Sahte oylama sayfasından başlar; panel ve seçmen uygulaması oradaki bağlantılarla açılır. Sonra panelde zaman çizelgesi, canlı
+izleme (bütün adımlar bitmiş, servislerin gerçek notları listede), indirilen sonuç dosyaları ve kopyalama gerçek verilerle denetlenir. Sonda devtool'un bütün denetimleri (hile
 denemelerinin reddi, sayım, zincir, Arweave) sayfada yeşil olmalıdır. İmza uyarılarının çıkıp kaybolduğu ve bütün oy
 ispatlarının yüklendiği de sayfadan okunur. En sonda sayfanın "Doğrulayıcı" düğmesi oylamayı,
 seçmen uygulamasındaki doğrulama bağlantısı da seçmenin kendi oyunu doğrulayıcı sayfasında gösterir. Takvim bir test
