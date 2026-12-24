@@ -176,7 +176,8 @@ Dört ayrım sistemin temelidir:
 **Açık kalan bağ (L5).** Açık veriler aktarıcıdan geçmez; onları sunan servis indirenin IP adresini görür. Uygulama açılınca oylama listesi,
 oylama açılınca aday resimleri, **oydan hemen önce de oylama ağacı** oylama sunucusundan doğrudan indirilir. Ağaç isteği, aynı N_e'yi
 taşıyan iki aktarıcı isteğinin (önceki oyu sorma ve oyu gönderme) arasındadır. Kötü niyetli bir oylama sunucusu, o sırada az kişi oy
-veriyorsa, IP adresini zamana bakarak oyla eşleştirebilir. Rastgele bekleme (0–10 s) bunu zorlaştırır, kaldırmaz. e-Devlet'te uygunluk ağacı
+veriyorsa, IP adresini zamana bakarak oyla eşleştirebilir. Rastgele bekleme (0–10 s) bunu zorlaştırır, kaldırmaz. Açık duran sayfa sayım sırasında ve
+takvimin bir saati geçince listeyi ve yayın durumunu kendiliğinden de sorar; oylama sürerken sormaz. e-Devlet'te uygunluk ağacı
 ile izin isteği arasında aynı bağ vardır (IP ↔ C_e). Bu, bilinen sınır olarak bırakıldı.
 
 Bir sınır daha: oylama tarafındaki beş servis veritabanına aynı rolle bağlanır (L20); biri ele geçirilirse ötekilerin verisi de açıktır.

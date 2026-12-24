@@ -144,6 +144,43 @@ progress[value] { appearance: none; display: block; height: 0.65rem; border: 0; 
 progress[value]::-webkit-progress-bar { background: var(--line); }
 progress[value]::-webkit-progress-value { background: var(--link); }
 progress[value]::-moz-progress-bar { background: var(--link); }
+/* Steps one after the other, a row each, with a mark for its state: the voter's way through an election, the parts of
+   what the device is doing, and the panel's live view. The words say everything that a mark or a colour says. */
+.stages { list-style: none; margin: 0.75rem 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; }
+.stages > li { display: flex; gap: 0.9rem; padding: 0.55rem 1rem; }
+.stages > li + li { border-top: 1px solid var(--line); }
+.stages > li > div { flex: 1; min-width: 0; }
+.stages .name { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.stages .numbers { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stages small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stages .done strong, .stages .waiting strong, .stages .missed strong { font-weight: 400; }
+.stages .waiting strong, .stages .missed strong { color: var(--muted); }
+.stages .running, .stages .yours, .stages .stuck, .stages .failed { padding-block: 0.8rem; }
+.stages .running small, .stages .yours small, .stages .stuck small, .stages .failed small { margin-top: 0.35rem; color: var(--text); }
+.stages .yours, .stages .stuck { background: var(--warning-bg); }
+.stages .failed { background: var(--danger-bg); }
+.stages > li::before { content: ''; flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; font: 700 0.95rem/1.5rem system-ui, sans-serif; text-align: center; }
+.stages .waiting::before { border: 2px dashed var(--edge); }
+.stages .done::before { content: '✓'; content: '✓' / ''; background: var(--success); color: var(--success-bg); }
+.stages .yours::before { content: '!'; content: '!' / ''; background: var(--warning); color: var(--on-warning); }
+.stages .failed::before { content: '✕'; content: '✕' / ''; background: var(--danger); color: var(--danger-bg); }
+.stages .missed::before { content: '–'; content: '–' / ''; background: var(--muted); color: var(--panel); }
+/* A ring that turns while something goes on; whoever wants no motion sees it standing still. */
+.stages .running::before, .stages .stuck::before { border: 3px solid var(--line); border-top-color: var(--link); animation: turn 1.2s linear infinite; }
+.stages .stuck::before { border-top-color: var(--text); }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .stages > li::before { animation: none; } }
+/* The voter's own way: the state stands at the end of the step's line, its times below. */
+.way .name > span { color: var(--muted); }
+.way .yours .name > span { color: var(--text); font-weight: 600; }
+.way progress { margin-top: 0.5rem; }
+/* Words for a screen reader where a mark says it to everybody else. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The parts of a running operation are lighter: they are over in seconds. */
+.parts > li, .parts .running { padding-block: 0.4rem; }
+.parts > li + li { border-top: 0; }
+.parts .name { flex-wrap: nowrap; }
+.parts .waiting { color: var(--muted); }
 dl > div { display: grid; grid-template-columns: minmax(9rem, 1fr) 2fr; gap: 0.25rem 1rem; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
 dt { color: var(--muted); }
 dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

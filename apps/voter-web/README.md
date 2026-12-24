@@ -41,7 +41,7 @@ dosyalarla** göndermeli, erişim günlüğü tutmamalıdır.
 
 | Klasör | İçerik |
 |---|---|
-| `src/core` | worker: adımların sırası, ağ kuralları, şifreli depo (kriptografi burada değil, `crates/wasm`'dadır) |
+| `src/core` | worker: adımların sırası, ağ kuralları, şifreli depo (kriptografi burada değil, `crates/wasm`'dadır); ekranlar için oylamanın adımları ve sayfanın ne zaman kendiliğinden soracağı (`journey.mjs`) |
 | `src/ui`, `app`, `messages` | ekranlar ve metinler |
 | `scripts` | çekirdeğin ve ayarların yerleştirilmesi, güvenlik başlıkları, yerel sunucu |
 | `test` | Node testleri |

@@ -3312,3 +3312,23 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
   2 saniyelik soru yetiyor) · Prometheus metrikleri (oylamayı ayırmaz, geçmişi yalnızca Prometheus açıksa vardır).
 - **Sınırlar:** 2026-12-24'ten önceki oylamaların notu yoktur, adımları yine doğru görünür. Notlar silinmez; panel son 200'ünü gösterir.
 - **Sonraki PR:** seçmen sayfasına da adımlar ve sayım sırasında ilerleme (kullanıcının isteği, 2026-12-24).
+- **Düzeltme (PR #69): imza penceresi düğmeden ayrıldı.** Pencere, onu açan düğmenin parçasıydı. İmza ulaşınca yenilenen sayfada düğmeye gerek
+  kalmıyor, pencere de onunla birlikte, "İmzalandı" yazısı okunmadan kapanıyordu. Kusur eskiydi; 2 saniyelik yenileme onu sıklaştırdı ve #68
+  birleşince `main`'in tarayıcı testi düştü. Pencere artık ekrana bağlıdır ve kişi kapatana kadar durur.
+
+### Seçmen sayfasında adımlar ve kendini yenileme — karar ve teknik (kullanıcı, 2026-12-24)
+- **İstek:** seçmen sayfasında da daha çok ilerleme göstergesi. Sayfa sayım boyunca yalnızca "oylar sayılıyor" diyordu ve ancak **Yenile**'ye basınca
+  değişiyordu.
+- **Oylamanın sayfasında beş adım** (takvim listesinin yerine): kayıt, hazırlık, oy verme, sayım, sonuç; saatleri ve bu cihazın her birinde ne yaptığıyla.
+  Süren işlem bölümlerini ve her bölümün kaç saniye sürdüğünü gösterir. Sayımda oylamanın ne kadar önce kapandığı, yüklenen oy ispatları
+  ("n / toplam") ve sıradaki iş görünür. Oylama saatinde açılmazsa bunu da yazar.
+- **Sunucuya yeni uç eklenmedi:** sayılar zaten açık olan `GET …/publication` cevabından gelir. Panelin gördüğü "kaç oy grubu ispatlandı" bilgisi
+  herkese açık değildir, seçmene gösterilmez.
+- **Yeni davranış: sayfa sunucuya kendiliğinden soruyor.** Sayım sürerken, bir de takvimin bir saati geçip sunucu yeni aşamaya geçene kadar; 10–15 saniyede
+  bir. Cevap gelmezse aralık her seferinde iki katına çıkar (en çok 160 s).
+- **Gizlilik kuralı:** açık verileri sunan sunucu kimin, ne zaman sorduğunu görür (L5). Bu yüzden ne zaman sorulacağını yalnızca herkesin bildiği şey
+  belirler: aşama ve takvim. Cihazın yaptığı hiçbir şey bunu değiştirmez. İlk taslak cihaz bir şey gönderirken susuyordu; vazgeçildi, çünkü tam o
+  andaki suskunluk gönderme anını gösterirdi. Bir oylama sürerken o oylama için hiçbir şey sorulmaz.
+- **Kilit aynı:** sayfanın kendi soruları cihazı açık tutmaz; 10 dakika dokunulmayan cihaz yine kilitlenir.
+- **Seçilmeyenler:** sonucun imzalanıp imzalanmadığını sormak (imza gelene kadar her soru reddedilen bir istektir) · herkese açık bir ilerleme ucu
+  (yeni API; istenirse ayrı karar) · sürekli açık bağlantı (SSE, WebSocket).

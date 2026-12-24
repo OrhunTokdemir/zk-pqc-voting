@@ -47,5 +47,11 @@ export function createSession({ connect, onLock = () => {}, idleMs = IDLE_MS }) 
     }
   }
 
-  return Object.freeze({ call, lock, touch });
+  /**
+   * A question that the page asks by itself, without the voter. It is no use of the device: it does not keep it
+   * unlocked, and the lock does not wait for it.
+   */
+  const ask = (op, ...args) => client.call(op, args);
+
+  return Object.freeze({ call, ask, lock, touch });
 }

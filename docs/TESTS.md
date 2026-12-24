@@ -1228,7 +1228,7 @@ WASM çekirdeğinin yerine yalnızca adımları tutan bir taklit kullanılır; s
 sonraki artan bekleme ve aynı anda ikinci işlemin reddi de denetlenir. *İş:* Node.
 
 ### `apps/voter-web/test/session.test.mjs`
-**Özet:** Oturumu kapatmak worker'ı bitiriyor; boşta kalınca kendiliğinden kapanıyor, süren bir işlem varken kapanmıyor.
+**Özet:** Oturumu kapatmak worker'ı bitiriyor; boşta kalınca kendiliğinden kapanıyor, süren bir işlem varken kapanmıyor; sayfanın kendi soruları kilidi geciktirmiyor.
 
 *İş:* Node.
 
@@ -1242,6 +1242,13 @@ hesaplanır (satır içi betikler SHA-256 ile, bağlantılar yalnızca dört ser
 **Özet:** Oylama listesinin başlıkları ve sıradaki tarih takvime uyuyor: hazırlık başlamadan "Açık" altında görünmüyor.
 
 Sunucu kayıt kesiminden sonra evreye "hazırlık" der, hazırlık ise daha geç başlayabilir. Panel de aynı modülü kullanır. *İş:* Node.
+
+### `apps/voter-web/test/journey.test.mjs`
+**Özet:** Oylamanın adımları aşamaya, takvime ve cihazın yaptıklarına uyuyor; sayfa kendiliğinden yalnızca sayımda ve takvimin bir saati geçince soruyor, oylama sürerken hiç; ne zaman soracağını cihazın yaptıkları değiştirmiyor.
+
+Son kural bütün aşamalarda ve cihazın bütün durumlarında denenir: susmak ya da sormaya başlamak sunucuya oyun ne zaman gönderildiğini
+gösterebilirdi. Cevapsız kalan soruda aralığın iki katına çıktığı, süren bir işlemin bölümleri ve süreleri de denetlenir. *İş:* Node.
+*Karar:* "Seçmen sayfasında adımlar ve kendini yenileme".
 
 ### `apps/voter-web/browser/core.test.mjs`
 **Özet:** Gerçek tarayıcıda baştan sona oylama: s hiçbir istekte ve depoda yok, sahte yanıtlar reddediliyor.
@@ -1259,14 +1266,16 @@ devtool sunucunun anahtarıyla doğrular ve listedeki (N_e, oy) ile karşılaşt
 BabyBear⁸ oylamasında yapar; CI'da iki profil iki ayrı işte aynı anda koşar. *İş:* Uçtan uca (`make e2e-web`, e2e.yml `e2e-web`).
 
 ### `apps/voter-web/browser/screens.test.mjs`
-**Özet:** Seçmen ekranlarda ilk açılıştan sonuca ve ankete kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor; BabyBear⁸ oylaması profiliyle gösteriliyor ve baştan sona geçiliyor.
+**Özet:** Seçmen ekranlarda ilk açılıştan sonuca ve ankete kadar iki dilde ilerliyor; kilit, geri yükleme, aday resimleri ve "başka bir oy sayıldı" uyarısı çalışıyor; hazırlık zamanı gelmeden ve geçtikten sonra "hazırlan" denmiyor; sayfa takvimi ve sayımı tıklamadan izliyor, oy verilirken hiçbir şey sormuyor; BabyBear⁸ oylaması profiliyle gösteriliyor ve baştan sona geçiliyor.
 
 Derlenmiş uygulama kendi CSP'siyle sunulur; tarayıcının engellediği her şey ve sayfadaki her hata testi düşürür. Adres çubuğunun
 hiç değişmediği (oylama kimliği geçmişe yazılmaz) ve doğrulama bağlantısının biçimi de denetlenir. Değiştirilmiş resmin
 yerine uyarı çıkar, resimler hiç gelmese de oy verilir; başka adresteki bir resmi CSP engeller. BabyBear⁸ oylaması kendi test
 servisleriyle (`voter_fixture --profile babybear8`) koşar: profil adı ve açıklaması görünür, ispat sürerken BabyBear⁸ notu çıkar,
 fişteki N_e 120 hex, aktarıcıdan geçen her istek 2 kova, sonuç sayfası doğrulamanın yeniden sayımla olduğunu söyler.
-`SCREENSHOTS=<klasör>` ekran görüntülerini kaydeder. *İş:* Tarayıcı. *Karar:* Faz 11b, "Ekranlar — teknik (PR 4b-ii)".
+Sayfanın kendi soruları, test servislerinin gördüğü isteklerden okunur: saat iki dakika ilerletilir ve oylama sürerken hiçbir istek gelmemelidir.
+`SCREENSHOTS=<klasör>` ekran görüntülerini kaydeder. *İş:* Tarayıcı. *Karar:* Faz 11b, "Ekranlar — teknik (PR 4b-ii)";
+"Seçmen sayfasında adımlar ve kendini yenileme".
 
 ---
 
@@ -1306,7 +1315,7 @@ Servislerin yazabileceği her notun iki dilde metni vardır; sözcükler Rust ve
 *İş:* Node.
 
 ### `apps/admin-web/browser/screens.test.mjs`
-**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor; oylama raporu raporlar listesinden açılıyor; imzadan önce her resmin yanında adayın adı var; geliştirme anahtarıyla yeni oylama "Hızlı deneme" takvimiyle başlıyor; canlı izleme bir oylamayı yüklemelerden ilana kadar iki dilde izliyor ve kapanıştan sonra 2 saniyede bir yenileniyor.
+**Özet:** Panelin bütün ekranları gerçek tarayıcıda iki dilde çalışıyor (anket toplamları dahil); imza penceresi önce içeriği gösteriyor, tarayıcı yalnızca onay numarasını gönderiyor, imzadan sonra arkasındaki sayfa yenilense de pencere kişi kapatana kadar açık kalıyor; kapanmamış oylamanın sayımı hiç istenmiyor; sihirbaz ispat profilini soruyor (önceden seçili BabyBear⁴) ve BabyBear⁸ oylamasının içeriği, yayını ve sonucu bunu söylüyor; Sepolia sınırında bekleyen yazıma ekrandaki sınır için bir kez izin verilebiliyor; oylama raporu raporlar listesinden açılıyor; imzadan önce her resmin yanında adayın adı var; geliştirme anahtarıyla yeni oylama "Hızlı deneme" takvimiyle başlıyor; canlı izleme bir oylamayı yüklemelerden ilana kadar iki dilde izliyor ve kapanıştan sonra 2 saniyede bir yenileniyor.
 
 Derlenmiş panel kendi CSP'siyle, yerel sunucunun yerine geçen bir taklitle (`fake.mjs`) sunulur; engellenen her şey ve sayfadaki her
 hata testi düşürür. Sınananlar: dışarıdan gelen ad biçim olarak yorumlanmıyor; giriş bağlantısı adresten siliniyor; büyük resim

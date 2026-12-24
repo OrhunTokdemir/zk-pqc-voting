@@ -22,7 +22,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url));
 const ROOT = resolve(APP, '../..');
 const WASM_FILES = ['zk_pqc_voting_wasm.js', 'zk_pqc_voting_wasm_bg.wasm'];
 /** src/core modules the page uses, not the worker. */
-const PAGE_ONLY = ['session.mjs'];
+const PAGE_ONLY = ['groups.mjs', 'journey.mjs', 'session.mjs'];
 
 /** Writes the folder `out` for the settings `config` (an object). */
 export function buildCore({ config, out, wasm = join(ROOT, 'target/wasm-pkg/web') }) {

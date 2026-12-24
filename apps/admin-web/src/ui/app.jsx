@@ -20,6 +20,7 @@ import { PanelProvider, usePanel } from './panel.jsx';
 import { Clock } from './pieces.jsx';
 import { Report, Reports } from './reports.jsx';
 import { Result } from './result.jsx';
+import { SignProvider } from './sign.jsx';
 import { Wallets } from './wallets.jsx';
 import { Wizard } from './wizard.jsx';
 
@@ -119,32 +120,34 @@ function Screens() {
       </nav>
       {/* The key makes each visit a new screen: nothing of the one before stays in its fields. */}
       <div className="screen" key={views.length}>
-        {view.at === 'home' && <Home go={go} />}
-        {view.at === 'elections' && <Elections go={go} search={search} setSearch={setSearch} />}
-        {view.at === 'wizard' && <Wizard {...way} copy={view.copy} onCreated={(id) => go({ at: 'draft', id })} />}
-        {view.at === 'draft' && (
-          <Draft {...way} id={view.id} copy={() => go({ at: 'wizard', copy: view.id })} openElection={() => go({ at: 'election', id: view.id })} />
-        )}
-        {view.at === 'election' && (
-          <Election
-            {...way}
-            id={view.id}
-            copy={() => go({ at: 'wizard', copy: view.id })}
-            openResult={() => go({ at: 'result', id: view.id })}
-            openJobs={() => go({ at: 'jobs' })}
-            openAudit={() => {
-              setFilter({ election: view.id, action: '' });
-              go({ at: 'audit' });
-            }}
-          />
-        )}
-        {view.at === 'result' && <Result id={view.id} onBack={way.onBack} />}
-        {view.at === 'audit' && <Audit go={go} filter={filter} setFilter={setFilter} />}
-        {view.at === 'reports' && <Reports go={go} />}
-        {view.at === 'report' && <Report {...way} id={view.id} />}
-        {view.at === 'wallets' && <Wallets />}
-        {view.at === 'keys' && <Keys />}
-        {view.at === 'jobs' && <FailedJobs go={go} />}
+        <SignProvider>
+          {view.at === 'home' && <Home go={go} />}
+          {view.at === 'elections' && <Elections go={go} search={search} setSearch={setSearch} />}
+          {view.at === 'wizard' && <Wizard {...way} copy={view.copy} onCreated={(id) => go({ at: 'draft', id })} />}
+          {view.at === 'draft' && (
+            <Draft {...way} id={view.id} copy={() => go({ at: 'wizard', copy: view.id })} openElection={() => go({ at: 'election', id: view.id })} />
+          )}
+          {view.at === 'election' && (
+            <Election
+              {...way}
+              id={view.id}
+              copy={() => go({ at: 'wizard', copy: view.id })}
+              openResult={() => go({ at: 'result', id: view.id })}
+              openJobs={() => go({ at: 'jobs' })}
+              openAudit={() => {
+                setFilter({ election: view.id, action: '' });
+                go({ at: 'audit' });
+              }}
+            />
+          )}
+          {view.at === 'result' && <Result id={view.id} onBack={way.onBack} />}
+          {view.at === 'audit' && <Audit go={go} filter={filter} setFilter={setFilter} />}
+          {view.at === 'reports' && <Reports go={go} />}
+          {view.at === 'report' && <Report {...way} id={view.id} />}
+          {view.at === 'wallets' && <Wallets />}
+          {view.at === 'keys' && <Keys />}
+          {view.at === 'jobs' && <FailedJobs go={go} />}
+        </SignProvider>
       </div>
     </>
   );

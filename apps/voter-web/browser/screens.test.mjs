@@ -147,6 +147,99 @@ test('the list says what comes next, and nobody is told to prepare too early or 
   await group(tr.group.finished);
 });
 
+/**
+ * Lets the page's time run until `shown` is on the screen: nobody clicks, so what appears came from the page's own
+ * questions. The clock's date stands still meanwhile.
+ */
+async function comes(shown) {
+  for (let i = 0; i < 40; i++) {
+    if (await shown.isVisible()) return;
+    await context.clock.runFor(5_000);
+    // The answer comes from a real service, in real time.
+    await page.waitForTimeout(50);
+  }
+  assert.fail(`did not come by itself: ${shown}`);
+}
+/** Its requests in the next two minutes, on the page's clock. */
+async function askedInTwoMinutes() {
+  const before = (await services.seen()).length;
+  await context.clock.runFor(120_000);
+  await page.waitForTimeout(200);
+  return (await services.seen()).slice(before).map((r) => r.path);
+}
+const step = (key) => page.locator(`[data-step="${key}"]`);
+
+test('the page moves on with the schedule by itself, and asks nothing while votes are cast', async () => {
+  await setUp();
+  await page.locator('.card').waitFor();
+  assert.deepEqual(await askedInTwoMinutes(), []);
+  // On the list: the registration closes.
+  await services.set({ phase: 'preparation' });
+  await context.clock.setFixedTime(TIMES.preparation * 1000);
+  await comes(page.locator('.card .phase.preparation'));
+  await page.locator('.card').click();
+  await step('preparation').getByText(tr.journey.yours).waitFor();
+  await prepareNow(tr);
+  await step('preparation').getByText(tr.journey.preparation_done).waitFor();
+  assert.deepEqual(await askedInTwoMinutes(), []);
+
+  // The voting's time comes, but the server opens it late.
+  await context.clock.setFixedTime(TIMES.voting * 1000);
+  await comes(step('voting').getByText(tr.journey.now_opening));
+  await step('voting').getByText(tr.journey.voting_awaited, { exact: true }).waitFor();
+  await picture('opening');
+  await services.set({ phase: 'voting' });
+  await comes(page.locator('.option').first());
+  await step('voting').getByText(tr.journey.yours).waitFor();
+  // Whatever the page asked now would tell the server when this voter is there.
+  assert.deepEqual(await askedInTwoMinutes(), []);
+  await castChoice(tr, 0);
+  await text(tr.receipt.counted_title);
+  await step('voting').getByText(tr.journey.voting_done).waitFor();
+  assert.deepEqual(await askedInTwoMinutes(), []);
+});
+
+test('the count is followed without a click, from the uploads to the result', async () => {
+  await setUp();
+  await prepare();
+  await openIn('voting');
+  await castChoice(tr, 0);
+  await text(tr.receipt.counted_title);
+
+  // The test services upload nothing: the numbers are put into their answer here.
+  let published = { ballot_proofs: { uploaded: 12, total: 40 } };
+  await page.route('**/publication', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), ...published } });
+  });
+  await services.set({ phase: 'counting' });
+  await context.clock.setFixedTime(TIMES.counting * 1000);
+  const count = step('counting');
+  await comes(count.getByText(tr.journey.now_uploading));
+  await count.getByText('12 / 40').waitFor();
+  assert.equal(await count.getByRole('progressbar').evaluate((bar) => bar.value / bar.max), 0.3);
+  await count.getByText('Oylama 1 dakika önce kapandı', { exact: true }).waitFor();
+  await text(tr.journey.refreshes);
+  await picture('count');
+  published = { ballot_proofs: { uploaded: 40, total: 40 } };
+  await comes(count.getByText(tr.journey.now_counting));
+  const item = (kind, id) => ({ kind, sha256: '0'.repeat(64), arweave_id: id });
+  published = { ...published, on_ethereum: true, items: [item('manifest', 'a'.repeat(43)), item('aggregate-proof', null)] };
+  await comes(count.getByText(tr.journey.now_publishing));
+  await count.getByText('1 / 2').waitFor();
+  published.items[1].arweave_id = 'b'.repeat(43);
+  await services.set({ phase: 'final' });
+  await comes(button(tr.election.result));
+  await step('result').getByText(tr.journey.result_done).waitFor();
+  assert.equal(await page.getByText(tr.journey.refreshes).count(), 0);
+  assert.deepEqual(await askedInTwoMinutes(), []);
+  await picture('announced');
+  await button(tr.election.result).click();
+  await text(tr.result.signed);
+  // Nothing was asked for that the server had to refuse, but for the password typed wrongly at first.
+  assert.deepEqual(problems.filter((p) => !/401/.test(p)), []);
+});
+
 test('candidates have their pictures; a changed or missing one never stops the voter', async () => {
   await setUp();
   await prepare();
@@ -255,6 +348,7 @@ test('a restored device finds the ballot that the first one cast', async () => {
   await openIn('counting');
   await button(tr.election.find).click();
   await text(tr.receipt.found_title);
+  await step('voting').getByText(tr.journey.voting_other).waitFor();
   await picture('found-ballot');
 });
 
@@ -265,6 +359,7 @@ test('another ballot with this N_e, a changed language, a second tab', async () 
   await openIn('voting');
   await castChoice(tr, 0);
   await text(tr.receipt.other_title);
+  await step('voting').getByText(tr.journey.voting_failed).waitFor();
   await picture('other-ballot');
   await button('English').click();
   await text(en.receipt.other_title);
@@ -311,6 +406,11 @@ test('a BabyBear⁸ election: the profile is shown, every proof goes in two buck
     await wide.set({ slowDecisions: 1_000 });
     await castChoice(tr, 0);
     await text(tr.progress.wide);
+    // Every part of the operation is there from the start, each with its state.
+    const parts = page.locator('.parts > li');
+    assert.equal(await parts.count(), 4);
+    await parts.first().getByText(tr.progress.earlier_ballot.replace('…', '')).waitFor();
+    assert.equal(await parts.first().getAttribute('class'), 'done');
     await picture('wide-progress');
     await wide.set({ slowDecisions: 0 });
     await text(tr.receipt.counted_title);

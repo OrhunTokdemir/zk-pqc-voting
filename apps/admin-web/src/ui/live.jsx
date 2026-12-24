@@ -49,7 +49,7 @@ function useServerNow(progress) {
 function Steps({ election, progress, jobs = [], openJobs }) {
   const now = useServerNow(progress);
   return (
-    <ol className="live">
+    <ol className="stages live">
       {liveSteps(election, progress?.entries ?? [], jobs, now).map((step) => (
         <Step key={step.key} step={step} now={now} openJobs={openJobs} />
       ))}

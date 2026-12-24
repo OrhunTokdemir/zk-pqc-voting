@@ -67,7 +67,7 @@ bağlar (L4); **oylama sunucusu tek başına** zamana bakarak tahmin edebilir (L
 | Düz HTTP'ye düşürmek | Loopback dışında TLS'siz dinleyici açılmaz, istemci düz HTTP'ye bağlanmaz | T `crates/net/tests/{tls,client}.rs` | |
 | İsteği ya da cevabı değiştirmek | Güvenilen içerik ML-DSA-65 ile imzalı; cihaz yönetimin ve e-Devlet'in gömülü anahtarlarıyla denetler. K, C_e ve oy ispatın açık girdileridir | T `crates/wasm/tests/device.rs`, `services/voting-server/tests/tampering.rs`, `services/edevlet-mock/tests/permits.rs` | Uygulamayı sunan site (L8) |
 | İstekleri birbirine bağlamak | Kimliksiz dinleyicide çerez ve `Authorization` reddedilir; oturum devamı ve bağlantının yeniden kullanımı kapalı | T `crates/net/tests/tls.rs`, `services/edevlet-mock/tests/permits.rs`, `services/voting-server/tests/elections.rs` | |
-| Zaman ve boyutla eşleştirmek | İstek ve cevaplar sabit boyutlara doldurulur; cihaz istekten önce 0–10 s rastgele bekler | T `services/relay-mock/tests/relay.rs` (boyut), K (bekleme) | Aktarıcının iki yanını birden izleyen (L4), ağacı sunan sunucu (L5) |
+| Zaman ve boyutla eşleştirmek | İstek ve cevaplar sabit boyutlara doldurulur; cihaz istekten önce 0–10 s rastgele bekler. Sayfanın kendiliğinden ne zaman soracağı cihazın yaptığına bağlı değildir | T `services/relay-mock/tests/relay.rs` (boyut), `apps/voter-web/test/journey.test.mjs` (sayfanın soruları); K (bekleme) | Aktarıcının iki yanını birden izleyen (L4), ağacı sunan sunucu (L5) |
 
 ### 4.2 Kötü niyetli seçmen ya da yabancı
 
@@ -171,7 +171,8 @@ BabyBear⁸ ~65 kanıtlanabilir).
   ispatı üretir, oyu aktarıcıdan gönderir; ağaçtan ve oydan önce 0–10 s rastgele bekler (`apps/voter-web/src/core/flow.mjs`). O sırada az
   kişi oy veriyorsa ele geçirilmiş bir sunucu, ağacı indiren IP adresini kısa süre sonra gelen oyla eşleştirebilir. e-Devlet'te uygunluk
   ağacı ile izin isteği arasında aynı bağ vardır (IP ↔ C_e). Servisler IP adresi kaydetmez; sınır, kötü niyetli işletmeci içindir. Koddan
-  çıkarıldı, denenmedi.
+  çıkarıldı, denenmedi. Açık duran sayfa sayım sırasında ve takvimin bir saati geçince kendiliğinden de sorar; bir oylama sürerken onun için
+  sormaz ve ne zaman soracağını cihazın yaptıkları belirlemez (`apps/voter-web/src/core/journey.mjs`).
 - **L6. Cihazdaki kayıt PIN kadar güçlüdür.** Kayıt kopyalanırsa 8 haneli bir sayı en çok 10⁸ Argon2id denemesiyle bulunur. Yanlış PIN
   beklemesi yalnızca uygulamanın içinde geçerlidir.
 - **L7. `s` sızarsa oy da açığa çıkar.** `s`'den N_e, N_e'den yayımlanan listedeki oy bulunur; oylama açıksa ilk varan geçerli oy sayılır.

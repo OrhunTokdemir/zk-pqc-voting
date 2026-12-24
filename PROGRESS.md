@@ -46,7 +46,6 @@ Plandaki fazlar bitti. Kalanların tek listesi budur; hiçbiri için faz ya da t
 | **Ethereum ana ağında uçtan uca seçim: beş eksik** | Kapatılıp kapatılmayacağı ve ne zaman, proje sahibinin kararı | [`mainnet-runbook.md`](docs/mainnet-runbook.md#uçtan-uca-seçim-için-eksikler), L28 |
 | **Arweave ana ağı koşusu** | Kod hazır (PR #60), koşu yapılmadı. Proje sahibi çalıştırır; sonra ölçümler belgelere işlenir | [`mainnet-runbook.md`](docs/mainnet-runbook.md#arweave-ana-ağı-koşusu) |
 | **`make demo` ile turbo-dev'de tamamlanmış bir koşu** | Sepolia koşusu tamamlandı (2026-12-24, BabyBear⁸). turbo-dev koşusu 2026-12-24'te iptal edildi: yüklemeler duruyor, bazı parçalar kayboluyordu. Yazıcı düzeltildi (PR #67), koşu yinelenmedi. Proje sahibi yapar | [`USER_GUIDE.md`](docs/USER_GUIDE.md#64-gerçek-ağlar) |
-| **Seçmen sayfasında daha çok ilerleme göstergesi** | Proje sahibi istedi (2026-12-24); panelin canlı izlemesinden (PR #68) sonraki PR | Karar kaydı, "Panelde canlı izleme" |
 | **Plonky3-recursion PR #484** | Upstream'de açık (2026-12-23'te bakıldı). Birleşince sürüm, proje sahibinin onayıyla yükseltilir ve birleştirme yeniden ölçülür | [`proof-profiles.md`](docs/proof-profiles.md), L17 |
 | **Oylama sürerken canlı N_e denetimi** | Gelecek çalışma: sözleşme arayüzünü ve protokolü değiştirir, önce sorulur | Karar kaydı, "Oylama sırasında N_e denetimi"; L13 |
 | **Doğrulayıcının e-Devlet anahtarını göstermesi** (bulgu 8) | Sonraya bırakıldı: parmak izi raporda, isteğe bağlı `--edevlet-key` | Karar kaydı, "Bulgu 8"; L14 |
@@ -796,4 +795,9 @@ Kararlar karar kaydında ("Faz 15").
 
 - [x] Oylamanın sayfası kayıttan ilana kadar her adımın durumunu, ilerlemesini, geçen ve tahmini kalan süresini gösteriyor; altında saatli olay akışı.
 - [x] Birleştirici ve Arweave yazıcısı nerede olduklarını not ediyor (`progress` tablosu, göç 0011): yalnızca sabit sözcükler ve toplamlar.
-- [ ] Seçmen sayfasına da ilerleme göstergeleri: sonraki PR.
+- [x] İmza penceresi, arkasındaki sayfa yenilenince kendiliğinden kapanmıyor (PR #69 ile).
+
+**Seçmen sayfasında adımlar** (bitti; PR #69)
+
+- [x] Oylamanın sayfası kayıttan sonuca kadar beş adımı, saatlerini ve cihazın durumunu gösteriyor; süren işlemin bölümleri saniyeleriyle görünüyor.
+- [x] Sayım tıklamadan izleniyor. Sayfanın ne zaman soracağını yalnızca aşama ve takvim belirliyor; oylama sürerken hiçbir şey sorulmuyor.

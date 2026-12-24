@@ -5,7 +5,7 @@
 // and shows it here; the button sends back only a one-use number. What is signed was decided before this
 // window drew it, and no answer of this page can change it.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { useLanguage } from '../../../voter-web/src/ui/i18n.jsx';
 import { Code, ErrorNotice, Notice, useNow } from '../../../voter-web/src/ui/parts.jsx';
@@ -14,6 +14,33 @@ import { Portrait } from './pieces.jsx';
 
 /** Milliseconds between two questions how far the checks are. */
 const POLL = 500;
+
+const SignContext = createContext(null);
+
+/**
+ * Holds the signing window of the screen inside it. The window does not belong to the button that opened it: the screen
+ * refreshes by itself, and once the signature has arrived it has no such button any more. The window stays until the
+ * person has read how it went and closes it.
+ */
+export function SignProvider({ children }) {
+  const [signing, setSigning] = useState(null);
+  return (
+    <SignContext value={setSigning}>
+      {children}
+      {signing && (
+        <SignDialog
+          kind={signing.kind}
+          id={signing.id}
+          notice={signing.notice}
+          onClose={(signed) => {
+            setSigning(null);
+            if (signed) signing.onSigned();
+          }}
+        />
+      )}
+    </SignContext>
+  );
+}
 
 /**
  * The button that opens the window for one signature.
@@ -24,24 +51,11 @@ const POLL = 500;
  */
 export function SignButton({ kind, id, notice, onSigned, danger = false }) {
   const t = useTranslations('sign');
-  const [open, setOpen] = useState(false);
+  const open = useContext(SignContext);
   return (
-    <>
-      <button type="button" className={danger ? 'danger' : 'primary'} onClick={() => setOpen(true)}>
-        {t(`open_${kind}`)}
-      </button>
-      {open && (
-        <SignDialog
-          kind={kind}
-          id={id}
-          notice={notice}
-          onClose={(signed) => {
-            setOpen(false);
-            if (signed) onSigned();
-          }}
-        />
-      )}
-    </>
+    <button type="button" className={danger ? 'danger' : 'primary'} onClick={() => open({ kind, id, notice, onSigned })}>
+      {t(`open_${kind}`)}
+    </button>
   );
 }
 

@@ -30,7 +30,8 @@ export function DeviceProvider({ children }) {
   const [status, setStatus] = useState(null);
   const [fatal, setFatal] = useState(null);
   const [list, setList] = useState(EMPTY);
-  // Election id → { step, error }: what runs for it, or how the last operation ended.
+  // Election id → { op, step, times, error }: what runs for it and when each of its parts began, or how the last
+  // operation ended (`step` is null then).
   const [operations, setOperations] = useState({});
   // Election id → { urls: { [vote]: blob URL }, failed }: its candidates' pictures, in this page's memory.
   const [images, setImages] = useState({});
@@ -64,7 +65,11 @@ export function DeviceProvider({ children }) {
 
   useEffect(() => {
     listeners.event = ({ election, step }) =>
-      setOperations((all) => ({ ...all, [election]: { step, error: null } }));
+      setOperations((all) => {
+        const running = all[election];
+        if (!running?.step) return all;
+        return { ...all, [election]: { ...running, step, times: { ...running.times, [step]: Date.now() } } };
+      });
     listeners.lock = () => {
       setIdle(true);
       void forget();
@@ -80,6 +85,14 @@ export function DeviceProvider({ children }) {
     };
   }, [forget, refreshStatus]);
 
+  /** A question of the page itself (core/session.mjs): it does not keep the device unlocked. */
+  const ask = useCallback((op, ...args) => theSession().ask(op, ...args), []);
+  /** The list again, asked by the page itself. A device that was locked meanwhile keeps nothing of the answer. */
+  const refreshElections = useCallback(async () => {
+    const fresh = await ask('elections');
+    setList((now) => (now.elections === null ? now : fresh));
+  }, [ask]);
+
   const value = useMemo(() => {
     const call = (op, ...args) => theSession().call(op, ...args);
     const replace = (view) =>
@@ -93,6 +106,8 @@ export function DeviceProvider({ children }) {
       images,
       ...list,
       call,
+      ask,
+      refreshElections,
       refreshStatus,
       async loadElections() {
         setList(await call('elections'));
@@ -120,7 +135,7 @@ export function DeviceProvider({ children }) {
       },
       /** Runs `prepare`, `vote` or `resumeBallot`. It goes on when the voter looks at another screen. */
       async operate(op, id, ...args) {
-        setOperations((all) => ({ ...all, [id]: { step: 'starting', error: null } }));
+        setOperations((all) => ({ ...all, [id]: { op, step: 'starting', times: {}, error: null } }));
         let error = null;
         try {
           replace(await call(op, id, ...args));
@@ -137,7 +152,7 @@ export function DeviceProvider({ children }) {
         return forget();
       },
     };
-  }, [status, fatal, epoch, idle, operations, images, list, refreshStatus, forget]);
+  }, [status, fatal, epoch, idle, operations, images, list, ask, refreshElections, refreshStatus, forget]);
 
   return <DeviceContext value={value}>{children}</DeviceContext>;
 }

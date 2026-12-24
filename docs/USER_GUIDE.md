@@ -51,7 +51,7 @@ kökünü imzalamadan oylama başlamaz.
 ## 3. Seçmen
 
 Masaüstü tarayıcısında dört iş yaparsınız: **kaydolmak, hazırlanmak, oy vermek, oyunuzu denetlemek**. İlk üçünün son saati vardır; oylamanın
-sayfasında "Takvim" başlığında yazar.
+sayfasında **Adımlar** başlığında, sizin nerede olduğunuzla birlikte yazar. Sarı ve "Sıra sizde" yazan adım sizi bekler.
 
 ### 3.1 Kayıt
 
@@ -80,12 +80,13 @@ saniye bekletilir. Yarıda kalırsa **Hazırlığa devam et** kaldığı yerden 
 
 ### 3.3 Oy verme
 
-1. Oylama başlayınca oylamayı açın, seçiminizi yapıp **Devam et**'e basın.
+1. Oylama başlayınca oylamayı açın, seçiminizi yapıp **Devam et**'e basın. Sayfa açıksa oylama başlayınca kendi değişir.
 2. Onay ekranında seçiminizi yeniden okuyun. **Gönderilen oy değiştirilemez.**
-3. **Oyumu gönder**'e basın ve "Oyunuz sayıldı" yazısını bekleyin.
+3. **Oyumu gönder**'e basın ve "Oyunuz sayıldı" yazısını bekleyin. Sayfa bu sırada ne yaptığını ve kaç saniye sürdüğünü gösterir.
 4. İsterseniz **Fişi indir** ile fişi saklayın. Fiş oyunuzu gösterir: kimseyle paylaşmayın.
 
 <img src="screens/08-choose.png" alt="Adaylar ve boş oy seçeneği" width="480">
+<img src="screens/18-sending.png" alt="Oy gönderilirken: biten bölümler, süreleri ve süren bölüm" width="480">
 <img src="screens/10-receipt.png" alt="Oy fişi: sayılan oy ve oy numarası" width="480">
 
 Bağlantı koparsa yeniden oturum açıp **Fişi al**'a basın. Aynı oy yeniden gönderilir, iki kez sayılmaz.
@@ -98,6 +99,11 @@ Bağlantı koparsa yeniden oturum açıp **Fişi al**'a basın. Aynı oy yeniden
 
 ### 3.4 Sonuç ve oyunuzu denetlemek
 
+Oylama kapanınca sayfa sayımı kendiliğinden izler: kaç oy ispatının yüklendiğini, sonra sırada ne olduğunu yazar. Bir şeye basmanız gerekmez;
+sayfayı kapatırsanız sayım yine sürer.
+
+<img src="screens/19-count.png" alt="Sayım sürerken: biten adımlar, yüklenen oy ispatlarının çubuğu" width="480">
+
 Sonuç açıklanınca oylamanın sayfasında **Sonucu gör**'e basın.
 
 1. **Oyumu doğrulayıcıda denetle** bağlantısı [doğrulayıcıyı](#5-doğrulayan) kendi oy numaranızla açar. Numara sunuculara gönderilmez, ama
@@ -109,7 +115,7 @@ Sonuç açıklanınca oylamanın sayfasında **Sonucu gör**'e basın.
 
 ### 3.5 Cihaz ve PIN
 
-- Uygulama her açılışta ve 10 dakika işlem yapılmayınca PIN ister. Beşinci yanlış PIN'den sonra bekletir: önce 30 saniye, sonra her seferinde iki
+- Uygulama her açılışta ve 10 dakika işlem yapılmayınca (sayımı izlerken de) PIN ister. Beşinci yanlış PIN'den sonra bekletir: önce 30 saniye, sonra her seferinde iki
   katı, en çok bir saat.
 - **Cihaz değiştirmek ya da PIN'i unutmak:** yeni cihazda **24 kelimem var, geri yükle**. Aynı kelimeler aynı oy hakkını taşır; sayılan
   oylarınızın fişleri **Verilmiş oyu ara** ile geri alınabilir.
