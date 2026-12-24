@@ -26,6 +26,8 @@ gerçek değildir. Kullanımları [`USER_GUIDE.md`](../USER_GUIDE.md)'de adım a
 | [`15-other-ballot.png`](15-other-ballot.png) | Aynı gizli değerle başka bir oy sayılmışsa uyarı |
 | [`16-refused-picture.png`](16-refused-picture.png) | Resim imzalı özeti tutmuyorsa gösterilmez; oy verme durmaz |
 | [`17-survey.png`](17-survey.png) | Ankette itiraz kaydedildi |
+| [`18-sending.png`](18-sending.png) | Oy gönderilirken: işlemin bölümleri ve süreleri |
+| [`19-count.png`](19-count.png) | Sayım sürerken adımlar ve yüklenen oy ispatları |
 
 ## Yönetim paneli
 
@@ -70,4 +72,5 @@ SCREENSHOTS=/tmp/ekranlar/dogrulayici node --test apps/verifier-web/browser/veri
   verilerek ayrıca çekildi; testinkiler zararlı metin denemeleri içerir.
 - `demo` ve `setup` tek kullanımlık bir betikle, boş ve geçici bir klasörde çekildi. Kurulum sayfasının görüntüsü gerçek ayarlarla
   alınmaz.
+- `18-sending` saati işleyen bir tarayıcıda ayrıca çekildi; testlerde saat durur, bütün süreler 0 görünür.
 - Dosyalar 256 renge indirilerek küçültüldü.
