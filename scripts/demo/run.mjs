@@ -40,6 +40,10 @@ const KEPT = 30;
 const CAUSE = 8;
 /** The heading of a service's log, which the script prints after something failed. */
 const LOG = '----- data/e2e/logs/';
+/** The voting server's line when an election closes, and the writer's lines about the ballots' proofs and Turbo's silence. */
+const QUEUED = /election ([0-9a-f]+): closed; (\d+) counted ballots queued for Arweave$/;
+const UPLOADED = /^arweave-writer: item (\d+) \(ballot-proof\): /;
+const SILENCE = /^arweave-writer: no answer from Turbo /;
 
 /** The options of scripts/e2e for what the page asked for, or an `Error` whose message is the reason. */
 export function options({ voters, length, signing, cheating, profile, ethereum, arweave } = {}) {
@@ -58,6 +62,28 @@ export function options({ voters, length, signing, cheating, profile, ethereum, 
   const { register, extra } = LENGTHS[length];
   // A BabyBear⁸ election aggregates nothing, so it has no group size.
   return [...out, '--guest', String(extra), '--register', String(register), '--candidates', '3', ...(wide ? [] : ['--group-size', '8'])];
+}
+
+/**
+ * How far the ballots' uploads are, from the lines of the voting server and of the writer: `done` of `total` ballots,
+ * and whether the last thing the writer said is that Turbo did not answer. `null` when there is nothing to show.
+ */
+export function uploadsOf(server, writer) {
+  const queued = new Map();
+  for (const line of server.split('\n')) {
+    const [, election, count] = QUEUED.exec(line) ?? [];
+    if (election) queued.set(election, Number(count));
+  }
+  const items = new Set();
+  let silent = false;
+  for (const line of writer.split('\n')) {
+    if (line === '') continue;
+    silent = SILENCE.test(line);
+    const [, item] = UPLOADED.exec(line) ?? [];
+    if (item) items.add(item);
+  }
+  const total = [...queued.values()].reduce((sum, n) => sum + n, 0);
+  return total > 0 || silent ? { done: Math.min(items.size, total), total, silent } : null;
 }
 
 /** What the script does before the election starts, in its order. */
@@ -97,6 +123,8 @@ export class Demo {
     this.step = null;
     /** Why devtool's fake voters cannot take part in the last election from the panel; `null` if they can. */
     this.refused = null;
+    /** The name of the election they take part in: the first one that fits. */
+    this.joined = null;
     /** The run's settings layer, its applications' addresses, and where its records go. */
     this.layer = 'e2e';
     this.at = null;
@@ -182,7 +210,10 @@ export class Demo {
     }
     this.lines = [...this.lines, line].slice(-KEPT);
     if (line.startsWith(REFUSED)) this.refused = line.slice(REFUSED.length);
-    if (line.startsWith(ACCEPTED)) this.refused = null;
+    if (line.startsWith(ACCEPTED)) {
+      this.refused = null;
+      this.joined = line.slice(ACCEPTED.length);
+    }
     if (this.state === 'starting' && line === 'e2e: the mock election runs') {
       this.state = 'running';
       this.openPanel();
@@ -286,6 +317,42 @@ export class Demo {
     }
   }
 
+  /**
+   * The signature an election waits for, when the person is the administration: what is to be signed is there and its
+   * signed version is not. The voting root matters most: without it the voting does not start. Public data only.
+   */
+  async signature(elections) {
+    const there = async (path) => {
+      const answer = await fetch(`${this.at.voting}/v1/elections/${path}`, { signal: AbortSignal.timeout(2_000) });
+      // Only whether it is there counts, not the list of leaves in it.
+      await answer.body?.cancel();
+      return answer.ok;
+    };
+    for (const { id, name, phase, schedule } of elections) {
+      const over = phase === 'preparation' && Date.now() / 1000 >= schedule.preparation_end;
+      const [kind, path] = over ? ['voting_root', 'voting-tree'] : phase === 'counting' ? ['result', 'result'] : [];
+      if (!kind) continue;
+      try {
+        if (!(await there(`${id}/${path}`)) && (await there(`${id}/${path}/draft`))) return { kind, name, start: schedule.voting_start };
+      } catch {
+        // The server did not answer; the page asks again in two seconds.
+      }
+    }
+    return null;
+  }
+
+  /** The uploads of the running election; its services' logs are new in every run. */
+  uploads() {
+    const log = (name) => {
+      try {
+        return readFileSync(join(this.root, `data/e2e/logs/${name}.log`), 'utf8');
+      } catch {
+        return '';
+      }
+    };
+    return uploadsOf(log('voting-server'), log('arweave-writer'));
+  }
+
   /** The id of the last election whose result is announced, for the verifier page; `null` before. */
   async finished() {
     return (await this.elections()).filter((e) => e.phase === 'final').at(-1)?.id ?? null;
@@ -296,6 +363,8 @@ export class Demo {
     const up = this.state === 'running' || this.state === 'finished';
     const run = join(this.root, 'data/e2e/run');
     const guest = up ? fresh(join(run, 'guest.json'), this.startedAt) : null;
+    const elections = up ? await this.elections() : [];
+    const byHand = this.state === 'running' && this.signing === 'panel';
     const summary = this.state === 'finished' ? fresh(join(run, 'summary.json'), this.startedAt) : null;
     return {
       state: this.state,
@@ -303,7 +372,11 @@ export class Demo {
       panel: this.panel !== null,
       // A made-up account of this run's e-Devlet stand-in.
       voter: guest && { identity: guest.identity, password: guest.password },
-      elections: up ? await this.elections() : [],
+      elections,
+      signature: byHand ? await this.signature(elections) : null,
+      uploads: this.state === 'running' ? this.uploads() : null,
+      // Several elections in one run: the fake voters stay with the one they joined.
+      joined: byHand && elections.length > 1 ? this.joined : null,
       checks: summary?.checks.map(({ name, ok, detail }) => ({ name, ok, detail })) ?? [],
       lines: this.state === 'failed' ? [...this.cause, ...this.lines] : [],
       refused: this.state === 'running' ? this.refused : null,

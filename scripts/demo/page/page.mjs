@@ -159,6 +159,29 @@ function renderQuestion(question) {
   $('time-left').textContent = t('question_left').replace('{time}', minutes(left));
 }
 
+/** What the running election waits for: the person's signature, and the uploads before the count. */
+function renderWaiting({ signature, uploads, joined, panel }) {
+  $('signature').hidden = !signature;
+  if (signature) {
+    const { kind, name, start } = signature;
+    const late = kind === 'voting_root' && Date.now() / 1000 >= start;
+    $('signature-title').textContent = t(`sign_${kind}`);
+    $('signature-text').textContent = t(late ? 'sign_voting_root_late' : `sign_${kind}_text`).replace('{name}', () => name).replace('{time}', clock(start));
+    $('signature-open').hidden = !panel;
+  }
+  $('uploads').hidden = !uploads;
+  if (uploads) {
+    const { done, total, silent } = uploads;
+    const bar = $('uploads-bar');
+    bar.hidden = total === 0;
+    Object.assign(bar, { max: Math.max(1, total), value: done });
+    $('uploads-text').textContent = total === 0 ? '' : t('uploads').replace('{done}', done).replace('{total}', total);
+    $('uploads-silent').hidden = !silent;
+  }
+  $('joined').hidden = !joined;
+  $('joined').textContent = joined ? t('joined').replace('{name}', () => joined) : '';
+}
+
 const row = (tag, text, name = '') => Object.assign(document.createElement(tag), { textContent: text, className: name });
 
 function render() {
@@ -189,6 +212,7 @@ function render() {
   $('at-limit').hidden = !atLimit;
   renderProgress(progress, Boolean(question));
   renderQuestion(question);
+  renderWaiting(last);
   // devtool's own reason is in Turkish, as all its lines are.
   $('refused').hidden = !refused;
   $('refused').textContent = refused ? `${t('refused')} ${refused}` : '';
@@ -198,7 +222,7 @@ function render() {
   const open = elections.length === 0 || elections.some((e) => e.phase === 'registration');
   $('admin-text').textContent = t(finished ? 'admin_done' : signing === 'panel' && elections.length > 0 ? 'admin_sign' : `admin_${signing}`);
   $('voter-text').textContent = t(finished ? 'voter_done' : open ? 'voter_text' : 'voter_later');
-  document.querySelector('[href="/open/admin"]').hidden = !panel;
+  $('open-admin').hidden = !panel;
   document.querySelector('[href="/open/voter"]').hidden = !voter;
   $('verifier-text').textContent = t(!finished ? 'verifier_later' : live(networks) ? 'verifier_text_live' : 'verifier_text');
   document.querySelector('[href="/open/verifier"]').hidden = !finished;

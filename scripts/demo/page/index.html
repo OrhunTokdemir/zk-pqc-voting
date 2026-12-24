@@ -73,12 +73,23 @@
             <button id="decline" type="button" data-text="question_decline"></button>
           </div>
         </form>
+        <div id="signature" class="question" role="alert" hidden>
+          <h2 id="signature-title"></h2>
+          <p id="signature-text"></p>
+          <a id="signature-open" class="button primary" href="/open/admin" target="_blank" rel="noopener" data-text="sign_open"></a>
+        </div>
+        <p id="joined" class="status asking" hidden></p>
         <div id="elections"></div>
+        <div id="uploads" class="uploads" aria-live="off" hidden>
+          <p id="uploads-text"></p>
+          <progress id="uploads-bar" aria-labelledby="uploads-text"></progress>
+          <p id="uploads-silent" data-text="uploads_silent"></p>
+        </div>
         <div id="doors" class="doors">
           <div class="door">
             <h2 data-text="admin"></h2>
             <p id="admin-text"></p>
-            <a class="button primary" href="/open/admin" target="_blank" rel="noopener" data-text="open_admin"></a>
+            <a id="open-admin" class="button primary" href="/open/admin" target="_blank" rel="noopener" data-text="open_admin"></a>
           </div>
           <div class="door">
             <h2 data-text="voter"></h2>
