@@ -266,15 +266,15 @@ gösteren istek 403 alır. Panelin dosyaları da buradan sunulur. Kod: [`apps/ad
 
 | Uç | İstek | Cevap | Hatalar |
 |---|---|---|---|
-| `POST /v1/local/session` | `token` (terminaldeki bağlantıdan; 120 s, tek kullanım) | Çerez ve yönetim API'sinin oturum alanları, `key_until` | 401 · 503 yönetim API'sine ulaşılamadı |
+| `POST /v1/local/session` | `token` (terminaldeki bağlantıdan; 120 s, tek kullanım) | Çerez ve yönetim API'sinin oturum alanları, `key_until`, `trial` (geliştirme anahtarı) | 401 · 503 yönetim API'sine ulaşılamadı |
 | `GET /v1/local/session` | | Aynı alanlar | 401 |
 | `POST /v1/local/logout` | | `{"v": 1}`; iki oturum da biter | |
 | `POST /v1/local/sign/{kind}/{election_id}/prepare` | `lang` (`tr` / `en`), yalnızca erken bitişte `ends_at` | `number`; denetimler arka planda başlar | 404 bilinmeyen `kind` |
-| `GET /v1/local/sign/{number}` | | `state`: `working`, `ready` (gösterilecek içerik ve 5 dakikalık `confirmation`) ya da `refused` | 404 |
+| `GET /v1/local/sign/{number}` | | `state`: `working`, `ready` (gösterilecek içerik, adaylarının adıyla resimler ve 5 dakikalık `confirmation`) ya da `refused` | 404 |
 | `POST /v1/local/sign/confirm` | `confirmation` | `state`: `signed`, `locked` (anahtar terminalde açılmalı), `gone` ya da `failed` | |
 
 `kind`: `election`, `preparation-end`, `voting-root`, `result`. İmzalanan, gösterilen içeriktir; tarayıcı içerik gönderemez. Anahtar 15 dakika
-imzasız kalırsa bellekten silinir. `POST /v1/local/session` ve `GET /v1/local/session` dışındaki uçlar oturum ister (401).
+imzasız kalırsa bellekten silinir; parolasız geliştirme anahtarı (`trial`) oturum boyunca kalır. `POST /v1/local/session` ve `GET /v1/local/session` dışındaki uçlar oturum ister (401).
 
 **Yönetim API'sine iletilenler** (sabit liste; kimlikler ayrıştırılıp yeniden yazılır, durum kodu ve gövde aynen döner; yönetim API'sine
 ulaşılamazsa 503):

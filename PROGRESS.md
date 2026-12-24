@@ -45,7 +45,7 @@ Plandaki fazlar bitti. Kalanların tek listesi budur; hiçbiri için faz ya da t
 | **26 Ocak 2027: ana ağın gas kuralları değişiyor** | Kod değişmezse o tarihten sonra BabyBear⁴ paketi ana ağa yazılamaz ve `chain preview` düşük maliyet gösterir. Sepolia etkilenmez | [`mainnet-runbook.md`](docs/mainnet-runbook.md#26-ocak-2027-gas-kuralları-değişiyor) |
 | **Ethereum ana ağında uçtan uca seçim: beş eksik** | Kapatılıp kapatılmayacağı ve ne zaman, proje sahibinin kararı | [`mainnet-runbook.md`](docs/mainnet-runbook.md#uçtan-uca-seçim-için-eksikler), L28 |
 | **Arweave ana ağı koşusu** | Kod hazır (PR #60), koşu yapılmadı. Proje sahibi çalıştırır; sonra ölçümler belgelere işlenir | [`mainnet-runbook.md`](docs/mainnet-runbook.md#arweave-ana-ağı-koşusu) |
-| **`make demo` ile deneme ağlarında ilk koşu** | Kod hazır (PR #65), koşu yapılmadı. Proje sahibi yapar | [`USER_GUIDE.md`](docs/USER_GUIDE.md#64-gerçek-ağlar) |
+| **`make demo` ile turbo-dev'de tamamlanmış bir koşu** | Sepolia koşusu tamamlandı (2026-12-24, BabyBear⁸). turbo-dev'de cevapsız yüklemeler düzeltildi (PR #65), koşu yinelenmedi. Proje sahibi yapar | [`USER_GUIDE.md`](docs/USER_GUIDE.md#64-gerçek-ağlar) |
 | **Plonky3-recursion PR #484** | Upstream'de açık (2026-12-23'te bakıldı). Birleşince sürüm, proje sahibinin onayıyla yükseltilir ve birleştirme yeniden ölçülür | [`proof-profiles.md`](docs/proof-profiles.md), L17 |
 | **Oylama sürerken canlı N_e denetimi** | Gelecek çalışma: sözleşme arayüzünü ve protokolü değiştirir, önce sorulur | Karar kaydı, "Oylama sırasında N_e denetimi"; L13 |
 | **Doğrulayıcının e-Devlet anahtarını göstermesi** (bulgu 8) | Sonraya bırakıldı: parmak izi raporda, isteğe bağlı `--edevlet-key` | Karar kaydı, "Bulgu 8"; L14 |
@@ -778,4 +778,7 @@ Kararlar karar kaydında ("Faz 15").
 - [x] `make demo`'da kayıtlar istenirse turbo-dev'e ve Sepolia'ya yazılıyor; iki ispat profili de seçilebiliyor. Ana ağ seçilemiyor.
 - [x] Sayfa cüzdanların adresini, bakiyesini ve kalan ücretsiz yüklemeyi gösteriyor; göndermeden önce maliyeti yazıp onay istiyor.
 - [x] Ücretsiz yükleme bitince sayfa soruyor; 10 dakika cevap gelmezse oylama duruyor.
-- [ ] Gerçek ağda ilk koşu: proje sahibi yapacak. BabyBear⁸ gerçek bir ağda daha hiç denenmedi.
+- [x] İlk Sepolia koşusu (2026-12-24): BabyBear⁸, 44 oy, kayıtlar ArLocal'da; `verifier-cli --recount` `VALID` verdi.
+- [x] Canlı koşularda bulunanlar düzeltildi: cevapsız yükleme, yükleme sayacı, imza uyarısı, deneme anahtarının kilidi, aday adları, "Hızlı deneme"
+      takvimi, doğrulayıcıda fişin cevabı.
+- [ ] turbo-dev'de tamamlanmış bir koşu ve BabyBear⁴'ün Sepolia koşusu `make demo` ile: proje sahibi yapacak.
