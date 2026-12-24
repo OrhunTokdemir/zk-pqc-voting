@@ -3267,4 +3267,4 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
 - **Doğrulayıcı sayfası:** fişin cevabı sayfanın başında, görünmeyen yerdeydi; artık dosya alanının altındadır. Dosya adı (`receipt.json`) hangi oylamanın
   olduğunu bilerek söylemez.
 - **Sonraki PR (kullanıcı, 2026-12-24):** panele canlı bir bölüm (yükleme, birleştirme, Ethereum yazımı ve imzalar için ilerleme, altında saatli olaylar;
-  servislerin ham günlükleri değil) ve seçmen sayfasına daha çok ilerleme göstergesi. PR #65'e girmez.
+  servislerin ham günlükleri değil) ve seçmen sayfasına daha çok ilerleme göstergesi. Bu düzeltmelerin PR'ına (#66) girmez.
