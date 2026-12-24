@@ -26,6 +26,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use sqlx::PgPool;
 use zkv_chain::alloy::primitives::Address;
@@ -42,6 +43,7 @@ use zkv_core::statement::{ElectionResult, Signed};
 use zkv_core::{
     AnyPacket, CHAIN_PACKET_VERSION, ChainPacket, ElectionId, RESULT_PACKET_VERSION, ResultPacket,
 };
+use zkv_db::progress::{Noter, event};
 use zkv_db::spending::ChainTx;
 
 /// The election's nullifiers, 32 bytes each, in any order.
@@ -431,12 +433,15 @@ pub async fn run(
 
 /// Writes the result folder `dir` to the network of `policy` within its limits: every check first, then the
 /// packet and the N_e list, then both read back from the chain and compared. See [`run_recording`] for `ledger`.
+/// `notes` are told how many transactions there are to send, each one that is mined, and the reading back.
+#[allow(clippy::too_many_arguments)] // two callers, and each argument is something else
 pub async fn write(
     policy: &Policy,
     dir: &Path,
     settings: &Settings,
     paths: &Paths,
     ledger: Option<&PgPool>,
+    notes: Option<Noter>,
     confirm: &mut dyn Confirm,
     out: &mut dyn Write,
 ) -> Result<(), Failed> {
@@ -555,6 +560,18 @@ pub async fn write(
         );
         writeln!(out, "{summary}").map_err(io)?;
         policy.confirm(&summary, confirm).map_err(err)?;
+        let chain = match notes.clone() {
+            None => chain.clone(),
+            Some(notes) => {
+                let all = u32::try_from(txs).unwrap_or(u32::MAX);
+                notes.add(event::STARTED, Some((0, all)));
+                let mined = AtomicU32::new(0);
+                chain.clone().on_mined(move || {
+                    let n = mined.fetch_add(1, Ordering::SeqCst) + 1;
+                    notes.part(event::TRANSACTION, n.min(all), all);
+                })
+            }
+        };
         // What was mined is printed and recorded before an error is returned: it was paid for.
         let mut spent = Spent::default();
         let written =
@@ -578,6 +595,9 @@ pub async fn write(
         }
     }
     // Read back from the chain and compare.
+    if let Some(notes) = &notes {
+        notes.add(event::READING_BACK, None);
+    }
     let back = reader::read_packet(&chain, &contracts, sender, &folder.election)
         .await
         .map_err(err)?;
@@ -624,7 +644,7 @@ pub async fn run_recording(
         } => {
             // Everything that needs no network first: the policy, then (in `write`) the folder.
             let policy = Policy::new(settings, network, flags)?;
-            write(&policy, &dir, settings, paths, ledger, confirm, out).await
+            write(&policy, &dir, settings, paths, ledger, None, confirm, out).await
         }
         Command::Read {
             network,

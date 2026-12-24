@@ -1,29 +1,36 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'use-intl';
 import { useLanguage } from '../../../voter-web/src/ui/i18n.jsx';
 import { Code, ErrorNotice, Notice, Screen, Time, useNow } from '../../../voter-web/src/ui/parts.jsx';
 import { amount } from '../core/amounts.mjs';
+import { auditPath } from '../core/history.mjs';
+import { working } from '../core/live.mjs';
 import { earlyEnds, inForce, isClosed, nextStep, rejected } from '../core/steps.mjs';
 import { Timeline } from './audit.jsx';
+import { BUSY_REFRESH, Live } from './live.jsx';
 import { Ballot, Voters } from './manifest.jsx';
 import { useLive, usePanel } from './panel.jsx';
 import { Bar, Facts, Loading, Schedule, usePercent, usePhaseName } from './pieces.jsx';
 import { SignButton } from './sign.jsx';
 
 /**
- * One published election: what waits for the administration, the turnout while it runs, and what was
- * published. Counts only: nothing here says who took part or when.
+ * One published election: what waits for the administration, what the services are doing with it, the turnout, and what
+ * was published. Counts only: nothing here says who took part or when.
  */
-export function Election({ id, back, onBack, copy, openResult, openAudit }) {
+export function Election({ id, back, onBack, copy, openResult, openJobs, openAudit }) {
   const t = useTranslations('election');
   const schedule = useTranslations('schedule');
   const manifestText = useTranslations('manifest');
   const phaseName = usePhaseName();
   const now = useNow();
-  const live = useLive(`/v1/admin/elections/${id}`);
+  // After the voting closed there is something new every few seconds.
+  const [busy, setBusy] = useState(false);
+  const live = useLive(`/v1/admin/elections/${id}`, busy ? BUSY_REFRESH : undefined);
+  useEffect(() => setBusy(Boolean(live.data && working(live.data))), [live.data]);
+  const audit = useLive(auditPath({ election: id }));
   const election = live.data && { ...live.data, schedule: live.data.manifest.schedule };
   const early = election?.preparation_end ?? null;
   return (
@@ -41,6 +48,7 @@ export function Election({ id, back, onBack, copy, openResult, openAudit }) {
               {t('open_result')}
             </button>
           )}
+          <Live election={election} id={id} audit={audit} openJobs={openJobs} />
           <Turnout election={election} />
           <EarlyEnd election={election} id={id} now={now} refresh={live.refresh} />
           <Gates gates={election.gates} />
@@ -51,7 +59,7 @@ export function Election({ id, back, onBack, copy, openResult, openAudit }) {
             </Notice>
           )}
           <Schedule schedule={inForce(election)} />
-          <Timeline election={election} id={id} now={now} openAudit={openAudit} />
+          <Timeline election={election} live={audit} now={now} openAudit={openAudit} />
           <Published publication={election.publication} manifest={election.manifest} />
           <details>
             <summary>{t('content')}</summary>
@@ -74,10 +82,10 @@ export function Election({ id, back, onBack, copy, openResult, openAudit }) {
 /** What happens next: a signature with its button, or what runs by itself and until when. */
 function Next({ election, id, now, refresh }) {
   const t = useTranslations('next');
-  const { key, at, sign } = nextStep(election, now);
+  const { key, at, sign, numbers } = nextStep(election, now);
   return (
     <Notice kind={sign ? 'warning' : 'info'} title={t(sign ? 'your_turn' : 'title')}>
-      <p>{at === undefined ? t(key) : t.rich(key, { time: () => <Time seconds={at} /> })}</p>
+      <p>{at === undefined ? t(key, numbers) : t.rich(key, { time: () => <Time seconds={at} /> })}</p>
       {sign && <SignButton kind={sign} id={id} onSigned={refresh} />}
     </Notice>
   );

@@ -27,7 +27,7 @@ test('both languages have the same texts with the same values in them, and none 
     assert.ok(tr[section][name].trim() && en[section][name].trim(), key);
     assert.deepEqual(values(tr[section][name]), values(en[section][name]), key);
   }
-  const given = { count: 2, number: 1, most: 3, minutes: 5, min: 18, max: 65, done: 1, files: 2, uploaded: 1, total: 2, what: 'x', name: 'x', role: 'x', phase: 'x', group: '8', profile: 'anvil', code: 'x', date: '2026-12-20', time: () => '12:00', step: () => '0,1' };
+  const given = { count: 2, number: 1, most: 3, minutes: 5, min: 18, max: 65, done: 1, files: 2, uploaded: 1, total: 2, what: 'x', name: 'x', role: 'x', phase: 'x', group: '8', profile: 'anvil', code: 'x', date: '2026-12-20', duration: '5 s', hours: 1, seconds: 5, time: () => '12:00', step: () => '0,1' };
   for (const [locale, messages] of [['tr', tr], ['en', en]]) {
     const t = createTranslator({ locale, messages, onError: (e) => assert.fail(`${locale}: ${e.message}`) });
     for (const key of keys(messages)) t.markup(key, given);

@@ -199,6 +199,8 @@ async fn nothing_else_answers_without_a_session() {
         format!("drafts/{id}"),
         "elections".into(),
         format!("elections/{id}"),
+        format!("elections/{id}/progress"),
+        format!("elections/{id}/report"),
         format!("elections/{id}/tally"),
         format!("elections/{id}/result-files"),
         format!("elections/{id}/result-files/election.json"),

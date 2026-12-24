@@ -90,6 +90,8 @@ export function world(now) {
       election(IDS.counting, 'Sayılan oylama', 'counting', at(-200, -200, -150, -150, -60), { voting_root: 'signed', result: 'waiting' }, { commitments: counts(8), ballots: counts(7) }),
       election(IDS.soon, 'Hazırlığı bekleyen oylama', 'preparation', at(-10, 60, 120, 120, 180), {}, { eligible: null }),
     ],
+    /** What the services noted about an election, by its id: `[seconds ago, step, event, done, total, item]`, the oldest first. */
+    progress: { [IDS.counting]: [[3_500, 'arweave', 'uploaded', null, null, 'manifest']] },
     tally: { unofficial: [4, 2, 1], signed: null, survey: null },
     jobs: [{ id: 42, kind: 'arweave_upload', election_id: IDS.counting, attempts: 8, last_error: 'timeout' }],
     /** What the next preparations lead to: `ready`, `refused`, or a list of `working` steps first. */
@@ -176,6 +178,11 @@ function answer(w, method, path, body, query) {
       totals: { transactions: 1, gas: '21000', fee_wei: '21000000000000', upload_bytes: '4096', winc: '0' },
       rates: { eth_usd: 2_000, eth_source: 'local', credit_usd: 5, credit_source: 'local', read_at: null, local_date: '2026-12-20' },
     });
+  }
+  if (area === 'elections' && rest[0] === 'progress') {
+    if (!election(id)) return missing;
+    const entries = (w.progress[id] ?? []).map(([ago, step, event, done = null, total = null, item = null], n) => ({ id: n + 1, at: w.now - ago, step, event, item, done, total }));
+    return ok({ now: w.now, entries: entries.reverse() });
   }
   if (area === 'elections' && rest[0] === 'allow-spending') {
     // As the server: one step more for exactly the limit that was shown, and only while a write waits.

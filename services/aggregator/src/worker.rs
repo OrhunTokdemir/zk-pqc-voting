@@ -28,6 +28,10 @@
 //! Mainnet is never written from the loop: that is the owner's own command (`aggregator chain write --network
 //! mainnet`).
 //!
+//! **What the panel shows meanwhile** (docs/decisions.md, "Panelde canlı izleme"): both jobs note how far they are in
+//! `progress` ([`zkv_db::progress`]): every proven group and merge, every mined transaction, a failed attempt. The
+//! notes go through the pool, not through the job's transaction, so they can be seen while the job runs.
+//!
 //! Both jobs can run again after a crash: the folder is written to a temporary name and renamed, the
 //! result row and the Arweave item exist once, and the chain write sends only what the chain lacks.
 //! **Known limit:** the `aggregate` job keeps its transaction open while it proves (minutes for 1,024
@@ -35,6 +39,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -48,7 +53,7 @@ use zkv_chain::{Policy, Settings};
 use zkv_circuits::aggregate::serialize_agg;
 use zkv_circuits::ballot::{Ballot, ElectionShape};
 use zkv_circuits::election::{
-    Event, Options, Plan, aggregate_election, options_for_budget, parallel_for_budget,
+    Event, Options, Plan, Stage, aggregate_election, options_for_budget, parallel_for_budget,
 };
 use zkv_circuits::merge::{Place, layers};
 use zkv_circuits::publish::{load_proof, place_path, save_ballots, save_empty, save_result};
@@ -57,6 +62,8 @@ use zkv_core::manifest::SignedManifest;
 use zkv_core::profile::EthProfile;
 use zkv_core::statement::{EligibilityRoot, Signed, VotingRoot};
 use zkv_core::{ChainPacket, ElectionId, Nullifier, Vote};
+use zkv_db::progress::{self, Notes, Step, event};
+use zkv_db::queue::MAX_ATTEMPTS;
 use zkv_db::spending::{self, AT_LIMIT};
 use zkv_db::{Job, JobKind, Waiter};
 
@@ -233,16 +240,15 @@ pub enum Ended {
 pub async fn handle(worker: &Worker, mut job: Job) -> Ended {
     let started = Instant::now();
     let kind = job.kind();
-    let result = match job.payload::<ElectionJob>() {
-        Ok(p) => match ElectionId::from_hex(&p.election_id) {
-            Ok(id) => match kind {
-                JobKind::Aggregate => aggregate(worker, job.conn(), &id).await,
-                JobKind::ChainWrite => chain_write(worker, job.conn(), &id).await,
-                _ => Err(Failure("wrong_kind")),
-            },
-            Err(_) => Err(Failure("bad_payload")),
-        },
-        Err(_) => Err(Failure("bad_payload")),
+    let election = job
+        .payload::<ElectionJob>()
+        .ok()
+        .and_then(|p| ElectionId::from_hex(&p.election_id).ok());
+    let result = match (&election, kind) {
+        (Some(id), JobKind::Aggregate) => aggregate(worker, job.conn(), id).await,
+        (Some(id), JobKind::ChainWrite) => chain_write(worker, job.conn(), id).await,
+        (Some(_), _) => Err(Failure("wrong_kind")),
+        (None, _) => Err(Failure("bad_payload")),
     };
     let (ended, finished) = match result {
         Ok(()) => (Ended::Done, job.complete().await),
@@ -251,6 +257,18 @@ pub async fn handle(worker: &Worker, mut job: Job) -> Ended {
         Err(Failure(why)) => {
             (worker.log)(&format!("{kind}: {why}; the job is retried"));
             JOB_RETRIES.inc(&[kind.as_str()]);
+            if let Some(id) = &election {
+                let step = match kind {
+                    JobKind::ChainWrite => Step::Ethereum,
+                    _ => Step::Count,
+                };
+                let last = job.attempts() + 1 >= MAX_ATTEMPTS;
+                let event = if last { event::FAILED } else { event::RETRY };
+                let count = None;
+                // Only a note: the job goes its way without it.
+                let _ =
+                    progress::add(&worker.pool, id, progress::Note { step, event, count }).await;
+            }
             if why == CHAIN_WRITE_FAILED && worker.eth_profile == EthProfile::Sepolia {
                 // A public node that lags or refuses for a while must not use up the attempts at once.
                 tokio::time::sleep(worker.retry_wait * (1 << job.attempts().clamp(0, 4))).await;
@@ -444,6 +462,9 @@ async fn aggregate(
             &zkv_core::Digest::ZERO.to_bytes(),
         )
         .await?;
+        let notes = Notes::new(&worker.pool, *id, Step::Count);
+        notes.add(event::FINISHED, None);
+        notes.finish().await;
         (worker.log)(&format!(
             "aggregate {}: no valid ballot was counted; a result without a proof",
             id.to_hex()
@@ -519,15 +540,37 @@ async fn aggregate(
         .collect();
     let started = Instant::now();
     let size = group_size_label(plan.slots());
+    // For the panel every group and every merge is one part: `g` groups take `g - 1` merges.
+    let groups = u32::try_from(plan.groups).map_err(|_| Failure("bad_count"))?;
+    let parts = 2 * groups - 1;
+    let notes = Notes::new(&worker.pool, *id, Step::Count);
+    notes.add(event::STARTED, Some((0, parts)));
+    let noter = notes.noter();
     let agg = tokio::task::spawn_blocking(move || {
+        let done = AtomicU32::new(0);
+        let part = |event| noter.part(event, done.fetch_add(1, Ordering::SeqCst) + 1, parts);
         // Each group's proving time comes with its event; merges run from the first merge event to the end.
         let first_merge = std::sync::OnceLock::new();
         let agg = aggregate_election(&ballots, &shape, &options, &|event| match event {
-            Event::GroupDone { ms, .. } => AGGREGATION_GROUP.observe(&[size], ms / 1000.0),
-            Event::Merge { .. } => {
-                first_merge.get_or_init(Instant::now);
+            Event::GroupDone { ms, .. } => {
+                AGGREGATION_GROUP.observe(&[size], ms / 1000.0);
+                part(event::GROUP);
             }
-            Event::Stage(_) => {}
+            Event::Merge { .. } => {
+                // The event comes before its merge: from the second one on, the merge before it is done.
+                if first_merge.set(Instant::now()).is_err() {
+                    part(event::MERGING);
+                }
+            }
+            Event::Stage(stage) => {
+                let word = match stage {
+                    Stage::Checking => event::CHECKING,
+                    Stage::Preparing => event::PREPARING,
+                    Stage::Proving => event::PROVING,
+                    Stage::Merging => event::MERGING,
+                };
+                noter.add(word, Some((done.load(Ordering::SeqCst), parts)));
+            }
         });
         if let Some(t) = first_merge.get() {
             AGGREGATION_MERGE.observe(&[size], t.elapsed().as_secs_f64());
@@ -570,6 +613,8 @@ async fn aggregate(
         .bind(&key)
         .execute(&mut *conn)
         .await?;
+    notes.add(event::FINISHED, Some((parts, parts)));
+    notes.finish().await;
     (worker.log)(&format!(
         "aggregate {}: done in {:.1} s, folder {}",
         id.to_hex(),
@@ -704,6 +749,7 @@ async fn chain_write(
     })?;
 
     // The code of `aggregator chain write --network <profile> <folder>`: the same checks, the same read-back.
+    let notes = Notes::new(&worker.pool, *id, Step::Ethereum);
     let mut out = Vec::new();
     // Its transactions go into chain_transactions at once, through the pool: committed even when this
     // job's own transaction is rolled back, since they were paid for.
@@ -713,6 +759,7 @@ async fn chain_write(
         &worker.settings,
         &worker.paths,
         Some(&worker.pool),
+        Some(notes.noter()),
         &mut NoTerminal,
         &mut out,
     )
@@ -727,6 +774,8 @@ async fn chain_write(
         };
         // Through the pool, like the transactions: this job's own transaction is rolled back.
         spending::wait_at_limit(&worker.pool, &key, needed).await?;
+        notes.add(event::AT_LIMIT, None);
+        notes.finish().await;
         (worker.log)(&format!(
             "chain_write {}: waiting at the spending limit; allow more in the panel or with aggregator allow-more",
             id.to_hex()
@@ -761,6 +810,8 @@ async fn chain_write(
         .bind(&key)
         .execute(&mut *conn)
         .await?;
+    notes.add(event::FINISHED, None);
+    notes.finish().await;
     Ok(())
 }
 

@@ -2,7 +2,8 @@
 //
 // One step of the writer's loop: take the oldest upload job, run it, then complete it or count a failed
 // attempt (queue.mjs). Used by `main.mjs run` and, one job at a time, by the tests. With `ctx.metrics`
-// (metrics.mjs `writerMetrics`), each job's outcome is counted once it committed.
+// (metrics.mjs `writerMetrics`), each job's outcome is counted once it committed; with `ctx.notes` (progress.mjs) the
+// panel's live view is told what happens.
 
 import { ByteLimitError } from './funding.mjs';
 import { kindLabel, profileLabel } from './metrics.mjs';
@@ -14,29 +15,39 @@ import { UPLOAD_KIND, errorKindOf, uploadJob } from './upload.mjs';
  * `{ job, item, ok: true, ...uploadJob result }` or `{ job, item, ok: false, errorKind, failed }`. An item that does
  * not fit the byte limit goes back to the queue unchanged, with `overLimit` (why): the writer stops there.
  * @param {import('pg').Pool} pool
- * @param {{profile:string, publisher:object, transport:object, byteLimit?:import('./funding.mjs').ByteLimit, metrics?:ReturnType<import('./metrics.mjs').writerMetrics>}} ctx
+ * @param {{profile:string, publisher:object, transport:object, byteLimit?:import('./funding.mjs').ByteLimit, metrics?:ReturnType<import('./metrics.mjs').writerMetrics>,
+ *   notes?:import('./progress.mjs').Notes, onTrouble?:(what:object) => void}} ctx
  */
 export async function processOne(pool, ctx) {
   const job = await take(pool, [UPLOAD_KIND]);
   if (!job) return null;
   const started = performance.now();
-  const m = ctx.metrics;
+  const { metrics: m, notes } = ctx;
   const item = job.payload?.item;
   let result;
   try {
-    result = await uploadJob(job, ctx);
+    result = await uploadJob(job, {
+      ...ctx,
+      onTrouble(what) {
+        ctx.onTrouble?.(what);
+        notes?.silent(item);
+      },
+    });
   } catch (e) {
     if (e instanceof ByteLimitError) {
       await job.abandon();
+      notes?.atLimit(item);
       return { job: job.id, item, ok: false, errorKind: 'byte_limit', failed: false, overLimit: e.message };
     }
     const errorKind = errorKindOf(e);
     const { failed } = await job.retry(errorKind);
+    notes?.failed(item, failed);
     m?.retries.add([UPLOAD_KIND]);
     m?.jobSeconds.observe([UPLOAD_KIND], (performance.now() - started) / 1000);
     return { job: job.id, item, ok: false, errorKind, failed };
   }
   await job.complete();
+  if (!result.already) notes?.uploaded(item);
   const seconds = (performance.now() - started) / 1000;
   m?.jobSeconds.observe([UPLOAD_KIND], seconds);
   if (m && !result.already) {

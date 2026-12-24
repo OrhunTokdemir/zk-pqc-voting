@@ -179,14 +179,32 @@ dolunca seçmen uygulaması hiçbir şey göndermez.
 Herkes hazırlandıysa oylamanın sayfasında **Hazırlığı erken bitir**'i kullanın. Yeni bitişe kadar hazırlanmayanlar oy **veremez**. Oylamanın
 başlangıcı değişmez, karar bir kez verilir.
 
-### 4.5 Sonuç ve yayın
+### 4.5 Canlı izleme
+
+Oylamanın sayfasındaki **Canlı izleme** her adımın durumunu gösterir: kayıt, hazırlık, imzalar, oylama, yüklemeler, sayım, Ethereum yazımı ve ilan. Süren
+adımda ne yapıldığı, kaçta kaçının bittiği, ne kadar sürdüğü ve tahmin edilebiliyorsa kalan süre yazar. Altındaki **Olay akışı** ne olduğunu saatiyle sıralar.
+Sayfa kendini yeniler. 30 dakika hiçbir şeye basmazsanız oturum kapanır; iş yine sürer, paneli yeniden açınca kaldığı yeri görürsünüz.
+
+<img src="screens/panel-live.png" alt="Canlı izleme: adımlar, süren sayımın çubuğu ve kalan süresi, altında saatli olaylar" width="640">
+
+| İşaret | Anlamı |
+|---|---|
+| Yeşil onay | Bitti |
+| Dönen halka | Sürüyor |
+| Kesik çizgili daire | Sırası gelmedi |
+| Sarı | Sizi bekliyor (imza ya da harcama onayı) ya da dış servis yanıt vermiyor; yazıcı kendiliğinden yeniden dener |
+| Kırmızı | Beş kez denendi ve durdu; **Başarısız işleri aç**'a basın |
+
+Sayım, bütün oy ispatları Arweave'e yüklenince başlar. En uzun bölümü oy gruplarının ispatıdır; o sırada bilgisayar yoğun çalışır.
+
+### 4.6 Sonuç ve yayın
 
 İmzadan sonra sonuç Ethereum'a ve Arweave'e yazılır; bitince oylama "Sonuçlandı" olur. İmzasız sayım **Resmî olmayan sayım** diye gösterilir.
 Resmî sonucu CSV (yalnızca tablo) ya da JSON (imzanızla) olarak indirebilirsiniz.
 
 <img src="screens/panel-result.png" alt="Resmî sonuç: oylar, katılım, anket ve indirme düğmeleri" width="640">
 
-### 4.6 Öteki sayfalar
+### 4.7 Öteki sayfalar
 
 | Sayfa | Ne için |
 |---|---|
@@ -327,7 +345,7 @@ Uygulamaları derlemek ve sunmak: [`voter-web`](../apps/voter-web/README.md), [`
 | Panel "Oturum kapandı" diyor | Terminalde Enter'a basın, yeni bağlantıyı açın |
 | Panel "İmza anahtarı kilitli" diyor | Terminalde Enter'a basıp parolayı yazın, düğmeye yeniden basın |
 | "İmza yalnızca e-Devlet'e ulaştı" | Yeniden imzalayın; erken bitirmede aynı saatle |
-| Oylama "Sayım"da bekliyor | Sonuç imzanızı bekliyor olabilir; değilse **Başarısız işler**'e ve **Sepolia harcaması**'na bakın |
+| Oylama "Sayım"da bekliyor | Oylamanın sayfasındaki **Canlı izleme** hangi adımda olduğunu ve kimi beklediğini söyler |
 | `port … is already in use` | Başka bir oylama ya da servis çalışıyor; onu kapatın |
 | `ArLocal is not installed` | `npm --prefix tools/arlocal ci --allow-git=all` |
 | `the Docker daemon is not reachable` | Docker'ı başlatın |

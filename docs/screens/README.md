@@ -1,6 +1,6 @@
 # Ekran görüntüleri
 
-Dört arayüzün 2026-12-23'teki görünümü. Hepsi tarayıcı testlerinin uydurma verileriyle çekildi: oylama, hesap, kelimeler ve numaralar
+Dört arayüzün 2026-12-23 ve 24'teki görünümü. Hepsi tarayıcı testlerinin uydurma verileriyle çekildi: oylama, hesap, kelimeler ve numaralar
 gerçek değildir. Kullanımları [`USER_GUIDE.md`](../USER_GUIDE.md)'de adım adım anlatılır. Arayüzler Türkçe ve İngilizcedir.
 
 ## Seçmen uygulaması
@@ -36,6 +36,7 @@ gerçek değildir. Kullanımları [`USER_GUIDE.md`](../USER_GUIDE.md)'de adım a
 | [`panel-home.png`](panel-home.png) | Ana sayfa: uyarılar, imza bekleyenler, sıradaki tarihler |
 | [`panel-new-election.png`](panel-new-election.png) | Yeni oylama: ad ve adaylar |
 | [`panel-schedule.png`](panel-schedule.png) | Yeni oylama: takvim |
+| [`panel-live.png`](panel-live.png) | Canlı izleme: sayım sürerken adımlar ve olay akışı |
 | [`panel-sign-result.png`](panel-sign-result.png) | Sonuç imzalanmadan önce içerik ve denetimler |
 | [`panel-result.png`](panel-result.png) | Resmî sonuç |
 
@@ -65,7 +66,7 @@ SCREENSHOTS=/tmp/ekranlar/panel node --test apps/admin-web/browser/screens.test.
 SCREENSHOTS=/tmp/ekranlar/dogrulayici node --test apps/verifier-web/browser/verify.test.mjs
 ```
 
-- `panel-new-election`, `panel-sign-result` ve `panel-result` aynı sahte sunucuya (`apps/admin-web/browser/fake.mjs`) daha sade adlar
+- `panel-new-election`, `panel-live`, `panel-sign-result` ve `panel-result` aynı sahte sunucuya (`apps/admin-web/browser/fake.mjs`) daha sade adlar
   verilerek ayrıca çekildi; testinkiler zararlı metin denemeleri içerir.
 - `demo` ve `setup` tek kullanımlık bir betikle, boş ve geçici bir klasörde çekildi. Kurulum sayfasının görüntüsü gerçek ayarlarla
   alınmaz.

@@ -96,6 +96,8 @@ pub struct Chain {
     /// The profile label of the chain metrics: the target's profile, or for a bare URL Anvil's chain id as
     /// `anvil` and anything else as `unknown` ([`Chain::with_profile`] sets it).
     profile: &'static str,
+    /// Told after every mined transaction of [`Chain::send`] ([`Chain::on_mined`]).
+    mined: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl core::fmt::Debug for Chain {
@@ -231,6 +233,14 @@ impl Chain {
         self
     }
 
+    /// Calls `told` after every transaction that [`Self::send`] had mined, so that whoever watches a long write sees
+    /// it move on. It must not block.
+    #[must_use]
+    pub fn on_mined(mut self, told: impl Fn() + Send + Sync + 'static) -> Self {
+        self.mined = Some(std::sync::Arc::new(told));
+        self
+    }
+
     /// Connects to `url` (which must report `chain_id`) and signs with `cast`. The chain id is checked
     /// before the wallet is opened, so a wrong node never sees a password prompt.
     pub async fn connect_cast(
@@ -290,6 +300,7 @@ impl Chain {
             } else {
                 "unknown"
             },
+            mined: None,
         })
     }
 
@@ -479,6 +490,9 @@ impl Chain {
             gas_price_wei: receipt.effective_gas_price,
             fee_wei,
         });
+        if let Some(told) = &self.mined {
+            told();
+        }
         Ok(receipt)
     }
 }

@@ -156,6 +156,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/admin/elections", get(elections::list))
         .route("/v1/admin/elections/{election_id}", get(elections::detail))
         .route(
+            "/v1/admin/elections/{election_id}/progress",
+            get(elections::progress),
+        )
+        .route(
             "/v1/admin/elections/{election_id}/report",
             get(elections::report),
         )

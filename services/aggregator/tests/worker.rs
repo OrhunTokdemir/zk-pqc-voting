@@ -424,6 +424,23 @@ async fn run_one(w: &Worker) -> Option<String> {
     left.map(|(e,)| e.expect("a put-back job names its error"))
 }
 
+/// What the panel's live view is told of an election, oldest first: `step event`, with `done/total` where it counts.
+async fn noted(pool: &PgPool, election: &[u8]) -> Vec<String> {
+    let rows: Vec<(String, String, Option<i32>, Option<i32>)> = sqlx::query_as(
+        "SELECT step, event, done, total FROM progress WHERE election_id = $1 ORDER BY id",
+    )
+    .bind(election)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(step, event, done, total)| match (done, total) {
+            (Some(done), Some(total)) => format!("{step} {event} {done}/{total}"),
+            _ => format!("{step} {event}"),
+        })
+        .collect()
+}
+
 fn scratch(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("zkv-agg-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -450,6 +467,7 @@ async fn refusals_leave_a_fixed_word_and_change_nothing() {
     voting.insert(&db.pool, "voting").await;
     enqueue(&db.pool, JobKind::Aggregate, &voting).await;
     assert_eq!(run_one(&w).await.as_deref(), Some("wrong_phase"));
+    assert_eq!(noted(&db.pool, &voting.key()).await, ["count retry"]);
 
     // Without a counted ballot the published list must be there and empty; a ballot that is neither
     // counted nor rejected holds the result back.
@@ -616,9 +634,36 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     .await
     .unwrap();
 
+    // Meanwhile somebody watches: the first group is noted while the job still runs, before its own transaction
+    // shows a result.
+    let watched = {
+        let (pool, key) = (db.pool.clone(), e.key());
+        tokio::spawn(async move {
+            while !noted(&pool, &key).await.contains(&"count group 1/3".into()) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM results")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        })
+    };
     // aggregate: the folder, the result row, the ballots grouped.
     enqueue(&db.pool, JobKind::Aggregate, &e).await;
     assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+    assert_eq!(watched.await.unwrap(), 0, "noted only after the job's end");
+    // Two groups and their one merge are three parts.
+    let count = [
+        "count started 0/3",
+        "count checking 0/3",
+        "count preparing 0/3",
+        "count proving 0/3",
+        "count group 1/3",
+        "count group 2/3",
+        "count merging 2/3",
+        "count finished 3/3",
+    ];
+    assert_eq!(noted(&db.pool, &e.key()).await, count);
     let dir = root.join("results").join(e.hex());
     let report = verify_result(&dir, Some(e.admin.public_key()), &mut |_| {}).unwrap();
     assert!(report.valid(), "{:?}", report.checks);
@@ -771,6 +816,12 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
             .iter()
             .all(|t| t.profile == "anvil" && t.fee_wei == u128::from(t.gas_used) * t.gas_price_wei)
     );
+    // The panel saw each of them.
+    let all = spent.transactions.len();
+    let mut ethereum = vec![format!("ethereum started 0/{all}")];
+    ethereum.extend((1..=all).map(|n| format!("ethereum transaction {n}/{all}")));
+    ethereum.extend(["ethereum reading_back".into(), "ethereum finished".into()]);
+    assert_eq!(noted(&db.pool, &e.key()).await[count.len()..], ethereum);
 
     // Again: nothing sent, no second item or upload job, nothing more spent.
     enqueue(&db.pool, JobKind::ChainWrite, &e).await;
@@ -788,6 +839,8 @@ async fn aggregate_sign_write_on_anvil_and_queue_the_proof() {
     .await
     .unwrap();
     assert_eq!(again, (4, 4));
+    let notes = noted(&db.pool, &e.key()).await;
+    assert_eq!(notes.len(), count.len() + ethereum.len(), "{notes:?}");
 
     // The log never shows an N_e.
     let log = lines.lock().unwrap().join("\n");
@@ -1070,6 +1123,19 @@ async fn a_sepolia_write_waits_for_the_owner_at_its_limit() {
         .await
         .unwrap();
     assert!(spent.transactions.iter().all(|t| t.profile == "sepolia"));
+    // The panel was told of both stops, and then of the write.
+    let notes = noted(&db.pool, &e.key()).await;
+    let all = spent.transactions.len();
+    let started = format!("ethereum started 0/{all}");
+    let begin = [
+        "count finished",
+        "ethereum at_limit",
+        "ethereum at_limit",
+        &started,
+    ];
+    assert_eq!(notes[..4], begin);
+    assert_eq!(notes.last().unwrap(), "ethereum finished");
+    assert_eq!(notes.len(), 4 + all + 2, "{notes:?}");
     // Nothing waits any more: no question.
     assert!(
         !allow::ask(&db.pool, ETH / 10, &mut yes, &mut out)
@@ -1121,6 +1187,10 @@ async fn a_sepolia_write_waits_for_the_owner_at_its_limit() {
     );
     let limit = spending::limit(&pool, &e4.key()).await.unwrap().unwrap();
     assert_eq!((limit.limit_wei, limit.needed_wei), (0, None));
+    assert_eq!(
+        noted(&pool, &e4.key()).await.last().unwrap(),
+        "ethereum retry"
+    );
 
     std::fs::remove_dir_all(&root).unwrap();
     db.cleanup().await.unwrap();
@@ -1287,6 +1357,9 @@ async fn a_babybear8_election_is_counted_and_reaches_the_chain() {
     .await;
     enqueue(&db.pool, JobKind::Aggregate, &bad.as_narrow_shell()).await;
     assert_eq!(run_one(&w).await.as_deref(), Some("invalid_ballot"));
+    // A ballot that does not verify is not noted as verified.
+    let refused = noted(&db.pool, &bad.as_narrow_shell().key()).await;
+    assert_eq!(refused, ["count started 0/1", "count retry"]);
     let results: i64 = sqlx::query_scalar("SELECT count(*) FROM results")
         .fetch_one(&db.pool)
         .await
@@ -1306,6 +1379,12 @@ async fn a_babybear8_election_is_counted_and_reaches_the_chain() {
     let list = publish_wide_list(&db.pool, e.id, &entries).await;
     enqueue(&db.pool, JobKind::Aggregate, &shell).await;
     assert_eq!(run_one(&w).await, None, "{:?}", lines.lock().unwrap());
+    let count = [
+        "count started 0/2",
+        "count verified 2/2",
+        "count finished 2/2",
+    ];
+    assert_eq!(noted(&db.pool, &shell.key()).await, count);
 
     // The result is the ballots': tally, counts and the receipt commitment over the list.
     entries.sort_by_key(|e| e.nullifier);

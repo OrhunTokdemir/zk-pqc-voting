@@ -79,6 +79,45 @@ input[aria-invalid='true'] { border-color: var(--danger); outline: 1px solid var
 .timeline li.done::before { background: var(--link); }
 .timeline li.planned { color: var(--muted); }
 
+/* The live view: a row for every step, with a mark for its state. What is over or has not begun takes one line; what
+   goes on has its bar, its numbers and its time. The words say everything that a mark or a colour says. */
+.live { list-style: none; margin: 0.75rem 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; overflow: hidden; }
+.live > li { display: flex; gap: 0.9rem; padding: 0.55rem 1rem; }
+.live > li + li { border-top: 1px solid var(--line); }
+.live > li > div { flex: 1; min-width: 0; }
+.live .name { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.live .numbers { font-variant-numeric: tabular-nums; }
+.live small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.live .done > div, .live .waiting > div { display: flex; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
+.live .done small, .live .waiting small { flex: none; max-width: 50%; text-align: right; }
+.live .done strong, .live .waiting strong { font-weight: 400; }
+.live .waiting strong { color: var(--muted); }
+.live .running, .live .yours, .live .stuck, .live .failed { padding-block: 0.8rem; }
+.live .running small, .live .yours small, .live .stuck small, .live .failed small { margin-top: 0.35rem; color: var(--text); }
+.live .yours, .live .stuck { background: var(--warning-bg); }
+.live .failed { background: var(--danger-bg); }
+.live > li::before { content: ''; flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; font: 700 0.95rem/1.5rem system-ui, sans-serif; text-align: center; }
+.live .waiting::before { border: 2px dashed var(--edge); }
+.live .done::before { content: '✓'; content: '✓' / ''; background: var(--success); color: var(--success-bg); }
+.live .yours::before { content: '!'; content: '!' / ''; background: var(--warning); color: var(--on-warning); }
+.live .failed::before { content: '✕'; content: '✕' / ''; background: var(--danger); color: var(--danger-bg); }
+/* The numbers stand next to the bar already. */
+.live .bar::before, .live .bar:hover::after { content: none; }
+/* A ring that turns while something goes on; whoever wants no motion sees it standing still. */
+.live .running::before, .live .stuck::before { border: 3px solid var(--line); border-top-color: var(--link); animation: turn 1.2s linear infinite; }
+.live .stuck::before { border-top-color: var(--text); }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .live > li::before { animation: none; } }
+
+/* What happened: it scrolls by itself, so that the page keeps its place while new lines come in at the top. */
+.events { max-height: 20rem; overflow-y: auto; margin: 0.6rem 0 1.25rem; background: var(--panel); border: 1px solid var(--edge); border-radius: 0.75rem; }
+.events ol { list-style: none; margin: 0; padding: 0.4rem 0; }
+.events li { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 0 1rem; padding: 0.25rem 1rem 0.25rem 0.75rem; border-left: 4px solid transparent; }
+.events time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.events .success { border-color: var(--success); }
+.events .warning { border-color: var(--warning); background: var(--warning-bg); }
+.events .danger { border-color: var(--danger); background: var(--danger-bg); }
+
 /* The signature window: what is signed scrolls by itself, the buttons stay in sight. */
 dialog.sign { width: min(52rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); padding: 1.35rem 1.5rem; border: 1px solid var(--line); border-radius: 0.9rem; background: var(--bg); color: var(--text); }
 dialog.sign::backdrop { background: rgb(30 26 43 / 65%); }
@@ -100,7 +139,7 @@ dialog.sign h2 { margin-top: 0; font-size: 1.4rem; }
 .left { margin-left: 0.75rem; color: var(--muted); }
 .detail { display: block; color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 40rem) {
-  .side-by-side, .filters, .dates li, .timeline li { grid-template-columns: 1fr; }
+  .side-by-side, .filters, .dates li, .timeline li, .events li { grid-template-columns: 1fr; }
   nav { padding-inline: 0.75rem; }
   nav button.link { min-height: 2.4rem; }
   /* The key's state and the way out share the last line. */

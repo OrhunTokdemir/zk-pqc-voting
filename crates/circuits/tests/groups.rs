@@ -63,7 +63,7 @@ fn ballots(e: &Election, n: usize) -> Vec<Ballot> {
         .collect()
 }
 
-fn quiet(_: Event<'_>) {}
+fn quiet(_: Event) {}
 
 #[test]
 #[ignore = "heavy: make test-heavy"]
