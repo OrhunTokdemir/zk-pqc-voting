@@ -17,6 +17,7 @@ import playwright from 'playwright';
 import { ethAddress } from '../../../scripts/doctor.mjs';
 import { assertNoLeak, NO_CI, tempRoot } from '../../../scripts/test/helpers.mjs';
 import { MESSAGES } from '../public/messages.js';
+import { checkThemeSwitch } from '../../voter-web/browser/theme.mjs';
 import { createSetupServer } from '../src/server.mjs';
 
 const tr = MESSAGES.tr;
@@ -78,6 +79,13 @@ test('the link opens the page once; the fragment leaves the address bar', async 
   await other.getByText(MESSAGES.en.need_link).or(other.getByText(tr.need_link)).waitFor();
   assert.equal(await other.locator('#group-ethereum').count(), 0);
   await other.context().close();
+});
+
+test('the theme follows the device until the switch at the top is pressed', async () => {
+  const own = await browser.newPage({ locale: 'tr-TR' });
+  await own.goto(origin);
+  await checkThemeSwitch(own, tr.dark_theme);
+  await own.context().close();
 });
 
 test('a mistake is named while the person types, and nothing is sent', async () => {

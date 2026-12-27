@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import playwright from 'playwright';
 import { IDS, serveFake, TOKEN } from './fake.mjs';
+import { checkThemeSwitch } from '../../voter-web/browser/theme.mjs';
 import en from '../messages/en.json' with { type: 'json' };
 import tr from '../messages/tr.json' with { type: 'json' };
 import { PRESETS } from '../src/core/plan.mjs';
@@ -271,6 +272,13 @@ for (const [locale, m] of [['tr-TR', tr], ['en-GB', en]]) {
     clean();
   });
 }
+
+test('the language and the theme are chosen in the top bar', async () => {
+  await button('English').click();
+  await heading(en.home.title);
+  await checkThemeSwitch(page, en.app.dark_theme);
+  clean();
+});
 
 test('a name from outside is text, never markup', async () => {
   await card('Taslak oylama').click();

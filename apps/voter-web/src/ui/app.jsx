@@ -4,12 +4,13 @@
 import { useTranslations } from 'use-intl';
 import { DeviceProvider, useDevice } from './device.jsx';
 import { Election, Elections } from './elections.jsx';
-import { LanguageProvider, useLanguage } from './i18n.jsx';
+import { LanguageProvider } from './i18n.jsx';
 import { ErrorNotice, Screen } from './parts.jsx';
 import { Register } from './register.jsx';
 import { Result } from './result.jsx';
 import { Settings } from './settings.jsx';
 import { Setup } from './setup.jsx';
+import { Top } from './top.jsx';
 import { Unlock } from './unlock.jsx';
 import { useViews } from './views.jsx';
 import en from '../../messages/en.json';
@@ -29,24 +30,14 @@ export default function App() {
 
 function Frame() {
   const t = useTranslations('app');
-  const { language, choose } = useLanguage();
   const { epoch } = useDevice();
   return (
     <>
-      <div className="research" role="note">
-        {t('unaudited')}
-      </div>
+      <Top />
       {/* Built anew after a lock: nothing that was on the screen stays. */}
       <Screens key={epoch} />
       <footer>
         <span>{t('project')}</span>
-        <span>
-          {['tr', 'en'].map((l) => (
-            <button key={l} type="button" className="link" lang={l} aria-pressed={language === l} onClick={() => choose(l)}>
-              {t(`language_${l}`)}
-            </button>
-          ))}
-        </span>
       </footer>
     </>
   );

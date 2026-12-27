@@ -235,6 +235,7 @@ function render() {
   const byHand = new FormData($('setup')).get('signing') === 'panel';
   // Of the running election once there is one: the form is hidden then.
   const networks = last && last.state !== 'idle' ? last.networks : chosen();
+  $('languages').setAttribute('aria-label', t('language'));
   $('banner').textContent = t(live(networks) ? wording('banner_live', networks) : 'banner');
   $('voters-hint').textContent = t(wording('voters_hint', chosen()));
   $('permanent').hidden = !permanent(chosen());

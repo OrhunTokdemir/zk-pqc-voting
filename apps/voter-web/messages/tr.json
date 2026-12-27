@@ -4,6 +4,8 @@
     "project": "Araştırma ve bitirme projesi",
     "language_tr": "Türkçe",
     "language_en": "English",
+    "language": "Dil",
+    "dark_theme": "Koyu tema",
     "cannot_start": "Uygulama açılamadı",
     "reload": "Yeniden yükle",
     "starting": "Açılıyor…",

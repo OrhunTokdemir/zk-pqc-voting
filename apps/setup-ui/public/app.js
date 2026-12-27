@@ -291,6 +291,7 @@ function render() {
   document.documentElement.lang = lang;
   document.getElementById('title').textContent = m.title;
   document.getElementById('lang').textContent = m.other_lang;
+  document.getElementById('theme').textContent = m.dark_theme;
   document.getElementById('quit').textContent = m.close;
   if (!current) return;
   const s = current;

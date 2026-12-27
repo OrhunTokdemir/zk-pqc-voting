@@ -15,6 +15,7 @@ import playwright from 'playwright';
 import { servePage, startRecords } from './site.mjs';
 import tr from '../messages/tr.json' with { type: 'json' };
 import en from '../messages/en.json' with { type: 'json' };
+import { checkThemeSwitch } from '../../voter-web/browser/theme.mjs';
 
 const PICTURES = process.env.SCREENSHOTS;
 
@@ -117,6 +118,12 @@ test('an honest election is verified from its records alone, and the voter finds
   await picture('receipt');
 
   nothingLeft();
+  assert.deepEqual(problems, []);
+});
+
+test('the theme follows the device until the switch in the top bar is pressed', async () => {
+  await open(page_.origin);
+  await checkThemeSwitch(page, tr.app.dark_theme);
   assert.deepEqual(problems, []);
 });
 

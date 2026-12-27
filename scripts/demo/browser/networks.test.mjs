@@ -15,6 +15,7 @@ import playwright from 'playwright';
 import { TEXTS } from '../page/texts.mjs';
 import { Demo } from '../run.mjs';
 import { serve } from '../server.mjs';
+import { checkThemeSwitch } from '../../../apps/voter-web/browser/theme.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
 const m = TEXTS.tr;
@@ -110,6 +111,18 @@ test('a local election asks for no wallet; a test network shows addresses and ba
   await page.getByLabel(m.network_ethereum, { exact: true }).waitFor();
   assert.equal(await button(m.start).isEnabled(), true);
   await picture('networks');
+});
+
+test('the language and the theme are chosen in the top bar', async () => {
+  // A page of its own: the other tests go on with the one they share.
+  const own = await browser.newPage({ locale: 'tr-TR' });
+  own.on('pageerror', (e) => problems.push(String(e)));
+  await own.goto(server.origin);
+  await checkThemeSwitch(own, m.dark_theme);
+  await own.getByRole('banner').getByRole('button', { name: 'English', exact: true }).click();
+  await own.getByRole('switch', { name: TEXTS.en.dark_theme, exact: true }).waitFor();
+  await own.context().close();
+  assert.deepEqual(problems, []);
 });
 
 test('only a yes confirms, each question for itself, and a no ends the run', async () => {

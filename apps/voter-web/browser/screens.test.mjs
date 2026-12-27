@@ -11,6 +11,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import playwright from 'playwright';
 import { serveApp, startServices } from './site.mjs';
 import { createSteps } from './steps.mjs';
+import { checkThemeSwitch } from './theme.mjs';
 import tr from '../messages/tr.json' with { type: 'json' };
 import en from '../messages/en.json' with { type: 'json' };
 
@@ -367,6 +368,11 @@ test('another ballot with this N_e, a changed language, a second tab', async () 
   await second.goto(site.origin);
   // The language is remembered in this browser.
   await second.getByText(en.errors.another_tab).waitFor();
+});
+
+test('the theme follows the device until the switch in the top bar is pressed', async () => {
+  await checkThemeSwitch(page, tr.app.dark_theme);
+  assert.deepEqual(problems, []);
 });
 
 test('a BabyBear⁸ election: the profile is shown, every proof goes in two buckets, the result is checked by recount', async () => {

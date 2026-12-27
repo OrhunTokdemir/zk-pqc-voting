@@ -13,6 +13,7 @@ export const MESSAGES = {
   tr: {
     title: 'Kurulum',
     other_lang: 'English',
+    dark_theme: 'Koyu tema',
     close: 'Kapat',
     closed: 'Kurulum arayüzü kapandı. Yeniden açmak için terminalde make setup-ui çalıştırın.',
     need_link: 'Bu sayfa terminalin yazdığı tek kullanımlık bağlantıyla açılır. Terminalde Enter’a basın ve yeni bağlantıyı açın.',
@@ -137,6 +138,7 @@ export const MESSAGES = {
   en: {
     title: 'Setup',
     other_lang: 'Türkçe',
+    dark_theme: 'Dark theme',
     close: 'Close',
     closed: 'The setup UI has stopped. Run make setup-ui in the terminal to open it again.',
     need_link: 'This page opens with the one-use link the terminal writes. Press Enter in the terminal and open the new link.',

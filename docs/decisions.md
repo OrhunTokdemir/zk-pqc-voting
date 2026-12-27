@@ -3373,3 +3373,15 @@ Eski ekranlar (geniş ve dar) proje sahibine tek tek gösterildi; öneriler ve y
 - **Kilit aynı:** sayfanın kendi soruları cihazı açık tutmaz; 10 dakika dokunulmayan cihaz yine kilitlenir.
 - **Seçilmeyenler:** sonucun imzalanıp imzalanmadığını sormak (imza gelene kadar her soru reddedilen bir istektir) · herkese açık bir ilerleme ucu
   (yeni API; istenirse ayrı karar) · sürekli açık bağlantı (SSE, WebSocket).
+
+### Üst çubukta tema ve dil — karar ve teknik (kullanıcı, 2026-12-25)
+- **İstek:** açık ve koyu tema için üstte bir düğme; dil seçimi de alttan üste taşınsın.
+- **Beş sayfada da:** seçmen uygulaması, panel ve doğrulayıcı aynı üst çubuğu kullanır (`apps/voter-web/src/ui/top.jsx`): ortada uyarı, sağda dil ve
+  tema. Demo sayfasının çubuğu aynı düzendedir. Kurulum sayfasında dil zaten üstteydi, yanına tema geldi. Altta yalnızca projenin adı kaldı.
+- **Seçim yapılmadıkça sayfa cihazın temasına uyar**, cihaz akşam temasını değiştirirse sayfa da değişir. Düğme bunu geçersiz kılar. Yeniden cihazın
+  temasına dönülünce seçim silinir; üçüncü bir "otomatik" seçeneği bu yüzden yok.
+- **Tarayıcıda saklanan:** `localStorage`'da `theme` (`light` ya da `dark`), yalnızca seçim cihazdan farklıysa. Dil ile birlikte şifresiz duran tek ekran
+  verisidir; oylama ya da seçmen hakkında bir şey söylemez, hiçbir isteğe girmez. Her sayfanın adresi ayrı olduğundan seçim sayfadan sayfaya geçmez.
+- **İlk çizimden önce:** seçimi `<head>`'deki kısa bir betik uygular, yoksa sayfa önce öteki temada görünürdü. Content-Security-Policy gevşetilmedi:
+  betiğe öteki satır içi betikler gibi SHA-256 özetiyle izin verilir; derlemesiz iki sayfada ise kendi dosyasıdır (`theme.js`, iki kopya, testle eşit).
+- **Renkler aynı:** yeni renk yok; `light-dark()` renkleri seçilen `color-scheme`'e göre gelir. Yeni bağımlılık yok.

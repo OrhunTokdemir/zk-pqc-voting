@@ -4,7 +4,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { IntlProvider, useTranslations } from 'use-intl';
 
-/** The only thing the page itself stores: which language to show. */
+/** With the theme (theme.mjs) the only things the page itself stores: which language to show. */
 const STORAGE_KEY = 'language';
 
 const LanguageContext = createContext(null);

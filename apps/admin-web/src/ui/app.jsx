@@ -3,8 +3,9 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { LanguageProvider, useLanguage } from '../../../voter-web/src/ui/i18n.jsx';
+import { LanguageProvider } from '../../../voter-web/src/ui/i18n.jsx';
 import { ErrorNotice, Screen } from '../../../voter-web/src/ui/parts.jsx';
+import { Top } from '../../../voter-web/src/ui/top.jsx';
 import { useViews } from '../../../voter-web/src/ui/views.jsx';
 import en from '../../messages/en.json';
 import tr from '../../messages/tr.json';
@@ -42,13 +43,10 @@ export default function App() {
 
 function Frame() {
   const t = useTranslations('app');
-  const { language, choose } = useLanguage();
   const { session } = usePanel();
   return (
     <>
-      <div className="research" role="note">
-        {t('unaudited')}
-      </div>
+      <Top />
       {session === undefined && (
         <main>
           <p aria-live="polite">{t('starting')}</p>
@@ -58,13 +56,6 @@ function Frame() {
       {session && <Screens />}
       <footer>
         <span>{t('project')}</span>
-        <span>
-          {['tr', 'en'].map((l) => (
-            <button key={l} type="button" className="link" lang={l} aria-pressed={language === l} onClick={() => choose(l)}>
-              {t(`language_${l}`)}
-            </button>
-          ))}
-        </span>
       </footer>
     </>
   );

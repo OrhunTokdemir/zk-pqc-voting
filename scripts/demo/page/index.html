@@ -6,10 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sahte oylama</title>
     <link rel="stylesheet" href="/page.css">
+    <script src="/theme.js"></script>
     <script type="module" src="/page.mjs"></script>
   </head>
   <body>
-    <div id="banner" class="mock"></div>
+    <header class="mock">
+      <div id="banner"></div>
+      <div class="look">
+        <span role="group" id="languages"><button type="button" lang="tr" data-language="tr">Türkçe</button><button type="button" lang="en" data-language="en">English</button></span>
+        <button type="button" role="switch" id="theme" class="switch" aria-checked="false" data-text="dark_theme"></button>
+      </div>
+    </header>
     <main>
       <h1 data-text="title"></h1>
 
@@ -121,7 +128,6 @@
     </main>
     <footer>
       <span data-text="project"></span>
-      <span><button type="button" lang="tr" data-language="tr">Türkçe</button> <button type="button" lang="en" data-language="en">English</button></span>
     </footer>
   </body>
 </html>

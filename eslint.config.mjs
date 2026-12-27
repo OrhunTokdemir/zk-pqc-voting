@@ -28,7 +28,7 @@ export default [
   {
     // The web applications run in a browser: no Node globals, so that using one is an error.
     // The setup page's scripts are hand-written (not built), so they are linted where they are served from.
-    files: ['apps/{voter,admin,verifier}-web/src/**/*.{mjs,jsx}', 'scripts/demo/page/*.mjs', 'apps/setup-ui/public/*.js'],
+    files: ['apps/{voter,admin,verifier}-web/src/**/*.{mjs,jsx}', 'scripts/demo/page/*.{js,mjs}', 'apps/setup-ui/public/*.js'],
     languageOptions: { globals: { ...globals.browser, ...Object.fromEntries(Object.keys(globals.node).filter((k) => !(k in globals.browser)).map((k) => [k, 'off'])) } },
   },
   {
