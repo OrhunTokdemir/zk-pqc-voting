@@ -3,7 +3,9 @@
     "unaudited": "Unaudited research code. Do not use it in a real election.",
     "project": "Research and graduation project",
     "language_tr": "Türkçe",
-    "language_en": "English"
+    "language_en": "English",
+    "language": "Language",
+    "dark_theme": "Dark theme"
   },
   "verify": {
     "title": "Independent verifier",

@@ -3,7 +3,7 @@
 // The look of the five pages (voter app, panel, verifier, demo page, setup page). It only reads the stylesheets:
 // no browser or build is needed, so it runs in CI's node job.
 //
-// - The three pages without a shared build repeat the colour block; the copies must stay equal.
+// - The pages without a shared build repeat the colour block and the theme switch; the copies must stay equal.
 // - Every colour pair that carries text has a contrast of at least 4.5 : 1 in both themes (WCAG 2.2, 1.4.3), and
 //   the edges of fields and the marks have at least 3 : 1 (1.4.11).
 // - A colour is written only in that block, so the check above covers what the pages really use.
@@ -75,6 +75,13 @@ test('the contrast function gives the known values', () => {
 
 test('the three colour blocks are equal', () => {
   for (const path of COPIES) assert.deepEqual(colours(rootBlock(path)), colours(rootBlock(SHARED)), path);
+});
+
+test('every page can be made light or dark against the device', () => {
+  for (const path of [SHARED, ...COPIES])
+    for (const theme of ['light', 'dark']) assert.ok(read(path).includes(`:root[data-theme='${theme}'] { color-scheme: ${theme}; }`), `${path}: ${theme}`);
+  const [demo, setup] = ['scripts/demo/page/theme.js', 'apps/setup-ui/public/theme.js'].map((path) => readFileSync(join(ROOT, path), 'utf8'));
+  assert.equal(demo, setup);
 });
 
 test('every pair that carries text has enough contrast in both themes', () => {

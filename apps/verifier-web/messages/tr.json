@@ -3,7 +3,9 @@
     "unaudited": "Denetlenmemiş araştırma kodu. Gerçek bir seçimde kullanmayın.",
     "project": "Araştırma ve bitirme projesi",
     "language_tr": "Türkçe",
-    "language_en": "English"
+    "language_en": "English",
+    "language": "Dil",
+    "dark_theme": "Koyu tema"
   },
   "verify": {
     "title": "Bağımsız doğrulayıcı",

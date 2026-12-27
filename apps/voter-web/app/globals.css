@@ -28,6 +28,9 @@
   --banner: light-dark(#1e1a2b, #3d2c6b);
   --on-banner: light-dark(#ffffff, #ffffff);
 }
+/* The reader's own choice (the switch in the top bar). Without one the page follows the device. */
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 *, ::before, ::after { box-sizing: border-box; }
 body {
   margin: 0;
@@ -45,10 +48,21 @@ nav { display: flex; gap: 0.25rem 1.25rem; justify-content: flex-end; padding-to
 /* The line above the footer is as wide as the text, not as the padding. */
 footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.5rem; padding-bottom: 0.75rem; color: var(--muted); font-size: 0.875rem; }
 footer::before { content: ''; flex-basis: 100%; border-top: 1px solid var(--line); margin-bottom: 0.5rem; }
-footer > span:last-child { margin-left: auto; }
-footer button.link { padding: 0 0.6rem; }
-footer button.link[aria-pressed='true'] { font-weight: 700; text-decoration: none; background: var(--tint); color: var(--text); }
-.research { background: var(--banner); color: var(--on-banner); text-align: center; font-weight: 600; font-size: 0.875rem; padding: 0.45rem 1rem; }
+/* The bar at the top. Where there is room for one line, the controls stand at its right edge; else below the notice. */
+.top { --bar: var(--banner); display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; padding: 0 1rem; background: var(--bar); color: var(--on-banner); }
+.research { flex: 1 1 auto; text-align: center; font-weight: 600; font-size: 0.875rem; padding: 0.45rem 0; }
+/* The language and the theme: as high as everything that is clicked, although only the middle of it is filled. */
+.look { flex: none; display: flex; align-items: center; margin: 0 auto; font-size: 0.875rem; }
+.look button { min-height: 2.75rem; padding: 0 0.6rem; color: inherit; font-size: inherit; font-weight: 600; background: none; background-clip: padding-box; border: 0.45rem solid transparent; border-inline-width: 0; border-radius: 0.6rem / 1.05rem; }
+.look button:hover:not(:disabled) { background-color: transparent; text-decoration: underline; text-underline-offset: 0.2em; }
+.look button[aria-pressed='true'], .look button[aria-pressed='true']:hover:not(:disabled) { background-color: var(--on-banner); color: var(--bar); text-decoration: none; }
+.look :focus-visible { outline-color: var(--on-banner); outline-offset: -3px; }
+/* On a wide window the notice is in the middle of the page, not of what the controls leave. */
+@media (min-width: 72rem) {
+  .top { display: grid; grid-template-columns: 1fr auto 1fr; }
+  .research { grid-column: 2; }
+  .look { justify-self: end; margin: 0; }
+}
 h1 { font-size: 1.65rem; line-height: 1.25; margin: 1.25rem 0 0.75rem; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
 h2 { font-size: 1.2rem; line-height: 1.3; margin: 2rem 0 0.6rem; }
@@ -64,13 +78,17 @@ button.primary:hover:not(:disabled), button.danger:hover:not(:disabled) { backgr
 button.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 86%, var(--panel)); }
 button.link { background: none; border: 0; min-height: 0; padding: 0; color: var(--link); font-weight: 400; text-align: left; text-decoration: underline; text-underline-offset: 0.15em; }
 button.link:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
-nav .link, main > .link, main > p > .link:only-child, footer .link { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600; border-radius: 0.625rem; }
+nav .link, main > .link, main > p > .link:only-child { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600; border-radius: 0.625rem; }
 nav .link, main > .link { text-decoration: none; }
 nav .link:hover:not(:disabled), main > .link:hover:not(:disabled) { text-decoration: underline; }
 button:disabled { opacity: 0.55; cursor: progress; }
 a { color: var(--link); text-underline-offset: 0.15em; }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+/* A switch: a track with a knob. While it is on, the track is filled and the knob stands on the right. */
+.switch { display: inline-flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+.switch::after { content: ''; flex: none; width: 2.2rem; height: 1.25rem; border: 2px solid currentColor; border-radius: 1rem; background: radial-gradient(circle, currentColor 0.27rem, transparent 0.32rem) no-repeat 0 50% / 0.95rem 100%; }
+.switch[aria-checked='true']::after { background-color: currentColor; background-image: radial-gradient(circle, var(--bar) 0.27rem, transparent 0.32rem); background-position: 100% 50%; }
 
 form { margin: 1rem 0; }
 .field { margin: 0 0 1.1rem; }

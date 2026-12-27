@@ -4,6 +4,8 @@
     "project": "Research and graduation project",
     "language_tr": "Türkçe",
     "language_en": "English",
+    "language": "Language",
+    "dark_theme": "Dark theme",
     "cannot_start": "The application could not start",
     "reload": "Reload",
     "starting": "Starting…",

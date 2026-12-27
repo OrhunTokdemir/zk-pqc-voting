@@ -4,6 +4,8 @@
     "project": "Research and graduation project · Administration panel",
     "language_tr": "Türkçe",
     "language_en": "English",
+    "language": "Language",
+    "dark_theme": "Dark theme",
     "starting": "Starting…",
     "loading": "Loading…",
     "menu": "Menu",

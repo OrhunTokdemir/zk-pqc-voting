@@ -1274,7 +1274,9 @@ yerine uyarı çıkar, resimler hiç gelmese de oy verilir; başka adresteki bir
 servisleriyle (`voter_fixture --profile babybear8`) koşar: profil adı ve açıklaması görünür, ispat sürerken BabyBear⁸ notu çıkar,
 fişteki N_e 120 hex, aktarıcıdan geçen her istek 2 kova, sonuç sayfası doğrulamanın yeniden sayımla olduğunu söyler.
 Sayfanın kendi soruları, test servislerinin gördüğü isteklerden okunur: saat iki dakika ilerletilir ve oylama sürerken hiçbir istek gelmemelidir.
-`SCREENSHOTS=<klasör>` ekran görüntülerini kaydeder. *İş:* Tarayıcı. *Karar:* Faz 11b, "Ekranlar — teknik (PR 4b-ii)";
+Tema düğmesi beş sayfada aynı yardımcıyla sınanır (`browser/theme.mjs`): sayfa cihazın temasına uyar, seçim cihaza karşı da geçerlidir, yenilemede
+ilk çizimden önce uygulanır, cihazın temasına dönülünce silinir.
+`SCREENSHOTS=<klasör>` ekran görüntülerini kaydeder. *İş:* Tarayıcı. *Karar:* "Üst çubukta tema ve dil"; Faz 11b, "Ekranlar — teknik (PR 4b-ii)";
 "Seçmen sayfasında adımlar ve kendini yenileme".
 
 ---
@@ -1323,6 +1325,7 @@ sınırın altına iniyor ve dosyadaki öteki bilgiler gitmiyor; gizli sekmede y
 yeniden imzalanıyor; imzalı sonuçtan farklı sayım uyarı veriyor; sonuç yalnızca imzalandıktan sonra dosya oluyor; kopyalanan
 oylamanın resmi geliyor, tarihi gelmiyor; BabyBear⁸ seçilen taslak isteği `proof_profile: "babybear8"` taşıyor, Ethereum'daki
 öğesi "imzalı sonuç (ispatsız)" adıyla, sonucu "her oy ispatı tek tek doğrulanarak sayıldı" diye görünüyor.
+Dil ve tema üst çubuktan seçilir.
 `BROWSER=firefox` ve `SCREENSHOTS=<klasör>` kullanılabilir. *İş:* Tarayıcı. *Karar:* Faz 11b, "Ekranlar — teknik (PR 4b-ii)".
 
 ---
@@ -1347,7 +1350,7 @@ servis yoktur. Sayfa kendi CSP'siyle sunulur; tarayıcının engellediği her ş
 oylamada yeniden sayımın düğmeyle başladığı, yapıştırılan bağlantının alandan silindiği, fişin cevabının alanın hemen altında çıktığı ve
 komut satırının sayfanın adreslerini taşıdığı da denetlenir. BabyBear⁸ oylamasında
 profil adı ve açıklaması görünür, birleşik ispat bölümü yoktur; geniş N_e'li bağlantı ve geniş fiş oyu bulur; bozuk bir oy ispatı
-yeniden sayımı düşürür. Chromium ve Firefox'ta geçer (`BROWSER=firefox`). *İş:* Tarayıcı. *Karar:* Faz 11, "Web doğrulayıcısı";
+yeniden sayımı düşürür. Tema düğmesi de sınanır. Chromium ve Firefox'ta geçer (`BROWSER=firefox`). *İş:* Tarayıcı. *Karar:* Faz 11, "Web doğrulayıcısı";
 Faz 11b, "Doğrulayıcıda BabyBear⁸".
 
 ### `apps/verifier-web/browser/election.e2e.mjs`
@@ -1377,6 +1380,7 @@ bittiğinde pencerenin kapanmasına kaç saniye kaldığını raporuna yazar. *�
 **Özet:** Gerçek tarayıcıda: yerel oylamada cüzdan sorulmuyor; deneme ağı seçilince adres ve bakiyeler görünüyor, kullanılabilir cüzdan yoksa oylama başlamıyor; her soru ancak kendi "Evet"iyle onaylanıyor, "Hayır" koşuyu durduruyor; imza zamanı gelince sayfa uyarıyor, yüklenen oy ispatları sayılıyor; turbo-dev çalışmıyorsa nedeni program çıktısı olmadan tek cümleyle yazılıyor; Arweave ana ağı seçilince uymayan seçenekler kilitleniyor, yer ya da kredisiz cüzdan yoksa oylama başlamıyor, soru ve erken durdurma ayrıca uyarıyor.
 
 Cüzdanlar uydurmadır. Betiğin yerinde `confirm.sh`'in gerçek sorularını soran birkaç satır bash çalışır; ağa çıkılmaz, `.env` açılmaz.
+Dil ve tema üst çubuktan seçilir.
 *İş:* Tarayıcı (`make browser-test`). *Karar:* "Sahte oylama sayfasında deneme ağları".
 
 ### `scripts/test/demo.test.mjs`
@@ -1416,7 +1420,7 @@ Tarayıcının aldığı her yanıtın başlıkları ve gövdesi kaydedilir ve s
 cüzdanı değiştirmek önce sorar; "hayır" denince istek gitmez. Yanlış yapıştırılan metin yazarken söylenir ve gönderilmez;
 kurtarma kelimeleri alanda da kalmaz. Sekmeler tek tek görünür (ok tuşlarıyla da); biten adım katlanır, sıradaki açılır. Ağ
 düğmesi çalıştırılacak komutları gösterir; bakiyelerin gelmesi yazılmakta olan bir alanı
-boşaltmaz. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13, "Kurulum arayüzü"; Faz 14, "Kurulum sayfası daha anlaşılır".
+boşaltmaz. Üstteki tema düğmesi de sınanır. *İş:* Tarayıcı (`make browser-test`). *Karar:* Faz 13, "Kurulum arayüzü"; Faz 14, "Kurulum sayfası daha anlaşılır".
 
 ---
 
@@ -1494,7 +1498,7 @@ Yeniden paketleme, yalnızca eski arşivde duran dosyaları kaybetmez; aynı dos
 açılmaz. *İş:* Node. *Karar:* Faz 14, "Ham ölçüm dosyaları git'te arşivde durur".
 
 ### `scripts/test/ui-colors.test.mjs`
-**Özet:** Beş sayfanın renkleri: üç kopya renk bloğu aynı, yazı taşıyan her renk çifti iki temada en az 4,5 : 1 karşıtlıkta, stil dosyaları dışarıdan hiçbir şey yüklemiyor.
+**Özet:** Beş sayfanın renkleri: üç kopya renk bloğu ve iki kopya tema betiği aynı, her sayfa cihazın temasına karşı da açık ya da koyu yapılabiliyor, yazı taşıyan her renk çifti iki temada en az 4,5 : 1 karşıtlıkta, stil dosyaları dışarıdan hiçbir şey yüklemiyor.
 
 Yalnızca stil dosyalarını okur; tarayıcı ya da derleme gerekmez. Alan kenarları için sınır 3 : 1'dir (WCAG 2.2). Renk bloğunun dışında
 yazılmış renk bulursa kalır (iki istisna: demo sayfasının bandı ve paneldeki pencerenin arkasındaki gölge). Hangi rengin hangi zeminde

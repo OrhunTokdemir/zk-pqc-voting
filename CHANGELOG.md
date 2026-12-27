@@ -21,6 +21,7 @@ Sürüm numaraları [Semantic Versioning](https://semver.org/lang/tr/) düzenind
 - **Panel:** imzadan önce resimlerin yanında aday adları yazar. Deneme anahtarıyla parola sorulmaz ve yeni oylama "Hızlı deneme" takvimiyle başlar.
   İmza penceresi siz kapatana kadar açık kalır; önceden "İmzalandı" yazısı okunmadan kapanabiliyordu.
 - **Doğrulayıcı sayfası** fişin cevabını dosya alanının hemen altında gösterir; komut satırı sayfanın adresleriyle hazır yazılır.
+- **Açık ve koyu tema:** beş sayfanın üst çubuğunda bir düğme vardır; dil seçimi de oraya taşındı. Seçim yapılmadıkça sayfa cihazın temasına uyar.
 
 ## 0.1.0 — 2026-12-23 (ön sürüm)
 

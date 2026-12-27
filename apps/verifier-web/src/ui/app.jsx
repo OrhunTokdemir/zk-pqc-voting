@@ -2,7 +2,8 @@
 'use client';
 
 import { useTranslations } from 'use-intl';
-import { LanguageProvider, useLanguage } from '../../../voter-web/src/ui/i18n.jsx';
+import { LanguageProvider } from '../../../voter-web/src/ui/i18n.jsx';
+import { Top } from '../../../voter-web/src/ui/top.jsx';
 import { Verify } from './verify.jsx';
 import en from '../../messages/en.json';
 import tr from '../../messages/tr.json';
@@ -19,22 +20,12 @@ export default function App() {
 
 function Frame() {
   const t = useTranslations('app');
-  const { language, choose } = useLanguage();
   return (
     <>
-      <div className="research" role="note">
-        {t('unaudited')}
-      </div>
+      <Top />
       <Verify />
       <footer>
         <span>{t('project')}</span>
-        <span>
-          {['tr', 'en'].map((l) => (
-            <button key={l} type="button" className="link" lang={l} aria-pressed={language === l} onClick={() => choose(l)}>
-              {t(`language_${l}`)}
-            </button>
-          ))}
-        </span>
       </footer>
     </>
   );
