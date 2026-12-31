@@ -28,4 +28,4 @@ getrandom = { workspace = true, features = ["wasm_js"] }
 hex.workspace = true
 # The RFC author's implementation, for cross-tests only (docs/decisions.md, "Faz 6", S6.1). Its X-Wing comes
 # from RustCrypto's `x-wing` and `ml-kem` crates, independent of libcrux: two implementations must agree.
-ohttp = { version = "=0.8.0", default-features = false, features = ["client", "server", "rust-hpke"] }
+ohttp = { version = "=0.9.0", default-features = false, features = ["client", "server", "rust-hpke"] }
